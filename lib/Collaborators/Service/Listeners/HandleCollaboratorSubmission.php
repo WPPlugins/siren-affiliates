@@ -1,0 +1,99 @@
+<?php
+
+namespace Siren\Collaborators\Service\Listeners;
+
+use DateTime;
+use Siren\Vendor\PHPNomad\Auth\Interfaces\HashStrategy;
+use Siren\Vendor\PHPNomad\Auth\Services\JwtService;
+use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Email\Interfaces\EmailStrategy;
+use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
+use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Vendor\PHPNomad\Template\Exceptions\TemplateException;
+use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
+use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
+use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Collaborators\Core\Events\CollaboratorSubmissionReceived;
+use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Service\Providers\CollaboratorSubmissionJwtProvider;
+
+/**
+ * @extends CanHandle<CollaboratorSubmissionReceived>
+ */
+class HandleCollaboratorSubmission implements CanHandle
+{
+
+    public function __construct(
+        protected EventStrategy                     $event,
+        protected CollaboratorDatastore             $collaborators,
+        protected LoggerStrategy                    $logger,
+        protected EmailStrategy                     $emailStrategy,
+        protected HashStrategy                      $hashStrategy,
+        protected DateFormatterService              $dateFormatterService,
+        protected JwtService                        $jwt,
+        protected CanRender                         $canRender,
+        protected CollaboratorSubmissionJwtProvider $jwtProvider,
+        protected CanResolvePaths                   $pathResolver
+    )
+    {
+    }
+
+    /**
+     * @inheitDoc
+     * @param CollaboratorSubmissionReceived $event
+     * @throws DatastoreErrorException
+     */
+    public function handle(Event $event): void
+    {
+        if($event instanceof CollaboratorSubmissionReceived && $event->source === 'siren_rest_api') {
+            try {
+                $this->createJwtPayload(
+                    $event->submissionBuilder->approveOnSignup,
+                    $event->submissionBuilder->programIds
+                );
+
+                try {
+                    /**
+                     * @var Collaborator $collaborator
+                     */
+                    $collaborator = $this->collaborators->findBy('email', $event->collaboratorBuilder->getEmail());
+
+                    // If the collaborator exists, set the action to add to programs.
+                    $this->jwtProvider->getBuilder()
+                        ->setSubject($collaborator->getId())
+                        ->set('action', 'add-collaborator-to-programs');
+                } catch (RecordNotFoundException $e) {
+                    // If the collaborator does not exist, set the collaborator as unvalidated until they have validated their account.
+                    $this->jwtProvider->getBuilder()
+                        ->set('statusOnSignup', $event->collaboratorBuilder->getStatus())
+                        ->set('action', 'confirm-new-collaborator');
+
+                    $event->collaboratorBuilder->setStatus('unvalidated');
+                }
+            }catch(TemplateException $e){
+                $this->logger->logException($e);
+            }
+        }
+    }
+
+    /**
+     * Initializes the JWT payload to use in confirmation emails.
+     * @param $approveOnSignup
+     * @param $programs
+     */
+    private function createJwtPayload($approveOnSignup, $programs): void
+    {
+        $now = new DateTime();
+        $this->jwtProvider->getBuilder()
+            ->setExpirationTime((new DateTime())->modify('+1 day'))
+            ->setIssuer('siren-wordpress-plugin')
+            ->setNotBefore($now)
+            ->setIssuedAt($now)
+            ->set('approveOnSignup', $approveOnSignup)
+            ->set('programs', $programs);
+    }
+}

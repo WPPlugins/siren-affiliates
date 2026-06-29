@@ -1,0 +1,95 @@
+<?php
+
+namespace Siren\Recipes\Service\Adapters;
+
+use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Recipes\Core\Models\Builders\RecipePayloadBuilder;
+use Siren\Recipes\Core\Models\RecipePayload;
+
+/**
+ * Converts a raw JSON array into a RecipePayload value object.
+ *
+ * Bridges the gap between raw request data and the strongly-typed RecipePayload model
+ * used by the recipe application pipeline.
+ *
+ * @see \Siren\Recipes\Core\Models\RecipePayload
+ * @see \Siren\Recipes\Core\Models\Builders\RecipePayloadBuilder
+ */
+class RecipePayloadAdapter
+{
+    /**
+     * Convert a raw recipe array (from JSON decode) into a RecipePayload.
+     *
+     * @param array $data The raw recipe array from a decoded JSON request
+     * @return RecipePayload The constructed payload value object
+     */
+    public function fromArray(array $data): RecipePayload
+    {
+        $builder = new RecipePayloadBuilder();
+
+        $builder->setName(Arr::get($data, 'name', ''));
+        $builder->setDescription(Arr::get($data, 'description', ''));
+        $builder->setVersion((int) Arr::get($data, 'version', 1));
+
+        $recipeId = Arr::get($data, 'recipeId');
+        if ($recipeId !== null) {
+            $builder->setRecipeId((string) $recipeId);
+        }
+
+        $programs = Arr::get($data, 'programs', []);
+        if (is_array($programs)) {
+            foreach ($programs as $key => $programData) {
+                $builder->addProgram((string) $key, $programData);
+            }
+        }
+
+        $programGroups = Arr::get($data, 'programGroups', []);
+        if (is_array($programGroups)) {
+            foreach ($programGroups as $key => $groupData) {
+                $builder->addProgramGroup((string) $key, $groupData);
+            }
+        }
+
+        $distributors = Arr::get($data, 'distributors', []);
+        if (is_array($distributors)) {
+            foreach ($distributors as $key => $distributorData) {
+                $builder->addDistributor((string) $key, $distributorData);
+            }
+        }
+
+        $collaboratorGroups = $data['collaboratorGroups'] ?? [];
+        if (is_array($collaboratorGroups)) {
+            foreach ($collaboratorGroups as $key => $groupData) {
+                $builder->addCollaboratorGroup((string) $key, $groupData);
+            }
+        }
+
+        $collaborators = $data['collaborators'] ?? [];
+        if (is_array($collaborators)) {
+            foreach ($collaborators as $key => $collaboratorData) {
+                $builder->addCollaborator((string) $key, $collaboratorData);
+            }
+        }
+
+        $mappings = $data['mappings'] ?? [];
+        if (is_array($mappings)) {
+            foreach ($mappings as $mapping) {
+                if (is_array($mapping)) {
+                    $builder->addMapping($mapping);
+                }
+            }
+        }
+
+        $tracking = $data['tracking'] ?? [];
+        if (is_array($tracking)) {
+            $builder->setTracking($tracking);
+        }
+
+        $commerce = $data['commerce'] ?? [];
+        if (is_array($commerce)) {
+            $builder->setCommerce($commerce);
+        }
+
+        return $builder->build();
+    }
+}

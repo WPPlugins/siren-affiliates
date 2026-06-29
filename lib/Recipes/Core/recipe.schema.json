@@ -1,0 +1,505 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sirenaffiliates.com/schemas/recipe.v1.json",
+  "title": "Siren Recipe",
+  "description": "Declarative configuration for a Siren installation. Producers such as migration adapters and the Beacon MCP emit recipes. Siren installs consume them via /recipes/apply.",
+  "type": "object",
+  "required": [
+    "version",
+    "name",
+    "description"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Recipe schema version. Additive growth (new stanzas, new optional fields) stays at version 1. Breaking changes bump the version."
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "recipeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Beacon recipe ID when this recipe was fetched from Beacon; otherwise null or omitted."
+    },
+    "tracking": {
+      "type": "object",
+      "description": "Site-wide attribution settings. Optional; an omitted stanza preserves the target install's existing values (upsert semantic).",
+      "additionalProperties": false,
+      "properties": {
+        "urlKey": {
+          "type": "string",
+          "description": "The URL parameter name used for affiliate referral links (e.g. 'ref' produces ?ref=slug). Migration-critical. Must match the source platform's parameter name so existing links keep resolving."
+        },
+        "minimumIdLength": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minimum character length for a collaborator's tracking slug. Aliases shorter than this value are rejected."
+        }
+      }
+    },
+    "commerce": {
+      "type": "object",
+      "description": "Site-wide commerce settings. Optional; an omitted stanza preserves the target install's existing values (upsert semantic).",
+      "additionalProperties": false,
+      "properties": {
+        "defaultCurrency": {
+          "type": "string",
+          "description": "Default currency identifier for records that don't specify one. Resolved at apply time against CurrencyProviderService."
+        }
+      }
+    },
+    "programs": {
+      "type": "object",
+      "description": "Programs keyed by recipe-local identifier. Other stanzas reference programs by this key.",
+      "additionalProperties": {
+        "$ref": "#/$defs/program"
+      }
+    },
+    "programGroups": {
+      "type": "object",
+      "description": "Program groups keyed by recipe-local identifier. Groups reference their member programs by program key.",
+      "additionalProperties": {
+        "$ref": "#/$defs/programGroup"
+      }
+    },
+    "distributors": {
+      "type": "object",
+      "description": "Distributors keyed by recipe-local identifier.",
+      "additionalProperties": {
+        "$ref": "#/$defs/distributor"
+      }
+    },
+    "collaboratorGroups": {
+      "type": "object",
+      "description": "Collaborator groups keyed by recipe-local identifier. Groups reference their member collaborators by collaborator key, and bind to programs and distributors via programKeys and distributorKeys.",
+      "additionalProperties": {
+        "$ref": "#/$defs/collaboratorGroup"
+      }
+    },
+    "collaborators": {
+      "type": "object",
+      "description": "Collaborators keyed by recipe-local identifier. Upsert by email at apply time; the recipe-local key exists only for references from mappings and bindings.",
+      "additionalProperties": {
+        "$ref": "#/$defs/collaborator"
+      }
+    },
+    "mappings": {
+      "type": "array",
+      "description": "Cross-system identity bridges. Each entry maps a Siren-owned entity (localType + localKey into a recipe stanza) to an external-system entity (externalType + externalId). Registry-backed on both type fields; unknown pairings surface in the preview as requiring an integration the install lacks.",
+      "items": {
+        "$ref": "#/$defs/mapping"
+      }
+    }
+  },
+  "$defs": {
+    "program": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "status",
+        "incentiveType",
+        "incentiveResolverType",
+        "units"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "inactive"
+          ]
+        },
+        "incentiveType": {
+          "type": "string",
+          "description": "Registered incentive type key. Resolved at apply time against IncentiveStorageService."
+        },
+        "incentiveResolverType": {
+          "type": "string",
+          "description": "Registered incentive resolver key. Resolved at apply time against IncentiveResolverStorageService."
+        },
+        "incentiveArgs": {
+          "type": "object",
+          "description": "Type-specific arguments whose shape depends on incentiveType (e.g. transactionPercent for saleTransactionPercentage, payoutPerTransaction for saleFixedPerTransaction, payoutPerProduct for saleFixedPerProduct, payoutPerLead + leadRequalificationDays for leadFixed). Not schema-enforced here because the set of incentive types is registry-backed and extension packages add their own; per-type validation happens at apply time. Leaves room to later publish per-type sub-schemas that the preview layer can look up and enforce."
+        },
+        "units": {
+          "type": "string",
+          "description": "Currency identifier. Resolved at apply time against CurrencyProviderService."
+        },
+        "autoApprove": {
+          "type": "boolean",
+          "description": "When true, conversions produced by this program are auto-approved rather than held pending operator review."
+        },
+        "expirationDays": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Attribution window in days. Controls how long an engagement from this program remains eligible to convert."
+        },
+        "activeConversionTypes": {
+          "type": "array",
+          "description": "Conversion types this program responds to (e.g. sale, renewal, lead). Registry-backed; unknown values surface in the preview as requiring a feature the install lacks.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "engagementTypes": {
+          "type": "array",
+          "description": "Engagement triggers this program listens to, with optional score weighting.",
+          "items": {
+            "$ref": "#/$defs/engagementListener"
+          }
+        },
+        "transactionCompilers": {
+          "type": "array",
+          "description": "Transaction detail compilers applied when evaluating this program.",
+          "items": {
+            "type": "string",
+            "description": "Registered transaction compiler key."
+          }
+        },
+        "lineItemFilters": {
+          "$ref": "#/$defs/lineItemFilters"
+        }
+      }
+    },
+    "programGroup": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "sorter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "sorter": {
+          "type": "string",
+          "description": "Registered sorter strategy key (e.g. newestBindingWins, oldestBindingWins). Real registry lives in GroupSorterStorageService; unknown values surface in preview as 'requires feature X'."
+        },
+        "programs": {
+          "type": "array",
+          "description": "Member programs, referenced by program key.",
+          "items": {
+            "type": "string",
+            "description": "Program key reference into recipe.programs."
+          }
+        }
+      }
+    },
+    "distributor": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "status",
+        "units",
+        "distributionResolver",
+        "distributionPoolResolver"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "inactive"
+          ]
+        },
+        "units": {
+          "type": "string",
+          "description": "Currency identifier. Resolved at apply time against CurrencyProviderService."
+        },
+        "distributionResolver": {
+          "type": "string",
+          "description": "Registered distribution resolver key (e.g. newestBindingWins, evenlySharedPool). Resolved at apply time against DistributionIncentiveResolverStorageService."
+        },
+        "distributionArgs": {
+          "type": "object",
+          "description": "Type-specific arguments whose shape depends on distributionResolver. Not schema-enforced here because the set is registry-backed; per-resolver validation happens at apply time. Empty or omitted when the resolver takes no args."
+        },
+        "distributionPoolResolver": {
+          "type": "string",
+          "description": "Pool resolver key (e.g. revenueSinceLastDistribution). Governs how the distribution pool accumulates. No Siren-side registry exists today; revenueSinceLastDistribution is the only recognized value. The missing registry is a known gap."
+        },
+        "poolResolverArgs": {
+          "type": "object",
+          "description": "Type-specific arguments whose shape depends on distributionPoolResolver. For revenueSinceLastDistribution, carries percentage (integer 0-100, the revenue share going to the pool). Previously stored globally in the configs table; moving per-distributor fixes the known parallel-importer clobbering bug."
+        },
+        "schedule": {
+          "type": "array",
+          "description": "Ordered list of date modifier expressions applied to \"now\" to compute the next trigger date. Each string is passed to PHP's DateTime::modify(). If the computed date is in the past, apply bumps it forward one year. Empty or omitted means no automatic trigger. A structured alternative (e.g. monthly-on-the-first) is a future addition.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "engagementTypes": {
+          "type": "array",
+          "description": "Engagement triggers this distributor listens to, with optional score weighting.",
+          "items": {
+            "$ref": "#/$defs/engagementListener"
+          }
+        },
+        "transactionCompilers": {
+          "type": "array",
+          "description": "Transaction detail compilers applied when evaluating this distributor.",
+          "items": {
+            "type": "string",
+            "description": "Registered transaction compiler key."
+          }
+        },
+        "lineItemFilters": {
+          "$ref": "#/$defs/lineItemFilters"
+        }
+      }
+    },
+    "collaboratorGroup": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "structure"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "structure": {
+          "type": "string",
+          "description": "Registered structure resolver key (e.g. flat). Resolved at apply time against CollaboratorGroupStructureResolverProviderService."
+        },
+        "members": {
+          "type": "array",
+          "description": "Group members, each referencing a collaborator by recipe key. Members are populated after the collaborators stanza is processed.",
+          "items": {
+            "$ref": "#/$defs/collaboratorGroupMember"
+          }
+        },
+        "programKeys": {
+          "type": "array",
+          "description": "Programs governed by this group, referenced by program key. Binds each program to this collaborator group so only group members are eligible.",
+          "items": {
+            "type": "string",
+            "description": "Program key reference into recipe.programs."
+          }
+        },
+        "distributorKeys": {
+          "type": "array",
+          "description": "Distributors governed by this group, referenced by distributor key. Binds each distributor to this collaborator group so only group members are eligible.",
+          "items": {
+            "type": "string",
+            "description": "Distributor key reference into recipe.distributors."
+          }
+        }
+      }
+    },
+    "collaboratorGroupMember": {
+      "type": "object",
+      "required": [
+        "collaboratorKey"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collaboratorKey": {
+          "type": "string",
+          "description": "Key into recipe.collaborators. Resolved at apply time to a collaborator ID."
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Structure-specific metadata for this member. Interpretation depends on the group's structure resolver. Flat structures ignore metadata; hierarchical structures may read parent pointers, weights, etc."
+        }
+      }
+    },
+    "collaborator": {
+      "type": "object",
+      "required": [
+        "email",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fullName": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Natural key for upsert at apply time. CollaboratorSubmissionService::getOrCreateCollaborator uses this to find-or-create; when a collaborator with this email already exists on the target, the recipe's fields update it and omitted fields preserve existing values."
+        },
+        "status": {
+          "type": "string",
+          "description": "Collaborator lifecycle status (e.g. active, pending, rejected). Registry-backed via CollaboratorStatusProvider."
+        },
+        "aliases": {
+          "type": "array",
+          "description": "Typed identity aliases this collaborator owns. Nested rather than a separate stanza because aliases belong to exactly one collaborator.",
+          "items": {
+            "$ref": "#/$defs/alias"
+          }
+        },
+        "bindings": {
+          "type": "array",
+          "description": "Intra-Siren relationships this collaborator participates in. Nested on collaborator rather than a separate stanza because collaborator is always one side of every known binding junction (CollaboratorsPrograms, the implied CollaboratorsDistributors).",
+          "items": {
+            "$ref": "#/$defs/binding"
+          }
+        }
+      }
+    },
+    "alias": {
+      "type": "object",
+      "required": [
+        "type",
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Registered alias type (e.g. tracking, coupon). Registry-backed; unknown types surface in the preview as requiring a feature the install lacks."
+        },
+        "code": {
+          "type": "string",
+          "description": "The alias value (tracking slug, coupon code, etc). Unique within its type on the target."
+        },
+        "issuedDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 date-time the alias was originally issued. Carried from migration sources so historical attribution stays correct; when omitted, apply uses now."
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "required": [
+        "targetType",
+        "targetKey"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "targetType": {
+          "type": "string",
+          "description": "Registered target domain type (e.g. program, distributor). Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+        },
+        "targetKey": {
+          "type": "string",
+          "description": "Key into the recipe stanza matching targetType. targetType 'program' + targetKey 'gold' resolves to recipe.programs.gold, which apply-time resolves to the Siren ID for the junction insert."
+        }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "required": [
+        "localType",
+        "localKey",
+        "externalType",
+        "externalId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "localType": {
+          "type": "string",
+          "description": "Siren domain type on the local side (e.g. collaborator, program, distributor). Registry-backed; resolved at apply time against Siren's mapping type registry."
+        },
+        "localKey": {
+          "type": "string",
+          "description": "Key into this recipe's stanza for localType. localType 'collaborator' + localKey 'alice' resolves to recipe.collaborators.alice, which apply-time resolves to a Siren ID."
+        },
+        "externalType": {
+          "type": "string",
+          "description": "External system type (e.g. wc_product, edd_download, llms_course, ld_course, nc_product, gf_field, user). Registry-backed; unknown types surface in the preview as requiring an integration the install lacks."
+        },
+        "externalId": {
+          "type": "string",
+          "description": "Identifier in the external system (SKU, post ID, user ID, etc.) as a string. Apply layer coerces to the integration's native type based on externalType."
+        }
+      }
+    },
+    "engagementListener": {
+      "type": "object",
+      "description": "One engagement trigger an entity (program or distributor) listens to, with optional score weighting and calculation strategy.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Registered engagement trigger key."
+        },
+        "value": {
+          "type": "integer",
+          "description": "Score weight for this engagement. Used by the 'fixed' calculation type. When omitted, the apply-time default is used."
+        },
+        "calculationType": {
+          "type": "string",
+          "description": "Registered engagement/metric calculation strategy key (e.g. 'fixed', 'upline', 'downline'). Defaults to 'fixed' when omitted. Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+        },
+        "args": {
+          "type": "object",
+          "description": "Calculation-type-specific arguments stored as config values. Shape depends on calculationType (e.g. pointsAtLayer1..pointsAtLayer5 for cascade calculations). Not schema-enforced; per-type validation happens at apply time."
+        }
+      }
+    },
+    "lineItemFilters": {
+      "type": "object",
+      "description": "Filters controlling which transaction line items count toward the containing entity's rewards or pool. withSkus and inCategories reference external catalog data (WooCommerce/EDD product SKUs and taxonomy terms); these surface in the preview when the target install lacks them.",
+      "additionalProperties": false,
+      "properties": {
+        "withTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "collaboratorOwned": {
+          "type": "boolean"
+        },
+        "withSkus": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inCategories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

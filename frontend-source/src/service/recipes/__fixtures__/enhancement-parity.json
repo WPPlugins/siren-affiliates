@@ -1,0 +1,205 @@
+{
+  "input": {
+    "version": 1,
+    "programs": {
+      "affiliate": {
+        "name": "Affiliate",
+        "units": "USD",
+        "incentiveType": "saleTransactionPercentage",
+        "incentiveResolverType": "newestBindingWins",
+        "incentiveArgs": {
+          "transactionPercent": 20
+        },
+        "engagementTypes": [
+          {
+            "type": "referredSiteVisit",
+            "value": 100
+          }
+        ],
+        "transactionCompilers": [
+          "includeLineItems"
+        ],
+        "status": "active"
+      }
+    },
+    "currencies": {
+      "points": {
+        "code": "PTS"
+      }
+    }
+  },
+  "creditAutofulfiller": {
+    "version": 1,
+    "programs": {
+      "affiliate": {
+        "name": "Affiliate",
+        "units": "USD",
+        "incentiveType": "saleTransactionPercentage",
+        "incentiveResolverType": "newestBindingWins",
+        "incentiveArgs": {
+          "transactionPercent": 20
+        },
+        "engagementTypes": [
+          {
+            "type": "referredSiteVisit",
+            "value": 100
+          }
+        ],
+        "transactionCompilers": [
+          "includeLineItems"
+        ],
+        "status": "active"
+      }
+    },
+    "currencies": {
+      "points": {
+        "code": "PTS"
+      }
+    },
+    "autofulfillers": {
+      "pointsAuto": {
+        "currency": "PTS",
+        "method": "credit"
+      }
+    }
+  },
+  "ownedCustomers": {
+    "version": 1,
+    "programs": {
+      "affiliate": {
+        "name": "Affiliate",
+        "units": "USD",
+        "incentiveType": "saleTransactionPercentage",
+        "incentiveResolverType": "newestBindingWins",
+        "incentiveArgs": {
+          "transactionPercent": 20
+        },
+        "engagementTypes": [
+          {
+            "type": "referredSiteVisit",
+            "value": 100
+          },
+          {
+            "type": "opportunityBoundToCollaborator",
+            "value": 100
+          }
+        ],
+        "transactionCompilers": [
+          "includeLineItems"
+        ],
+        "status": "active"
+      }
+    },
+    "currencies": {
+      "points": {
+        "code": "PTS"
+      }
+    }
+  },
+  "collaboratorGroup": {
+    "version": 1,
+    "programs": {
+      "affiliate": {
+        "name": "Affiliate",
+        "units": "USD",
+        "incentiveType": "saleTransactionPercentage",
+        "incentiveResolverType": "newestBindingWins",
+        "incentiveArgs": {
+          "transactionPercent": 20
+        },
+        "engagementTypes": [
+          {
+            "type": "referredSiteVisit",
+            "value": 100
+          }
+        ],
+        "transactionCompilers": [
+          "includeLineItems"
+        ],
+        "status": "active"
+      }
+    },
+    "currencies": {
+      "points": {
+        "code": "PTS"
+      }
+    },
+    "collaboratorGroups": {
+      "reusableRoster": {
+        "name": "Reusable Roster",
+        "description": "A reusable set of collaborators bound to this program, so you manage who is eligible from one roster instead of enrolling people one at a time.",
+        "structure": "flat",
+        "programKeys": [
+          "affiliate"
+        ]
+      }
+    }
+  },
+  "cascade": {
+    "version": 1,
+    "programs": {
+      "affiliate": {
+        "name": "Affiliate",
+        "units": "USD",
+        "incentiveType": "saleTransactionPercentage",
+        "incentiveResolverType": "newestBindingWins",
+        "incentiveArgs": {
+          "transactionPercent": 20
+        },
+        "engagementTypes": [
+          {
+            "type": "referredSiteVisit",
+            "value": 100
+          }
+        ],
+        "transactionCompilers": [
+          "includeLineItems"
+        ],
+        "status": "active"
+      },
+      "uplineOverride": {
+        "name": "Upline Override Pool",
+        "description": "Pays the collaborators above the seller a share of an override pool, weighted by their position in the chain. The seller is never credited by this override.",
+        "incentiveType": "saleFixedPerTransaction",
+        "incentiveResolverType": "performanceSharedPool",
+        "units": "USD",
+        "status": "active",
+        "incentiveArgs": {
+          "payoutPerTransaction": 1000
+        },
+        "engagementTypes": [
+          {
+            "type": "referredSiteVisit",
+            "calculationType": "upline",
+            "args": {
+              "pointsAtLayer1": 100,
+              "pointsAtLayer2": 50,
+              "pointsAtLayer3": 25,
+              "pointsAtLayer4": 0,
+              "pointsAtLayer5": 0
+            }
+          }
+        ],
+        "transactionCompilers": [
+          "includeLineItems"
+        ]
+      }
+    },
+    "currencies": {
+      "points": {
+        "code": "PTS"
+      }
+    },
+    "collaboratorGroups": {
+      "reportingLine": {
+        "name": "Reporting Line",
+        "description": "Orders collaborators from the top of the chain down. A member position decides how the override cascades up the line. Arrange your chain members after installing.",
+        "structure": "linearChain",
+        "programKeys": [
+          "affiliate",
+          "uplineOverride"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,589 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Shuffle } from 'lucide-react'
+import { useCollaboratorsStore } from '@service/stores/collaborators'
+import { useProgramsStore } from '@service/stores/programs'
+import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
+import { collaboratorsApi } from '@service/api/collaborators'
+import type { CollaboratorInput, CollaboratorStatus } from '@core/types/collaborator'
+import type { Program } from '@core/types/program'
+import type { CollaboratorGroup } from '@core/types/collaborator-group'
+import type { Distributor } from '@core/types/distributor'
+import {
+  Button,
+  Input,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  LoadingSpinner,
+} from '@service/components/ui'
+import { FormField } from '@service/components/form-field'
+import type { ColumnDef } from '@service/components/data-table'
+import {
+  StagedMembershipManager,
+  useStagedMembership,
+} from '@service/components/staged-membership'
+import {
+  validate,
+  required,
+  pattern,
+  getFieldError,
+  type ValidationError,
+  type ValidationRule,
+} from '@service/lib/validation'
+import { HelpTooltip } from '@service/components/help'
+import { useTranslation } from '@service/i18n'
+
+export function CollaboratorsEditScreen() {
+  const supportsDistributors = import.meta.env.FEATURE_DISTRIBUTORS as boolean
+  const { translate } = useTranslation()
+
+  const statusLabels: Record<CollaboratorStatus, string> = {
+    active: translate('Active'),
+    pending: translate('Pending'),
+    inactive: translate('Inactive'),
+    rejected: translate('Rejected'),
+    deleted: translate('Trashed'),
+  }
+
+  const editableStatuses = (Object.entries(statusLabels) as [CollaboratorStatus, string][])
+    .filter(([value]) => value !== 'deleted')
+
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const isNew = !id
+
+  const {
+    current,
+    isLoading,
+    isSubmitting,
+    error,
+    fetchOne,
+    create,
+    update,
+    clearCurrent,
+    clearError,
+  } = useCollaboratorsStore()
+
+  const {
+    items: programs,
+    total: programsTotal,
+    page: programsPage,
+    perPage: programsPerPage,
+    totalPages: programsTotalPages,
+    isLoading: programsLoading,
+    fetchList: fetchPrograms,
+  } = useProgramsStore()
+
+  const {
+    items: groups,
+    total: groupsTotal,
+    page: groupsPage,
+    perPage: groupsPerPage,
+    totalPages: groupsTotalPages,
+    isLoading: groupsLoading,
+    fetchList: fetchGroups,
+  } = useCollaboratorGroupsStore()
+
+  const [distributors, setDistributors] = useState<Distributor[]>([])
+
+  const [formData, setFormData] = useState<CollaboratorInput>({
+    email: '',
+    fullName: '',
+    nickname: '',
+    status: 'pending',
+    trackingId: '',
+    distributorIds: [],
+  })
+  const [validationErrors, setValidationErrors] = useState<ValidationError[]>([])
+  const [isGeneratingCode, setIsGeneratingCode] = useState(false)
+
+  // Staged membership hooks own the local diff for programs and groups.
+  // The "current" set lives on `current`; the hook tracks pending adds/removes
+  // until submit flushes them through to `update()`.
+  const programsStaged = useStagedMembership<Program>({
+    getCandidateStagingId: (p) => p.id,
+  })
+  const groupsStaged = useStagedMembership<CollaboratorGroup>({
+    getCandidateStagingId: (g) => g.id,
+  })
+
+  const handleGenerateReferralCode = async () => {
+    setIsGeneratingCode(true)
+    try {
+      const response = await collaboratorsApi.generateReferralCode()
+      updateField('trackingId', response.code)
+    } catch {
+      // Silently fail - user can enter manually
+    } finally {
+      setIsGeneratingCode(false)
+    }
+  }
+
+  const validationRules: ValidationRule<CollaboratorInput>[] = [
+    { field: 'fullName', validate: required('Full name is required') },
+    { field: 'email', validate: required('Email is required') },
+    {
+      field: 'email',
+      validate: pattern(
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+        'Please enter a valid email address'
+      ),
+    },
+  ]
+
+  useEffect(() => {
+    clearError()
+    // Seed the picker stores with a first page so opening the modal feels
+    // instant. The user can search/paginate from there.
+    fetchPrograms({ perPage: 10, status: 'active,inactive,pending,draft' })
+    fetchGroups({ perPage: 10 })
+    if (supportsDistributors) {
+      void import('@service/api/distributors')
+        .then(({ distributorsApi }) => distributorsApi.list({
+          perPage: 100,
+          status: 'active,inactive,pending,draft',
+        }))
+        .then((response) => {
+          setDistributors(response.items)
+        })
+        .catch(() => {
+          setDistributors([])
+        })
+    }
+
+    if (id) {
+      fetchOne(parseInt(id))
+    } else {
+      clearCurrent()
+      setFormData({
+        email: '',
+        fullName: '',
+        nickname: '',
+        status: 'pending',
+        trackingId: '',
+        distributorIds: [],
+      })
+      // Auto-generate a referral code for new collaborators
+      collaboratorsApi.generateReferralCode().then((response) => {
+        setFormData((prev) => ({ ...prev, trackingId: response.code }))
+      }).catch(() => {
+        // Silently fail - user can generate manually or enter their own
+      })
+    }
+
+    return () => {
+      clearCurrent()
+    }
+  }, [id, fetchOne, clearCurrent, clearError, fetchPrograms, fetchGroups, supportsDistributors])
+
+  useEffect(() => {
+    if (current) {
+      setFormData({
+        email: current.email,
+        fullName: current.fullName,
+        nickname: current.nickname || '',
+        status: current.status,
+        trackingId: current.referralCode || '',
+        distributorIds: current.distributors?.map((d) => d.id) || [],
+      })
+    }
+  }, [current])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    const result = validate(formData, validationRules)
+    setValidationErrors(result.errors)
+
+    if (!result.valid) {
+      return
+    }
+
+    // Fold the staged add/remove diffs back into the canonical id arrays
+    // the API expects. For a brand-new collaborator the "current" sets are
+    // empty, so this reduces to "just the pending additions."
+    const currentProgramIds = new Set(
+      (current?.programs ?? []).map((p) => p.id)
+    )
+    const finalProgramIds = [
+      ...Array.from(currentProgramIds).filter(
+        (pid) => !programsStaged.pendingRemovalIds.has(pid)
+      ),
+      ...programsStaged.pendingAdditions.map((p) => p.id),
+    ]
+
+    const currentGroupIds = new Set(current?.groupIds ?? [])
+    const finalGroupIds = [
+      ...Array.from(currentGroupIds).filter(
+        (gid) => !groupsStaged.pendingRemovalIds.has(gid)
+      ),
+      ...groupsStaged.pendingAdditions.map((g) => g.id),
+    ]
+
+    const payload: CollaboratorInput = {
+      ...formData,
+      programIds: finalProgramIds,
+      groupIds: finalGroupIds,
+    }
+
+    try {
+      if (isNew) {
+        await create(payload)
+      } else {
+        await update(parseInt(id!), payload)
+      }
+      programsStaged.reset()
+      groupsStaged.reset()
+      navigate('/collaborators')
+    } catch {
+      // Error is handled by the store
+    }
+  }
+
+  const updateField = <K extends keyof CollaboratorInput>(key: K, value: CollaboratorInput[K]) => {
+    setFormData((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const toggleDistributor = (distributorId: number) => {
+    setFormData((prev) => {
+      const currentIds = prev.distributorIds || []
+      const newIds = currentIds.includes(distributorId)
+        ? currentIds.filter((id) => id !== distributorId)
+        : [...currentIds, distributorId]
+      return { ...prev, distributorIds: newIds }
+    })
+  }
+
+  // The manager renders a DataTable of "currently bound" memberships. For
+  // programs the API returns lightweight `{id, name?}` rows on `current.programs`
+  // — we enrich them with description/status from the programs store when
+  // the picker has loaded that record, otherwise we fall back to em-dash.
+  const currentProgramRows = useMemo<Program[]>(() => {
+    const byId = new Map(programs.map((p) => [p.id, p]))
+    return (current?.programs ?? []).map((p) => {
+      const enriched = byId.get(p.id)
+      if (enriched) return enriched
+      return {
+        id: p.id,
+        name: p.name ?? `${translate('Program')} #${p.id}`,
+        description: '',
+        status: 'active',
+        incentiveType: '',
+        incentiveResolverType: '',
+        units: '',
+      } as Program
+    })
+  }, [current?.programs, programs, translate])
+
+  // Groups arrive as bare ids on `current.groupIds`. Resolve to full records
+  // when we have them in the picker store; otherwise synthesize a placeholder
+  // so the row can still render with a label.
+  const currentGroupRows = useMemo<CollaboratorGroup[]>(() => {
+    const byId = new Map(groups.map((g) => [g.id, g]))
+    return (current?.groupIds ?? []).map((gid) => {
+      const enriched = byId.get(gid)
+      if (enriched) return enriched
+      return {
+        id: gid,
+        name: `${translate('Group')} #${gid}`,
+        description: '',
+        structure: 'flat',
+      } as CollaboratorGroup
+    })
+  }, [current?.groupIds, groups, translate])
+
+  const currentProgramColumns: ColumnDef<Program>[] = [
+    { id: 'name', header: translate('Name'), cell: (p) => p.name },
+    {
+      id: 'description',
+      header: translate('Description'),
+      cell: (p) => p.description || '—',
+    },
+    { id: 'status', header: translate('Status'), cell: (p) => p.status },
+  ]
+
+  const currentGroupColumns: ColumnDef<CollaboratorGroup>[] = [
+    { id: 'name', header: translate('Name'), cell: (g) => g.name },
+    {
+      id: 'description',
+      header: translate('Description'),
+      cell: (g) => g.description || '—',
+    },
+    { id: 'structure', header: translate('Structure'), cell: (g) => g.structure },
+  ]
+
+  const programPickerColumns: ColumnDef<Program>[] = [
+    { id: 'name', header: translate('Name'), cell: (p) => p.name },
+    {
+      id: 'description',
+      header: translate('Description'),
+      cell: (p) => p.description || '—',
+    },
+    { id: 'status', header: translate('Status'), cell: (p) => p.status },
+  ]
+
+  const groupPickerColumns: ColumnDef<CollaboratorGroup>[] = [
+    { id: 'name', header: translate('Name'), cell: (g) => g.name },
+    {
+      id: 'description',
+      header: translate('Description'),
+      cell: (g) => g.description || '—',
+    },
+  ]
+
+  if (isLoading && !isNew) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <LoadingSpinner />
+      </div>
+    )
+  }
+
+  return (
+    <div className="max-w-2xl">
+      <h1 className="text-2xl font-semibold mb-6">
+        {isNew ? translate('New Collaborator') : translate('Edit Collaborator')}
+      </h1>
+
+      {error && (
+        <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>{translate('Basic Information')}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <FormField
+              label="Full Name"
+              htmlFor="fullName"
+              required
+              error={getFieldError(validationErrors, 'fullName')}
+            >
+              <Input
+                id="fullName"
+                value={formData.fullName}
+                onChange={(e) => updateField('fullName', e.target.value)}
+                placeholder={translate('e.g., John Smith')}
+              />
+            </FormField>
+
+            <FormField
+              label="Email"
+              htmlFor="email"
+              required
+              error={getFieldError(validationErrors, 'email')}
+            >
+              <Input
+                id="email"
+                type="email"
+                value={formData.email}
+                onChange={(e) => updateField('email', e.target.value)}
+                placeholder={translate('e.g., john@example.com')}
+              />
+            </FormField>
+
+            <FormField
+              label="Nickname"
+              htmlFor="nickname"
+              description="Optional display name or alias"
+            >
+              <Input
+                id="nickname"
+                value={formData.nickname || ''}
+                onChange={(e) => updateField('nickname', e.target.value)}
+                placeholder={translate('e.g., Johnny')}
+              />
+            </FormField>
+
+            <FormField
+              label={
+                <span>
+                  Referral Code
+                  <HelpTooltip topic="referral-code" side="right" />
+                </span>
+              }
+              htmlFor="trackingId"
+              description="Used in tracking URLs: yoursite.com/?ref=CODE"
+            >
+              <div className="flex gap-2">
+                <Input
+                  id="trackingId"
+                  value={formData.trackingId || ''}
+                  onChange={(e) => updateField('trackingId', e.target.value)}
+                  placeholder={translate('e.g., johnsmith')}
+                  className="font-mono flex-1"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={handleGenerateReferralCode}
+                  disabled={isGeneratingCode}
+                  title={translate('Generate random code')}
+                >
+                  <Shuffle className={`h-4 w-4 ${isGeneratingCode ? 'animate-spin' : ''}`} />
+                </Button>
+              </div>
+            </FormField>
+
+            <FormField
+              label={
+                <span>
+                  Status
+                  <HelpTooltip topic="collaborator-status" side="right" />
+                </span>
+              }
+              htmlFor="status"
+            >
+              <Select
+                value={formData.status}
+                onValueChange={(value: CollaboratorStatus) => updateField('status', value)}
+              >
+                <SelectTrigger id="status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {editableStatuses.map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+          </CardContent>
+        </Card>
+
+        {/* Programs */}
+        <StagedMembershipManager<Program, Program>
+          title={translate('Programs')}
+          description={translate('Programs this collaborator is enrolled in')}
+          helpTopic="what-is-program"
+          currentItems={currentProgramRows}
+          currentColumns={currentProgramColumns}
+          emptyCurrentMessage={translate('No programs assigned yet.')}
+          getCurrentStagingId={(p) => p.id}
+          staged={programsStaged}
+          pendingAdditionColumns={programPickerColumns}
+          getCandidateStagingId={(p) => p.id}
+          pickerTitle={translate('Add Programs')}
+          pickerDescription={translate('Select programs to enroll this collaborator in.')}
+          pickerCandidates={programs}
+          pickerColumns={programPickerColumns}
+          pickerIsLoading={programsLoading}
+          pickerPagination={{
+            page: programsPage,
+            perPage: programsPerPage,
+            total: programsTotal,
+            totalPages: programsTotalPages,
+          }}
+          onPickerParamsChange={({ search, page, perPage }) =>
+            fetchPrograms({
+              page,
+              perPage,
+              search,
+              status: 'active,inactive,pending,draft',
+            })
+          }
+          onOpenPicker={() =>
+            fetchPrograms({ page: 1, perPage: 10, status: 'active,inactive,pending,draft' })
+          }
+          addButtonLabel={translate('Add Programs')}
+        />
+
+        {/* Collaborator Groups */}
+        <StagedMembershipManager<CollaboratorGroup, CollaboratorGroup>
+          title={translate('Collaborator Groups')}
+          description={translate('Groups this collaborator belongs to')}
+          helpTopic="what-is-collaborator-group"
+          currentItems={currentGroupRows}
+          currentColumns={currentGroupColumns}
+          emptyCurrentMessage={translate('No groups assigned yet.')}
+          getCurrentStagingId={(g) => g.id}
+          staged={groupsStaged}
+          pendingAdditionColumns={groupPickerColumns}
+          getCandidateStagingId={(g) => g.id}
+          pickerTitle={translate('Add Collaborator Groups')}
+          pickerDescription={translate('Select groups this collaborator should belong to.')}
+          pickerCandidates={groups}
+          pickerColumns={groupPickerColumns}
+          pickerIsLoading={groupsLoading}
+          pickerPagination={{
+            page: groupsPage,
+            perPage: groupsPerPage,
+            total: groupsTotal,
+            totalPages: groupsTotalPages,
+          }}
+          onPickerParamsChange={({ search, page, perPage }) =>
+            fetchGroups({ page, perPage, search })
+          }
+          onOpenPicker={() => fetchGroups({ page: 1, perPage: 10 })}
+          addButtonLabel={translate('Add Groups')}
+        />
+
+        {/* Distributors Selection (conditional) */}
+        {supportsDistributors && (
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                {translate('Distributors')}
+                <HelpTooltip topic="what-is-distributor" side="right" />
+              </CardTitle>
+              <CardDescription>{translate('Select distributors this collaborator is associated with')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {distributors.length > 0 ? (
+                <div className="space-y-3">
+                  {distributors.map((distributor) => (
+                    <div key={distributor.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`distributor-${distributor.id}`}
+                        checked={formData.distributorIds?.includes(distributor.id) || false}
+                        onCheckedChange={() => toggleDistributor(distributor.id)}
+                      />
+                      <Label
+                        htmlFor={`distributor-${distributor.id}`}
+                        className="text-sm font-normal cursor-pointer"
+                      >
+                        {distributor.name}
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">{translate('No distributors available')}</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        <div className="flex gap-2">
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Saving...' : isNew ? translate('Create') : translate('Update')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate('/collaborators')}
+          >
+            {translate('Cancel')}
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}

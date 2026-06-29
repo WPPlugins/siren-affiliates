@@ -1,0 +1,87 @@
+<?php
+
+namespace Siren\Collaborators\Core\Models;
+
+use DateTime;
+use Siren\Vendor\PHPNomad\Database\Traits\WithCreatedDate;
+use Siren\Vendor\PHPNomad\Database\Traits\WithModifiedDate;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
+use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
+
+final class Collaborator implements DataModel, HasSingleIntIdentity
+{
+    use WithSingleIntIdentity;
+    use WithCreatedDate;
+    use WithModifiedDate;
+
+    protected string $status;
+    protected string $fullName;
+    protected string $nickname;
+
+    protected string $email;
+
+    /**
+     * @param int $id
+     * @param string $status
+     * @param string $fullName
+     * @param string $nickname
+     * @param string $email
+     * @param ?DateTime $createdDate
+     * @param ?DateTime $modifiedDate
+     */
+    public function __construct(
+        int       $id,
+        string    $status,
+        string    $fullName,
+        string    $nickname,
+        string    $email,
+        ?DateTime $createdDate = null,
+        ?DateTime $modifiedDate = null
+    )
+    {
+        $this->id = $id;
+        $this->status = $status;
+        $this->fullName = $fullName;
+        $this->nickname = $nickname;
+        $this->email = $email;
+        $this->modifiedDate = $modifiedDate ?? new DateTime();
+        $this->createdDate = $createdDate ?? clone $this->modifiedDate;
+    }
+
+    /**
+     * Gets the status
+     * @return ?string
+     */
+    public function getStatus(): ?string
+    {
+        return $this->status;
+    }
+
+    /**
+     * Gets the full name
+     * @return ?string
+     */
+    public function getFullName(): ?string
+    {
+        return $this->fullName;
+    }
+
+    /**
+     * Gets the nickname
+     * @return ?string
+     */
+    public function getNickname(): ?string
+    {
+        return $this->nickname;
+    }
+
+    /**
+     * Gets the email
+     * @return ?string
+     */
+    public function getEmail(): ?string
+    {
+        return $this->email;
+    }
+}

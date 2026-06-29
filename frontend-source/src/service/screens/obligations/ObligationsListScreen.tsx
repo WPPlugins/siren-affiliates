@@ -1,0 +1,585 @@
+import { useEffect, useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Link } from '@service/components/Link'
+import { useObligationsStore } from '@service/stores/obligations'
+import type { Obligation, ObligationStatus } from '@core/types/obligation'
+import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
+import type { ColumnDef } from '@service/components/data-table'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@service/components/ui'
+import { HelpTooltip } from '@service/components/help'
+import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { useTranslation } from '@service/i18n'
+
+type SortField = 'dateCreated' | 'status' | 'value'
+type SortOrder = 'asc' | 'desc'
+
+const statusColors: Record<ObligationStatus, string> = {
+  pending: 'status-badge status-yellow',
+  approved: 'status-badge status-blue',
+  complete: 'status-badge status-green',
+  rejected: 'status-badge status-red',
+  deleted: 'status-badge status-red',
+}
+
+export function ObligationsListScreen() {
+  const { translate } = useTranslation()
+
+  const statusLabels: Record<ObligationStatus, string> = {
+  pending: translate('Pending'),
+  approved: translate('Approved'),
+  complete: translate('Complete'),
+  rejected: translate('Rejected'),
+  deleted: translate('Trashed'),
+}
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const {
+    items,
+    total,
+    page,
+    perPage,
+    totalPages,
+    isLoading,
+    isSubmitting,
+    error,
+    fetchList,
+    bulkApprove,
+    bulkReject,
+    bulkMarkPending,
+    bulkDelete,
+    bulkPermanentDelete,
+    bulkRestore,
+    generateFulfillments,
+  } = useObligationsStore()
+
+  // Initialize from URL params
+  const initialStatus = searchParams.get('status') || 'all'
+  const initialCollaboratorId = searchParams.get('collaboratorId') || ''
+  const initialPayoutId = searchParams.get('payoutId') || ''
+
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
+  const [collaboratorIdFilter, setCollaboratorIdFilter] = useState<string>(initialCollaboratorId)
+  const [payoutIdFilter, setPayoutIdFilter] = useState<string>(initialPayoutId)
+  const [localPerPage, setLocalPerPage] = useState(10)
+  const [sortField, setSortField] = useState<SortField>('dateCreated')
+  const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [showFulfillmentDialog, setShowFulfillmentDialog] = useState(false)
+  const isDeletedView = statusFilter === 'deleted'
+
+  // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
+  const getStatusParam = (status?: string) => {
+    const s = status ?? statusFilter
+    if (s === 'all') return 'pending,approved,complete,rejected'
+    return s
+  }
+
+  useEffect(() => {
+    const status = searchParams.get('status')
+    const collaboratorId = searchParams.get('collaboratorId')
+    const payoutId = searchParams.get('payoutId')
+    if (status && status !== statusFilter) {
+      setStatusFilter(status)
+    }
+    if (collaboratorId && collaboratorId !== collaboratorIdFilter) {
+      setCollaboratorIdFilter(collaboratorId)
+    }
+    if (payoutId && payoutId !== payoutIdFilter) {
+      setPayoutIdFilter(payoutId)
+    }
+  }, [searchParams])
+
+  // Clear selection when filters change
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [statusFilter, collaboratorIdFilter, payoutIdFilter])
+
+  useEffect(() => {
+    fetchList({
+      page: 1,
+      perPage: localPerPage,
+      orderBy: sortField,
+      order: sortOrder,
+      status: getStatusParam(),
+      collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
+      payoutId: payoutIdFilter ? parseInt(payoutIdFilter) : undefined,
+    })
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, collaboratorIdFilter, payoutIdFilter])
+
+  const buildParams = (overrides: Partial<{
+    page: number
+    perPage: number
+    status: string
+    collaboratorId: string
+    payoutId: string
+    orderBy: string
+    order: 'asc' | 'desc'
+  }> = {}) => ({
+    page: overrides.page ?? 1,
+    perPage: overrides.perPage ?? localPerPage,
+    status: getStatusParam(overrides.status ?? statusFilter),
+    collaboratorId: (overrides.collaboratorId ?? collaboratorIdFilter) ? parseInt(overrides.collaboratorId ?? collaboratorIdFilter) : undefined,
+    payoutId: (overrides.payoutId ?? payoutIdFilter) ? parseInt(overrides.payoutId ?? payoutIdFilter) : undefined,
+    orderBy: overrides.orderBy ?? sortField,
+    order: overrides.order ?? sortOrder,
+  })
+
+  const handleStatusChange = (value: string) => {
+    setStatusFilter(value)
+    if (value !== 'all') {
+      searchParams.set('status', value)
+    } else {
+      searchParams.delete('status')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const handlePageChange = (newPage: number) => {
+    fetchList(buildParams({ page: newPage }))
+  }
+
+  const handlePerPageChange = (value: string) => {
+    const newPerPage = parseInt(value)
+    setLocalPerPage(newPerPage)
+    fetchList(buildParams({ perPage: newPerPage }))
+  }
+
+  const handleSort = (field: string) => {
+    const newOrder = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc'
+    setSortField(field as SortField)
+    setSortOrder(newOrder)
+  }
+
+  const handleBulkApprove = async () => {
+    await bulkApprove(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkReject = async () => {
+    await bulkReject(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkMarkPending = async () => {
+    await bulkMarkPending(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkDelete = async () => {
+    await bulkDelete(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkRestore = async () => {
+    await bulkRestore(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkPermanentDelete = async () => {
+    await bulkPermanentDelete(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleGenerateFulfillments = async () => {
+    await generateFulfillments(fulfillmentPreview.eligibleIds)
+    setSelectedIds(new Set())
+    setShowFulfillmentDialog(false)
+  }
+
+  // Group selected obligations by currency for preview (excluding completed ones)
+  const fulfillmentPreview = useMemo(() => {
+    const selectedObligations = items.filter((o) => selectedIds.has(o.id))
+    const eligibleObligations = selectedObligations.filter((o) => o.status !== 'complete')
+    const excludedCount = selectedObligations.length - eligibleObligations.length
+
+    const byCurrency = new Map<string, { obligations: Obligation[]; total: number }>()
+
+    for (const obligation of eligibleObligations) {
+      const currency = obligation.awardType?.length === 3 ? obligation.awardType : 'USD'
+      const existing = byCurrency.get(currency) || { obligations: [], total: 0 }
+      existing.obligations.push(obligation)
+      existing.total += obligation.value
+      byCurrency.set(currency, existing)
+    }
+
+    const groups = Array.from(byCurrency.entries()).map(([currency, data], index) => ({
+      index: index + 1,
+      currency,
+      obligationCount: data.obligations.length,
+      total: data.total,
+    }))
+
+    return { groups, excludedCount, eligibleIds: eligibleObligations.map((o) => o.id) }
+  }, [items, selectedIds])
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
+  }
+
+  const columns: ColumnDef<Obligation>[] = [
+    {
+      id: 'id',
+      header: translate('ID'),
+      cell: (obligation) => (
+        <span className="font-mono text-sm">#{obligation.id}</span>
+      ),
+    },
+    {
+      id: 'collaborator',
+      header: translate('Collaborator'),
+      cell: (obligation) => (
+        <Link
+          to={`/collaborators/${obligation.collaboratorId}/view`}
+          className="text-primary hover:underline"
+        >
+          {obligation.collaboratorName || `Collaborator #${obligation.collaboratorId}`}
+        </Link>
+      ),
+    },
+    {
+      id: 'payout',
+      header: translate('Payout'),
+      cell: (obligation) =>
+        obligation.payoutId ? (
+          <Link
+            to={`/obligations?payoutId=${obligation.payoutId}`}
+            className="text-primary hover:underline font-mono text-sm"
+          >
+            #{obligation.payoutId}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      id: 'value',
+      header: translate('Amount'),
+      sortable: true,
+      cell: (obligation) => {
+        const currency = obligation.awardType?.length === 3 ? obligation.awardType : 'USD'
+        try {
+          return (
+            <span className="font-medium">
+              {new Intl.NumberFormat('en-US', {
+                style: 'currency',
+                currency,
+              }).format(obligation.value / 100)}
+            </span>
+          )
+        } catch {
+          return (
+            <span className="font-medium">
+              {(obligation.value / 100).toFixed(2)} {obligation.awardType}
+            </span>
+          )
+        }
+      },
+    },
+    {
+      id: 'status',
+      header: translate('Status'),
+      sortable: true,
+      cell: (obligation) => (
+        <FilterLink filterKey="status" filterValue={obligation.status}>
+          <span className={statusColors[obligation.status]}>
+            {statusLabels[obligation.status]}
+          </span>
+        </FilterLink>
+      ),
+    },
+    {
+      id: 'dateCreated',
+      header: translate('Created'),
+      sortable: true,
+      cell: (obligation) => (
+        <span className="text-sm text-muted-foreground">
+          {formatDate(obligation.dateCreated)}
+        </span>
+      ),
+    },
+    ...(isDeletedView
+      ? [
+          {
+            id: 'actions',
+            header: translate('Actions'),
+            cell: (obligation: Obligation) => (
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => bulkRestore([obligation.id])}
+                >
+                  {translate('Restore')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => bulkPermanentDelete([obligation.id])}
+                >
+                  {translate('Delete Permanently')}
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  const bulkActions = isDeletedView
+    ? [
+        {
+          label: translate('Restore (Pending)'),
+          onClick: handleBulkRestore,
+        },
+        {
+          label: translate('Delete Permanently'),
+          onClick: handleBulkPermanentDelete,
+          variant: 'destructive' as const,
+          confirmMessage: `Permanently delete ${selectedIds.size} obligation(s)? This action cannot be undone.`,
+        },
+      ]
+    : [
+        {
+          label: translate('Create Fulfillments'),
+          onClick: () => setShowFulfillmentDialog(true),
+        },
+        {
+          label: translate('Approve'),
+          onClick: handleBulkApprove,
+        },
+        {
+          label: translate('Reject'),
+          onClick: handleBulkReject,
+        },
+        {
+          label: translate('Mark as Pending'),
+          onClick: handleBulkMarkPending,
+        },
+        {
+          label: translate('Delete'),
+          onClick: handleBulkDelete,
+          variant: 'destructive' as const,
+          confirmMessage: `Delete ${selectedIds.size} obligation(s)? You can undo from Trash.`,
+        },
+      ]
+
+  const filterItems = [
+    {
+      key: 'status',
+      label: 'Status',
+      value: statusFilter,
+      displayValue: statusLabels[statusFilter as ObligationStatus] || statusFilter,
+      onRemove: () => handleStatusChange('all'),
+    },
+    ...(collaboratorIdFilter ? [{
+      key: 'collaboratorId',
+      label: 'Collaborator',
+      value: collaboratorIdFilter,
+      displayValue: `#${collaboratorIdFilter}`,
+      onRemove: () => {
+        setCollaboratorIdFilter('')
+        searchParams.delete('collaboratorId')
+        setSearchParams(searchParams)
+      },
+    }] : []),
+    ...(payoutIdFilter ? [{
+      key: 'payoutId',
+      label: 'Payout',
+      value: payoutIdFilter,
+      displayValue: `#${payoutIdFilter}`,
+      onRemove: () => {
+        setPayoutIdFilter('')
+        searchParams.delete('payoutId')
+        setSearchParams(searchParams)
+      },
+    }] : []),
+  ]
+
+  const handleClearAllFilters = () => {
+    handleStatusChange('all')
+    setCollaboratorIdFilter('')
+    setPayoutIdFilter('')
+    searchParams.delete('collaboratorId')
+    searchParams.delete('payoutId')
+    setSearchParams(searchParams)
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <h1 className="text-2xl font-semibold flex items-center">
+          {translate('Obligations')}
+          <HelpTooltip topic="what-is-obligation" side="right" />
+        </h1>
+        <ActivityDrawer sourceType="obligation" contextLabel="all obligations" />
+      </div>
+
+      <FilterContextBanner filters={filterItems} onClearAll={handleClearAllFilters} />
+
+      {error && (
+        <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
+          {error}
+        </div>
+      )}
+
+      <div className="flex gap-2 mb-4 flex-wrap">
+        <Select value={statusFilter} onValueChange={handleStatusChange}>
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder={translate('Status')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translate('All Statuses')}</SelectItem>
+            <SelectItem value="pending">{translate('Pending')}</SelectItem>
+            <SelectItem value="approved">{translate('Approved')}</SelectItem>
+            <SelectItem value="complete">{translate('Complete')}</SelectItem>
+            <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
+            <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <BulkActionBar
+        selectedCount={selectedIds.size}
+        actions={bulkActions}
+        onClear={() => setSelectedIds(new Set())}
+        isProcessing={isSubmitting}
+      />
+
+      <DataTable
+        columns={columns}
+        data={items}
+        isLoading={isLoading}
+        emptyMessage={translate('No obligations found.')}
+        selectable
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        getRowHref={(obligation) => `/obligations/${obligation.id}`}
+        sortField={sortField}
+        sortOrder={sortOrder}
+        onSort={handleSort}
+      />
+
+      <div className="flex items-center justify-between mt-4">
+        <div className="flex items-center gap-4">
+          <p className="text-sm text-muted-foreground">
+            Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
+            {total} results
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
+            <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
+              <SelectTrigger className="w-[80px] h-8">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10</SelectItem>
+                <SelectItem value="25">25</SelectItem>
+                <SelectItem value="50">50</SelectItem>
+                <SelectItem value="100">100</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {totalPages > 1 && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 1}
+              onClick={() => handlePageChange(page - 1)}
+            >
+              {translate('Previous')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === totalPages}
+              onClick={() => handlePageChange(page + 1)}
+            >
+              {translate('Next')}
+            </Button>
+          </div>
+        )}
+        <Button
+          variant="link"
+          className="text-sm"
+          onClick={() => handleStatusChange(isDeletedView ? 'all' : 'deleted')}
+        >
+          {isDeletedView ? translate('Back to active obligations') : translate('Trash')}
+        </Button>
+      </div>
+
+      {/* Generate Fulfillments Dialog */}
+      <Dialog open={showFulfillmentDialog} onOpenChange={setShowFulfillmentDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{translate('Generate Fulfillments')}</DialogTitle>
+            <DialogDescription>
+              Clicking "submit" will create {fulfillmentPreview.groups.length === 1 ? 'one fulfillment' : `${fulfillmentPreview.groups.length} fulfillments`}, and all pending Obligations will be marked as "complete".
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4 space-y-4">
+            {fulfillmentPreview.groups.map((preview) => (
+              <div key={preview.currency} className="space-y-1">
+                <h4 className="font-semibold">
+                  Fulfillment {preview.index} ({preview.currency})
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Obligations Affected: {preview.obligationCount}
+                </p>
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Total: </span>
+                  <span className="font-medium">
+                    {(() => {
+                      try {
+                        return new Intl.NumberFormat('en-US', {
+                          style: 'currency',
+                          currency: preview.currency,
+                        }).format(preview.total / 100)
+                      } catch {
+                        return `${(preview.total / 100).toFixed(2)} ${preview.currency}`
+                      }
+                    })()}
+                  </span>
+                </p>
+              </div>
+            ))}
+            {fulfillmentPreview.excludedCount > 0 && (
+              <p className="text-sm text-muted-foreground italic">
+                {fulfillmentPreview.excludedCount} obligation{fulfillmentPreview.excludedCount !== 1 ? 's are' : ' is'} excluded because {fulfillmentPreview.excludedCount !== 1 ? "they're" : "it's"} marked as "complete".
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowFulfillmentDialog(false)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              onClick={handleGenerateFulfillments}
+              disabled={isSubmitting || fulfillmentPreview.groups.length === 0}
+            >
+              {isSubmitting ? 'Generating...' : 'Generate Fulfillments'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

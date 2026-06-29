@@ -1,0 +1,11 @@
+.llms-nav-link > .siren-collaborator:before {
+    content: '' !important;
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    margin-right: 5px;
+    background-size: contain;
+    background-repeat: no-repeat;
+    vertical-align: middle;
+    filter:invert(1);
+}

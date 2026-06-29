@@ -1,0 +1,113 @@
+<?php
+
+namespace Siren\Incentives\Service\Services;
+
+use DateTime;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
+use Siren\Conversions\Core\Models\Conversion;
+use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
+use Siren\Engagements\Core\Models\Engagement;
+use Siren\Transactions\Core\Models\Transaction;
+
+class ConversionFromBindingsService
+{
+    protected ConversionDatastore $conversionDatastore;
+    protected EngagementDatastore $engagementDatastore;
+    protected LoggerStrategy $logger;
+    protected DateFormatterService $dateFormatterService;
+
+    public function __construct(
+        ConversionDatastore  $conversionDatastore,
+        EngagementDatastore  $engagementDatastore,
+        LoggerStrategy       $logger,
+        DateFormatterService $dateFormatterService
+    )
+    {
+        $this->dateFormatterService = $dateFormatterService;
+        $this->logger = $logger;
+        $this->conversionDatastore = $conversionDatastore;
+        $this->engagementDatastore = $engagementDatastore;
+    }
+
+    /**
+     * @param int $opportunityId
+     * @param int $programId
+     * @param string $conversionType
+     * @param string[] $validTypes
+     * @param Transaction|null $transaction
+     * @return Conversion[]
+     */
+    public function maybeCreateConversions(int $opportunityId, int $programId, string $conversionType, array $validTypes, ?Transaction $transaction = null): array
+    {
+        if (!in_array($conversionType, $validTypes)) {
+            return [];
+        }
+
+        try {
+            $bindings = $this->engagementDatastore->getBindings($opportunityId, $programId);
+        } catch (\Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException $e) {
+            return [];
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+
+        if (empty($bindings)) {
+            return [];
+        }
+
+        return $this->createConversionsFromBindings($bindings, $conversionType, $transaction);
+    }
+
+    /**
+     * @param Engagement[] $bindings
+     * @param string $conversionType
+     * @param string[] $validTypes
+     * @param Transaction|null $transaction
+     * @return Conversion[]
+     */
+    public function renewConversions(array $bindings, string $conversionType, array $validTypes, ?Transaction $transaction = null): array
+    {
+        if (!in_array($conversionType, $validTypes)) {
+            return [];
+        }
+
+        if(empty($bindings)){
+            return [];
+        }
+
+        return $this->createConversionsFromBindings($bindings, $conversionType, $transaction);
+    }
+
+    /**
+     * @param array $engagements
+     * @param string $conversionType
+     * @param Transaction|null $transaction
+     * @return array
+     */
+    private function createConversionsFromBindings(array $engagements, string $conversionType, ?Transaction $transaction): array
+    {
+        $conversions = [];
+        $created = $this->dateFormatterService->getDateStringOrNull(new DateTime());
+        foreach ($engagements as $engagement) {
+            try {
+                /** @var Conversion $conversion */
+                $conversions[] = $this->conversionDatastore->create(Arr::whereNotNull([
+                    'engagementId' => $engagement->getId(),
+                    'transactionId' => is_null($transaction) ? null : $transaction->getId(),
+                    'type' => $conversionType,
+                    'status' => 'pending',
+                    'dateCreated' => $created
+                ]));
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
+            }
+        }
+
+        return $conversions;
+    }
+}

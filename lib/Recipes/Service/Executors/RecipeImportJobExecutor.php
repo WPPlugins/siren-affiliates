@@ -1,0 +1,458 @@
+<?php
+
+namespace Siren\Recipes\Service\Executors;
+
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Jobs\Core\Interfaces\JobContext;
+use Siren\Jobs\Core\Interfaces\JobExecutor;
+use Siren\Jobs\Core\Models\Job;
+use Siren\Recipes\Core\Events\RecipeApplyRequested;
+use Siren\Recipes\Core\Interfaces\RecipeImportBatchLimitProvider;
+use Siren\Recipes\Core\Models\RecipeApplyContext;
+use Siren\Recipes\Core\Models\RecipePayload;
+use Siren\Recipes\Service\Adapters\RecipePayloadAdapter;
+use Siren\Recipes\Service\Adapters\RecipeResultAdapter;
+
+/**
+ * Drives a recipe import across multiple JobTask invocations using the
+ * generic Jobs framework. Replaces the bespoke {@see \Siren\Recipes\Core\Tasks\RecipeImportTask}
+ * runner — the phase state now lives in {@see Job::getPayload()} and
+ * re-enqueueing happens via {@see JobContext::continueAs()}; the
+ * framework handles the task dispatch.
+ *
+ * Phases:
+ *  - setup: creates programs, groups, distributors, tracking, commerce;
+ *    seeds the first batch of collaborators.
+ *  - collaborators: processes one page of collaborators; re-continues
+ *    until drained.
+ *  - mappings: processes one page of mappings; re-continues until
+ *    drained.
+ *  - finalize: notifies Beacon; returns normally so the framework
+ *    marks the job complete.
+ *
+ * Payload shape:
+ * ```
+ * {
+ *   recipe: { ...full recipe JSON... },
+ *   phase: 'setup' | 'collaborators' | 'mappings' | 'finalize',
+ *   offset: int (within stanza),
+ *   totals: { programs: N, collaborators: N, ... }  // per-stanza totals
+ * }
+ * ```
+ *
+ * The recipe JSON rides along on every continuation because listeners
+ * need the full payload to resolve cross-stanza references. Write
+ * amplification is bounded by the continuation count, which is
+ * proportional to collaborator/mapping batch count — not collaborator
+ * count.
+ */
+class RecipeImportJobExecutor implements JobExecutor
+{
+    public const TYPE = 'recipe_import';
+
+    public const PHASE_SETUP = 'setup';
+    public const PHASE_COLLABORATORS = 'collaborators';
+    public const PHASE_COLLABORATOR_GROUP_MEMBERS = 'collaboratorGroupMembers';
+    public const PHASE_MAPPINGS = 'mappings';
+    public const PHASE_FINALIZE = 'finalize';
+
+    public function __construct(
+        private readonly EventStrategy $events,
+        private readonly RecipePayloadAdapter $payloadAdapter,
+        private readonly RecipeResultAdapter $resultAdapter,
+        private readonly RecipeImportBatchLimitProvider $batchLimits
+    ) {
+    }
+
+    public static function getType(): string
+    {
+        return self::TYPE;
+    }
+
+    public static function getAccessClass(): string
+    {
+        return \Siren\Recipes\Core\Models\RecipeAccess::class;
+    }
+
+    public function execute(Job $job, JobContext $context): void
+    {
+        $payload = $job->getPayload();
+        $recipe = is_array($payload['recipe'] ?? null) ? $payload['recipe'] : [];
+        $phase = is_string($payload['phase'] ?? null) ? $payload['phase'] : self::PHASE_SETUP;
+        $offset = isset($payload['offset']) ? max(0, (int) $payload['offset']) : 0;
+        /** @var array<string, int> $totals */
+        $totals = is_array($payload['totals'] ?? null) ? $payload['totals'] : [];
+
+        $recipePayload = $this->payloadAdapter->fromArray($recipe);
+
+        switch ($phase) {
+            case self::PHASE_SETUP:
+                $this->runSetup($job, $context, $recipePayload, $recipe, $totals);
+                return;
+            case self::PHASE_COLLABORATORS:
+                $this->runCollaborators($job, $context, $recipePayload, $recipe, $totals, $offset);
+                return;
+            case self::PHASE_COLLABORATOR_GROUP_MEMBERS:
+                $this->runCollaboratorGroupMembers($job, $context, $recipePayload, $recipe, $totals);
+                return;
+            case self::PHASE_MAPPINGS:
+                $this->runMappings($job, $context, $recipePayload, $recipe, $totals, $offset);
+                return;
+            case self::PHASE_FINALIZE:
+                $this->runFinalize($job, $context, $recipePayload);
+                return;
+        }
+    }
+
+    /**
+     * First pass: create programs, groups, distributors, tracking +
+     * commerce settings, plus the first collaborator batch. Small
+     * recipes complete entirely within this phase.
+     *
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function runSetup(
+        Job $job,
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals
+    ): void {
+        $processed = $this->perStanzaProcessed($job);
+
+        foreach (['programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce'] as $stanza) {
+            $this->runBatch($job, $context, $recipePayload, $stanza, 0, PHP_INT_MAX, $processed, $totals);
+        }
+
+        $collaboratorTotal = count($recipePayload->getCollaborators());
+        if ($collaboratorTotal > 0) {
+            $this->runBatch(
+                $job,
+                $context,
+                $recipePayload,
+                'collaborators',
+                0,
+                $this->collaboratorBatchLimit(),
+                $processed,
+                $totals
+            );
+        }
+
+        $nextCollaboratorOffset = $processed['collaborators'] ?? 0;
+        if ($nextCollaboratorOffset < $collaboratorTotal) {
+            $context->continueAs([
+                'recipe' => $recipe,
+                'phase' => self::PHASE_COLLABORATORS,
+                'offset' => $nextCollaboratorOffset,
+                'totals' => $totals,
+            ]);
+            return;
+        }
+
+        $this->advancePastCollaborators($context, $recipePayload, $recipe, $totals);
+    }
+
+    /**
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function runCollaborators(
+        Job $job,
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals,
+        int $offset
+    ): void {
+        $processed = $this->perStanzaProcessed($job);
+
+        $this->runBatch(
+            $job,
+            $context,
+            $recipePayload,
+            'collaborators',
+            $offset,
+            $this->collaboratorBatchLimit(),
+            $processed,
+            $totals
+        );
+
+        $nextOffset = $processed['collaborators'] ?? $offset;
+        if ($nextOffset < count($recipePayload->getCollaborators())) {
+            $context->continueAs([
+                'recipe' => $recipe,
+                'phase' => self::PHASE_COLLABORATORS,
+                'offset' => $nextOffset,
+                'totals' => $totals,
+            ]);
+            return;
+        }
+
+        $this->advancePastCollaborators($context, $recipePayload, $recipe, $totals);
+    }
+
+    /**
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function runMappings(
+        Job $job,
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals,
+        int $offset
+    ): void {
+        $processed = $this->perStanzaProcessed($job);
+
+        $this->runBatch(
+            $job,
+            $context,
+            $recipePayload,
+            'mappings',
+            $offset,
+            $this->mappingBatchLimit(),
+            $processed,
+            $totals
+        );
+
+        $nextOffset = $processed['mappings'] ?? $offset;
+        if ($nextOffset < count($recipePayload->getMappings())) {
+            $context->continueAs([
+                'recipe' => $recipe,
+                'phase' => self::PHASE_MAPPINGS,
+                'offset' => $nextOffset,
+                'totals' => $totals,
+            ]);
+            return;
+        }
+
+        $context->continueAs([
+            'recipe' => $recipe,
+            'phase' => self::PHASE_FINALIZE,
+            'offset' => 0,
+            'totals' => $totals,
+        ]);
+    }
+
+    private function runFinalize(Job $job, JobContext $context, RecipePayload $recipePayload): void
+    {
+        $event = $this->newEvent($recipePayload, $context, 'finalize');
+        $this->events->broadcast($event);
+        // Return normally — framework marks complete after finalFlush.
+    }
+
+    /**
+     * Populate collaborator group members now that all collaborators exist.
+     * Runs as a single unbatched pass since group member counts are small
+     * relative to collaborator counts.
+     *
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function runCollaboratorGroupMembers(
+        Job $job,
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals
+    ): void {
+        $processed = $this->perStanzaProcessed($job);
+        $this->runBatch($job, $context, $recipePayload, 'collaboratorGroupMembers', 0, PHP_INT_MAX, $processed, $totals);
+
+        $this->advancePastCollaboratorGroupMembers($context, $recipePayload, $recipe, $totals);
+    }
+
+    /**
+     * Decide whether to jump to collaboratorGroupMembers, mappings,
+     * or straight to finalize once the collaborators stanza is drained.
+     *
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function advancePastCollaborators(
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals
+    ): void {
+        if (count($recipePayload->getCollaboratorGroups()) > 0) {
+            $context->continueAs([
+                'recipe' => $recipe,
+                'phase' => self::PHASE_COLLABORATOR_GROUP_MEMBERS,
+                'offset' => 0,
+                'totals' => $totals,
+            ]);
+            return;
+        }
+
+        $this->advancePastCollaboratorGroupMembers($context, $recipePayload, $recipe, $totals);
+    }
+
+    /**
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function advancePastCollaboratorGroupMembers(
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals
+    ): void {
+        $phase = count($recipePayload->getMappings()) > 0 ? self::PHASE_MAPPINGS : self::PHASE_FINALIZE;
+        $context->continueAs([
+            'recipe' => $recipe,
+            'phase' => $phase,
+            'offset' => 0,
+            'totals' => $totals,
+        ]);
+    }
+
+    /**
+     * Broadcast one scoped event, accumulate progress into
+     * $processed, merge batch-created entities into Job::result via
+     * $context->mergeResult(), and flush the running progress snapshot.
+     *
+     * @param array<string, int> $processed
+     * @param array<string, int> $totals
+     */
+    private function runBatch(
+        Job $job,
+        JobContext $context,
+        RecipePayload $recipePayload,
+        string $stanza,
+        int $offset,
+        int $limit,
+        array &$processed,
+        array $totals
+    ): void {
+        $event = $this->newEvent($recipePayload, $context, $stanza, $offset, $limit);
+
+        $event->onProgress(function (string $_stanza, int $n, array $_totals) use (&$processed, $totals, $context): void {
+            $processedCopy = $processed;
+            $processedCopy[$_stanza] = ($processedCopy[$_stanza] ?? 0) + $n;
+            $context->updateProgress($this->progressSnapshot($totals, $processedCopy));
+        });
+
+        $this->events->broadcast($event);
+
+        // Roll this batch's per-stanza progress into the cumulative map.
+        foreach ($event->getPerStanzaProgress() as $st => $count) {
+            $processed[$st] = ($processed[$st] ?? 0) + $count;
+        }
+
+        // Persist the accumulated createdEntities onto Job::result so
+        // the next continuation can reseed cross-batch id maps.
+        $existing = $this->createdEntities($context);
+        $batchCreated = $this->resultAdapter->toApplyResponse([
+            'programs' => $event->getCreatedPrograms(),
+            'programGroups' => $event->getCreatedProgramGroups(),
+            'distributors' => $event->getCreatedDistributors(),
+            'collaboratorGroups' => $event->getCreatedCollaboratorGroups(),
+            'collaborators' => $event->getCreatedCollaborators(),
+        ]);
+        $merged = [
+            'programs' => array_merge($existing['programs'] ?? [], $batchCreated['programs']),
+            'programGroups' => array_merge($existing['programGroups'] ?? [], $batchCreated['programGroups']),
+            'distributors' => array_merge($existing['distributors'] ?? [], $batchCreated['distributors']),
+            'collaboratorGroups' => array_merge($existing['collaboratorGroups'] ?? [], $batchCreated['collaboratorGroups']),
+            'collaborators' => array_merge($existing['collaborators'] ?? [], $batchCreated['collaborators']),
+        ];
+        $context->mergeResult(['createdEntities' => $merged]);
+
+        // End-of-batch flush: push the latest cumulative counters
+        // through so the polling UI reflects progress even if the
+        // listener's onProgress callbacks didn't cross FLUSH_THRESHOLD.
+        $context->updateProgress($this->progressSnapshot($totals, $processed));
+    }
+
+    /**
+     * Build the unified progress map the framework writes to the job row.
+     * Headline counters (`total`, `processed`, `failed`) are what the
+     * list screen reads; the `perStanza*` maps are the per-type detail
+     * the progress UI renders per-stanza.
+     *
+     * @param array<string, int> $totals
+     * @param array<string, int> $processed
+     * @return array<string, mixed>
+     */
+    private function progressSnapshot(array $totals, array $processed): array
+    {
+        return [
+            JobContext::KEY_TOTAL => (int) array_sum($totals),
+            JobContext::KEY_PROCESSED => (int) array_sum($processed),
+            JobContext::KEY_FAILED => 0,
+            'perStanzaTotals' => $totals,
+            'perStanzaProcessed' => $processed,
+        ];
+    }
+
+    /**
+     * Build a fresh RecipeApplyRequested event scoped to this batch and
+     * seeded with id-by-key maps pulled from the in-memory result
+     * accumulated on JobContext. RecipeApplyContext carries these so
+     * cross-batch bindings (e.g. Collaborators → programs) resolve even
+     * though full Model objects aren't carried between PHP processes.
+     */
+    private function newEvent(
+        RecipePayload $recipePayload,
+        JobContext $jobContext,
+        ?string $batchStanza = null,
+        int $batchOffset = 0,
+        int $batchLimit = PHP_INT_MAX
+    ): RecipeApplyRequested {
+        $created = $this->createdEntities($jobContext);
+        $applyContext = new RecipeApplyContext(
+            $batchStanza,
+            $batchOffset,
+            $batchLimit,
+            $this->flattenIdMap($created['programs'] ?? []),
+            $this->flattenIdMap($created['programGroups'] ?? []),
+            $this->flattenIdMap($created['distributors'] ?? []),
+            $this->flattenIdMap($created['collaboratorGroups'] ?? []),
+            $this->flattenIdMap($created['collaborators'] ?? []),
+        );
+        return new RecipeApplyRequested($recipePayload, $applyContext);
+    }
+
+    /**
+     * @param list<array{key: string, id: int, name: string}> $entities
+     * @return array<string, int>
+     */
+    private function flattenIdMap(array $entities): array
+    {
+        $map = [];
+        foreach ($entities as $entity) {
+            $map[$entity['key']] = $entity['id'];
+        }
+        return $map;
+    }
+
+    /** @return array<string, int> */
+    private function perStanzaProcessed(Job $job): array
+    {
+        $progress = $job->getProgress();
+        /** @var array<string, int> $processed */
+        $processed = is_array($progress['perStanzaProcessed'] ?? null) ? $progress['perStanzaProcessed'] : [];
+        return $processed;
+    }
+
+    /** @return array<string, list<array{key: string, id: int, name: string}>> */
+    private function createdEntities(JobContext $context): array
+    {
+        /** @var array<string, list<array{key: string, id: int, name: string}>> $map */
+        $map = $context->getResult()['createdEntities'] ?? [];
+        return $map;
+    }
+
+    private function collaboratorBatchLimit(): int
+    {
+        return $this->batchLimits->collaboratorBatchLimit();
+    }
+
+    private function mappingBatchLimit(): int
+    {
+        return $this->batchLimits->mappingBatchLimit();
+    }
+}

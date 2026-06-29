@@ -1,0 +1,35 @@
+<?php
+
+namespace Siren\Collaborators\Service\Listeners;
+
+use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
+use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Utilities\Core\Events\ExpectedTablesRequested;
+use Siren\Collaborators\Service\Datastores\Collaborator\CollaboratorsTable;
+use Siren\Collaborators\Service\Datastores\CollaboratorsPrograms\CollaboratorsProgramsTable;
+use Siren\Collaborators\Service\Datastores\CollaboratorAliases\CollaboratorAliasesTable;
+
+/**
+ * Contributes Collaborators tables to the Utilities Status tables report.
+ *
+ * @implements CanHandle<ExpectedTablesRequested>
+ */
+class RegisterCollaboratorsExpectedTables implements CanHandle
+{
+    public function __construct(
+        protected CollaboratorsTable $collaboratorsTable,
+        protected CollaboratorsProgramsTable $collaboratorsProgramsTable,
+        protected CollaboratorAliasesTable $collaboratorAliasesTable,
+    ) {
+    }
+
+    public function handle(Event $event): void
+    {
+        if (!$event instanceof ExpectedTablesRequested) {
+            return;
+        }
+        $event->addTable($this->collaboratorsTable);
+        $event->addTable($this->collaboratorsProgramsTable);
+        $event->addTable($this->collaboratorAliasesTable);
+    }
+}

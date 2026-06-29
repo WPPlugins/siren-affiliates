@@ -1,0 +1,236 @@
+<?php
+
+namespace Siren\Notes\Service\Rest;
+
+use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
+use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
+use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
+use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Vendor\PHPNomad\Framework\Middlewares\FieldResolverMiddleware;
+use Siren\Vendor\PHPNomad\Framework\Traits\CanGetResolvedFields;
+use Siren\Vendor\PHPNomad\Http\Enums\Method;
+use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
+use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
+use Siren\Vendor\PHPNomad\Rest\Enums\BasicTypes;
+use Siren\Vendor\PHPNomad\Rest\Factories\ValidationSet;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
+use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
+use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
+use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
+use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
+use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
+use Siren\Notes\Core\Events\NoteResolverRegistryInitiated;
+use Siren\Notes\Core\Models\Note;
+use Siren\Notes\Core\Services\NoteSearchService;
+use Siren\Notes\Service\Providers\NotesServiceConfigurationProvider;
+use Siren\Notes\Service\Registries\NoteFieldResolverRegistry;
+
+/**
+ * GET endpoint for retrieving notes associated with a specific source entity.
+ *
+ * Endpoint: GET /notes
+ *
+ * Required query parameters:
+ * - sourceType: The type of entity to fetch notes for (e.g. 'collaborator', 'obligation')
+ * - sourceId: The ID of the entity to fetch notes for
+ *
+ * Optional query parameters:
+ * - number: Results per page (default 20)
+ * - offset: Pagination offset (default 0)
+ * - order: Sort direction (default 'DESC')
+ * - fields: Comma-separated list of fields to include in response
+ *
+ * Available fields:
+ * - Core: id, content, creationSource, creationSourceId, dateCreated
+ * - Extended: renderedContent, sourceData, sources
+ *
+ * @see \Siren\Notes\Core\Datastores\Note\NoteDatastore::getNotesForSource()
+ */
+class GetNotesForSource implements Controller, HasMiddleware, HasValidations, HasInterceptors
+{
+    use CanCreateAuthMiddlewareFromCurrentContext;
+    use CanGetResolvedFields;
+
+    protected const DEFAULT_FIELDS = [
+        'id',
+        'renderedContent',
+        'creationSource',
+        'dateCreated',
+    ];
+
+    protected EventStrategy $event;
+    protected NotesServiceConfigurationProvider $config;
+    protected Response $response;
+    protected NoteDatastore $datastore;
+    protected NoteSearchService $searchService;
+    protected CurrentContextResolverStrategy $currentContextResolver;
+
+    public function __construct(
+        EventStrategy                    $event,
+        NotesServiceConfigurationProvider $config,
+        Response                         $response,
+        NoteDatastore                    $datastore,
+        NoteSearchService                $searchService,
+        NoteFieldResolverRegistry        $fieldResolverRegistry,
+        AuthPolicyEvaluatorService       $authPolicyEvaluatorService,
+        CurrentContextResolverStrategy   $currentContextResolver
+    ) {
+        $this->event = $event;
+        $this->config = $config;
+        $this->response = $response;
+        $this->datastore = $datastore;
+        $this->searchService = $searchService;
+        $this->fieldResolverRegistry = $fieldResolverRegistry;
+        $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
+        $this->currentContextResolver = $currentContextResolver;
+    }
+
+    /**
+     * Retrieves notes for the specified source entity with field resolution.
+     *
+     * @param Request $request The HTTP request containing sourceType, sourceId, and optional params
+     * @return Response Response with list of notes or error
+     */
+    public function getResponse(Request $request): Response
+    {
+        try {
+            $sourceType = $request->getParam('sourceType');
+            $rawSourceId = $request->getParam('sourceId');
+            // No sourceId means "zoomed out" — every note linked to any
+            // entity of this sourceType. Supports list-screen drawers.
+            $sourceId = $rawSourceId === null || $rawSourceId === '' ? null : (int) $rawSourceId;
+            $limit = (int) ($request->getParam('number') ?? 20);
+            $offset = (int) ($request->getParam('offset') ?? 0);
+            $order = strtoupper((string) ($request->getParam('order') ?? 'DESC'));
+
+            // Guard against unbounded queries — records with thousands of notes
+            // must paginate, not load everything.
+            if ($limit <= 0 || $limit > 100) {
+                $limit = 20;
+            }
+
+            $search = (string) ($request->getParam('search') ?? '');
+            $from = $request->getParam('from');
+            $to = $request->getParam('to');
+            $from = is_string($from) && $from !== '' ? $from : null;
+            $to = is_string($to) && $to !== '' ? $to : null;
+
+            // Run free-text search via registered per-domain searchers; an
+            // empty result from a non-empty query means "no matches" which we
+            // represent as an empty array so pagination stops cleanly.
+            $matchingIds = null;
+            if (trim($search) !== '') {
+                $matchingIds = $this->searchService->searchNoteIds($search);
+                if (empty($matchingIds)) {
+                    $this->response->setHeader('x-siren-estimated-count', '0');
+                    $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
+                    $this->response->setJson([])->setStatus(200);
+                    return $this->response;
+                }
+            }
+
+            $total = $this->datastore->countNotesForSource($sourceId, $sourceType, $matchingIds, $from, $to);
+
+            /** @var Note[] $notes */
+            $notes = $this->datastore->getNotesForSource(
+                $sourceId,
+                $sourceType,
+                $limit,
+                $offset,
+                $order,
+                $matchingIds,
+                $from,
+                $to
+            );
+
+            $fieldsParam = $request->getParam('fields');
+            $fields = $fieldsParam
+                ? (is_array($fieldsParam) ? $fieldsParam : explode(',', $fieldsParam))
+                : self::DEFAULT_FIELDS;
+
+            $results = $this->getResolvedFields($fields, $notes);
+
+            $this->response->setHeader('x-siren-estimated-count', (string) $total);
+            $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
+            $this->response->setJson($results)->setStatus(200);
+        } catch (DatastoreErrorException $e) {
+            $this->response->setError('Something went wrong when fetching notes', 500);
+        }
+
+        return $this->response;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getMethod(): string
+    {
+        return Method::Get;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getEndpoint(): string
+    {
+        return $this->config->getEndpointBase();
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getMiddleware(Request $request): array
+    {
+        $this->event->broadcast(new NoteResolverRegistryInitiated($this->fieldResolverRegistry));
+
+        return [
+            $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, Note::class),
+            new ValidationMiddleware($this),
+            new FieldResolverMiddleware($this->fieldResolverRegistry),
+        ];
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getInterceptors(Request $request, Response $response): array
+    {
+        return [
+            new ListResponseWrapperInterceptor(),
+        ];
+    }
+
+    /**
+     * Validates required sourceType and sourceId parameters.
+     *
+     * @return array<string, ValidationSet>
+     */
+    public function getValidations(): array
+    {
+        return [
+            'sourceType' => (new ValidationSet())->setRequired()
+                ->addValidation(fn() => new IsAny([
+                    'collaborator', 'obligation', 'conversion', 'payout',
+                    'fulfillment', 'engagement', 'transaction', 'program',
+                    'opportunity', 'distribution', 'distributor', 'org',
+                    'collaborator_group',
+                ])),
+            'sourceId' => (new ValidationSet())
+                ->addValidation(fn() => new IsType(BasicTypes::Integer)),
+            'number' => (new ValidationSet())
+                ->addValidation(fn() => new IsType(BasicTypes::Integer)),
+            'offset' => (new ValidationSet())
+                ->addValidation(fn() => new IsType(BasicTypes::Integer)),
+            'order' => (new ValidationSet())
+                ->addValidation(fn() => new IsAny(['asc', 'desc', 'ASC', 'DESC'])),
+            'search' => new ValidationSet(),
+            'from' => new ValidationSet(),
+            'to' => new ValidationSet(),
+        ];
+    }
+}

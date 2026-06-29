@@ -1,0 +1,30 @@
+/* Siren Admin Menu Styles */
+/* Loaded globally on all WordPress admin pages */
+
+/* Fix Siren icon sizing in admin menu */
+/* Override Tailwind base resets that may affect the icon when React app loads */
+/* Tailwind preflight sets box-sizing: border-box on all elements, which causes
+   the icon to shrink when combined with padding. We need content-box to match
+   WordPress admin default behavior. */
+#adminmenu .toplevel_page_siren_main_menu .wp-menu-image img {
+  box-sizing: content-box !important;
+  width: 20px !important;
+  height: 20px !important;
+  max-width: none !important;
+  max-height: none !important;
+  padding: 6px 0 !important;
+  object-fit: contain !important;
+  display: inline-block !important;
+}
+
+/* For SVG icons loaded as background-image */
+#adminmenu .toplevel_page_siren_main_menu .wp-menu-image {
+  background-size: 20px 20px !important;
+  background-position: center center !important;
+  background-repeat: no-repeat !important;
+}
+
+/* Ensure the SVG container doesn't clip */
+#adminmenu .toplevel_page_siren_main_menu .wp-menu-image.svg {
+  background-size: 20px auto !important;
+}

@@ -1,0 +1,526 @@
+import {
+  Link2,
+  Share2,
+  Gift,
+  BadgeCheck,
+  Handshake,
+  Feather,
+  Target,
+  type LucideIcon,
+} from 'lucide-react'
+import type {
+  Capability,
+  CatalogCustomizableField,
+  CatalogRecipe,
+  ClusterId,
+  EnhancementField,
+  GoalId,
+  TierId,
+} from '@service/api/catalog'
+import type { RecipeData } from '@service/api/recipes'
+import { applyEnhancementPatch, type EnhancementKey } from '@service/recipes/enhancements'
+
+/**
+ * Display metadata for the recipe browser's facets and groupings. The clusters,
+ * goals, and capability labels mirror the design's program-type model so the
+ * browser reads the same way the recipes were authored.
+ */
+
+export interface ClusterMeta {
+  id: ClusterId
+  label: string
+  blurb: string
+  icon: LucideIcon
+}
+
+/** Program-type clusters, in display order. */
+export const CLUSTERS: ClusterMeta[] = [
+  { id: 'affiliate', label: 'Affiliate Programs', blurb: 'Partners share a link or code and earn on the sales they drive.', icon: Link2 },
+  { id: 'referral', label: 'Referral Programs', blurb: 'Reward customers and partners for sending new business your way.', icon: Share2 },
+  { id: 'loyalty', label: 'Customer Rewards', blurb: 'Give credit back on every purchase. No referral link required.', icon: Gift },
+  { id: 'sales', label: 'Sales Team Commissions', blurb: 'Pay your own reps and managers on the deals they close.', icon: BadgeCheck },
+  { id: 'partner', label: 'Partners & Revenue Share', blurb: 'Split revenue with vendors, resellers, and strategic partners.', icon: Handshake },
+  { id: 'creator', label: 'Creators & Royalties', blurb: 'Pay creators, instructors, and authors when their work sells.', icon: Feather },
+  { id: 'leadgen', label: 'Lead Generation', blurb: 'Pay a flat bounty for every qualified lead a partner sends.', icon: Target },
+]
+
+const CLUSTER_BY_ID: Record<ClusterId, ClusterMeta> = CLUSTERS.reduce(
+  (acc, cluster) => {
+    acc[cluster.id] = cluster
+    return acc
+  },
+  {} as Record<ClusterId, ClusterMeta>,
+)
+
+export function clusterMeta(id: ClusterId): ClusterMeta {
+  return CLUSTER_BY_ID[id] ?? CLUSTERS[0]
+}
+
+/** Goal facet labels. */
+export const GOAL_LABELS: Record<GoalId, string> = {
+  sales: 'Drive sales',
+  reach: 'Brand reach',
+  retention: 'Customer retention',
+  leadgen: 'Lead generation',
+}
+
+/** Display order for the Goal facet. */
+export const GOAL_ORDER: GoalId[] = ['sales', 'reach', 'retention', 'leadgen']
+
+/** Required-feature (capability) facet labels. */
+export const CAPABILITY_LABELS: Record<Capability, string> = {
+  checkout: 'Checkout support',
+  subscription: 'Subscription support',
+  course: 'Course support',
+  form: 'Form support',
+}
+
+/** Display order for the Required features facet. */
+export const CAPABILITY_ORDER: Capability[] = ['checkout', 'subscription', 'course', 'form']
+
+/** Plan tiers — label and ordinal. SaaS treats everything as included. */
+export const TIER_LABELS: Record<TierId, string> = {
+  lite: 'Free',
+  essentials: 'Essentials',
+  plus: 'Plus',
+  pro: 'Pro',
+}
+
+export const TIER_ORDER: Record<TierId, number> = {
+  lite: 0,
+  essentials: 1,
+  plus: 2,
+  pro: 3,
+}
+
+export function tierOrder(tier: TierId): number {
+  return TIER_ORDER[tier] ?? 0
+}
+
+/**
+ * Outlined per-tier badge classes, mirroring the website's recipe-page palette
+ * (lite=emerald, essentials=amber, plus=sky, pro=purple). Opacity-based so the
+ * pill reads in both the app's light and dark themes.
+ */
+const TIER_BADGE_CLASS: Record<string, string> = {
+  lite: 'border-emerald-400/50 bg-emerald-400/10 text-emerald-600 dark:text-emerald-300',
+  essentials: 'border-amber-400/50 bg-amber-400/10 text-amber-600 dark:text-amber-300',
+  plus: 'border-sky-400/50 bg-sky-400/10 text-sky-600 dark:text-sky-300',
+  pro: 'border-purple-400/50 bg-purple-400/10 text-purple-600 dark:text-purple-300',
+}
+
+/** Class string for a tier badge — an outlined, color-coded pill. */
+export function tierBadgeClass(tier: string): string {
+  return TIER_BADGE_CLASS[tier] ?? TIER_BADGE_CLASS.essentials
+}
+
+export const DIFFICULTY_LABELS: Record<string, string> = {
+  beginner: 'Beginner',
+  intermediate: 'Intermediate',
+  advanced: 'Advanced',
+}
+
+/** Friendly names for the known integration slugs; unknowns are title-cased. */
+export const INTEGRATION_LABELS: Record<string, string> = {
+  woocommerce: 'WooCommerce',
+  'easy-digital-downloads': 'Easy Digital Downloads',
+  'gravity-forms': 'Gravity Forms',
+  lifterlms: 'LifterLMS',
+  learndash: 'LearnDash',
+  'north-commerce': 'North Commerce',
+  'ninja-forms': 'Ninja Forms',
+}
+
+export function integrationLabel(slug: string): string {
+  return (
+    INTEGRATION_LABELS[slug] ??
+    slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  )
+}
+
+/** Friendly names for audience slugs. */
+export const AUDIENCE_LABELS: Record<string, string> = {
+  'online-stores': 'Online stores',
+  products: 'Product sellers',
+  agencies: 'Agencies',
+  marketplaces: 'Marketplaces',
+  educators: 'Educators & course creators',
+}
+
+export function audienceLabel(slug: string): string {
+  return (
+    AUDIENCE_LABELS[slug] ??
+    slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  )
+}
+
+/**
+ * The "Choose this if / Skip this if" fit guidance for the detail page. Derived
+ * from the program-type cluster and plan so it stays accurate for every recipe
+ * without per-recipe authoring.
+ */
+export function recipeFitReasons(recipe: CatalogRecipe): { chooseIf: string; skipIf: string } {
+  const cluster = clusterMeta(recipe.type)
+  return {
+    chooseIf: cluster.blurb,
+    skipIf:
+      recipe.tier && recipe.tier !== 'lite'
+        ? 'You want to stay on a simpler, single-program setup for now.'
+        : `You need a fundamentally different reward model than ${cluster.label.toLowerCase()}.`,
+  }
+}
+
+/** The concrete things a merchant does after applying — generic but true for any recipe. */
+export function deriveAfterApplySteps(recipe: CatalogRecipe): string[] {
+  const features = recipe.requiredFeatures ?? []
+  const trackingStep = features.includes('form')
+    ? 'Place the lead form on the pages where it should collect submissions.'
+    : features.includes('course')
+      ? 'Assign the courses or products whose sales should reward their owner.'
+      : 'Add each collaborator and share their referral link or coupon code.'
+  return [
+    'Add the collaborators who should earn. Only people you place on the program get paid.',
+    trackingStep,
+    'Review and approve payouts on your own schedule. Nothing pays out automatically.',
+  ]
+}
+
+// ---------------------------------------------------------------------------
+// Constructs a recipe creates (programs / groups / distributors), parsed from
+// the recipe payload for the detail-page drawers. Each construct carries the
+// props for the matching Siren flow diagram — the same components the program
+// and group view screens render — plus any authored role note.
+// ---------------------------------------------------------------------------
+
+const POOL_RESOLVER_LABELS: Record<string, string> = {
+  performanceSharedPool: 'By performance score',
+  evenlySharedPool: 'Split evenly',
+  topScoreWins: 'To the top performer',
+  revenueSinceLastDistribution: 'Revenue since the last payout',
+}
+
+const DISTRIBUTION_RESOLVER_LABELS: Record<string, string> = {
+  topScoreWins: 'Top score wins',
+  performanceSharedPool: 'Performance-weighted split',
+  evenlySharedPool: 'Even split',
+}
+
+/**
+ * The conversion types the apply step derives for a program from its incentive
+ * type. The flow diagram needs these to render the commission step (without them
+ * it shows an authoring "select a conversion type" prompt). Sale-based incentives
+ * credit initial + recurring revenue; lead bounties credit leads. Mirrors what a
+ * created program actually carries.
+ */
+function deriveConversionTypes(incentiveType?: string): string[] {
+  if (incentiveType === 'leadFixed') return ['lead']
+  return ['sale', 'renewal']
+}
+
+/** Fixed-payout incentiveArgs stored in minor units (cents) — see each recipe's
+ * customizableFields `multiplier: 100`. transactionPercent is a plain percent. */
+const CENTS_FIELDS = ['payoutPerTransaction', 'payoutPerProduct', 'payoutPerLead'] as const
+
+/**
+ * Convert a program's incentiveArgs into the major-unit amounts the flow diagram
+ * formats as currency. The payload stores fixed payouts in cents (a $10 payout is
+ * 1000), so divide those; the percentage field is left untouched.
+ */
+function toDisplayConfig(args?: Record<string, number>): Record<string, number> | undefined {
+  if (!args) return undefined
+  const out = { ...args }
+  for (const key of CENTS_FIELDS) {
+    if (typeof out[key] === 'number') out[key] = out[key] / 100
+  }
+  return out
+}
+
+/** The props the program flow diagram needs, derived from a recipe program. */
+export interface ProgramDiagramProps {
+  engagementTypes: string[]
+  resolverType?: string
+  incentiveType?: string
+  transactionCompilers: string[]
+  commissionConfig?: Record<string, number>
+  conversionTypes: string[]
+}
+
+/** The props the program-group flow diagram needs, derived from a recipe group. */
+export interface GroupDiagramProps {
+  sorterType: string
+  programCount: number
+  programNames: string[]
+}
+
+/** A program/group/distributor a recipe creates, for the detail-page drawers. */
+export type RecipeConstruct =
+  | {
+      kind: 'Program'
+      name: string
+      description?: string
+      roleNote?: string
+      program: ProgramDiagramProps
+    }
+  | {
+      kind: 'Program group'
+      name: string
+      description?: string
+      roleNote?: string
+      group: GroupDiagramProps
+    }
+  | {
+      kind: 'Distributor'
+      name: string
+      description?: string
+      roleNote?: string
+      specs: { label: string; value: string }[]
+    }
+
+interface PayloadProgram {
+  name?: string
+  description?: string
+  incentiveType?: string
+  incentiveResolverType?: string
+  incentiveArgs?: Record<string, number>
+  engagementTypes?: { type?: string }[]
+  transactionCompilers?: string[]
+}
+interface PayloadGroup { name?: string; description?: string; sorter?: string; programs?: string[] }
+interface PayloadDistributor {
+  name?: string
+  description?: string
+  distributionResolver?: string
+  distributionPoolResolver?: string
+  schedule?: unknown[]
+}
+
+function parsePayload(recipe: CatalogRecipe): Record<string, unknown> | null {
+  try {
+    return typeof recipe.payload === 'string'
+      ? (JSON.parse(recipe.payload) as Record<string, unknown>)
+      : (recipe.payload as unknown as Record<string, unknown>)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The payload to derive previews from: the base recipe payload, or — when the
+ * merchant has edited the apply-panel fields — that payload with their values
+ * patched in (the same transform apply uses), so previews stay in sync.
+ */
+function patchedPayload(
+  recipe: CatalogRecipe,
+  values?: Record<string, string | number>,
+): Record<string, unknown> | null {
+  if (!values) return parsePayload(recipe)
+  try {
+    return buildApplyPayload(recipe, values) as unknown as Record<string, unknown>
+  } catch {
+    return parsePayload(recipe)
+  }
+}
+
+/**
+ * The programs/groups/distributors a recipe creates, with the flow-diagram props
+ * (programs/groups) or a spec summary (distributors) derived from the real
+ * payload, plus any authored role note. Drives the "What this creates" drawers.
+ *
+ * Programs and groups reuse the view screens' {@link ProgramFlowDiagram} /
+ * {@link ProgramGroupFlowDiagram}. Distributors get a spec summary instead: their
+ * recipe payload omits the engagement scoring and revenue share the distributor
+ * diagram needs, so that diagram renders an "incomplete" state even for created
+ * distributors — misleading in a browse preview.
+ *
+ * When `values` is provided (the merchant's edits in the apply panel), the
+ * constructs are derived from the patched payload via {@link buildApplyPayload},
+ * so the previews track the sidebar fields live and show exactly what will apply.
+ */
+export function parseRecipeConstructs(
+  recipe: CatalogRecipe,
+  values?: Record<string, string | number>,
+): RecipeConstruct[] {
+  const payload = patchedPayload(recipe, values)
+  if (!payload) return []
+  const notes = recipe.constructNotes ?? {}
+  const programs = (payload.programs as Record<string, PayloadProgram>) ?? {}
+  const out: RecipeConstruct[] = []
+
+  for (const p of Object.values(programs)) {
+    if (!p?.name) continue
+    out.push({
+      kind: 'Program',
+      name: p.name,
+      description: p.description,
+      roleNote: notes[p.name],
+      program: {
+        engagementTypes: (p.engagementTypes ?? []).map((e) => e.type ?? '').filter(Boolean),
+        resolverType: p.incentiveResolverType,
+        incentiveType: p.incentiveType,
+        // Created programs always include the line-item compiler; default it so
+        // the diagram's commission step reads cleanly when a recipe omits it.
+        transactionCompilers: p.transactionCompilers?.length ? p.transactionCompilers : ['includeLineItems'],
+        commissionConfig: toDisplayConfig(p.incentiveArgs),
+        conversionTypes: deriveConversionTypes(p.incentiveType),
+      },
+    })
+  }
+
+  for (const g of Object.values((payload.programGroups as Record<string, PayloadGroup>) ?? {})) {
+    if (!g?.name) continue
+    const keys = g.programs ?? []
+    out.push({
+      kind: 'Program group',
+      name: g.name,
+      description: g.description,
+      roleNote: notes[g.name],
+      group: {
+        sorterType: g.sorter ?? 'newestBindingWins',
+        programCount: keys.length,
+        programNames: keys.map((k) => programs[k]?.name ?? k),
+      },
+    })
+  }
+
+  for (const d of Object.values((payload.distributors as Record<string, PayloadDistributor>) ?? {})) {
+    if (!d?.name) continue
+    out.push({
+      kind: 'Distributor',
+      name: d.name,
+      description: d.description,
+      roleNote: notes[d.name],
+      specs: [
+        { label: 'Split', value: DISTRIBUTION_RESOLVER_LABELS[d.distributionResolver ?? ''] ?? 'Shared by the group' },
+        { label: 'Pool', value: POOL_RESOLVER_LABELS[d.distributionPoolResolver ?? ''] ?? 'Shared revenue' },
+        { label: 'Schedule', value: Array.isArray(d.schedule) && d.schedule.length ? 'Recurring' : 'Scheduled' },
+      ],
+    })
+  }
+
+  return out
+}
+
+/** "Worth knowing before you apply" notes — derived, accurate for any recipe. */
+export function deriveConsiderations(recipe: CatalogRecipe): string[] {
+  const notes: string[] = []
+  if (recipe.recurring) {
+    notes.push(
+      'Pays on an ongoing, recurring basis. Partners keep earning while the customer stays active. That helps you retain customers.',
+    )
+  }
+  if (recipe.tier && recipe.tier !== 'lite') {
+    notes.push(`Uses features from the ${TIER_LABELS[recipe.tier]} plan.`)
+  }
+  notes.push('Every rate, reward, and rule is editable before you apply and after. Nothing is locked in.')
+  return notes
+}
+
+/** Set a value at a dot path inside a plain object, creating objects as needed. */
+function setAtPath(target: Record<string, unknown>, path: string, value: unknown): void {
+  const keys = path.split('.')
+  let cursor: Record<string, unknown> = target
+  for (let i = 0; i < keys.length - 1; i++) {
+    const key = keys[i]
+    if (typeof cursor[key] !== 'object' || cursor[key] === null) {
+      cursor[key] = {}
+    }
+    cursor = cursor[key] as Record<string, unknown>
+  }
+  cursor[keys[keys.length - 1]] = value
+}
+
+/** Coerce a raw input value to the field's type, applying any multiplier. */
+export function resolveFieldValue(
+  field: CatalogCustomizableField,
+  raw: string | number,
+): string | number {
+  if (field.type === 'number') {
+    const numeric = typeof raw === 'number' ? raw : parseFloat(raw)
+    let safe = Number.isFinite(numeric) ? numeric : Number(field.default) || 0
+    // Honor the field's declared bounds even when the value arrives
+    // programmatically (the HTML min/max attributes don't guard submission),
+    // so e.g. a 0 typed into a "min 1" percentage can't apply a 0% program.
+    if (field.min !== undefined) safe = Math.max(field.min, safe)
+    if (field.max !== undefined) safe = Math.min(field.max, safe)
+    return field.multiplier ? safe * field.multiplier : safe
+  }
+
+  // Selects round-trip their values through strings; recover the option's
+  // original typed value so a numeric option applies a number, not a string.
+  if (field.type === 'select') {
+    const option = field.options?.find((o) => String(o.value) === String(raw))
+    return option ? option.value : raw
+  }
+
+  return raw
+}
+
+/**
+ * Produce the recipe payload to apply: a deep clone of the catalog recipe's
+ * payload with each customizable field patched in at its path. Values are keyed
+ * by field `path`. Reuses the existing /recipes/apply contract.
+ */
+export function buildApplyPayload(
+  recipe: CatalogRecipe,
+  values: Record<string, string | number>,
+): RecipeData {
+  // The backend serializes the payload as a JSON string; the mock returns an
+  // object. Accept either, then deep-clone so edits don't mutate the catalog.
+  const source =
+    typeof recipe.payload === 'string'
+      ? (JSON.parse(recipe.payload) as Record<string, unknown>)
+      : (recipe.payload as unknown as Record<string, unknown>)
+  const payload = structuredClone(source)
+
+  for (const field of recipe.customizableFields ?? []) {
+    const raw = values[field.path]
+    if (raw === undefined || raw === '') {
+      continue
+    }
+    setAtPath(payload, field.path, resolveFieldValue(field, raw))
+  }
+
+  return payload as unknown as RecipeData
+}
+
+/** A selected add-on plus the fields it exposes once toggled on. */
+export interface SelectedAddon {
+  key: EnhancementKey
+  fields: EnhancementField[]
+}
+
+/**
+ * Build the apply payload with add-ons, the same transform the website's "Use
+ * this recipe" modal runs: base payload → base field values → for each selected
+ * add-on, graft its patch then apply its field values. Add-on patches read the
+ * base payload, so they run in selection order after the base edits.
+ */
+export function buildApplyPayloadWithAddons(
+  recipe: CatalogRecipe,
+  baseValues: Record<string, string | number>,
+  addons: SelectedAddon[],
+  addonValues: Record<string, string | number>,
+): RecipeData {
+  const source =
+    typeof recipe.payload === 'string'
+      ? (JSON.parse(recipe.payload) as Record<string, unknown>)
+      : (recipe.payload as unknown as Record<string, unknown>)
+  let payload = structuredClone(source)
+
+  for (const field of recipe.customizableFields ?? []) {
+    const raw = baseValues[field.path]
+    if (raw === undefined || raw === '') continue
+    setAtPath(payload, field.path, resolveFieldValue(field, raw))
+  }
+
+  for (const addon of addons) {
+    payload = applyEnhancementPatch(payload, addon.key) as Record<string, unknown>
+    for (const field of addon.fields) {
+      const raw = addonValues[field.path]
+      if (raw === undefined || raw === '') continue
+      setAtPath(payload, field.path, resolveFieldValue(field, raw))
+    }
+  }
+
+  return payload as unknown as RecipeData
+}

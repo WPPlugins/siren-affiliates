@@ -1,0 +1,102 @@
+<?php
+
+namespace Siren\WordPress\Extensions\LifterLMS\Factories;
+
+
+use LLMS_Access_Plan;
+use LLMS_Order;
+use LLMS_Product;
+use LLMS_Transaction;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
+use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\WordPress\Terms\Interfaces\TermProvider;
+
+
+class LifterProductToTransactionDetailFactory
+{
+    protected FloatToIntPriceAdapter $priceAdapter;
+    protected MappingDatastore $mappings;
+    protected LoggerStrategy $logger;
+    protected TermProvider $termProvider;
+
+    public function __construct(FloatToIntPriceAdapter $adapter, MappingDatastore $mappings, LoggerStrategy $logger, TermProvider $termProvider)
+    {
+        $this->logger = $logger;
+        $this->mappings = $mappings;
+        $this->priceAdapter = $adapter;
+        $this->termProvider = $termProvider;
+    }
+
+    protected function getOrder(int $id): LLMS_Order
+    {
+        $post = get_post($id);
+        if ($post->post_type === 'llms_order') {
+            $order = new LLMS_Order($id);
+        } else {
+            $txn = new LLMS_Transaction($id);
+            $order = new LLMS_Order($txn->order_id);
+        }
+
+        return $order;
+    }
+
+    /**
+     * Gets the collaborators for the provided product ID
+     *
+     * @param $productId
+     * @return array
+     */
+    protected function getProductCollaborators($productId): array
+    {
+        try {
+            return Arr::pluck($this->mappings->andWhere([
+                ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
+                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
+                ['column' => 'externalType', 'operator' => '=', 'value' => 'llms_product']
+            ]), 'localId');
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+            return [];
+        }
+    }
+
+    /**
+     * @param int $id
+     * @return array{description: string, name: string, value: int}
+     */
+    public function toArray(int $id): array
+    {
+        $order = $this->getOrder($id);
+        $product = new LLMS_Product($order->product_id);
+        $accessPlan = new LLMS_Access_Plan($order->plan_id);
+
+        return $this->toArrayFromEntities($order, $product, $accessPlan);
+    }
+
+    public function toArrayFromEntities(LLMS_Order $order, LLMS_Product $product, LLMS_Access_Plan $accessPlan): array
+    {
+        $taxonomy = $product->type === 'llms_membership' ? 'membership_cat' : 'course_cat';
+        $type = $product->type === 'llms_membership' ? 'subscription' : 'product';
+        $categories = $this->termProvider->getSlugs($product->id, $taxonomy);
+
+        return [
+            [
+                'name' => $product->get('title'),
+                'description' => 'Paid access to the specified course',
+                'externalId' => $product->id,
+                'type' => $type,
+                'value' => $this->priceAdapter->toInt($order->total),
+                'quantity' => 1,
+                'units' => strtoupper(get_lifterlms_currency()),
+                'attributes' => [
+                    'collaborators' => $this->getProductCollaborators($product->id),
+                    'categories' => $categories,
+                    'sku' => $accessPlan->sku ? $accessPlan->sku : null,
+                ]
+            ]
+        ];
+    }
+}

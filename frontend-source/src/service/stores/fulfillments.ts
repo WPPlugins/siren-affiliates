@@ -1,0 +1,256 @@
+import { create } from 'zustand'
+import { toast } from 'sonner'
+import type { Fulfillment } from '@core/types/fulfillment'
+import { fulfillmentsApi, type ListFulfillmentsParams } from '@service/api/fulfillments'
+
+interface FulfillmentsState {
+  // Data
+  items: Fulfillment[]
+  total: number
+  page: number
+  perPage: number
+  totalPages: number
+
+  // Loading states
+  isLoading: boolean
+  isSubmitting: boolean
+  error: string | null
+
+  // Current item for view
+  current: Fulfillment | null
+
+  // Last used list params for refresh after mutations
+  lastListParams: ListFulfillmentsParams | null
+
+  // Actions
+  fetchList: (params?: ListFulfillmentsParams) => Promise<void>
+  fetchOne: (id: number) => Promise<void>
+  update: (id: number, input: Partial<Fulfillment>) => Promise<Fulfillment>
+  bulkProcess: (ids: number[]) => Promise<void>
+  bulkComplete: (ids: number[]) => Promise<void>
+  bulkFail: (ids: number[]) => Promise<void>
+  bulkDelete: (ids: number[]) => Promise<void>
+  fulfillPayouts: (fulfillmentId: number, payoutIds?: number[]) => Promise<void>
+  exportPayouts: (payoutIds: number[], markAsPaid?: boolean) => Promise<void>
+  bulkPayouts: (fulfillmentId: number, action: 'markPaid' | 'markUnpaid', payoutIds: number[]) => Promise<void>
+  clearCurrent: () => void
+  clearError: () => void
+}
+
+export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
+  // Initial state
+  items: [],
+  total: 0,
+  page: 1,
+  perPage: 10,
+  totalPages: 0,
+  isLoading: false,
+  isSubmitting: false,
+  error: null,
+  current: null,
+  lastListParams: null,
+
+  fetchList: async (params) => {
+    set({ isLoading: true, error: null, lastListParams: params || null })
+    try {
+      const response = await fulfillmentsApi.list(params)
+      set({
+        items: response.items,
+        total: response.total,
+        page: response.page,
+        perPage: response.perPage,
+        totalPages: response.totalPages,
+        isLoading: false,
+      })
+    } catch (err) {
+      set({
+        error: err instanceof Error ? err.message : 'Failed to fetch fulfillments',
+        isLoading: false,
+      })
+    }
+  },
+
+  fetchOne: async (id) => {
+    set({ isLoading: true, error: null, current: null })
+    try {
+      const fulfillment = await fulfillmentsApi.get(id)
+      set({ current: fulfillment, isLoading: false })
+    } catch (err) {
+      set({
+        error: err instanceof Error ? err.message : 'Failed to fetch fulfillment',
+        isLoading: false,
+      })
+    }
+  },
+
+  update: async (id, input) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      const fulfillment = await fulfillmentsApi.update(id, input)
+      set({ current: fulfillment, isSubmitting: false })
+      toast.success('Fulfillment updated successfully')
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+      return fulfillment
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to update fulfillment'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  bulkProcess: async (ids) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await fulfillmentsApi.bulk('process', ids)
+      set({ isSubmitting: false })
+      toast.success(`${ids.length} fulfillment(s) processing started`)
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to process fulfillments'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  bulkComplete: async (ids) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await fulfillmentsApi.bulk('complete', ids)
+      set({ isSubmitting: false })
+      toast.success(`${ids.length} fulfillment(s) marked as complete`)
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to update fulfillments'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  bulkFail: async (ids) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await fulfillmentsApi.bulk('fail', ids)
+      set({ isSubmitting: false })
+      toast.success(`${ids.length} fulfillment(s) marked as failed`)
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to update fulfillments'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  bulkDelete: async (ids) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await fulfillmentsApi.bulk('delete', ids)
+      set({ isSubmitting: false })
+      toast.success(`${ids.length} fulfillment(s) deleted`)
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to delete fulfillments'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  fulfillPayouts: async (fulfillmentId, payoutIds) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      // If no specific payoutIds provided, use all payouts from current fulfillment
+      let idsToProcess = payoutIds
+      if (!idsToProcess || idsToProcess.length === 0) {
+        const current = get().current
+        if (current?.payouts) {
+          idsToProcess = current.payouts.map(p => p.id)
+        }
+      }
+
+      if (!idsToProcess || idsToProcess.length === 0) {
+        toast.error('No payouts to fulfill')
+        set({ isSubmitting: false })
+        return
+      }
+
+      // Export payouts as CSV and mark as paid
+      const result = await fulfillmentsApi.exportPayouts(idsToProcess, true)
+
+      // Trigger CSV download
+      if (result.csv) {
+        const blob = new Blob([result.csv], { type: 'text/csv;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = result.filename || 'payouts_export.csv'
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        URL.revokeObjectURL(url)
+      }
+
+      set({ isSubmitting: false })
+      toast.success(`${result.exported} payout(s) exported, ${result.marked} marked as paid`)
+      get().fetchOne(fulfillmentId)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to fulfill payouts'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  exportPayouts: async (payoutIds, markAsPaid = false) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      const result = await fulfillmentsApi.exportPayouts(payoutIds, markAsPaid)
+
+      // Trigger CSV download
+      if (result.csv) {
+        const blob = new Blob([result.csv], { type: 'text/csv;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = result.filename || 'payouts_export.csv'
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        URL.revokeObjectURL(url)
+      }
+
+      set({ isSubmitting: false })
+      const message = markAsPaid
+        ? `${result.exported} payout(s) exported, ${result.marked} marked as paid`
+        : `${result.exported} payout(s) exported`
+      toast.success(message)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to export payouts'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  bulkPayouts: async (fulfillmentId, action, payoutIds) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await fulfillmentsApi.bulkPayouts(action, payoutIds)
+      set({ isSubmitting: false })
+      const actionLabel = action === 'markPaid' ? 'marked as paid' : 'marked as unpaid'
+      toast.success(`${payoutIds.length} payout(s) ${actionLabel}`)
+      get().fetchOne(fulfillmentId)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to update payouts'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+      throw err
+    }
+  },
+
+  clearCurrent: () => set({ current: null }),
+  clearError: () => set({ error: null }),
+}))

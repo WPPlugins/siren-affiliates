@@ -1,0 +1,162 @@
+import { api } from './client'
+import type { ApiListResponse } from '@core/types/api'
+import type { Collaborator, CollaboratorInput } from '@core/types/collaborator'
+import { CollaboratorSchema } from '@core/schemas/collaborator.schema'
+import { createApiListResponseSchema } from '@core/schemas/api.schema'
+
+const collaboratorResponse = CollaboratorSchema.passthrough()
+const collaboratorListResponse = createApiListResponseSchema(collaboratorResponse)
+
+/**
+ * Transforms frontend CollaboratorInput to backend API format.
+ * Maps frontend field names to backend expected names.
+ */
+function transformInputForApi(input: CollaboratorInput): Record<string, unknown> {
+  const { programIds, groupIds, distributorIds, ...rest } = input
+  return {
+    ...rest,
+    programs: programIds,
+    groups: groupIds,
+    distributors: distributorIds,
+  }
+}
+
+/**
+ * Default fields returned for list operations.
+ * Backend requires explicit field selection.
+ */
+const DEFAULT_LIST_FIELDS = [
+  'id',
+  'fullName',
+  'nickname',
+  'email',
+  'status',
+  'referralCode',
+  'programs',
+  'programIds',
+  'groupIds',
+  'distributors',
+  'unfulfilledObligationCount',
+  'fulfilledObligationCount',
+  'dateCreated',
+]
+
+/**
+ * Default fields returned for single-collaborator GET. The edit screen needs
+ * programIds and groupIds to seed the picker selections, so they're requested
+ * explicitly alongside the human-readable program objects.
+ */
+const DEFAULT_DETAIL_FIELDS = [
+  'id',
+  'fullName',
+  'nickname',
+  'email',
+  'status',
+  'referralCode',
+  'programs',
+  'programIds',
+  'groupIds',
+  'distributors',
+  'aliases',
+  'unfulfilledObligationCount',
+  'fulfilledObligationCount',
+  'dateCreated',
+  'dateModified',
+]
+
+export interface ListCollaboratorsParams {
+  // Offset-based pagination (preferred)
+  offset?: number
+  number?: number
+  // Page-based pagination (backward compat - converted to offset/number)
+  page?: number
+  perPage?: number
+  // Filters
+  search?: string
+  status?: string
+  programId?: number
+  orderBy?: string
+  order?: 'asc' | 'desc'
+  fields?: string[]
+}
+
+export const collaboratorsApi = {
+  /**
+   * List collaborators with pagination, search, filtering, and sorting.
+   */
+  list: (params?: ListCollaboratorsParams) => {
+    const perPage = params?.perPage ?? params?.number ?? 10
+    const page = params?.page ?? 1
+    const offset = params?.offset ?? (page - 1) * perPage
+    const number = params?.number ?? perPage
+
+    return api.get<ApiListResponse<Collaborator>>('/collaborators', {
+      offset,
+      number,
+      s: params?.search,
+      status: params?.status,
+      programId: params?.programId,
+      orderBy: params?.orderBy,
+      order: params?.order,
+      fields: (params?.fields ?? DEFAULT_LIST_FIELDS).join(','),
+    }).then(response => collaboratorListResponse.parse(response) as ApiListResponse<Collaborator>)
+  },
+
+  /**
+   * Get a single collaborator by ID.
+   */
+  get: (id: number) => api.get<Collaborator>(`/collaborators/${id}`, {
+    fields: DEFAULT_DETAIL_FIELDS.join(','),
+  }).then(response => collaboratorResponse.parse(response) as Collaborator),
+
+  /**
+   * Create a new collaborator.
+   */
+  create: (input: CollaboratorInput) =>
+    api.post<Collaborator>('/collaborators', transformInputForApi(input))
+      .then(response => collaboratorResponse.parse(response) as Collaborator),
+
+  /**
+   * Update an existing collaborator.
+   */
+  update: (id: number, input: CollaboratorInput) =>
+    api.put<Collaborator>(`/collaborators/${id}`, transformInputForApi(input))
+      .then(response => collaboratorResponse.parse(response) as Collaborator),
+
+  /**
+   * Delete a collaborator.
+   */
+  delete: (id: number) => api.delete<void>(`/collaborators/${id}`),
+
+  /**
+   * Perform bulk action on multiple collaborators.
+   */
+  bulk: (
+    action:
+      | 'activate'
+      | 'deactivate'
+      | 'restore'
+      | 'delete'
+      | 'permanent_delete'
+      | 'addToProgram'
+      | 'removeFromProgram'
+      | 'addToDistributor'
+      | 'removeFromDistributor'
+      | 'sendSignupEmail',
+    ids: number[],
+    extra?: { programId?: number; distributorId?: number }
+  ) =>
+    api.post<{ success: boolean; affected: number }>('/collaborators/bulk', {
+      action,
+      ids,
+      programId: extra?.programId,
+      distributorId: extra?.distributorId,
+    }),
+
+  /**
+   * Generate a random, unique referral code.
+   * The server validates the code is safe to use.
+   */
+  generateReferralCode: () =>
+    api.get<{ code: string }>('/collaborators/generate-referral-code'),
+}

@@ -1,0 +1,183 @@
+# Copyright (C) 2026 Novatorius, LLC
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Siren Affiliates - Affiliate & Partner Program Manager for WooCommerce 3.3.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/siren-affiliates\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-06-12T13:43:45+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: siren-affiliates\n"
+
+#. Plugin Name of the plugin
+#: siren-affiliates.php
+msgid "Siren Affiliates - Affiliate & Partner Program Manager for WooCommerce"
+msgstr ""
+
+#. Description of the plugin
+#: siren-affiliates.php
+msgid "Design and run custom affiliate programs, referral systems, and partner incentives for WooCommerce. No coding required."
+msgstr ""
+
+#. Author of the plugin
+#: siren-affiliates.php
+msgid "Novatorius, LLC"
+msgstr ""
+
+#. Author URI of the plugin
+#: siren-affiliates.php
+msgid "https://sirenaffiliates.com"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/approve-collaborator-changes.php:23
+msgid "Approve Collaborator Program Changes"
+msgstr ""
+
+#. translators: %s: collaborator email
+#: lib/LiteApplication/public/templates/email/approve-collaborator-changes.php:28
+#, php-format
+msgid "%s requested access to additional programs."
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/approve-collaborator-changes.php:34
+#: lib/LiteApplication/public/templates/email/approve-new-collaborator.php:34
+msgid "Requested Programs:"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/approve-collaborator-changes.php:45
+msgid "Approve Changes"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/approve-new-collaborator.php:23
+msgid "Approve New Collaborator"
+msgstr ""
+
+#. translators: %s: collaborator email
+#: lib/LiteApplication/public/templates/email/approve-new-collaborator.php:28
+#, php-format
+msgid "%s has confirmed their signup and is ready for approval."
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/approve-new-collaborator.php:45
+msgid "Approve Collaborator"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-existing-collaborator-submission.php:16
+msgid "Confirm Your Program Update"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-existing-collaborator-submission.php:18
+msgid "Someone used your email address to request changes to your collaborator programs. Confirm the request if this was you."
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-existing-collaborator-submission.php:24
+msgid "Confirm Changes"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-existing-collaborator-submission.php:30
+#: lib/LiteApplication/public/templates/email/validate-new-collaborator-submission.php:30
+msgid "If you did not request this, you can safely ignore this email."
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-new-collaborator-submission.php:16
+msgid "Confirm Your Collaborator Signup"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-new-collaborator-submission.php:18
+msgid "Please confirm that you intended to sign up as a collaborator. We will process your application after you verify this request."
+msgstr ""
+
+#: lib/LiteApplication/public/templates/email/validate-new-collaborator-submission.php:24
+msgid "Confirm Signup"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/jwt/index.php:6
+msgid "Request Processed"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/jwt/index.php:6
+msgid "Request Could Not Be Processed"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/jwt/index.php:8
+msgid "Your Siren request has been processed successfully. You can close this window or return to the site."
+msgstr ""
+
+#: lib/LiteApplication/public/templates/jwt/index.php:9
+msgid "This Siren request is no longer valid or could not be completed. Please request a new email if you still need access."
+msgstr ""
+
+#. translators: %s: action name
+#: lib/LiteApplication/public/templates/jwt/index.php:33
+#, php-format
+msgid "Action: %s"
+msgstr ""
+
+#: lib/LiteApplication/public/templates/jwt/index.php:42
+msgid "Return to Site"
+msgstr ""
+
+#: lib/WordPress/Core/Listeners/SignupFormInitializer.php:154
+msgid "Please register with the email address from your collaborator invitation."
+msgstr ""
+
+#: lib/WordPress/Extensions/EDD/public/coupons/admin.php:25
+msgid "Assign to Collaborator"
+msgstr ""
+
+#: lib/WordPress/Extensions/EDD/public/coupons/admin.php:48
+#: lib/WordPress/Extensions/NorthCommerce/public/coupons/admin.php:59
+msgid "Set a Siren collaborator, and any program that uses coupons will award the specified collaborator when this is used at checkout."
+msgstr ""
+
+#: lib/WordPress/Extensions/EDD/public/products/admin.php:38
+msgid "Set Siren collaborators, and any program that uses download ownership will award the specified collaborators when this download is purchased."
+msgstr ""
+
+#: lib/WordPress/Extensions/EDD/Services/ProductAdminService.php:47
+#: lib/WordPress/Extensions/GravityForms/Services/ProductFieldAdminService.php:69
+#: lib/WordPress/Extensions/NorthCommerce/public/coupons/admin.php:39
+#: lib/WordPress/Extensions/NorthCommerce/public/products/admin.php:39
+msgid "Assign To Collaborator"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/ProductFieldAdminService.php:74
+msgid "Select Collaborator..."
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:394
+msgid "Feed Name"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:395
+msgid "Programs"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:396
+msgid "Status"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:412
+msgid "None"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:420
+msgid "Error loading programs"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:434
+msgid "Active"
+msgstr ""
+
+#: lib/WordPress/Extensions/GravityForms/Services/SirenGFAddOn.php:434
+msgid "Pending"
+msgstr ""
+
+#: lib/WordPress/Extensions/NorthCommerce/public/products/admin.php:65
+msgid "Set Siren collaborators, and any program that uses product ownership will award the specified collaborators when this product is purchased."
+msgstr ""

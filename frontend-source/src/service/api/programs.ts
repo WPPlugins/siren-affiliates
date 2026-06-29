@@ -1,0 +1,183 @@
+import { api } from './client'
+import type { ApiListResponse } from '@core/types/api'
+import type { Program, ProgramInput } from '@core/types/program'
+import { ProgramSchema } from '@core/schemas/program.schema'
+import { createApiListResponseSchema } from '@core/schemas/api.schema'
+
+const programResponse = ProgramSchema.passthrough()
+const programListResponse = createApiListResponseSchema(programResponse)
+
+/**
+ * Normalize registry fields that may arrive as {id, name} objects into plain string IDs.
+ *
+ * @see ProgramsEditScreen resolveRegistryId for the original per-screen workaround.
+ */
+function resolveRegistryId(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object' && 'id' in value) return String((value as { id: unknown }).id)
+  return ''
+}
+
+/**
+ * Normalize transaction compiler entries into plain string IDs.
+ * Backend may return: string[] | {compiler: string}[] | {id: string|number, compiler?: string}[]
+ */
+function normalizeTransactionCompilers(compilers: unknown): string[] | undefined {
+  if (!compilers || !Array.isArray(compilers)) return undefined
+  return compilers.map((tc) => {
+    if (typeof tc === 'string') return tc
+    if (tc && typeof tc === 'object') {
+      return String((tc as Record<string, unknown>).compiler || (tc as Record<string, unknown>).id || '')
+    }
+    return ''
+  }).filter(Boolean)
+}
+
+/**
+ * Normalize a program response so registry fields are always plain strings.
+ * The backend may return incentiveType/incentiveResolverType as {id, name} objects
+ * and transactionCompilers as {id, compiler} objects.
+ */
+function normalizeProgram<T extends Partial<Program>>(program: T): T {
+  return {
+    ...program,
+    incentiveType: resolveRegistryId(program.incentiveType),
+    incentiveResolverType: resolveRegistryId(program.incentiveResolverType),
+    ...(program.transactionCompilers !== undefined && {
+      transactionCompilers: normalizeTransactionCompilers(program.transactionCompilers),
+    }),
+  }
+}
+
+/**
+ * Transform ProgramInput to backend-expected format.
+ * Backend expects:
+ * - 'incentiveTypeArgs' not 'incentiveConfig'
+ * - engagementTypes as { [type]: { calculationType, calculationArgs } } —
+ *   produced as-is by ProgramsEditScreen, so no extra wrapping here.
+ */
+function transformProgramInput(input: ProgramInput): Record<string, unknown> {
+  const { incentiveConfig, engagementTypes, ...rest } = input
+  return {
+    ...rest,
+    incentiveTypeArgs: incentiveConfig,
+    engagementTypes,
+  }
+}
+
+/**
+ * Default fields to fetch for program list views.
+ * These are the minimum fields needed for table display.
+ */
+const DEFAULT_LIST_FIELDS = [
+  'id',
+  'name',
+  'status',
+  'incentiveType',
+  'incentiveResolverType',
+  'programGroupId',
+  'collaboratorCount',
+  'engagementsCount',
+]
+
+export interface ListProgramsParams {
+  // Offset-based pagination (preferred)
+  offset?: number
+  number?: number
+  // Page-based pagination (backward compat - converted to offset/number)
+  page?: number
+  perPage?: number
+  // Filters
+  search?: string
+  status?: string
+  incentiveType?: string
+  resolverType?: string
+  programGroupId?: number
+  orderBy?: string
+  order?: 'asc' | 'desc'
+  /** Fields to include in response. Defaults to standard list fields if not provided. */
+  fields?: string[]
+}
+
+export const programsApi = {
+  /**
+   * List programs with pagination, search, filtering, and sorting.
+   */
+  list: (params?: ListProgramsParams) => {
+    // Convert page/perPage to offset/number if provided
+    const perPage = params?.perPage ?? params?.number ?? 10
+    const page = params?.page ?? 1
+    const offset = params?.offset ?? (page - 1) * perPage
+    const number = params?.number ?? perPage
+
+    const fields = params?.fields ?? DEFAULT_LIST_FIELDS
+
+    return api.get<ApiListResponse<Program>>('/programs', {
+      offset,
+      number,
+      s: params?.search,
+      status: params?.status,
+      incentiveType: params?.incentiveType,
+      incentiveResolverType: params?.resolverType,
+      programGroupId: params?.programGroupId,
+      orderBy: params?.orderBy,
+      order: params?.order,
+      fields: fields.join(','),
+    }).then((response) => ({
+        ...response,
+        items: response.items.map(normalizeProgram),
+      }))
+      .then(response => programListResponse.parse(response) as ApiListResponse<Program>)
+  },
+
+  /**
+   * Get a single program by ID with all fields needed for editing.
+   */
+  get: (id: number) => api.get<Program>(`/programs/${id}`, {
+    fields: [
+      'id',
+      'name',
+      'description',
+      'status',
+      'units',
+      'incentiveType',
+      'incentiveResolverType',
+      'programGroupId',
+      'collaboratorGroupId',
+      'collaboratorIds',
+      'expirationDays',
+      'engagementTypes',
+      'transactionCompilers',
+      'incentiveCalculation',
+      'lineItemFilters',
+      'createdDate',
+      'modifiedDate',
+      'collaboratorCount',
+      'engagementsCount',
+    ].join(','),
+  }).then(normalizeProgram)
+    .then(response => programResponse.parse(response) as Program),
+
+  /**
+   * Create a new program.
+   */
+  create: (input: ProgramInput) =>
+    api.post<Program>('/programs', transformProgramInput(input)),
+
+  /**
+   * Update an existing program.
+   */
+  update: (id: number, input: ProgramInput) =>
+    api.put<Program>(`/programs/${id}`, transformProgramInput(input)),
+
+  /**
+   * Delete a program.
+   */
+  delete: (id: number) => api.delete<void>(`/programs/${id}`),
+
+  /**
+   * Perform bulk action on multiple programs.
+   */
+  bulk: (action: 'activate' | 'deactivate' | 'restore' | 'delete' | 'permanent_delete', ids: number[]) =>
+    api.post<{ success: boolean; affected: number }>('/programs/bulk', { action, ids }),
+}

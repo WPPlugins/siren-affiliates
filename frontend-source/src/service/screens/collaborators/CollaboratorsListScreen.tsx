@@ -1,0 +1,883 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link } from '@service/components/Link'
+import { Plus, Search } from 'lucide-react'
+import { useCollaboratorsStore } from '@service/stores/collaborators'
+import { useProgramsStore } from '@service/stores/programs'
+import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
+import { useDistributorsStore } from '@service/stores/distributors'
+import { supports } from '@core/constants/features'
+import type { Collaborator, CollaboratorStatus } from '@core/types/collaborator'
+import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
+import type { ColumnDef } from '@service/components/data-table'
+import {
+  Button,
+  Input,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@service/components/ui'
+import { HelpTooltip } from '@service/components/help'
+import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { useTranslation } from '@service/i18n'
+
+type SortField = 'fullName' | 'email' | 'status' | 'unfulfilledObligationCount' | 'fulfilledObligationCount' | 'engagementsCount'
+type SortOrder = 'asc' | 'desc'
+
+const statusColors: Record<CollaboratorStatus, string> = {
+  active: 'status-badge status-green',
+  pending: 'status-badge status-yellow',
+  inactive: 'status-badge status-gray',
+  rejected: 'status-badge status-red',
+  deleted: 'status-badge status-red',
+}
+
+export function CollaboratorsListScreen() {
+  const { translate } = useTranslation()
+
+  const statusLabels: Record<CollaboratorStatus, string> = {
+  active: translate('Active'),
+  pending: translate('Pending'),
+  inactive: translate('Inactive'),
+  rejected: translate('Rejected'),
+  deleted: translate('Trashed'),
+}
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const {
+    items,
+    total,
+    page,
+    perPage,
+    totalPages,
+    isLoading,
+    isSubmitting,
+    error,
+    fetchList,
+    delete: deleteCollaborator,
+    bulkActivate,
+    bulkDeactivate,
+    bulkAddToProgram,
+    bulkRemoveFromProgram,
+    bulkAddToGroup,
+    bulkRemoveFromGroup,
+    bulkAddToDistributor,
+    bulkRemoveFromDistributor,
+    bulkDelete,
+    bulkPermanentDelete,
+    bulkRestore,
+    bulkSendSignupEmail,
+    update,
+  } = useCollaboratorsStore()
+
+  const { items: programs, fetchList: fetchPrograms } = useProgramsStore()
+  const { items: collaboratorGroups, fetchList: fetchCollaboratorGroups } =
+    useCollaboratorGroupsStore()
+  const { items: distributors, fetchList: fetchDistributors } = useDistributorsStore()
+
+  // Initialize from URL params
+  const initialStatus = searchParams.get('status') || 'all'
+  const initialProgramId = searchParams.get('programId') || ''
+
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
+  const [programIdFilter, setProgramIdFilter] = useState<string>(initialProgramId)
+  const [deleteTarget, setDeleteTarget] = useState<Collaborator | null>(null)
+  const [localPerPage, setLocalPerPage] = useState(10)
+  const [sortField, setSortField] = useState<SortField>('fullName')
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc')
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const isDeletedView = statusFilter === 'deleted'
+
+  // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
+  const getStatusParam = () => {
+    if (statusFilter === 'all') return 'active,pending,inactive,rejected'
+    return statusFilter
+  }
+
+  // Program selection dialog
+  const [programDialogAction, setProgramDialogAction] = useState<'add' | 'remove' | null>(null)
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('')
+
+  // Collaborator-group selection dialog
+  const [groupDialogAction, setGroupDialogAction] = useState<'add' | 'remove' | null>(null)
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('')
+
+  // Distributor selection dialog
+  const [distributorDialogAction, setDistributorDialogAction] = useState<'add' | 'remove' | null>(null)
+  const [selectedDistributorId, setSelectedDistributorId] = useState<string>('')
+
+  useEffect(() => {
+    // Load non-deleted programs for the selector. Include collaboratorGroupId
+    // so we can flag group-bound programs as not-addable from this screen.
+    fetchPrograms({
+      perPage: 100,
+      status: 'active,inactive,pending,draft',
+      fields: ['id', 'name', 'status', 'collaboratorGroupId'],
+    })
+    // Compile-time folds: tiers without these features don't register the
+    // REST endpoints, so unconditional fetches 404 in the console.
+    if (import.meta.env.FEATURE_COLLABORATOR_GROUPS) {
+      fetchCollaboratorGroups({ perPage: 100 })
+    }
+    if (import.meta.env.FEATURE_DISTRIBUTORS) {
+      fetchDistributors({ perPage: 100 })
+    }
+  }, [fetchPrograms, fetchCollaboratorGroups, fetchDistributors])
+
+  useEffect(() => {
+    const status = searchParams.get('status')
+    const programId = searchParams.get('programId')
+    if (status && status !== statusFilter) {
+      setStatusFilter(status)
+    }
+    if (programId && programId !== programIdFilter) {
+      setProgramIdFilter(programId)
+    }
+  }, [searchParams])
+
+  // Clear selection when filters change
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [statusFilter])
+
+  useEffect(() => {
+    fetchList({
+      page: 1,
+      perPage: localPerPage,
+      orderBy: sortField,
+      order: sortOrder,
+      status: getStatusParam(),
+      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    })
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, programIdFilter])
+
+  const handleSearch = () => {
+    fetchList({
+      page: 1,
+      perPage: localPerPage,
+      search,
+      status: getStatusParam(),
+      orderBy: sortField,
+      order: sortOrder,
+      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    })
+  }
+
+  const handleStatusChange = (value: string) => {
+    setStatusFilter(value)
+    if (value !== 'all') {
+      searchParams.set('status', value)
+    } else {
+      searchParams.delete('status')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const handlePageChange = (newPage: number) => {
+    fetchList({
+      page: newPage,
+      perPage: localPerPage,
+      search,
+      status: getStatusParam(),
+      orderBy: sortField,
+      order: sortOrder,
+      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    })
+  }
+
+  const handlePerPageChange = (value: string) => {
+    const newPerPage = parseInt(value)
+    setLocalPerPage(newPerPage)
+    fetchList({
+      page: 1,
+      perPage: newPerPage,
+      search,
+      status: getStatusParam(),
+      orderBy: sortField,
+      order: sortOrder,
+      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    })
+  }
+
+  const handleSort = (field: string) => {
+    const newOrder = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc'
+    setSortField(field as SortField)
+    setSortOrder(newOrder)
+  }
+
+  const buildCollaboratorInput = (collaborator: Collaborator, status: CollaboratorStatus) => ({
+    email: collaborator.email,
+    fullName: collaborator.fullName,
+    nickname: collaborator.nickname,
+    status,
+    programIds: collaborator.programs?.map((program) => program.id),
+    distributorIds: collaborator.distributorId ? [collaborator.distributorId] : undefined,
+  })
+
+  const handleRestore = async (collaborator: Collaborator, status: CollaboratorStatus) => {
+    await update(collaborator.id, buildCollaboratorInput(collaborator, status))
+  }
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return
+    if (deleteTarget.status === 'deleted' || isDeletedView) {
+      await bulkPermanentDelete([deleteTarget.id])
+      setDeleteTarget(null)
+      return
+    }
+    await deleteCollaborator(deleteTarget.id)
+    setDeleteTarget(null)
+  }
+
+  const handleEdit = (collaborator: Collaborator) => {
+    navigate(`/collaborators/${collaborator.id}/edit`)
+  }
+
+  const handleBulkActivate = async () => {
+    await bulkActivate(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkDeactivate = async () => {
+    await bulkDeactivate(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkDelete = async () => {
+    await bulkDelete(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkRestore = async () => {
+    await bulkRestore(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkSendSignupEmail = async () => {
+    await bulkSendSignupEmail(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkPermanentDelete = async () => {
+    await bulkPermanentDelete(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleProgramAction = async () => {
+    if (!selectedProgramId) return
+    const programId = parseInt(selectedProgramId)
+
+    if (programDialogAction === 'add') {
+      await bulkAddToProgram(Array.from(selectedIds), programId)
+    } else if (programDialogAction === 'remove') {
+      await bulkRemoveFromProgram(Array.from(selectedIds), programId)
+    }
+
+    setSelectedIds(new Set())
+    setProgramDialogAction(null)
+    setSelectedProgramId('')
+  }
+
+  const handleGroupAction = async () => {
+    if (!selectedGroupId) return
+    const groupId = parseInt(selectedGroupId)
+
+    if (groupDialogAction === 'add') {
+      await bulkAddToGroup(Array.from(selectedIds), groupId)
+    } else if (groupDialogAction === 'remove') {
+      await bulkRemoveFromGroup(Array.from(selectedIds), groupId)
+    }
+
+    setSelectedIds(new Set())
+    setGroupDialogAction(null)
+    setSelectedGroupId('')
+  }
+
+  const handleDistributorAction = async () => {
+    if (!selectedDistributorId) return
+    const distributorId = parseInt(selectedDistributorId)
+
+    if (distributorDialogAction === 'add') {
+      await bulkAddToDistributor(Array.from(selectedIds), distributorId)
+    } else if (distributorDialogAction === 'remove') {
+      await bulkRemoveFromDistributor(Array.from(selectedIds), distributorId)
+    }
+
+    setSelectedIds(new Set())
+    setDistributorDialogAction(null)
+    setSelectedDistributorId('')
+  }
+
+  const columns: ColumnDef<Collaborator>[] = [
+    {
+      id: 'fullName',
+      header: translate('Name'),
+      sortable: true,
+      cell: (collaborator) => collaborator.fullName,
+    },
+    {
+      id: 'referralCode',
+      header: translate('ID'),
+      cell: (collaborator) => collaborator.referralCode || `#${collaborator.id}`,
+    },
+    {
+      id: 'email',
+      header: translate('Email'),
+      sortable: true,
+      cell: (collaborator) => collaborator.email,
+    },
+    ...(supports.distributors
+      ? [
+          {
+            id: 'distributors',
+            header: 'Distributors',
+            cell: (collaborator: Collaborator) =>
+              collaborator.distributors && collaborator.distributors.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {collaborator.distributors.map((distributor) => (
+                    <Link
+                      key={distributor.id}
+                      to={`/distributors/${distributor.id}/view`}
+                      className="text-primary hover:underline text-sm"
+                    >
+                      {distributor.name || `Distributor #${distributor.id}`}
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          },
+        ]
+      : []),
+    {
+      id: 'programs',
+      header: translate('Programs'),
+      cell: (collaborator) => (
+        <div className="flex flex-wrap gap-1">
+          {collaborator.programs?.map((program) => (
+            <Link
+              key={program.id}
+              to={`/programs/${program.id}/view`}
+              className="text-primary hover:underline text-sm"
+            >
+              {program.name}
+            </Link>
+          )) || '-'}
+        </div>
+      ),
+    },
+    {
+      id: 'groups',
+      header: translate('Groups'),
+      cell: (collaborator) => {
+        const ids = collaborator.groupIds ?? []
+        if (ids.length === 0) return <span className="text-muted-foreground">—</span>
+        return (
+          <div className="flex flex-wrap gap-1">
+            {ids.map((groupId) => {
+              const group = collaboratorGroups.find((g) => g.id === groupId)
+              return (
+                <Link
+                  key={groupId}
+                  to={`/collaborator-groups/${groupId}/view`}
+                  className="text-primary hover:underline text-sm"
+                >
+                  {group?.name ?? `Group #${groupId}`}
+                </Link>
+              )
+            })}
+          </div>
+        )
+      },
+    },
+    {
+      id: 'unfulfilledObligationCount',
+      header: 'Pending',
+      sortable: true,
+      cell: (collaborator) => (
+        <Link
+          to={`/obligations?collaboratorId=${collaborator.id}&status=pending`}
+          className="text-primary hover:underline"
+        >
+          {collaborator.unfulfilledObligationCount ?? 0}
+        </Link>
+      ),
+    },
+    {
+      id: 'fulfilledObligationCount',
+      header: translate('Paid'),
+      sortable: true,
+      cell: (collaborator) => (
+        <Link
+          to={`/obligations?collaboratorId=${collaborator.id}&status=complete`}
+          className="text-primary hover:underline"
+        >
+          {collaborator.fulfilledObligationCount ?? 0}
+        </Link>
+      ),
+    },
+    {
+      id: 'engagementsCount',
+      header: translate('Engagements'),
+      sortable: true,
+      cell: (collaborator) => collaborator.engagementsCount ?? 0,
+    },
+    {
+      id: 'status',
+      header: translate('Status'),
+      sortable: true,
+      cell: (collaborator) => (
+        <FilterLink filterKey="status" filterValue={collaborator.status}>
+          <span className={statusColors[collaborator.status]}>
+            {statusLabels[collaborator.status]}
+          </span>
+        </FilterLink>
+      ),
+    },
+    ...(isDeletedView
+      ? [
+          {
+            id: 'actions',
+            header: translate('Actions'),
+            cell: (collaborator: Collaborator) => (
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleRestore(collaborator, 'inactive')}
+                >
+                  {translate('Restore')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setDeleteTarget(collaborator)}
+                >
+                  {translate('Delete Permanently')}
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  const bulkActions = isDeletedView
+    ? [
+        {
+          label: translate('Restore (Inactive)'),
+          onClick: handleBulkRestore,
+        },
+        {
+          label: translate('Delete Permanently'),
+          onClick: handleBulkPermanentDelete,
+          variant: 'destructive' as const,
+          confirmMessage: `Permanently delete ${selectedIds.size} collaborator(s)? This action cannot be undone.`,
+        },
+      ]
+    : [
+        {
+          label: translate('Activate'),
+          onClick: handleBulkActivate,
+        },
+        {
+          label: translate('Deactivate'),
+          onClick: handleBulkDeactivate,
+        },
+        {
+          label: translate('Send Signup Email'),
+          onClick: handleBulkSendSignupEmail,
+        },
+        {
+          label: translate('Add to Program'),
+          onClick: () => setProgramDialogAction('add'),
+        },
+        {
+          label: translate('Remove from Program'),
+          onClick: () => setProgramDialogAction('remove'),
+        },
+        {
+          label: translate('Add to Collaborator Group'),
+          onClick: () => setGroupDialogAction('add'),
+        },
+        {
+          label: translate('Remove from Collaborator Group'),
+          onClick: () => setGroupDialogAction('remove'),
+        },
+        ...(supports.distributors
+          ? [
+              {
+                label: translate('Add to Distributor'),
+                onClick: () => setDistributorDialogAction('add'),
+              },
+              {
+                label: translate('Remove from Distributor'),
+                onClick: () => setDistributorDialogAction('remove'),
+              },
+            ]
+          : []),
+        {
+          label: translate('Delete'),
+          onClick: handleBulkDelete,
+          variant: 'destructive' as const,
+          confirmMessage: `Delete ${selectedIds.size} collaborator(s)? You can undo from Trash.`,
+        },
+      ]
+
+  const filterItems = [
+    {
+      key: 'status',
+      label: 'Status',
+      value: statusFilter,
+      displayValue: statusLabels[statusFilter as CollaboratorStatus] || statusFilter,
+      onRemove: () => handleStatusChange('all'),
+    },
+    ...(programIdFilter ? [{
+      key: 'programId',
+      label: 'Program',
+      value: programIdFilter,
+      displayValue: `#${programIdFilter}`,
+      onRemove: () => {
+        setProgramIdFilter('')
+        searchParams.delete('programId')
+        setSearchParams(searchParams)
+      },
+    }] : []),
+  ]
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <h1 className="text-2xl font-semibold flex items-center">
+          {translate('Collaborators')}
+          <HelpTooltip topic="what-is-collaborator" side="right" />
+        </h1>
+        <div className="flex items-center gap-2">
+          <ActivityDrawer sourceType="collaborator" contextLabel="all collaborators" />
+          <Button asChild>
+            <Link to="/collaborators/new">
+              <Plus className="h-4 w-4" />
+              {translate('Add Collaborator')}
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      <FilterContextBanner filters={filterItems} />
+
+      {error && (
+        <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
+          {error}
+        </div>
+      )}
+
+      <div className="flex gap-2 mb-4">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder={translate('Search collaborators...')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+            className="pl-9"
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={handleStatusChange}>
+          <SelectTrigger className="w-[150px]">
+            <SelectValue placeholder={translate('Status')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translate('All Statuses')}</SelectItem>
+            <SelectItem value="active">{translate('Active')}</SelectItem>
+            <SelectItem value="pending">{translate('Pending')}</SelectItem>
+            <SelectItem value="inactive">{translate('Inactive')}</SelectItem>
+            <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
+            <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant="secondary" onClick={handleSearch}>
+          {translate('Search')}
+        </Button>
+      </div>
+
+      <BulkActionBar
+        selectedCount={selectedIds.size}
+        actions={bulkActions}
+        onClear={() => setSelectedIds(new Set())}
+        isProcessing={isSubmitting}
+      />
+
+      <DataTable
+        columns={columns}
+        data={items}
+        isLoading={isLoading}
+        emptyMessage={translate('No collaborators found.')}
+        selectable
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        getRowHref={(collaborator) => `/collaborators/${collaborator.id}/view`}
+        onEdit={isDeletedView ? undefined : handleEdit}
+        onDelete={isDeletedView ? undefined : (collaborator) => setDeleteTarget(collaborator)}
+        sortField={sortField}
+        sortOrder={sortOrder}
+        onSort={handleSort}
+      />
+
+      <div className="flex items-center justify-between mt-4">
+        <div className="flex items-center gap-4">
+          <p className="text-sm text-muted-foreground">
+            Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
+            {total} results
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
+            <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
+              <SelectTrigger className="w-[80px] h-8">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10</SelectItem>
+                <SelectItem value="25">25</SelectItem>
+                <SelectItem value="50">50</SelectItem>
+                <SelectItem value="100">100</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {totalPages > 1 && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 1}
+              onClick={() => handlePageChange(page - 1)}
+            >
+              {translate('Previous')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === totalPages}
+              onClick={() => handlePageChange(page + 1)}
+            >
+              {translate('Next')}
+            </Button>
+          </div>
+        )}
+        <Button
+          variant="link"
+          className="text-sm"
+          onClick={() => handleStatusChange(isDeletedView ? 'all' : 'deleted')}
+        >
+          {isDeletedView ? translate('Back to active collaborators') : translate('Trash')}
+        </Button>
+      </div>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={deleteTarget !== null} onOpenChange={() => setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{isDeletedView ? translate('Delete Collaborator Permanently') : translate('Delete Collaborator')}</DialogTitle>
+            <DialogDescription>
+              {isDeletedView
+                ? translate('This will permanently delete the collaborator. This action cannot be undone.')
+                : translate('This will move the collaborator to Trash. You can undo this from the Trash view.')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              variant={isDeletedView ? 'destructive' : 'default'}
+              onClick={handleDelete}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Deleting...' : isDeletedView ? 'Delete Permanently' : 'Delete'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Program Selection Dialog */}
+      <Dialog open={programDialogAction !== null} onOpenChange={() => setProgramDialogAction(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {programDialogAction === 'add' ? 'Add to Program' : 'Remove from Program'}
+            </DialogTitle>
+            <DialogDescription>
+              {programDialogAction === 'add'
+                ? `Select a program to add ${selectedIds.size} collaborator(s) to.`
+                : `Select a program to remove ${selectedIds.size} collaborator(s) from.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <Select value={selectedProgramId} onValueChange={setSelectedProgramId}>
+              <SelectTrigger>
+                <SelectValue placeholder={translate('Select a program')} />
+              </SelectTrigger>
+              <SelectContent>
+                {programs.map((program) => {
+                  // Programs bound to a CollaboratorGroup take their membership
+                  // from the group, so direct bulk-add/remove is a no-op for
+                  // them. Show them anyway so the user knows the program exists,
+                  // but disable selection with an inline note explaining why.
+                  const isGroupBound = !!program.collaboratorGroupId
+                  return (
+                    <SelectItem
+                      key={program.id}
+                      value={program.id.toString()}
+                      disabled={isGroupBound}
+                    >
+                      <span className={isGroupBound ? 'line-through opacity-60' : ''}>
+                        {program.name}
+                      </span>
+                      {isGroupBound && (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {translate('uses a collaborator group')}
+                        </span>
+                      )}
+                    </SelectItem>
+                  )
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setProgramDialogAction(null)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              onClick={handleProgramAction}
+              disabled={!selectedProgramId || isSubmitting}
+            >
+              {isSubmitting ? 'Processing...' : 'Confirm'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Collaborator Group Selection Dialog */}
+      <Dialog open={groupDialogAction !== null} onOpenChange={() => setGroupDialogAction(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {groupDialogAction === 'add' ? 'Add to Collaborator Group' : 'Remove from Collaborator Group'}
+            </DialogTitle>
+            <DialogDescription>
+              {groupDialogAction === 'add'
+                ? `Select a group to add ${selectedIds.size} collaborator(s) to.`
+                : `Select a group to remove ${selectedIds.size} collaborator(s) from.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            {collaboratorGroups.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {translate('No collaborator groups exist yet.')}
+              </p>
+            ) : (
+              <Select value={selectedGroupId} onValueChange={setSelectedGroupId}>
+                <SelectTrigger>
+                  <SelectValue placeholder={translate('Select a group')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {collaboratorGroups.map((group) => (
+                    <SelectItem key={group.id} value={group.id.toString()}>
+                      {group.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGroupDialogAction(null)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              onClick={handleGroupAction}
+              disabled={!selectedGroupId || isSubmitting}
+            >
+              {isSubmitting ? 'Processing...' : 'Confirm'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Distributor Selection Dialog */}
+      <Dialog open={distributorDialogAction !== null} onOpenChange={() => setDistributorDialogAction(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {distributorDialogAction === 'add' ? 'Add to Distributor' : 'Remove from Distributor'}
+            </DialogTitle>
+            <DialogDescription>
+              {distributorDialogAction === 'add'
+                ? `Select a distributor to add ${selectedIds.size} collaborator(s) to.`
+                : `Select a distributor to remove ${selectedIds.size} collaborator(s) from.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            {distributors.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {translate('No distributors exist yet.')}
+              </p>
+            ) : (
+              <Select value={selectedDistributorId} onValueChange={setSelectedDistributorId}>
+                <SelectTrigger>
+                  <SelectValue placeholder={translate('Select a distributor')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {distributors.map((distributor) => {
+                    // Distributors bound to a CollaboratorGroup take their
+                    // membership from the group; direct add/remove is a no-op.
+                    const isGroupBound = !!distributor.collaboratorGroupId
+                    return (
+                      <SelectItem
+                        key={distributor.id}
+                        value={distributor.id.toString()}
+                        disabled={isGroupBound}
+                      >
+                        <span className={isGroupBound ? 'line-through opacity-60' : ''}>
+                          {distributor.name}
+                        </span>
+                        {isGroupBound && (
+                          <span className="ml-2 text-xs text-muted-foreground">
+                            {translate('uses a collaborator group')}
+                          </span>
+                        )}
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDistributorDialogAction(null)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              onClick={handleDistributorAction}
+              disabled={!selectedDistributorId || isSubmitting}
+            >
+              {isSubmitting ? 'Processing...' : 'Confirm'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

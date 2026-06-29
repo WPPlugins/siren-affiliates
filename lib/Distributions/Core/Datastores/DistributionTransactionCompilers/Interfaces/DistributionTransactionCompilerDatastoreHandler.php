@@ -1,0 +1,6 @@
+<?php
+namespace Siren\Distributions\Core\Datastores\DistributionTransactionCompilers\Interfaces;
+
+interface DistributionTransactionCompilerDatastoreHandler extends DistributionTransactionCompilerDatastore
+{
+}

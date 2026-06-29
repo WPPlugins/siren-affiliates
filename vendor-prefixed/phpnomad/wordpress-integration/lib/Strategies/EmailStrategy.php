@@ -1,0 +1,29 @@
+<?php
+/**
+ * @license MIT
+ *
+ * Modified by Alex Standiford on 29-June-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ */
+
+namespace Siren\Vendor\PHPNomad\Integrations\WordPress\Strategies;
+
+use PHPMailer\PHPMailer\PHPMailer;
+use Siren\Vendor\PHPNomad\Email\Exceptions\EmailSendFailedException;
+use Siren\Vendor\PHPNomad\Email\Interfaces\EmailStrategy as EmailStrategyInterface;
+
+class EmailStrategy implements EmailStrategyInterface
+{
+    public function send(array $to, string $subject, string $body, array $headers): void
+    {
+        /**
+         * @var PHPMailer $phpmailer
+         */
+        global $phpmailer;
+
+        $sent = wp_mail($to, $subject, $body, $headers);
+
+        if (!$sent) {
+            throw new EmailSendFailedException(\esc_html($phpmailer->ErrorInfo));
+        }
+    }
+}

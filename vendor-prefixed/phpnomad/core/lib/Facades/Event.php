@@ -1,0 +1,71 @@
+<?php
+/**
+ * @license MIT
+ *
+ * Modified by Alex Standiford on 29-June-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ */
+
+namespace Siren\Vendor\PHPNomad\Core\Facades;
+
+use Siren\Vendor\PHPNomad\Facade\Abstracts\Facade;
+use Siren\Vendor\PHPNomad\Di\Exceptions\DiException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\Event as EventObject;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Vendor\PHPNomad\Singleton\Traits\WithInstance;
+
+/**
+ * @extends Facade<EventStrategy>
+ */
+class Event extends Facade
+{
+    use WithInstance;
+
+    /**
+     * Broadcast a single event.
+     *
+     * @param EventObject $event The event to broadcast.
+     * @return void
+     */
+    public static function broadcast(EventObject $event): void
+    {
+        static::instance()->getContainedInstance()->broadcast($event);
+    }
+
+    /**
+     * Attach the specified callback to the event.
+     *
+     * @param class-string<EventObject> $event The event name.
+     * @param callable $action The callback to fire when this event is broadcast.
+     * @param int|null $priority The priority for the event. If null, this will fall to the default.
+     * @return void
+     */
+    public static function attach(string $event, callable $action, ?int $priority = null): void
+    {
+        try {
+            static::instance()->getContainedInstance()->attach($event, $action, $priority);
+        } catch (DiException $e) {
+            //TODO: CATCH THIS
+        }
+    }
+
+    /**
+     * @param class-string<EventObject> $event The event name.
+     * @param callable $action The callback to detach.
+     * @param int|null $priority The priority the event was attached.
+     * @return void
+     */
+    public static function detach(string $event, callable $action, ?int $priority = null): void
+    {
+        try {
+            static::instance()->getContainedInstance()->detach($event, $action, $priority);
+        } catch (DiException $e) {
+            //TODO: CATCH THIS
+        }
+    }
+
+    /** @inheritDoc */
+    protected function abstractInstance(): string
+    {
+        return EventStrategy::class;
+    }
+}

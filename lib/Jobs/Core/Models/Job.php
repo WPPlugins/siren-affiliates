@@ -1,0 +1,176 @@
+<?php
+
+namespace Siren\Jobs\Core\Models;
+
+use DateTime;
+use Siren\Vendor\PHPNomad\Database\Traits\WithCreatedDate;
+use Siren\Vendor\PHPNomad\Database\Traits\WithModifiedDate;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
+use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
+
+/**
+ * A single background-job execution instance.
+ *
+ * Jobs are the unified lifecycle primitive for any long-running
+ * Siren operation — recipe imports, debug repairs, scheduled
+ * telemetry, data migrations, analytics recalculations. Each row
+ * represents one attempt from enqueue to terminal state, driven by a
+ * {@see \Siren\Jobs\Core\Interfaces\JobExecutor} matched on {@see getType()}.
+ *
+ * Lifecycle: queued → running → complete | failed.
+ *
+ * `payload` is the executor's input (request body, next-phase cursor,
+ * etc.) and gets rewritten by the framework on every continueAs() call.
+ * `progress` is executor-owned structured counters (per-stanza maps,
+ * batch offsets). `result` is executor-owned output (created-entity
+ * manifests, sent-payload summaries). The three first-class counters —
+ * `totalItems`, `processedItems`, `failedItems` — stay columns so list
+ * screens get a cheap progress readout without parsing JSON.
+ */
+final class Job implements DataModel, HasSingleIntIdentity
+{
+    use WithSingleIntIdentity;
+    use WithCreatedDate;
+    use WithModifiedDate;
+
+    public const STATUS_QUEUED = 'queued';
+    public const STATUS_RUNNING = 'running';
+    public const STATUS_COMPLETE = 'complete';
+    public const STATUS_FAILED = 'failed';
+
+    protected int $orgId;
+    protected string $jobId;
+    protected string $type;
+    protected ?string $subtype;
+    protected string $status;
+    protected int $totalItems;
+    protected int $processedItems;
+    protected int $failedItems;
+
+    /** @var array<string, mixed> */
+    protected array $payload;
+
+    /** @var array<string, mixed> */
+    protected array $progress;
+
+    /** @var array<string, mixed> */
+    protected array $result;
+
+    protected ?string $errorMessage;
+    protected ?DateTime $completedDate;
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $progress
+     * @param array<string, mixed> $result
+     */
+    public function __construct(
+        int       $id,
+        int       $orgId,
+        string    $jobId,
+        string    $type,
+        ?string   $subtype = null,
+        string    $status = self::STATUS_QUEUED,
+        int       $totalItems = 0,
+        int       $processedItems = 0,
+        int       $failedItems = 0,
+        array     $payload = [],
+        array     $progress = [],
+        array     $result = [],
+        ?string   $errorMessage = null,
+        ?DateTime $createdDate = null,
+        ?DateTime $modifiedDate = null,
+        ?DateTime $completedDate = null
+    ) {
+        $this->id = $id;
+        $this->orgId = $orgId;
+        $this->jobId = $jobId;
+        $this->type = $type;
+        $this->subtype = $subtype;
+        $this->status = $status;
+        $this->totalItems = $totalItems;
+        $this->processedItems = $processedItems;
+        $this->failedItems = $failedItems;
+        $this->payload = $payload;
+        $this->progress = $progress;
+        $this->result = $result;
+        $this->errorMessage = $errorMessage;
+        $this->modifiedDate = $modifiedDate ?? new DateTime();
+        $this->createdDate = $createdDate ?? clone $this->modifiedDate;
+        $this->completedDate = $completedDate;
+    }
+
+    public function getOrgId(): int
+    {
+        return $this->orgId;
+    }
+
+    public function getJobId(): string
+    {
+        return $this->jobId;
+    }
+
+    public function getType(): string
+    {
+        return $this->type;
+    }
+
+    public function getSubtype(): ?string
+    {
+        return $this->subtype;
+    }
+
+    public function getStatus(): string
+    {
+        return $this->status;
+    }
+
+    public function getTotalItems(): int
+    {
+        return $this->totalItems;
+    }
+
+    public function getProcessedItems(): int
+    {
+        return $this->processedItems;
+    }
+
+    public function getFailedItems(): int
+    {
+        return $this->failedItems;
+    }
+
+    /** @return array<string, mixed> */
+    public function getPayload(): array
+    {
+        return $this->payload;
+    }
+
+    /** @return array<string, mixed> */
+    public function getProgress(): array
+    {
+        return $this->progress;
+    }
+
+    /** @return array<string, mixed> */
+    public function getResult(): array
+    {
+        return $this->result;
+    }
+
+    public function getErrorMessage(): ?string
+    {
+        return $this->errorMessage;
+    }
+
+    public function getCompletedDate(): ?DateTime
+    {
+        return $this->completedDate;
+    }
+
+    public function isTerminal(): bool
+    {
+        return $this->status === self::STATUS_COMPLETE || $this->status === self::STATUS_FAILED;
+    }
+}

@@ -1,0 +1,757 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link } from '@service/components/Link'
+import { Plus, Search, Sparkles } from 'lucide-react'
+import { useProgramsStore } from '@service/stores/programs'
+import type { ProgramGroup } from '@core/types/program-group'
+import type { Program, ProgramStatus } from '@core/types/program'
+import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
+import type { ColumnDef } from '@service/components/data-table'
+import {
+  Button,
+  Input,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@service/components/ui'
+import { HelpTooltip } from '@service/components/help'
+import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { useTranslation } from '@service/i18n'
+import { CreateProgramChooser, CreateProgramSplash } from '@service/screens/recipes'
+
+type SortField = 'name' | 'status' | 'collaboratorCount' | 'engagementsCount'
+type SortOrder = 'asc' | 'desc'
+
+const statusColors: Record<ProgramStatus, string> = {
+  active: 'status-badge status-green',
+  inactive: 'status-badge status-gray',
+  draft: 'status-badge status-yellow',
+  deleted: 'status-badge status-red',
+}
+
+export function ProgramsListScreen() {
+  const supportsProgramGroups = import.meta.env.FEATURE_PROGRAM_GROUPS as boolean
+  const { translate } = useTranslation()
+
+  const statusLabels: Record<ProgramStatus, string> = {
+    active: translate('Active'),
+    inactive: translate('Inactive'),
+    draft: translate('Draft'),
+    deleted: translate('Trashed'),
+  }
+
+  const incentiveTypeLabels: Record<string, string> = {
+    saleFixedPerTransaction: translate('Fixed per Transaction'),
+    saleTransactionPercentage: translate('Percentage of Transaction'),
+    saleFixedPerProduct: translate('Fixed per Product'),
+    leadFixed: translate('Fixed per Lead'),
+  }
+
+  const resolverTypeLabels: Record<string, string> = {
+    newestBindingWins: translate('Newest Engagement Wins'),
+    oldestBindingWins: translate('Oldest Engagement Wins'),
+    evenlySharedPool: translate('Even Split'),
+    performanceSharedPool: translate('Performance Weighted'),
+    EveryBindingWins: translate('All Get Paid'),
+    topScoreWins: translate('Top Score Wins'),
+  }
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const {
+    items,
+    total,
+    page,
+    perPage,
+    totalPages,
+    isLoading,
+    hasLoaded,
+    isSubmitting,
+    error,
+    fetchList,
+    delete: deleteProgram,
+    bulkActivate,
+    bulkDeactivate,
+    bulkDelete,
+    bulkPermanentDelete,
+    bulkRestore,
+    update,
+  } = useProgramsStore()
+
+  const [programGroups, setProgramGroups] = useState<ProgramGroup[]>([])
+
+  // Create a map of group IDs to names for quick lookup
+  const groupNamesMap = new Map(programGroups.map((g) => [g.id, g.name]))
+
+  // Initialize from URL params
+  const initialStatus = searchParams.get('status') || 'all'
+  const initialIncentiveType = searchParams.get('incentiveType') || 'all'
+  const initialResolverType = searchParams.get('resolverType') || 'all'
+  const initialProgramGroupId = searchParams.get('programGroupId') || ''
+
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
+  const [incentiveTypeFilter, setIncentiveTypeFilter] = useState<string>(initialIncentiveType)
+  const [resolverTypeFilter, setResolverTypeFilter] = useState<string>(initialResolverType)
+  const [programGroupIdFilter, setProgramGroupIdFilter] = useState<string>(initialProgramGroupId)
+  const [deleteTarget, setDeleteTarget] = useState<Program | null>(null)
+  const [localPerPage, setLocalPerPage] = useState(10)
+  const [sortField, setSortField] = useState<SortField>('name')
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc')
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [showSplash, setShowSplash] = useState(false)
+  const isDeletedView = statusFilter === 'deleted'
+
+  // Fetch when filters change
+  useEffect(() => {
+    const status = searchParams.get('status')
+    const incentiveType = searchParams.get('incentiveType')
+    const resolverType = searchParams.get('resolverType')
+    const programGroupId = searchParams.get('programGroupId')
+    if (status && status !== statusFilter) {
+      setStatusFilter(status)
+    }
+    if (incentiveType && incentiveType !== incentiveTypeFilter) {
+      setIncentiveTypeFilter(incentiveType)
+    }
+    if (resolverType && resolverType !== resolverTypeFilter) {
+      setResolverTypeFilter(resolverType)
+    }
+    if (programGroupId !== null && programGroupId !== programGroupIdFilter) {
+      setProgramGroupIdFilter(programGroupId)
+    }
+  }, [searchParams])
+
+  // Clear selection when filters change
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [statusFilter, incentiveTypeFilter, resolverTypeFilter, programGroupIdFilter])
+
+  // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
+  const getStatusParam = () => {
+    if (statusFilter === 'all') return 'active,inactive,draft'
+    return statusFilter
+  }
+
+  useEffect(() => {
+    fetchList({
+      page: 1,
+      perPage: localPerPage,
+      orderBy: sortField,
+      order: sortOrder,
+      status: getStatusParam(),
+      incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
+      resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
+      programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
+    })
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, incentiveTypeFilter, resolverTypeFilter, programGroupIdFilter])
+
+  // Fetch program groups for the Group column (if supported, excluding deleted)
+  useEffect(() => {
+    if (!supportsProgramGroups) {
+      return
+    }
+
+    let cancelled = false
+    void import('@service/api/program-groups')
+      .then(({ programGroupsApi }) => programGroupsApi.list({
+        perPage: 100,
+        status: 'active,inactive,pending,draft',
+      }))
+      .then((response) => {
+        if (!cancelled) {
+          setProgramGroups(response.items)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProgramGroups([])
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [supportsProgramGroups])
+
+  const handleSearch = () => {
+    fetchList({
+      page: 1,
+      perPage: localPerPage,
+      search,
+      status: getStatusParam(),
+      incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
+      resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
+      programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
+      orderBy: sortField,
+      order: sortOrder,
+    })
+  }
+
+  const handleStatusChange = (value: string) => {
+    setStatusFilter(value)
+    if (value !== 'all') {
+      searchParams.set('status', value)
+    } else {
+      searchParams.delete('status')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const handleIncentiveTypeChange = (value: string) => {
+    setIncentiveTypeFilter(value)
+    if (value !== 'all') {
+      searchParams.set('incentiveType', value)
+    } else {
+      searchParams.delete('incentiveType')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const handleResolverTypeChange = (value: string) => {
+    setResolverTypeFilter(value)
+    if (value !== 'all') {
+      searchParams.set('resolverType', value)
+    } else {
+      searchParams.delete('resolverType')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const handlePageChange = (newPage: number) => {
+    fetchList({
+      page: newPage,
+      perPage: localPerPage,
+      search,
+      status: getStatusParam(),
+      incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
+      resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
+      programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
+      orderBy: sortField,
+      order: sortOrder,
+    })
+  }
+
+  const handlePerPageChange = (value: string) => {
+    const newPerPage = parseInt(value)
+    setLocalPerPage(newPerPage)
+    fetchList({
+      page: 1,
+      perPage: newPerPage,
+      search,
+      status: getStatusParam(),
+      incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
+      resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
+      programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
+      orderBy: sortField,
+      order: sortOrder,
+    })
+  }
+
+  const handleSort = (field: string) => {
+    const newOrder = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc'
+    setSortField(field as SortField)
+    setSortOrder(newOrder)
+  }
+
+  const buildProgramInput = (program: Program, status: ProgramStatus) => {
+    // Convert engagement types from array form to object form for API input.
+    // Backend expects:
+    //   { [type]: { calculationType, calculationArgs } }
+    const engagementTypes: Record<string, { calculationType: string; calculationArgs: Record<string, unknown> }> = {}
+    if (program.engagementTypes) {
+      program.engagementTypes.forEach((et) => {
+        engagementTypes[et.type] = {
+          calculationType: et.calculationType ?? 'fixed',
+          calculationArgs: et.calculationArgs ?? {},
+        }
+      })
+    }
+
+    return {
+      name: program.name,
+      description: program.description || '',
+      status,
+      incentiveType: program.incentiveType,
+      incentiveResolverType: program.incentiveResolverType,
+      units: program.units,
+      programGroupId: program.programGroupId,
+      expirationDays: program.expirationDays,
+      engagementTypes,
+      transactionCompilers: program.transactionCompilers,
+      incentiveConfig: program.incentiveConfig,
+      lineItemFilters: program.lineItemFilters,
+    }
+  }
+
+  const handleRestore = async (program: Program, status: ProgramStatus) => {
+    await update(program.id, buildProgramInput(program, status))
+  }
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return
+
+    if (deleteTarget.status === 'deleted' || isDeletedView) {
+      await bulkPermanentDelete([deleteTarget.id])
+      setDeleteTarget(null)
+      return
+    }
+
+    await deleteProgram(deleteTarget.id)
+    setDeleteTarget(null)
+  }
+
+  const handleEdit = (program: Program) => {
+    navigate(`/programs/${program.id}`)
+  }
+
+  const handleBulkActivate = async () => {
+    await bulkActivate(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkDeactivate = async () => {
+    await bulkDeactivate(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkDelete = async () => {
+    await bulkDelete(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkRestore = async () => {
+    await bulkRestore(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkPermanentDelete = async () => {
+    await bulkPermanentDelete(Array.from(selectedIds))
+    setSelectedIds(new Set())
+  }
+
+  const columns: ColumnDef<Program>[] = [
+    {
+      id: 'name',
+      header: translate('Name'),
+      sortable: true,
+      cell: (program) => (
+        <div>
+          <div className="font-medium">{program.name}</div>
+          <div className="text-sm text-muted-foreground truncate max-w-xs">
+            {program.description}
+          </div>
+        </div>
+      ),
+    },
+    ...(supportsProgramGroups
+      ? [
+          {
+            id: 'group',
+            header: translate('Group'),
+            cell: (program: Program) =>
+              program.programGroupId ? (
+                <Link
+                  to={`/program-groups/${program.programGroupId}/view`}
+                  className="text-primary hover:underline"
+                >
+                  {groupNamesMap.get(program.programGroupId) || `Group #${program.programGroupId}`}
+                </Link>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          },
+        ]
+      : []),
+    {
+      id: 'resolverType',
+      header: translate('Resolver Type'),
+      cell: (program) => (
+          <FilterLink filterKey="resolverType" filterValue={program.incentiveResolverType}>
+            {resolverTypeLabels[program.incentiveResolverType] || program.incentiveResolverType}
+          </FilterLink>
+        ),
+    },
+    {
+      id: 'incentiveType',
+      header: translate('Incentive Type'),
+      cell: (program) => (
+          <FilterLink filterKey="incentiveType" filterValue={program.incentiveType}>
+            {incentiveTypeLabels[program.incentiveType] || program.incentiveType}
+          </FilterLink>
+        ),
+    },
+    {
+      id: 'collaboratorCount',
+      header: translate('Collaborators'),
+      sortable: true,
+      cell: (program) => (
+        <Link
+          to={`/collaborators?programId=${program.id}`}
+          className="text-primary hover:underline"
+        >
+          {program.collaboratorCount ?? 0}
+        </Link>
+      ),
+    },
+    {
+      id: 'engagementsCount',
+      header: translate('Engagements'),
+      sortable: true,
+      cell: (program) => (
+        <span className="text-muted-foreground">
+          {program.engagementsCount ?? 0}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: translate('Status'),
+      sortable: true,
+      cell: (program) => (
+        <FilterLink filterKey="status" filterValue={program.status}>
+          <span className={statusColors[program.status]}>
+            {statusLabels[program.status]}
+          </span>
+        </FilterLink>
+      ),
+    },
+    ...(isDeletedView
+      ? [
+          {
+            id: 'actions',
+            header: translate('Actions'),
+            cell: (program: Program) => (
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleRestore(program, 'inactive')}
+                >
+                  {translate('Restore')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setDeleteTarget(program)}
+                >
+                  {translate('Delete Permanently')}
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  const bulkActions = isDeletedView
+    ? [
+        {
+          label: translate('Restore (Inactive)'),
+          onClick: handleBulkRestore,
+        },
+        {
+          label: translate('Delete Permanently'),
+          onClick: handleBulkPermanentDelete,
+          variant: 'destructive' as const,
+          confirmMessage: translate('Permanently delete selected programs? This action cannot be undone.'),
+        },
+      ]
+    : [
+        {
+          label: translate('Activate'),
+          onClick: handleBulkActivate,
+        },
+        {
+          label: translate('Deactivate'),
+          onClick: handleBulkDeactivate,
+        },
+        {
+          label: translate('Delete'),
+          onClick: handleBulkDelete,
+          variant: 'destructive' as const,
+          confirmMessage: translate('Delete selected programs? You can undo from Trash.'),
+        },
+      ]
+
+  const handleProgramGroupIdChange = (value: string) => {
+    setProgramGroupIdFilter(value)
+    if (value) {
+      searchParams.set('programGroupId', value)
+    } else {
+      searchParams.delete('programGroupId')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const filterItems = [
+    {
+      key: 'status',
+      label: translate('Status'),
+      value: statusFilter,
+      displayValue: statusLabels[statusFilter as ProgramStatus] || statusFilter,
+      onRemove: () => handleStatusChange('all'),
+    },
+    {
+      key: 'incentiveType',
+      label: translate('Incentive Type'),
+      value: incentiveTypeFilter,
+      displayValue: incentiveTypeLabels[incentiveTypeFilter] || incentiveTypeFilter,
+      onRemove: () => handleIncentiveTypeChange('all'),
+    },
+    {
+      key: 'resolverType',
+      label: translate('Resolver Type'),
+      value: resolverTypeFilter,
+      displayValue: resolverTypeLabels[resolverTypeFilter] || resolverTypeFilter,
+      onRemove: () => handleResolverTypeChange('all'),
+    },
+    ...(supportsProgramGroups && programGroupIdFilter ? [{
+      key: 'programGroupId',
+      label: translate('Program Group'),
+      value: programGroupIdFilter,
+      displayValue: groupNamesMap.get(parseInt(programGroupIdFilter)) || `Group #${programGroupIdFilter}`,
+      onRemove: () => handleProgramGroupIdChange(''),
+    }] : []),
+  ]
+
+  const handleClearAllFilters = () => {
+    handleStatusChange('all')
+    handleIncentiveTypeChange('all')
+    handleResolverTypeChange('all')
+    handleProgramGroupIdChange('')
+  }
+
+  // First-run cold start: no programs at all and nothing is filtering the list.
+  const hasActiveListFilters =
+    search.trim() !== '' ||
+    statusFilter !== 'all' ||
+    incentiveTypeFilter !== 'all' ||
+    resolverTypeFilter !== 'all' ||
+    programGroupIdFilter !== ''
+  // Only decide "empty" after the first fetch has settled, so the store's
+  // total:0/isLoading:false boot state doesn't flash the cold start before the
+  // first load resolves.
+  // Keyed on items rather than total: total comes back unscoped in some
+  // environments, but an empty first unfiltered page reliably means this org
+  // has no programs yet.
+  const showColdStart =
+    hasLoaded && !isLoading && !error && items.length === 0 && !hasActiveListFilters
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <h1 className="text-2xl font-semibold flex items-center">
+          {translate('Programs')}
+          <HelpTooltip topic="what-is-program" side="right" />
+        </h1>
+        <div className="flex items-center gap-2">
+          <ActivityDrawer sourceType="program" contextLabel="all programs" />
+          <Button onClick={() => setShowSplash(true)}>
+            <Plus className="h-4 w-4" />
+            {translate('Add Program')}
+          </Button>
+        </div>
+      </div>
+
+      <CreateProgramSplash
+        open={showSplash}
+        onOpenChange={setShowSplash}
+        kind="programs"
+        onBlank={() => navigate('/programs/new')}
+        onBrowse={() => navigate('/recipes/browse')}
+      />
+
+      {showColdStart ? (
+        <div className="animate-in fade-in duration-300">
+          <div className="mb-1.5 flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Sparkles className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <h2 className="text-lg font-medium">{translate('No programs yet')}</h2>
+          </div>
+          <p className="mb-6 max-w-xl text-sm leading-relaxed text-muted-foreground">
+            {translate(
+              'The fastest way to launch your first incentive program is to start from a recipe. A recipe is a ready-made setup. You apply it in one step, then fine-tune it.',
+            )}
+          </p>
+          <CreateProgramChooser
+            kind="programs"
+            onBlank={() => navigate('/programs/new')}
+            onBrowse={() => navigate('/recipes/browse')}
+          />
+        </div>
+      ) : (
+      <>
+      <FilterContextBanner filters={filterItems} onClearAll={handleClearAllFilters} />
+
+      {error && (
+        <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
+          {error}
+        </div>
+      )}
+
+      <div className="flex gap-2 mb-4 flex-wrap">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder={translate('Search programs...')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+            className="pl-9"
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={handleStatusChange}>
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder={translate('Status')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translate('All Statuses')}</SelectItem>
+            <SelectItem value="active">{translate('Active')}</SelectItem>
+            <SelectItem value="inactive">{translate('Inactive')}</SelectItem>
+            <SelectItem value="draft">{translate('Draft')}</SelectItem>
+            <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={incentiveTypeFilter} onValueChange={handleIncentiveTypeChange}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder={translate('Incentive Type')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translate('All Incentive Types')}</SelectItem>
+            <SelectItem value="saleFixedPerTransaction">{translate('Fixed per Transaction')}</SelectItem>
+            <SelectItem value="saleTransactionPercentage">{translate('Percentage of Transaction')}</SelectItem>
+            <SelectItem value="saleFixedPerProduct">{translate('Fixed per Product')}</SelectItem>
+            <SelectItem value="leadFixed">{translate('Fixed per Lead')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={resolverTypeFilter} onValueChange={handleResolverTypeChange}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder={translate('Resolver Type')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translate('All Resolver Types')}</SelectItem>
+            <SelectItem value="newestBindingWins">{translate('Newest Engagement Wins')}</SelectItem>
+            <SelectItem value="oldestBindingWins">{translate('Oldest Engagement Wins')}</SelectItem>
+            <SelectItem value="evenlySharedPool">{translate('Even Split')}</SelectItem>
+            <SelectItem value="performanceSharedPool">{translate('Performance Weighted')}</SelectItem>
+            <SelectItem value="EveryBindingWins">{translate('All Get Paid')}</SelectItem>
+            <SelectItem value="topScoreWins">{translate('Top Score Wins')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant="secondary" onClick={handleSearch}>
+          {translate('Search')}
+        </Button>
+      </div>
+
+      <BulkActionBar
+        selectedCount={selectedIds.size}
+        actions={bulkActions}
+        onClear={() => setSelectedIds(new Set())}
+        isProcessing={isSubmitting}
+      />
+
+      <DataTable
+        columns={columns}
+        data={items}
+        isLoading={isLoading}
+        emptyMessage={translate('No programs found.')}
+        selectable
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        getRowHref={(program) => `/programs/${program.id}/view`}
+        onEdit={isDeletedView ? undefined : handleEdit}
+        onDelete={isDeletedView ? undefined : (program) => setDeleteTarget(program)}
+        sortField={sortField}
+        sortOrder={sortOrder}
+        onSort={handleSort}
+      />
+
+      <div className="flex items-center justify-between mt-4">
+        <div className="flex items-center gap-4">
+          <p className="text-sm text-muted-foreground">
+            Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
+            {total} results
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
+            <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
+              <SelectTrigger className="w-[80px] h-8">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10</SelectItem>
+                <SelectItem value="25">25</SelectItem>
+                <SelectItem value="50">50</SelectItem>
+                <SelectItem value="100">100</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {totalPages > 1 && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 1}
+              onClick={() => handlePageChange(page - 1)}
+            >
+              {translate('Previous')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === totalPages}
+              onClick={() => handlePageChange(page + 1)}
+            >
+              {translate('Next')}
+            </Button>
+          </div>
+        )}
+        <Button
+          variant="link"
+          className="text-sm"
+          onClick={() => handleStatusChange(isDeletedView ? 'all' : 'deleted')}
+        >
+          {isDeletedView ? translate('Back to active programs') : translate('Trash')}
+        </Button>
+      </div>
+      </>
+      )}
+
+      <Dialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{isDeletedView ? translate('Delete Permanently') : translate('Delete Program')}</DialogTitle>
+            <DialogDescription>
+              {isDeletedView
+                ? translate('This will permanently delete the program. This action cannot be undone.')
+                : translate('This will move the program to Trash. You can undo this from the Trash view.')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              variant={isDeletedView ? 'destructive' : 'default'}
+              onClick={handleDelete}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? translate('Deleting...') : isDeletedView ? translate('Delete Permanently') : translate('Delete')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

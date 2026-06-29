@@ -1,0 +1,205 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Siren Light Theme */
+    --background: 0 0% 100%;
+    --foreground: 220 20% 15%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 20% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 20% 15%;
+    /* Siren Green - darker for light mode hsl(164.1, 84.2%, 27.3%) */
+    --primary: 164 84% 27%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 20% 96%;
+    --secondary-foreground: 220 20% 15%;
+    --muted: 210 20% 96%;
+    --muted-foreground: 220 10% 45%;
+    --accent: 164 100% 95%;
+    --accent-foreground: 164 100% 25%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 90%;
+    --input: 220 13% 90%;
+    --ring: 164 84% 27%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    /* Siren Dark Theme - Rich dark blue background (#012024 base) with green accents */
+    --background: 236 100% 5%;
+    --foreground: 210 20% 95%;
+    --card: 236 80% 8%;
+    --card-foreground: 210 20% 95%;
+    --popover: 236 80% 8%;
+    --popover-foreground: 210 20% 95%;
+    /* Siren Green for dark mode - exact logo color #00FFB9 */
+    --primary: 164 100% 50%;
+    --primary-foreground: 236 100% 5%;
+    /* Higher contrast secondary/buttons */
+    --secondary: 235 58% 17%;
+    --secondary-foreground: 210 20% 95%;
+    --muted: 235 58% 17%;
+    --muted-foreground: 215 15% 60%;
+    /* Muted teal accent for dark mode */
+    --accent: 180 30% 20%;
+    --accent-foreground: 164 100% 50%;
+    --destructive: 0 70% 45%;
+    --destructive-foreground: 210 20% 95%;
+    /* Higher contrast borders */
+    --border: 235 58% 17%;
+    --input: 235 58% 17%;
+    --ring: 164 100% 50%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Status badge styles with dark mode support */
+@layer components {
+  .status-badge {
+    @apply inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border;
+  }
+
+  /* Green status (active, complete) */
+  .status-green {
+    @apply bg-green-100 text-green-800 border-transparent;
+  }
+  .dark .status-green {
+    @apply bg-green-950/50 text-green-400 border-green-500;
+  }
+
+  /* Yellow status (pending, draft) */
+  .status-yellow {
+    @apply bg-yellow-100 text-yellow-800 border-transparent;
+  }
+  .dark .status-yellow {
+    @apply bg-yellow-950/50 text-yellow-400 border-yellow-500;
+  }
+
+  /* Gray status (inactive) */
+  .status-gray {
+    @apply bg-gray-100 text-gray-800 border-transparent;
+  }
+  .dark .status-gray {
+    @apply bg-gray-950/50 text-gray-400 border-gray-500;
+  }
+
+  /* Red status (rejected) */
+  .status-red {
+    @apply bg-red-100 text-red-800 border-transparent;
+  }
+  .dark .status-red {
+    @apply bg-red-950/50 text-red-400 border-red-500;
+  }
+
+  /* Blue status (approved) - using purple from style guide */
+  .status-blue {
+    @apply bg-blue-100 text-blue-800 border-transparent;
+  }
+  .dark .status-blue {
+    @apply bg-violet-950/50 text-violet-400 border-violet-500;
+  }
+}
+
+/* Code editor (manifest editor) dark mode overrides */
+.dark [data-color-mode="dark"] .w-tc-editor-text,
+.dark [data-color-mode="dark"] textarea {
+  caret-color: #e2e8f0 !important;
+}
+
+.dark [data-color-mode="dark"] .w-tc-editor {
+  --color-prettylights-syntax-entity: #93c5fd;
+  --color-prettylights-syntax-string: #86efac;
+  --color-prettylights-syntax-constant: #c4b5fd;
+  --color-prettylights-syntax-keyword: #f9a8d4;
+}
+
+/*
+ * WordPress admin bar offset for Radix UI portals.
+ *
+ * body.admin-bar is added by WordPress on any page where the admin bar is visible
+ * (both wp-admin and frontend for logged-in admins). These rules offset portaled
+ * content (sheets, dialogs, tooltips) so they don't hide behind the 32px admin bar.
+ *
+ * Safe in non-WordPress contexts: body.admin-bar won't exist, so these rules
+ * are inert.
+ */
+body.admin-bar [data-radix-portal] [role="dialog"] {
+  top: 32px !important;
+  height: calc(100vh - 32px) !important;
+}
+
+body.admin-bar [data-radix-portal] [data-state][class*="inset-0"] {
+  top: 32px !important;
+}
+
+@media screen and (max-width: 782px) {
+  body.admin-bar [data-radix-portal] [role="dialog"] {
+    top: 46px !important;
+    height: calc(100vh - 46px) !important;
+  }
+
+  body.admin-bar [data-radix-portal] [data-state][class*="inset-0"] {
+    top: 46px !important;
+  }
+}
+
+/*
+ * Siren top-level admin tabs (Siren → License | Import | Export | Utilities | Logs).
+ *
+ * Scoped CSS because WordPress admin styles (and browsers) add focus
+ * outlines + visited-link colors to bare anchors, which fought the
+ * bottom-border active indicator and produced a "partial border" around
+ * the clicked tab. The rules below zero those out and replace them with
+ * a single predictable indicator: bottom border for active state,
+ * offset dotted outline for keyboard focus only.
+ */
+.siren-tabs .siren-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  margin-bottom: -1px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  color: hsl(var(--muted-foreground));
+  transition: color 120ms, border-color 120ms;
+  text-decoration: none;
+  outline: none;
+  box-shadow: none;
+}
+.siren-tabs .siren-tab:hover {
+  color: hsl(var(--foreground));
+  border-bottom-color: hsl(var(--muted-foreground) / 0.3);
+  text-decoration: none;
+}
+.siren-tabs .siren-tab:focus,
+.siren-tabs .siren-tab:active {
+  outline: none;
+  box-shadow: none;
+}
+.siren-tabs .siren-tab:focus-visible {
+  outline: 2px dotted hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.siren-tabs .siren-tab--active {
+  color: hsl(var(--foreground));
+  border-bottom-color: hsl(var(--primary));
+}
+.siren-tabs .siren-tab--active:hover {
+  border-bottom-color: hsl(var(--primary));
+}

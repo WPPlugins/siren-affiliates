@@ -1,0 +1,118 @@
+<?php
+
+namespace Siren\Recipes\Service;
+
+use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
+use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
+use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Vendor\PHPNomad\JsonSchema\Interfaces\JsonSchemaValidatorStrategy;
+use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
+use Siren\Vendor\PHPNomad\OpisJsonSchema\Integration\Strategies\OpisJsonSchemaValidator;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
+use Siren\Jobs\Core\Events\JobExecutorRegistryInitiated;
+use Siren\Recipes\Core\Events\RecipeApplyRequested;
+use Siren\Recipes\Core\Events\RecipeExportRequested;
+use Siren\Recipes\Core\Events\RecipePreviewRequested;
+use Siren\Recipes\Core\Interfaces\RecipeImportBatchLimitProvider;
+use Siren\Recipes\Core\Interfaces\RecipeSecretProvider;
+use Siren\Recipes\Core\Interfaces\RecipeSourceStrategy;
+use Siren\Recipes\Service\Listeners\AddCommerceToRecipeExport;
+use Siren\Recipes\Service\Listeners\AddCommerceToRecipePreview;
+use Siren\Recipes\Service\Listeners\AddMappingsToRecipePreview;
+use Siren\Recipes\Service\Listeners\AddTrackingToRecipeExport;
+use Siren\Recipes\Service\Listeners\AddTrackingToRecipePreview;
+use Siren\Recipes\Service\Listeners\ApplyRecipeCommerceSettings;
+use Siren\Recipes\Service\Listeners\ApplyRecipeTrackingSettings;
+use Siren\Recipes\Service\Listeners\CreateRecipeCollaborators;
+use Siren\Recipes\Service\Listeners\CreateRecipeDistributors;
+use Siren\Recipes\Service\Listeners\CreateRecipeMappings;
+use Siren\Recipes\Service\Listeners\CreateRecipeProgramGroups;
+use Siren\Recipes\Service\Listeners\CreateRecipePrograms;
+use Siren\Recipes\Service\Listeners\NotifyBeaconOfAppliedRecipe;
+use Siren\Recipes\Service\Listeners\RegisterRecipeImportJobExecutor;
+use Siren\Recipes\Service\Providers\BeaconRecipeSourceStrategy;
+use Siren\Recipes\Service\Providers\DefaultRecipeImportBatchLimitProvider;
+use Siren\Recipes\Service\Providers\EnvironmentRecipeSecretProvider;
+use Siren\Recipes\Service\Rest\ApplyRecipe;
+use Siren\Recipes\Service\Rest\ExportRecipe;
+use Siren\Recipes\Service\Rest\FetchRecipe;
+use Siren\Recipes\Service\Rest\GetRecipeImport;
+use Siren\Recipes\Service\Rest\ListRecipeCatalog;
+use Siren\Recipes\Service\Rest\ListRecipeImports;
+use Siren\Recipes\Service\Rest\PreviewRecipe;
+
+/**
+ * Service layer initializer for the Recipes domain.
+ *
+ * Registers REST controllers and event listeners for recipe application,
+ * fetching, preview, and export.
+ *
+ * Import execution is driven by the Jobs framework: the
+ * {@see \Siren\Recipes\Service\Executors\RecipeImportJobExecutor} is
+ * registered with the job registry via
+ * {@see RegisterRecipeImportJobExecutor} and runs under the shared
+ * {@see \Siren\Jobs\Core\Tasks\JobTask} handler. The Recipes domain
+ * no longer owns a task class or task handler of its own.
+ *
+ * RecipeApplyRequested listeners are ordered so that programs are
+ * created first, then program groups (which reference created programs),
+ * then distributors.
+ */
+final class Initializer implements CanSetContainer, HasClassDefinitions, HasControllers, HasListeners
+{
+    use HasSettableContainer;
+
+    /** @return array<class-string, class-string> */
+    public function getClassDefinitions(): array
+    {
+        return [
+            BeaconRecipeSourceStrategy::class => RecipeSourceStrategy::class,
+            DefaultRecipeImportBatchLimitProvider::class => RecipeImportBatchLimitProvider::class,
+            EnvironmentRecipeSecretProvider::class => RecipeSecretProvider::class,
+            OpisJsonSchemaValidator::class => JsonSchemaValidatorStrategy::class,
+        ];
+    }
+
+    public function getControllers(): array
+    {
+        return [
+            ApplyRecipe::class,
+            FetchRecipe::class,
+            PreviewRecipe::class,
+            ExportRecipe::class,
+            ListRecipeCatalog::class,
+            // Literal route first so /imports doesn't greedy-match /imports/{jobId}.
+            ListRecipeImports::class,
+            GetRecipeImport::class,
+        ];
+    }
+
+    /** @return array<class-string, class-string[]> */
+    public function getListeners(): array
+    {
+        return [
+            RecipeApplyRequested::class => [
+                ApplyRecipeCommerceSettings::class,
+                ApplyRecipeTrackingSettings::class,
+                CreateRecipePrograms::class,
+                CreateRecipeProgramGroups::class,
+                CreateRecipeDistributors::class,
+                CreateRecipeCollaborators::class,
+                CreateRecipeMappings::class,
+                NotifyBeaconOfAppliedRecipe::class,
+            ],
+            JobExecutorRegistryInitiated::class => [
+                RegisterRecipeImportJobExecutor::class,
+            ],
+            RecipeExportRequested::class => [
+                AddTrackingToRecipeExport::class,
+                AddCommerceToRecipeExport::class,
+            ],
+            RecipePreviewRequested::class => [
+                AddTrackingToRecipePreview::class,
+                AddCommerceToRecipePreview::class,
+                AddMappingsToRecipePreview::class,
+            ],
+        ];
+    }
+}

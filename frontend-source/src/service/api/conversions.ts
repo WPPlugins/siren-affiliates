@@ -1,0 +1,82 @@
+import { api } from './client'
+import type { ApiListResponse } from '@core/types/api'
+import type { Conversion, ConversionInput } from '@core/types/conversion'
+import { ConversionSchema } from '@core/schemas/conversion.schema'
+import { createApiListResponseSchema } from '@core/schemas/api.schema'
+
+const conversionResponse = ConversionSchema.passthrough()
+const conversionListResponse = createApiListResponseSchema(conversionResponse)
+
+export interface ListConversionsParams {
+  // Offset-based pagination (preferred)
+  offset?: number
+  number?: number
+  // Page-based pagination (backward compat - converted to offset/number)
+  page?: number
+  perPage?: number
+  // Filters
+  search?: string
+  status?: string
+  type?: string
+  transactionId?: number
+  collaboratorId?: number
+  programId?: number
+  orderBy?: string
+  order?: 'asc' | 'desc'
+}
+
+export const conversionsApi = {
+  /**
+   * List conversions with pagination, filtering, and sorting.
+   */
+  list: (params?: ListConversionsParams) => {
+    const perPage = params?.perPage ?? params?.number ?? 10
+    const page = params?.page ?? 1
+    const offset = params?.offset ?? (page - 1) * perPage
+    const number = params?.number ?? perPage
+
+    return api.get<ApiListResponse<Conversion>>('/conversions', {
+      offset,
+      number,
+      s: params?.search,
+      status: params?.status,
+      type: params?.type,
+      transactionId: params?.transactionId,
+      collaboratorId: params?.collaboratorId,
+      programId: params?.programId,
+      orderBy: params?.orderBy,
+      order: params?.order,
+    }).then(response => conversionListResponse.parse(response) as ApiListResponse<Conversion>)
+  },
+
+  /**
+   * Get a single conversion by ID with extended fields.
+   */
+  get: (id: number) => api.get<Conversion>(`/conversions/${id}`, { include: 'extended' })
+    .then(response => conversionResponse.parse(response) as Conversion),
+
+  /**
+   * Create a new conversion.
+   */
+  create: (input: ConversionInput) =>
+    api.post<Conversion>('/conversions', input)
+      .then(response => conversionResponse.parse(response) as Conversion),
+
+  /**
+   * Update an existing conversion.
+   */
+  update: (id: number, input: ConversionInput) =>
+    api.put<Conversion>(`/conversions/${id}`, input)
+      .then(response => conversionResponse.parse(response) as Conversion),
+
+  /**
+   * Delete a conversion.
+   */
+  delete: (id: number) => api.delete<void>(`/conversions/${id}`),
+
+  /**
+   * Perform bulk action on multiple conversions.
+   */
+  bulk: (action: 'approve' | 'reject' | 'markPending' | 'delete' | 'permanent_delete', ids: number[]) =>
+    api.post<{ success: boolean; affected: number }>('/conversions/bulk', { action, ids }),
+}

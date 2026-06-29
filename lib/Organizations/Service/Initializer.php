@@ -1,0 +1,53 @@
+<?php
+
+namespace Siren\Organizations\Service;
+
+use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
+use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
+use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore as OrgDatastoreInterface;
+use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastoreHandler;
+use Siren\Organizations\Core\Datastores\Org\OrgDatastore;
+use Siren\Organizations\Service\Datastores\Org\OrgDatabaseDatastoreHandler;
+use Siren\Organizations\Service\Listeners\RegisterOrgNoteSourceDataResolver;
+use Siren\Organizations\Service\Rest\CreateOrg;
+use Siren\Organizations\Service\Rest\GetOrgById;
+use Siren\Organizations\Service\Rest\GetOrgs;
+use Siren\Organizations\Service\Rest\LookupOrg;
+use Siren\Organizations\Service\Rest\UpdateOrg;
+
+final class Initializer implements HasClassDefinitions, HasControllers, HasListeners
+{
+    public function getClassDefinitions(): array
+    {
+        return [
+            OrgDatabaseDatastoreHandler::class => OrgDatastoreHandler::class,
+            OrgDatastore::class => OrgDatastoreInterface::class,
+        ];
+    }
+
+    public function getControllers(): array
+    {
+        return [
+            GetOrgs::class,
+            CreateOrg::class,
+            UpdateOrg::class,
+            LookupOrg::class,    // Must come before GetOrgById: /orgs/lookup vs /orgs/{id}
+            GetOrgById::class,
+        ];
+    }
+
+    /**
+     * @return array<class-string<\PHPNomad\Events\Interfaces\Event>, class-string<\PHPNomad\Events\Interfaces\CanHandle>>
+     */
+    public function getListeners(): array
+    {
+        return [
+            // Orgs are a SaaS-only concept; the 'org' sourceType resolver is
+            // registered here so WordPress builds (which don't load this
+            // initializer) never try to autowire OrgDatastore.
+            NoteSourceDataResolverRegistryInitiated::class => RegisterOrgNoteSourceDataResolver::class,
+        ];
+    }
+}
