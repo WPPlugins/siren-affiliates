@@ -7,7 +7,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
-use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
+use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\WordPress\Terms\Interfaces\TermProvider;
 
 class OrderToTransactionDetailsAdapter

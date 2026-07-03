@@ -1,14 +1,20 @@
 import type { Config } from 'tailwindcss'
 
-// WordPress builds scope the content scan to the files disclosed in the
-// wp.org source package (frontend-source/), so the shipped CSS is
+// The Lite (wp.org) build scopes the content scan to the files disclosed in
+// the wp.org source package (frontend-source/), so the shipped CSS is
 // byte-identical to a rebuild from the disclosed source. The negations
-// MUST mirror `frontendSourceExcludePaths` in bin/build.php; drift is
-// caught by the source-disclosure rebuild check in the wporg-review-sim
-// Phase 1 gates. SIREN_VITE_MODE is set by vite.config.ts.
-const isWordPressBuild = (process.env.SIREN_VITE_MODE ?? '').startsWith('wordpress')
+// MUST mirror `frontendSourceExcludePaths` in bin/build.php (lite tier);
+// drift is caught by the source-disclosure rebuild check in the
+// wporg-review-sim Phase 1 gates. SIREN_VITE_MODE is set by vite.config.ts.
+//
+// Only wordpress-lite may use this trimmed scan. Paid WordPress builds ship
+// the excluded surfaces (collaborator portal, distributors, program groups,
+// webhooks, API keys), so trimming them from the scan drops every Tailwind
+// utility used exclusively by those screens — the 3.4 collaborator-portal
+// layout collapse (content clipped behind the sidebar) was exactly that.
+const isLiteWordPressBuild = (process.env.SIREN_VITE_MODE ?? '') === 'wordpress-lite'
 
-const wordpressContent = [
+const liteWordPressContent = [
   './index.html',
   './src/**/*.{js,ts,jsx,tsx}',
   '!./src/platform/dev/**',
@@ -34,8 +40,8 @@ const wordpressContent = [
 
 const config: Config = {
   darkMode: ['class'],
-  content: isWordPressBuild
-    ? wordpressContent
+  content: isLiteWordPressBuild
+    ? liteWordPressContent
     : [
         './index.html',
         './src/**/*.{js,ts,jsx,tsx}',

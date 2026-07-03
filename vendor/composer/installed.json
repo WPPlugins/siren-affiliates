@@ -84,10 +84,6 @@
                 }
             ],
             "description": "Handles iteration of objects where an unknown number of records exists",
-            "support": {
-                "source": "https://github.com/Novatorius/iterator/tree/1.0.1",
-                "issues": "https://github.com/Novatorius/iterator/issues"
-            },
             "install-path": "../novatorius/iterator"
         },
         {

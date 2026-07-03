@@ -34,6 +34,8 @@ use Siren\WordPress\Integration\Listeners\EnqueueReactAdminAssets;
 use Siren\WordPress\Integration\Listeners\StripRestRouteParamFromSirenRequests;
 use Siren\WordPress\Integration\Strategies\FreePluginData;
 use Siren\WordPress\Integration\Strategies\WordPressHttpRequestContext;
+use Siren\WordPress\Terms\Interfaces\TermProvider;
+use Siren\WordPress\Terms\Strategies\WordPressTermProvider;
 use Siren\Distributions\WordPress\Initializer as DistributionsWordPressInitializer;
 use Siren\Recipes\WordPress\Initializer as RecipesWordPressInitializer;
 use Siren\WordPress\Integration\Traits\ProvidesPluginAssetVersion;
@@ -95,6 +97,11 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             WordPressDocumentationHttpClient::class => DocumentationHttpClient::class,
             Strategies\CookieSetterStrategy::class => CookieSetterStrategy::class,
             WordPressHttpRequestContext::class => HttpRequestContext::class,
+            // Must live here, not in EssentialsApplication: the commerce/LMS
+            // transaction-detail adapters and factories resolve TermProvider
+            // on every order save, and those extensions ship on the free
+            // tier too.
+            WordPressTermProvider::class => TermProvider::class,
         ];
 
         $definitions[FreePluginData::class] = [
