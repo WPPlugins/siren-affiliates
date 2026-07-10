@@ -70,13 +70,16 @@ class BoundCouponUsed implements MetricTriggerStrategy
         $result = [];
         if ($collaborator) {
             $distributors = $this->activeDistributorService->getActiveDistributorIds($this->getId(), $collaborator->getId());
+            // Thread the coupon's opportunity id so metric filters (e.g. skip-already-attributed)
+            // can act on the customer behind the coupon use.
+            $opportunityId = $event->getOpportunity()->getId();
 
             foreach ($distributors as $distributor) {
                 /** @var Distributor $distributor */
                 $result = array_merge(
                     $result,
                     $this->metricTriggerService->triggerMetrics(
-                        $distributor, $collaborator, $this->getId()
+                        $distributor, $collaborator, $this->getId(), $opportunityId
                     )
                 );
             }

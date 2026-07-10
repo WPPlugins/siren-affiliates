@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Services\MappingSetService;
 use Siren\WordPress\Extensions\GravityForms\Adapters\GravityFormsFieldIdAdapter;
 
 class ProductFieldAdminService
@@ -14,11 +15,13 @@ class ProductFieldAdminService
     protected CollaboratorDatastore $collaborators;
     protected LoggerStrategy $logger;
     protected MappingDatastore $mappings;
+    protected MappingSetService $mappingSet;
     protected GravityFormsFieldIdAdapter $fieldIdAdapter;
 
     public function __construct(
         CollaboratorDatastore $collaborators,
         MappingDatastore      $mappings,
+        MappingSetService     $mappingSet,
         GravityFormsFieldIdAdapter $fieldIdAdapter,
         LoggerStrategy        $loggerStrategy
     )
@@ -26,6 +29,7 @@ class ProductFieldAdminService
         $this->logger = $loggerStrategy;
         $this->collaborators = $collaborators;
         $this->mappings = $mappings;
+        $this->mappingSet = $mappingSet;
         $this->fieldIdAdapter = $fieldIdAdapter;
     }
 
@@ -119,22 +123,19 @@ class ProductFieldAdminService
                 $collaboratorId = $field->sirenCollaborator;
 
                 try {
-                    // Clear existing mappings for this field
-                    $this->mappings->deleteWhere([
-                        ['column' => 'externalId', 'operator' => '=', 'value' => $compositeId],
-                        ['column' => 'externalType', 'operator' => '=', 'value' => 'gf_product'],
-                        ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator']
-                    ]);
-
-                    // Create new mapping if collaborator is selected
-                    if (!empty($collaboratorId)) {
-                        $this->mappings->create([
+                    $this->mappingSet->replaceSet(
+                        [
+                            ['column' => 'externalId', 'operator' => '=', 'value' => $compositeId],
+                            ['column' => 'externalType', 'operator' => '=', 'value' => 'gf_product'],
+                            ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator']
+                        ],
+                        empty($collaboratorId) ? [] : [[
                             'externalId' => $compositeId,
                             'localId' => (int)$collaboratorId,
                             'localType' => 'collaborator',
                             'externalType' => 'gf_product'
-                        ]);
-                    }
+                        ]]
+                    );
                 } catch (DatastoreErrorException $e) {
                     $this->logger->logException($e);
                 }

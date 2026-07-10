@@ -11,6 +11,7 @@ use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\Distributions\Core\Datastores\DistributionTransactionCompilers\Interfaces\DistributionTransactionCompilerDatastore;
 use Siren\Distributions\Core\Datastores\Distributor\Interfaces\DistributorDatastore;
 use Siren\Distributions\Core\Datastores\DistributorMetricTypes\Interfaces\DistributorMetricTypeDatastore;
+use Siren\Distributions\Core\Datastores\DistributorPostAllocationActions\Interfaces\DistributorPostAllocationActionDatastore;
 use Siren\Distributions\Core\Interfaces\DistributorScheduleStorageService;
 use Siren\Incentives\Core\Interfaces\ProgramTransactionDetailProductSkuDatastore;
 use Siren\Incentives\Core\Interfaces\TransactionDetailLineItemTypesDatastore;
@@ -56,6 +57,7 @@ class CreateRecipeDistributors implements CanHandle
         protected TransactionDetailMustBeOwnerSettingDatastore $ownershipDatastore,
         protected ProgramTransactionDetailProductSkuDatastore $skuDatastore,
         protected TransactionDetailProductCategoryDatastore $categoryDatastore,
+        protected DistributorPostAllocationActionDatastore $postAllocationActions,
         protected LoggerStrategy $logger,
     ) {
     }
@@ -90,6 +92,8 @@ class CreateRecipeDistributors implements CanHandle
                 $this->applyTransactionCompilers($distributorId, $distributorData);
                 $this->applyPoolResolverArgs($distributorId, $distributorData);
                 $this->applyLineItemFilters($distributorId, $distributorData);
+                $this->applyPostAllocationActions($distributorId, $distributorData);
+                $this->applyMetricFilters($distributorId, $distributorData);
 
                 $event->addCreatedDistributor($key, $distributor);
                 $event->reportProgress('distributors', 1);
@@ -310,6 +314,79 @@ class CreateRecipeDistributors implements CanHandle
             } else {
                 $this->categoryDatastore->deleteProductCategories($distributorId, $type);
             }
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Persists the post-allocation action strategies declared on the recipe distributor.
+     *
+     * Recipe action shape is `{type: string}` only. Concrete action strategies own any
+     * additional configuration via their own properly-structured datastores.
+     *
+     * Delete-then-rewrite for idempotency, mirroring the engagement-types and
+     * transaction-compilers paths above.
+     *
+     * @param array<mixed> $distributorData
+     */
+    protected function applyPostAllocationActions(int $distributorId, array $distributorData): void
+    {
+        $actions = Arr::get($distributorData, 'postAllocationActions');
+        if (!is_array($actions)) {
+            return;
+        }
+
+        try {
+            $this->postAllocationActions->deleteWhere([
+                ['column' => 'distributorId', 'operator' => '=', 'value' => $distributorId],
+            ]);
+
+            foreach ($actions as $entry) {
+                if (!is_array($entry) || !isset($entry['type']) || !is_string($entry['type']) || $entry['type'] === '') {
+                    continue;
+                }
+
+                $this->postAllocationActions->create([
+                    'distributorId' => $distributorId,
+                    'actionType' => $entry['type'],
+                ]);
+            }
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Persists the metric (customer) filters a recipe distributor opts into. Stored as a JSON
+     * id list under the generic `distributor` config type / `metricFilters` key — the storage
+     * contract owned by the Plus interceptor
+     * {@see \Siren\Plus\Core\Metrics\Handlers\Interceptors\SaveDistributorMetricFilters}.
+     *
+     * Literals are used (not the Plus constants) so this core listener stays loadable on tiers
+     * that strip `lib/Plus`. An id with no registered filter is harmless. Accepts both the flat
+     * string and `{type: string}` shapes for recipe round-trip parity.
+     *
+     * @param array<mixed> $distributorData
+     */
+    protected function applyMetricFilters(int $distributorId, array $distributorData): void
+    {
+        $filters = Arr::get($distributorData, 'metricFilters');
+        if (!is_array($filters)) {
+            return;
+        }
+
+        $ids = [];
+        foreach ($filters as $entry) {
+            if (is_string($entry) && $entry !== '') {
+                $ids[$entry] = true;
+            } elseif (is_array($entry) && isset($entry['type']) && is_string($entry['type']) && $entry['type'] !== '') {
+                $ids[$entry['type']] = true;
+            }
+        }
+
+        try {
+            $this->configs->setConfig('distributor', (string) $distributorId, 'metricFilters', json_encode(array_keys($ids)));
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }

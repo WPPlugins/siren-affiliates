@@ -15,6 +15,22 @@ final class Opportunity implements DataModel, HasSingleIntIdentity
     use WithCreatedDate;
     use WithModifiedDate;
 
+    /**
+     * Canonical `localType` value for `mappings` rows that anchor to an opportunity. Pairing
+     * this with an `externalType` (defined per platform tier — e.g. `'user'` for WP, owned by
+     * the WP-application tier) is how Siren expresses "this opportunity is bound to that
+     * thing" — the opportunity sits on the local side so the Opportunities domain's existing
+     * cleanup paths (delete sweep, merger carry) apply. The `externalType` value itself is
+     * platform-specific and lives at the layer that owns the identity protocol; only the
+     * local-side `'opportunity'` value is platform-neutral and belongs here.
+     */
+    public const MAPPING_LOCAL_TYPE = 'opportunity';
+
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_INACTIVE = 'inactive';
+    /** Owned by {@see \Siren\Opportunities\Core\Services\OpportunityInvalidationService}; never operator-settable. */
+    public const STATUS_INVALID = 'invalid';
+
     protected string $status;
     protected DateTime $lastTriggered;
 

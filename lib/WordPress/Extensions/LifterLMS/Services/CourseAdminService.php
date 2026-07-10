@@ -13,20 +13,23 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Services\MappingSetService;
 
 class CourseAdminService
 {
     protected CanRender $render;
     protected CollaboratorDatastore $collaborators;
     protected MappingDatastore $mappings;
+    protected MappingSetService $mappingSet;
     protected LoggerStrategy $logger;
     protected CanResolveUrls $urlResolver;
 
-    public function __construct(CanResolveUrls $urlResolver, CanRender $render, CollaboratorDatastore $collaborators, MappingDatastore $mappings, LoggerStrategy $loggerStrategy)
+    public function __construct(CanResolveUrls $urlResolver, CanRender $render, CollaboratorDatastore $collaborators, MappingDatastore $mappings, MappingSetService $mappingSet, LoggerStrategy $loggerStrategy)
     {
         $this->urlResolver = $urlResolver;
         $this->logger = $loggerStrategy;
         $this->mappings = $mappings;
+        $this->mappingSet = $mappingSet;
         $this->collaborators = $collaborators;
         $this->render = $render;
     }
@@ -42,27 +45,29 @@ class CourseAdminService
                 return;
             }
 
-            $this->mappings->deleteWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $postId],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'llms_product'],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator']
-            ]);
-
-            /** @var Collaborator $collaborator */
+            $newMapping = [];
             try {
                 $mapping = $this->mappings->getByExternalId($instructorId, 'user', 'collaborator');
                 $collaborator = $this->collaborators->find($mapping->getLocalId());
+                $newMapping = [[
+                    'externalId' => $postId,
+                    'externalType' => 'llms_product',
+                    'localType' => 'collaborator',
+                    'localId' => $collaborator->getId(),
+                ]];
             } catch (RecordNotFoundException $e) {
-                return;
+                // Instructor isn't (or no longer is) a Siren collaborator — fall through to
+                // replaceSet([]) below, which clears any prior mapping for this course.
             }
 
-            // Create new alias
-            $this->mappings->create([
-                'externalId' => $postId,
-                'externalType' => 'llms_product',
-                'localType' => 'collaborator',
-                'localId' => $collaborator->getId()
-            ]);
+            $this->mappingSet->replaceSet(
+                [
+                    ['column' => 'externalId', 'operator' => '=', 'value' => $postId],
+                    ['column' => 'externalType', 'operator' => '=', 'value' => 'llms_product'],
+                    ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
+                ],
+                $newMapping
+            );
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }

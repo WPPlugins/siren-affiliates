@@ -20,6 +20,22 @@ export const registriesApi = {
   /** Fetch available conversion types */
   conversionTypes: () => api.get<RegistryResponse>('/conversions/types'),
 
+  /** Fetch available program post-conversion action types */
+  postConversionActionTypes: () =>
+    api.get<RegistryResponse>('/programs/post-conversion-action-types'),
+
+  /** Fetch available engagement (customer) filters. Plus-only route (absent → no filters). */
+  engagementFilterTypes: () =>
+    api.get<RegistryResponse>('/engagements/filters/types'),
+
+  /** Fetch available metric (customer) filters for distributors. Plus-only route. */
+  metricFilterTypes: () =>
+    api.get<RegistryResponse>('/distributors/metric-filters/types'),
+
+  /** Fetch available distributor post-allocation action types */
+  postAllocationActionTypes: () =>
+    api.get<RegistryResponse>('/distributors/post-allocation-action-types'),
+
   /** Fetch available transaction sources */
   transactionSources: () => api.get<RegistryResponse>('/transactions/sources'),
 

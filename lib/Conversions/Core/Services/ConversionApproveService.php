@@ -8,6 +8,18 @@ use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Events\ConversionApproved;
 use Siren\Conversions\Core\Models\Conversion;
 
+/**
+ * Updates a batch of conversions to `complete` and broadcasts {@see ConversionApproved} per
+ * record so listeners (notably {@see \Siren\Incentives\Core\Listeners\MarkObligationsAsPending})
+ * transition the obligation chain.
+ *
+ * Differs from {@see ConversionRejectService} on error semantics: this service aborts the
+ * batch on the first datastore error (the inner `setStatus` loop has no per-record try/catch),
+ * while reject is per-record resilient. The two actions fronted by `ConversionBulkAction`
+ * (`approve` and `reject` on `POST /conversions/bulk`) inherit that asymmetry today — approve
+ * is "all or nothing," reject is "process what you can." Worth aligning on the next pass; not
+ * changed here to avoid behavior drift on the approve path that's been shipped for releases.
+ */
 class ConversionApproveService
 {
     protected ConversionDatastore $conversions;

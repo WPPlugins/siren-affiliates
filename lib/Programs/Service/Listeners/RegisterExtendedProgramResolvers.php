@@ -122,7 +122,12 @@ class RegisterExtendedProgramResolvers implements CanHandle
                     'id' => $et->getId(),
                     'type' => $et->getEngagementType(),
                     'calculationType' => $et->getCalculationType(),
-                    'calculationArgs' => $args,
+                    // Cast to object so an engagement type with no args serializes
+                    // as `{}` (JSON object) rather than `[]` (JSON array). The
+                    // client schema types calculationArgs as a record/object, and
+                    // an empty PHP array would otherwise encode to an array and
+                    // fail validation on the program edit screen.
+                    'calculationArgs' => (object) $args,
                 ];
             }, $engagementTypes);
         });

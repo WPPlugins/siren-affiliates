@@ -6,9 +6,11 @@ use Siren\Vendor\PHPNomad\JsonSchema\Exceptions\ValidationError;
 use Siren\Vendor\PHPNomad\JsonSchema\Interfaces\JsonSchemaValidatorStrategy;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Distributions\Core\Interfaces\DistributionIncentiveResolverStorageService;
+use Siren\Distributions\Core\Interfaces\PostAllocationActionStrategyProvider;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
 use Siren\Incentives\Core\Interfaces\IncentiveResolverStorageService;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
+use Siren\Programs\Core\Interfaces\PostConversionActionStrategyProvider;
 
 /**
  * Validates a recipe array.
@@ -61,6 +63,8 @@ class RecipeSchemaValidator
         protected EngagementTriggerStrategyProviderService $engagementTriggerProvider,
         protected CurrencyProviderService $currencyProvider,
         protected DistributionIncentiveResolverStorageService $distributionResolverStorage,
+        protected PostConversionActionStrategyProvider $postConversionActionProvider,
+        protected PostAllocationActionStrategyProvider $postAllocationActionProvider,
     ) {
         $this->schemaPath = dirname(__DIR__, 2) . '/Core/recipe.schema.json';
     }
@@ -76,6 +80,8 @@ class RecipeSchemaValidator
     private const KIND_TRANSACTION_COMPILER = 'transactionCompiler';
     private const KIND_CURRENCY = 'units';
     private const KIND_SORTER = 'sorter';
+    private const KIND_POST_CONVERSION_ACTION = 'postConversionAction';
+    private const KIND_POST_ALLOCATION_ACTION = 'postAllocationAction';
 
     /**
      * Kinds whose allowed set is contributed by extensions. Unknown ids for
@@ -87,6 +93,8 @@ class RecipeSchemaValidator
         self::KIND_INCENTIVE,
         self::KIND_INCENTIVE_RESOLVER,
         self::KIND_DISTRIBUTION_RESOLVER,
+        self::KIND_POST_CONVERSION_ACTION,
+        self::KIND_POST_ALLOCATION_ACTION,
     ];
 
     /**
@@ -101,6 +109,8 @@ class RecipeSchemaValidator
         self::KIND_TRANSACTION_COMPILER => 'transaction compiler',
         self::KIND_CURRENCY => 'currency',
         self::KIND_SORTER => 'program group sorter',
+        self::KIND_POST_CONVERSION_ACTION => 'post-conversion action',
+        self::KIND_POST_ALLOCATION_ACTION => 'post-allocation action',
     ];
 
     /**
@@ -211,6 +221,23 @@ class RecipeSchemaValidator
                     }
                 }
             }
+
+            if (isset($program['postConversionActions']) && is_array($program['postConversionActions'])) {
+                $validActionTypes = $this->postConversionActionProvider->getKeys();
+                foreach ($program['postConversionActions'] as $i => $action) {
+                    if (!is_array($action) || !isset($action['type']) || !is_string($action['type'])) {
+                        continue;
+                    }
+                    if (!in_array($action['type'], $validActionTypes, true)) {
+                        $errors[] = $this->buildUnknownValueError(
+                            "{$prefix}.postConversionActions.{$i}.type",
+                            self::KIND_POST_CONVERSION_ACTION,
+                            $action['type'],
+                            $validActionTypes
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -275,6 +302,23 @@ class RecipeSchemaValidator
 
             $this->checkInSet($distributor, 'distributionResolver', $validDistributionResolvers, $prefix, self::KIND_DISTRIBUTION_RESOLVER, $errors);
             $this->checkInSet($distributor, 'units', $validUnits, $prefix, self::KIND_CURRENCY, $errors);
+
+            if (isset($distributor['postAllocationActions']) && is_array($distributor['postAllocationActions'])) {
+                $validActionTypes = $this->postAllocationActionProvider->getKeys();
+                foreach ($distributor['postAllocationActions'] as $i => $action) {
+                    if (!is_array($action) || !isset($action['type']) || !is_string($action['type'])) {
+                        continue;
+                    }
+                    if (!in_array($action['type'], $validActionTypes, true)) {
+                        $errors[] = $this->buildUnknownValueError(
+                            "{$prefix}.postAllocationActions.{$i}.type",
+                            self::KIND_POST_ALLOCATION_ACTION,
+                            $action['type'],
+                            $validActionTypes
+                        );
+                    }
+                }
+            }
         }
     }
 

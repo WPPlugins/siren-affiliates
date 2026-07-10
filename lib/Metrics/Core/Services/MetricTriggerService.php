@@ -14,11 +14,14 @@ use Siren\Distributions\Core\Exceptions\DistributionScheduleFailed;
 use Siren\Distributions\Core\Models\Distribution;
 use Siren\Distributions\Core\Models\Distributor;
 use Siren\Distributions\Core\Services\DistributionLocatorService;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Metrics\Core\Datastores\Metric\Interfaces\MetricDatastore;
+use Siren\Metrics\Core\Events\MetricCreationProposed;
 use Siren\Metrics\Core\Interfaces\MetricCalculationStrategyProviderService;
 use Siren\Metrics\Core\Models\Metric;
 use Siren\Metrics\Core\Models\MetricCalculationContext;
 use Siren\Metrics\Core\Models\MetricCalculationResult;
+use Siren\Metrics\Core\Events\MetricSuppressed;
 
 /**
  * Creates metrics for a (distributor, metric type, triggering
@@ -37,6 +40,7 @@ class MetricTriggerService
     protected DistributionLocatorService $distributionLocator;
     protected MetricCalculationStrategyProviderService $calculations;
     protected CollaboratorDatastore $collaborators;
+    protected EventStrategy $events;
 
     public function __construct(
         DistributionLocatorService                $distributionLocator,
@@ -46,7 +50,8 @@ class MetricTriggerService
         DateFormatterService                      $dateFormatter,
         LoggerStrategy                            $logger,
         MetricCalculationStrategyProviderService  $calculations,
-        CollaboratorDatastore                     $collaborators
+        CollaboratorDatastore                     $collaborators,
+        EventStrategy                             $events
     ) {
         $this->distributionLocator = $distributionLocator;
         $this->distributions = $distributionDatastore;
@@ -56,6 +61,7 @@ class MetricTriggerService
         $this->dateFormatter = $dateFormatter;
         $this->calculations = $calculations;
         $this->collaborators = $collaborators;
+        $this->events = $events;
     }
 
     /**
@@ -73,10 +79,18 @@ class MetricTriggerService
      *             row. This wrapper exists so existing third-party metric
      *             trigger strategies don't fatal on upgrade and will be
      *             removed in a future major version.
+     *
+     * @param ?int $opportunityId The opportunity in play when the triggering event carries one
+     *                            (null otherwise); threaded to the customer filters so an
+     *                            attribution-based filter can suppress the metric.
      */
-    public function triggerMetric(Distributor $distributor, Collaborator $collaborator, string $metricType): ?Metric
-    {
-        $metrics = $this->triggerMetrics($distributor, $collaborator, $metricType);
+    public function triggerMetric(
+        Distributor $distributor,
+        Collaborator $collaborator,
+        string $metricType,
+        ?int $opportunityId = null
+    ): ?Metric {
+        $metrics = $this->triggerMetrics($distributor, $collaborator, $metricType, $opportunityId);
         return $metrics[0] ?? null;
     }
 
@@ -86,14 +100,42 @@ class MetricTriggerService
      * current distribution period. Returns the array of Metric records
      * created or updated.
      *
+     * @param ?int $opportunityId The opportunity in play when the triggering event carries one
+     *                            (null otherwise); threaded to the customer filters so an
+     *                            attribution-based filter can suppress the metric.
      * @return Metric[]
      */
     public function triggerMetrics(
         Distributor  $distributor,
         Collaborator $triggeringCollaborator,
-        string       $metricType
+        string       $metricType,
+        ?int         $opportunityId = null
     ): array {
         if (!$this->canTrigger($distributor, $triggeringCollaborator)) {
+            return [];
+        }
+
+        // Generic veto hook: broadcast before persisting so any listener may suppress this
+        // metric. Core knows nothing about why — the Plus "customer filters" feature is the only
+        // listener today. The opportunity id is optional — only present when the triggering
+        // metric strategy fired on an opportunity-bearing event.
+        $proposal = new MetricCreationProposed($distributor, $triggeringCollaborator, $metricType, $opportunityId);
+        $this->events->broadcast($proposal);
+        if ($proposal->isSuppressed()) {
+            $this->logger->info('Metric creation suppressed by a customer filter.', [
+                'reason' => $proposal->getReason(),
+                'distributorId' => $distributor->getId(),
+                'collaboratorId' => $triggeringCollaborator->getId(),
+                'opportunityId' => $opportunityId,
+                'metricType' => $metricType,
+            ]);
+            $this->events->broadcast(new MetricSuppressed(
+                $distributor,
+                $triggeringCollaborator,
+                $metricType,
+                $opportunityId,
+                $proposal->getReason()
+            ));
             return [];
         }
 

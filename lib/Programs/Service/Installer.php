@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Collaborators\Service\Datastores\CollaboratorsPrograms\CollaboratorsProgramsTable;
 use Siren\Programs\Service\Datastores\Program\ProgramsTable;
 use Siren\Programs\Service\Datastores\ProgramEngagementType\ProgramEngagementTypesTable;
+use Siren\Programs\Service\Datastores\ProgramPostConversionAction\ProgramPostConversionActionsTable;
 use Siren\Programs\Service\Datastores\ProgramTransactionCompiler\ProgramTransactionCompilersTable;
 
 class Installer implements CanSetContainer, Loadable
@@ -34,6 +35,7 @@ class Installer implements CanSetContainer, Loadable
             ProgramsTable::class,
             CollaboratorsProgramsTable::class,
             ProgramEngagementTypesTable::class,
+            ProgramPostConversionActionsTable::class,
             ProgramTransactionCompilersTable::class,
         ];
     }

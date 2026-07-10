@@ -17,6 +17,10 @@ interface DistributorFlowDiagramProps {
   transactionCompilers?: string[]
   /** Selected pool distribution type */
   distributionPoolResolver: string
+  /** Enabled metric (customer) filter ids — vetoes applied before a metric is created */
+  metricFilters?: string[]
+  /** Readable labels for metric filter ids (id → name); falls back to the id when absent */
+  metricFilterLabels?: Record<string, string>
   /** Callback when a step is clicked */
   onStepClick?: (stepId: string) => void
   /** Currently active/visible section in the form (for scroll sync) */
@@ -27,6 +31,7 @@ interface DistributorFlowDiagramProps {
 
 // Map form section IDs to flow step IDs
 const sectionToStepMap: Record<string, string> = {
+  'customer-filters': 'customer-filters',
   'engagement-tracking': 'events',
   'distribution-schedule': 'schedule',
   'revenue-share': 'revenue',
@@ -108,6 +113,8 @@ export function DistributorFlowDiagram({
   revenuePercentage,
   transactionCompilers,
   distributionPoolResolver,
+  metricFilters = [],
+  metricFilterLabels = {},
   onStepClick,
   activeSection,
   className,
@@ -116,6 +123,10 @@ export function DistributorFlowDiagram({
   // Map active section to flow step for highlighting
   const activeStep = activeSection ? sectionToStepMap[activeSection] : null
   const hasFocusedStep = !!activeStep
+
+  // Customer filters veto metric creation up front (e.g. skipping already-attributed customers)
+  const activeMetricFilters = metricFilters.map((f) => metricFilterLabels[f] || f)
+  const hasMetricFilters = activeMetricFilters.length > 0
 
   const incentiveLabel = incentiveLabels[distributionPoolResolver] || incentiveLabels.performanceSharedPool
   const singleWinner = isSingleWinner(distributionPoolResolver)
@@ -181,6 +192,37 @@ export function DistributorFlowDiagram({
       </div>
 
       <div className="flex flex-col items-center gap-0">
+        {/* Step 0: Customer filters (only when configured) — vetoes a customer before any
+            metric is created, so it sits ahead of the metric-tracking step. */}
+        {hasMetricFilters && (
+          <>
+            <FlowStep
+              active
+              highlight
+              onClick={() => onStepClick?.('customer-filters')}
+              clickable={!!onStepClick}
+              focused={hasFocusedStep ? activeStep === 'customer-filters' : undefined}
+            >
+              <div className="text-center">
+                <div className="text-xs text-muted-foreground mb-1">{translate('Customer filters')}</div>
+                <div className="font-medium text-sm text-primary">
+                  {activeMetricFilters.length === 1 ? (
+                    activeMetricFilters[0]
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {activeMetricFilters.map((label, i) => (
+                        <li key={i}>{label}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </FlowStep>
+
+            <AnimatedArrow />
+          </>
+        )}
+
         {/* Step 1: Points awarded when... */}
         <FlowStep
           active

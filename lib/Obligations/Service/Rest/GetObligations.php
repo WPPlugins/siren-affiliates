@@ -32,6 +32,7 @@ use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Events\ObligationResolverRegistryInitiated;
 use Siren\Obligations\Core\Models\Obligation;
+use Siren\Obligations\Core\Services\ObligationLookupService;
 use Siren\Obligations\Service\Providers\ObligationsServiceConfigurationProvider;
 use Siren\Obligations\Service\Registries\ObligationFieldResolverRegistry;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
@@ -47,6 +48,10 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * - status: Filter by obligation status
  * - awardType: Filter by award type
  * - payoutId: Filter by payout ID
+ * - opportunityId: Filter to obligations whose engagement is for this opportunity. Resolved via
+ *                  engagement -> conversion -> obligation through {@see ObligationLookupService};
+ *                  combines with the column filters above. Useful for "what's owed because of
+ *                  this customer" queries (unbind cascade modal, post-payout chase-back, etc.)
  * - number: Results per page (default 10)
  * - offset: Pagination offset (default 0)
  * - orderBy: Sort field (default 'id')
@@ -91,6 +96,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
     protected CollaboratorAliasesDatastore $aliasDatastore;
     protected EventStrategy $event;
     protected Response $response;
+    protected ObligationLookupService $lookupService;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
 
@@ -104,6 +110,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         CurrentContextResolverStrategy           $currentContextResolverStrategy,
         CollaboratorDatastore                    $collaboratorDatastore,
         CollaboratorAliasesDatastore             $aliasDatastore,
+        ObligationLookupService                  $lookupService,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
     ) {
@@ -116,6 +123,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->aliasDatastore = $aliasDatastore;
+        $this->lookupService = $lookupService;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
     }
@@ -134,6 +142,33 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
             $offset = $request->getParam('offset') ?? 0;
             $orderBy = $request->getParam('orderBy') ?? 'id';
             $order = $request->getParam('order') ?? 'DESC';
+
+            // `opportunityId` isn't a column on the obligations table — it's reachable only by
+            // walking engagement -> conversion -> obligation. The lookup service does the walk
+            // and returns the matching obligation ids, which we AND into the WHERE clause so the
+            // existing column filters (collaboratorId, status, payoutId) compose normally.
+            //
+            // Empty result set => respond with an empty page immediately. We can't pass an empty
+            // IN(...) to the datastore (invalid SQL) and even if we could, scanning the whole
+            // table just to return zero rows is wasteful.
+            if ($request->hasParam('opportunityId')) {
+                $opportunityId = (int) $request->getParam('opportunityId');
+                $collaboratorIdParam = $request->getParam('collaboratorId');
+                $collaboratorId = $collaboratorIdParam !== null && $collaboratorIdParam !== ''
+                    ? (int) $collaboratorIdParam
+                    : null;
+
+                $obligationIds = $this->lookupService->findIdsForOpportunity($opportunityId, $collaboratorId);
+
+                if (empty($obligationIds)) {
+                    $this->response->setHeader('x-siren-estimated-count', 0);
+                    $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
+                    $this->response->setJson([])->setStatus(200);
+                    return $this->response;
+                }
+
+                $filters[] = ['column' => 'id', 'operator' => 'IN', 'value' => $obligationIds];
+            }
 
             /** @var Obligation[] $obligations */
             $obligations = $this->datastore->where($filters, $number, $offset, $orderBy, $order);
@@ -225,6 +260,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         return [
             'orderBy' => (new ValidationSet())->addValidation(fn() => new IsAny(['id', 'collaboratorId', 'status', 'awardType', 'value', 'dateCreated'])),
             'offset' => (new ValidationSet())->addValidation(fn() => new IsType(BasicTypes::Integer)),
+            'opportunityId' => (new ValidationSet())->addValidation(fn() => new IsType(BasicTypes::Integer)),
         ];
     }
 }

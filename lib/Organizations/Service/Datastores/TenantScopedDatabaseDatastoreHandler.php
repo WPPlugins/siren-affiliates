@@ -41,6 +41,28 @@ abstract class TenantScopedDatabaseDatastoreHandler extends IdentifiableDatabase
         return parent::countWhere($this->tenantScoping->decorateConditions($conditions));
     }
 
+    /**
+     * Returns the estimated row count scoped to the current tenant.
+     *
+     * The base implementation calls queryStrategy->estimatedCount() which is a
+     * whole-table estimate with no WHERE clause. In multi-tenant SaaS mode that
+     * leaks the platform-wide row count to every tenant. This override delegates
+     * to countAndWhere([]) which routes through countWhere() → decorateConditions()
+     * so the tenant orgId filter is always applied.
+     *
+     * On WordPress (null TenantScopingStrategy) decorateConditions returns an empty
+     * set, so the query becomes a full-table exact count — behaviour equivalent to
+     * the original estimate but now consistent with every other count path.
+     *
+     * @return int
+     * @see \Siren\Organizations\Service\Datastores\TenantScopedDatabaseDatastoreHandler::countWhere
+     * @see \Siren\Organizations\Core\Interfaces\TenantScopingStrategy
+     */
+    public function getEstimatedCount(): int
+    {
+        return $this->countAndWhere([]);
+    }
+
     /** @inheritDoc */
     public function create(array $attributes): DataModel
     {

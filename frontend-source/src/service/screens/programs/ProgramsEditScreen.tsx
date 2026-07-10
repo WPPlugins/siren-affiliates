@@ -58,6 +58,8 @@ import {
   type ValidationRule,
 } from '@service/lib/validation'
 import { HelpTooltip, HelpDrawer, ProgramFlowDiagram, type HelpTopic } from '@service/components/help'
+import { RegistryActionSelector } from '@service/components/registry-action-selector'
+import { CustomerFilterSelector } from '@service/components/customer-filter-selector'
 import { useTranslation } from '@service/i18n'
 
 // The backend may return registry values as plain strings OR as {id, name} objects.
@@ -147,6 +149,8 @@ const defaultFormData: FormData = {
   lineItemTypes: false,
   lineItemProductTypes: { products: true, subscriptions: true },
   lineItemCollaboratorOwned: false,
+  postConversionActions: [],
+  engagementFilters: [],
 }
 
 export function ProgramsEditScreen() {
@@ -174,6 +178,8 @@ export function ProgramsEditScreen() {
     incentiveResolvers: registeredIncentiveResolvers,
     transactionCompilers: registeredTransactionCompilers,
     conversionTypes: registeredConversionTypes,
+    postConversionActionTypes: registeredPostConversionActionTypes,
+    engagementFilterTypes: registeredEngagementFilterTypes,
     isLoading: isCurrenciesLoading,
     hasLoaded: currenciesLoaded,
     loadingStates,
@@ -183,6 +189,8 @@ export function ProgramsEditScreen() {
     fetchIncentiveResolvers,
     fetchTransactionCompilers,
     fetchConversionTypes,
+    fetchPostConversionActionTypes,
+    fetchEngagementFilterTypes,
   } = useRegistryStore()
 
   const {
@@ -200,6 +208,12 @@ export function ProgramsEditScreen() {
       ])
     ),
     [registeredEngagementTypes]
+  )
+
+  // Readable labels for the flowchart's customer-filter step, keyed by filter id.
+  const engagementFilterLabels = useMemo(
+    () => Object.fromEntries((registeredEngagementFilterTypes ?? []).map((f) => [f.id, f.name])),
+    [registeredEngagementFilterTypes]
   )
 
   const defaultTransactionCompilers = useMemo(() =>
@@ -316,6 +330,8 @@ export function ProgramsEditScreen() {
       if (!loadingStates.incentiveResolvers) fetchIncentiveResolvers()
       if (!loadingStates.transactionCompilers) fetchTransactionCompilers()
       if (!loadingStates.conversionTypes) fetchConversionTypes()
+      if (!loadingStates.postConversionActionTypes) fetchPostConversionActionTypes()
+      if (!loadingStates.engagementFilterTypes) fetchEngagementFilterTypes()
       // Also fetch currencies on mount - needed for edit mode to display current value
       if (!currenciesLoaded && !isCurrenciesLoading) fetchCurrencies()
       setRegistriesLoaded(true)
@@ -653,6 +669,8 @@ export function ProgramsEditScreen() {
         lineItemTypes,
         lineItemProductTypes,
         lineItemCollaboratorOwned,
+        postConversionActions: current.postConversionActions ?? [],
+        engagementFilters: current.engagementFilters ?? [],
       })
     }
   }, [current, defaultEngagementTypes, defaultTransactionCompilers])
@@ -739,6 +757,8 @@ export function ProgramsEditScreen() {
             collaboratorOwned: formData.lineItemCollaboratorOwned,
           }
         : undefined,
+      postConversionActions: formData.postConversionActions ?? [],
+      engagementFilters: formData.engagementFilters ?? [],
     }
 
     try {
@@ -1366,6 +1386,37 @@ export function ProgramsEditScreen() {
           </CardContent>
         </Card>
 
+        {/* Customer Filters — registry-driven vetoes applied before an engagement is created.
+            Rendered only when filters are registered (tier-gated, like post-conversion actions),
+            and placed above engagement tracking to match the flowchart order (filters gate the
+            customer before the engagement step). */}
+        {(registeredEngagementFilterTypes ?? []).length > 0 && (
+          <Card
+            id="customer-filters"
+            className={cn(
+              'transition-all duration-300',
+              highlightedSection === 'customer-filters' && 'animate-glow ring-2 ring-primary',
+              activeSection === 'customer-filters' && 'ring-2 ring-primary/40'
+            )}
+          >
+            <CardHeader>
+              <CardTitle>{translate('Customer Filters')}</CardTitle>
+              <CardDescription>
+                {translate('Optionally limit which customers create engagements for this program. Hover a filter for details.')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <CustomerFilterSelector
+                options={registeredEngagementFilterTypes}
+                selected={formData.engagementFilters ?? []}
+                onChange={(next) => updateField('engagementFilters', next)}
+                loading={loadingStates.engagementFilterTypes}
+                idPrefix="engagement-filter"
+              />
+            </CardContent>
+          </Card>
+        )}
+
         {/* Engagement Tracking Events - FIRST to match flowchart order */}
         <Card
           id="engagement-tracking"
@@ -1768,6 +1819,35 @@ export function ProgramsEditScreen() {
           </CardContent>
         </Card>
 
+        {/* Only render when at least one action type is registered (tier-gated by the
+            registry) — avoids an empty card / upsell on tiers with no actions. */}
+        {registeredPostConversionActionTypes.length > 0 && (
+          <Card
+            id="post-conversion-actions"
+            className={cn(
+              'transition-all duration-300',
+              highlightedSection === 'post-conversion-actions' && 'animate-glow ring-2 ring-primary',
+              activeSection === 'post-conversion-actions' && 'ring-2 ring-primary/40'
+            )}
+          >
+            <CardHeader>
+              <CardTitle>{translate('Post-Conversion Actions')}</CardTitle>
+              <CardDescription>
+                {translate('Automatically run these actions whenever a conversion in this program is approved.')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <RegistryActionSelector
+                options={registeredPostConversionActionTypes}
+                selected={formData.postConversionActions ?? []}
+                onChange={(next) => updateField('postConversionActions', next)}
+                loading={loadingStates.postConversionActionTypes}
+                idPrefix="post-conversion-action"
+              />
+            </CardContent>
+          </Card>
+        )}
+
         <div className="flex gap-2">
           <Button type="submit" disabled={isSaveDisabled}>
             {isSubmitting ? 'Saving...' : isNew ? translate('Create') : translate('Update')}
@@ -1816,6 +1896,9 @@ export function ProgramsEditScreen() {
             currency={formData.units}
             currencySymbol={currencySymbol}
             conversionTypes={formData.incentiveConfig?.activeConversionTypes}
+            postConversionActions={formData.postConversionActions}
+            engagementFilters={formData.engagementFilters}
+            engagementFilterLabels={engagementFilterLabels}
             onStepClick={scrollToSection}
             activeSection={activeSection}
           />

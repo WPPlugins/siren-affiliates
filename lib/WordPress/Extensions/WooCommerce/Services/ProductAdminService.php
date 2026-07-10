@@ -14,6 +14,7 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Services\MappingSetService;
 use Siren\Mappings\Core\Models\Mapping;
 use Siren\WordPress\Integration\Traits\ProvidesAdminFormAllowedHtml;
 
@@ -26,9 +27,10 @@ class ProductAdminService
     protected LoggerStrategy $logger;
     protected AdminEnqueueService $scripts;
     protected MappingDatastore $mappings;
+    protected MappingSetService $mappingSet;
     protected CanResolvePaths $pathResolver;
 
-    public function __construct(CanResolvePaths $pathResolver, AdminEnqueueService $scripts, CanRender $render, CollaboratorDatastore $collaborators, MappingDatastore $mappings, LoggerStrategy $loggerStrategy)
+    public function __construct(CanResolvePaths $pathResolver, AdminEnqueueService $scripts, CanRender $render, CollaboratorDatastore $collaborators, MappingDatastore $mappings, MappingSetService $mappingSet, LoggerStrategy $loggerStrategy)
     {
         $this->pathResolver = $pathResolver;
         $this->scripts = $scripts;
@@ -36,6 +38,7 @@ class ProductAdminService
         $this->collaborators = $collaborators;
         $this->render = $render;
         $this->mappings = $mappings;
+        $this->mappingSet = $mappingSet;
     }
 
     protected function setupTab($tabs)
@@ -66,25 +69,6 @@ class ProductAdminService
         if (isset($screen->id) && 'product' === $screen->post_type) {
             $this->scripts->enqueueAdminScripts();
         }
-    }
-
-    /**
-     * Loads the collaborator mappings currently assigned to a WooCommerce product.
-     *
-     * @param int $productId
-     * @return Mapping[]
-     * @throws DatastoreErrorException
-     */
-    protected function getExistingMappings(int $productId): array
-    {
-        return array_filter(
-            $this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'wc_product'],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator']
-            ]),
-            fn($mapping) => $mapping instanceof Mapping
-        );
     }
 
     protected function handleSave($product)
@@ -122,27 +106,19 @@ class ProductAdminService
             $collaboratorIds = array_values(array_filter(array_map('absint', $collaboratorIds)));
             $collaborators = $this->collaborators->findMultiple(Arr::cast($collaboratorIds, 'int'));
 
-            // Clear existing mappings
-            $existingMappings = $this->getExistingMappings($productId);
-
-            foreach ($existingMappings as $mapping) {
-                $this->mappings->delete(
-                    $mapping->getLocalId(),
-                    $mapping->getLocalType(),
-                    $productId,
-                    'wc_product'
-                );
-            }
-
-            // Create new mappings
-            foreach($collaborators as $collaborator) {
-                $this->mappings->create([
+            $this->mappingSet->replaceSet(
+                [
+                    ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
+                    ['column' => 'externalType', 'operator' => '=', 'value' => 'wc_product'],
+                    ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator']
+                ],
+                array_map(fn(Collaborator $collaborator) => [
                     'externalId' => $productId,
                     'localId' => $collaborator->getId(),
                     'localType' => 'collaborator',
                     'externalType' => 'wc_product'
-                ]);
-            }
+                ], $collaborators)
+            );
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }

@@ -27,8 +27,8 @@ class SaveExpirationTime implements CanHandle
     protected IncentiveConfigDatastore $datastore;
     protected LoggerStrategy $logger;
 
-    /** Seconds in a day */
-    private const DAY_IN_SECONDS = 86400;
+    /** Seconds in a day. Public so the recipe round-trip (read/write) can use the same constant. */
+    public const DAY_IN_SECONDS = 86400;
 
     public function __construct(IncentiveConfigDatastore $datastore, LoggerStrategy $logger)
     {

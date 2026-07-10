@@ -7,6 +7,32 @@ import { createApiListResponseSchema } from '@core/schemas/api.schema'
 const distributorResponse = DistributorSchema.passthrough()
 const distributorListResponse = createApiListResponseSchema(distributorResponse)
 
+function normalizeIdList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value
+    .map((a) => {
+      if (typeof a === 'string') return a
+      if (a && typeof a === 'object') return String((a as Record<string, unknown>).type || '')
+      return ''
+    })
+    .filter(Boolean)
+}
+
+/**
+ * Normalize registry-id fields (post-allocation actions, metric filters) into plain string id
+ * lists. Resolvers may return `{ type: string }` objects (recipe round-trip shape) or flat
+ * strings; the form works with a flat id list.
+ */
+function normalizePostAllocationActions<T extends Partial<Distributor>>(distributor: T): T {
+  const normalizedActions = normalizeIdList((distributor as Record<string, unknown>).postAllocationActions)
+  const normalizedFilters = normalizeIdList((distributor as Record<string, unknown>).metricFilters)
+  return {
+    ...distributor,
+    ...(normalizedActions !== undefined && { postAllocationActions: normalizedActions }),
+    ...(normalizedFilters !== undefined && { metricFilters: normalizedFilters }),
+  }
+}
+
 export interface ListDistributorsParams {
   // Offset-based pagination (preferred)
   offset?: number
@@ -61,13 +87,16 @@ export const distributorsApi = {
       'engagementTypes',
       'transactionCompilers',
       'lineItemFilters',
+      'postAllocationActions',
+      'metricFilters',
       'dateCreated',
       'dateModified',
       'collaboratorCount',
       'collaboratorGroupId',
       'collaboratorIds',
     ].join(','),
-  }).then(response => distributorResponse.parse(response) as Distributor),
+  }).then(normalizePostAllocationActions)
+    .then(response => distributorResponse.parse(response) as Distributor),
 
   /**
    * Create a new distributor.

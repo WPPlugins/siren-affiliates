@@ -6,6 +6,7 @@ import { usePlatform } from '@service/contexts/platform'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
 import { useConversionsStore } from '@service/stores/conversions'
 import { useObligationsStore } from '@service/stores/obligations'
+import { useOpportunitiesStore } from '@service/stores/opportunities'
 import { supports } from '@core/constants/features'
 import type { CollaboratorStatus } from '@core/types/collaborator'
 import type { Conversion } from '@core/types/conversion'
@@ -75,6 +76,14 @@ export function CollaboratorViewScreen() {
     fetchList: fetchObligations,
   } = useObligationsStore()
 
+  const {
+    ownedByCollaborator,
+    isLoading: ownedCustomersLoading,
+    fetchOwnedByCollaborator,
+    removeOwner,
+    clear: clearOwnedCustomers,
+  } = useOpportunitiesStore()
+
   useEffect(() => {
     if (id) {
       const collaboratorId = parseInt(id)
@@ -83,9 +92,15 @@ export function CollaboratorViewScreen() {
       // from the Engagement for display only. Filter by status only.
       fetchConversions({ perPage: 10, status: 'pending,approved,complete,rejected' })
       fetchObligations({ collaboratorId, perPage: 10, status: 'pending,approved,complete,rejected' })
+      if (supports.customerOwnership) {
+        fetchOwnedByCollaborator(collaboratorId)
+      }
     }
-    return () => clearCurrent()
-  }, [id, fetchOne, clearCurrent, fetchConversions, fetchObligations])
+    return () => {
+      clearCurrent()
+      clearOwnedCustomers()
+    }
+  }, [id, fetchOne, clearCurrent, fetchConversions, fetchObligations, fetchOwnedByCollaborator, clearOwnedCustomers])
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return '—'
@@ -359,6 +374,41 @@ export function CollaboratorViewScreen() {
             )}
           </CardContent>
         </Card>
+
+        {supports.customerOwnership && (
+          <Card>
+            <CardHeader>
+              <CardTitle>{translate('Lifetime Attribution')}</CardTitle>
+              <CardDescription>
+                {translate('Customers credited to this collaborator on every future purchase, even without a referral click')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {ownedCustomersLoading ? (
+                <p className="text-muted-foreground text-sm">{translate('Loading…')}</p>
+              ) : ownedByCollaborator.length > 0 ? (
+                <ul className="space-y-2">
+                  {ownedByCollaborator.map((customer) => (
+                    <li key={customer.id} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {customer.displayLabel || `Customer #${customer.id}`}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => removeOwner(customer.id, current.id)}
+                      >
+                        {translate('Remove')}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-muted-foreground text-sm">{translate('No customers attributed to this collaborator yet')}</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Conversions Table */}

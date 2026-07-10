@@ -76,13 +76,16 @@ class ReferredSiteVisit implements MetricTriggerStrategy
         $result = [];
         if ($collaborator) {
             $distributors = $this->activeDistributorService->getActiveDistributorIds($this->getId(), $collaborator->getId());
+            // Thread the visit's opportunity id so metric filters (e.g. skip-already-attributed)
+            // can act — a returning, already-bound customer's visit can be suppressed.
+            $opportunityId = $event->getOpportunity()->getId();
 
             foreach ($distributors as $distributor) {
                 /** @var Distributor $distributor */
                 $result = array_merge(
                     $result,
                     $this->metricTriggerService->triggerMetrics(
-                        $distributor, $collaborator, $this->getId()
+                        $distributor, $collaborator, $this->getId(), $opportunityId
                     )
                 );
             }

@@ -23,6 +23,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: false,
     distributors: false,
     collaboratorGroups: false,
+    customerOwnership: false,
     licensing: false,
   },
   essentials: {
@@ -37,6 +38,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: false,
+    customerOwnership: false,
     licensing: true,
   },
   plus: {
@@ -51,6 +53,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: true,
+    customerOwnership: true,
     licensing: false,
   },
   // Pro extends Plus — same surface area today; bumped via tier defines as
@@ -67,6 +70,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: true,
+    customerOwnership: true,
     licensing: true,
   },
   // SaaS is the hosted offering — gets every feature.
@@ -82,6 +86,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: true,
+    customerOwnership: true,
     licensing: false,
   },
 }

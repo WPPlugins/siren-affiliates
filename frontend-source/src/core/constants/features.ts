@@ -28,6 +28,8 @@ export const supports = {
 
   /** Plus tier */
   collaboratorGroups: import.meta.env.FEATURE_COLLABORATOR_GROUPS as boolean,
+  /** Collaborator-owned customers / lifetime attribution (Plus tier) */
+  customerOwnership: import.meta.env.FEATURE_CUSTOMER_OWNERSHIP as boolean,
 } as const
 
 export type Feature = keyof typeof supports

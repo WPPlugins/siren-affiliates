@@ -9,6 +9,9 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Engagements\Core\Events\EngagementCreationProposed;
+use Siren\Engagements\Core\Events\EngagementSuppressed;
 use Siren\Engagements\Core\Interfaces\EngagementCalculationStrategyProviderService;
 use Siren\Engagements\Core\Models\Engagement;
 use Siren\Engagements\Core\Models\EngagementCalculationContext;
@@ -31,6 +34,7 @@ class EngagementTriggerService
     protected ProgramEngagementTypeDatastore $programEngagementTypes;
     protected EngagementCalculationStrategyProviderService $calculations;
     protected CollaboratorDatastore $collaborators;
+    protected EventStrategy $events;
 
     public function __construct(
         ProgramEngagementTypeDatastore        $programEngagementTypes,
@@ -38,7 +42,8 @@ class EngagementTriggerService
         DateFormatterService                  $dateFormatter,
         LoggerStrategy                        $logger,
         EngagementCalculationStrategyProviderService  $calculations,
-        CollaboratorDatastore                 $collaborators
+        CollaboratorDatastore                 $collaborators,
+        EventStrategy                         $events
     ) {
         $this->programEngagementTypes = $programEngagementTypes;
         $this->logger = $logger;
@@ -46,6 +51,7 @@ class EngagementTriggerService
         $this->dateFormatter = $dateFormatter;
         $this->calculations = $calculations;
         $this->collaborators = $collaborators;
+        $this->events = $events;
     }
 
     /**
@@ -95,6 +101,29 @@ class EngagementTriggerService
         Opportunity  $opportunity
     ): array {
         if (!$this->canTrigger($program, $triggeringCollaborator, $opportunity)) {
+            return [];
+        }
+
+        // Generic veto hook: broadcast before persisting so any listener may suppress this
+        // engagement. Core knows nothing about why — the Plus "customer filters" feature is the
+        // only listener today, and on builds without it the event is simply ignored.
+        $proposal = new EngagementCreationProposed($program, $triggeringCollaborator, $opportunity, $engagementType);
+        $this->events->broadcast($proposal);
+        if ($proposal->isSuppressed()) {
+            $this->logger->info('Engagement creation suppressed by a customer filter.', [
+                'reason' => $proposal->getReason(),
+                'programId' => $program->getId(),
+                'collaboratorId' => $triggeringCollaborator->getId(),
+                'opportunityId' => $opportunity->getId(),
+                'engagementType' => $engagementType,
+            ]);
+            $this->events->broadcast(new EngagementSuppressed(
+                $program,
+                $triggeringCollaborator,
+                $opportunity,
+                $engagementType,
+                $proposal->getReason()
+            ));
             return [];
         }
 

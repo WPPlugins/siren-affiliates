@@ -104,10 +104,12 @@ class CollaboratorFormSubmitted implements MetricTriggerStrategy
     }
 
     /**
-     * @param int $collaboratorId
+     * @param int      $collaboratorId
+     * @param int|null $opportunityId The lead/sale's opportunity id, threaded through so metric
+     *                                 filters (e.g. skip-already-attributed) can apply.
      * @return array
      */
-    protected function createOrUpdateMetrics(int $collaboratorId): array
+    protected function createOrUpdateMetrics(int $collaboratorId, ?int $opportunityId = null): array
     {
         try {
             /** @var Collaborator $collaborator */
@@ -127,7 +129,7 @@ class CollaboratorFormSubmitted implements MetricTriggerStrategy
             $result = array_merge(
                 $result,
                 $this->metricTriggerService->triggerMetrics(
-                    $distributor, $collaborator, $this->getId()
+                    $distributor, $collaborator, $this->getId(), $opportunityId
                 )
             );
         }
@@ -141,11 +143,12 @@ class CollaboratorFormSubmitted implements MetricTriggerStrategy
         }
 
         $mappings = $this->getFormMappings($event);
+        $opportunityId = $event->getOpportunityId();
         $result = [];
 
         foreach ($mappings as $mapping) {
             $collaboratorId = $mapping->getLocalId();
-            $result = Arr::merge($result, $this->createOrUpdateMetrics($collaboratorId));
+            $result = Arr::merge($result, $this->createOrUpdateMetrics($collaboratorId, $opportunityId));
         }
 
         return $result;

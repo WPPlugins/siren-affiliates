@@ -85,6 +85,16 @@ export interface Distributor {
   collaboratorGroupId?: number | null
   /** Direct collaborator bindings — mutually exclusive with collaboratorGroupId. */
   collaboratorIds?: number[]
+  /**
+   * Bound post-allocation action type ids (Plus tier). Normalized from the GET
+   * `[{ type }]` resolver shape to a flat id list by the API layer.
+   */
+  postAllocationActions?: string[]
+  /**
+   * Enabled metric (customer) filter ids (Plus tier) — vetoes applied before a metric is
+   * created (e.g. "skip already-attributed customers").
+   */
+  metricFilters?: string[]
 }
 
 /**
@@ -104,6 +114,10 @@ export interface DistributorInput {
   lineItemFilters?: DistributorLineItemFilter
   collaboratorGroupId?: number | null
   collaboratorIds?: number[]
+  /** Bound post-allocation action type ids (Plus tier). Sent as a flat id list. */
+  postAllocationActions?: string[]
+  /** Enabled metric (customer) filter ids (Plus tier). Sent as a flat id list. */
+  metricFilters?: string[]
 }
 
 /**

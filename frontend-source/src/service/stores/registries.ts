@@ -10,6 +10,10 @@ interface RegistryState {
   incentiveResolvers: RegistryOption[]
   transactionCompilers: RegistryOption[]
   conversionTypes: RegistryOption[]
+  postConversionActionTypes: RegistryOption[]
+  postAllocationActionTypes: RegistryOption[]
+  engagementFilterTypes: RegistryOption[]
+  metricFilterTypes: RegistryOption[]
   transactionSources: RegistryOption[]
   programGroupSorters: RegistryOption[]
 
@@ -26,6 +30,10 @@ interface RegistryState {
     incentiveResolvers: boolean
     transactionCompilers: boolean
     conversionTypes: boolean
+    postConversionActionTypes: boolean
+    postAllocationActionTypes: boolean
+    engagementFilterTypes: boolean
+    metricFilterTypes: boolean
     transactionSources: boolean
     programGroupSorters: boolean
   }
@@ -37,6 +45,10 @@ interface RegistryState {
   fetchIncentiveResolvers: () => Promise<void>
   fetchTransactionCompilers: () => Promise<void>
   fetchConversionTypes: () => Promise<void>
+  fetchPostConversionActionTypes: () => Promise<void>
+  fetchPostAllocationActionTypes: () => Promise<void>
+  fetchEngagementFilterTypes: () => Promise<void>
+  fetchMetricFilterTypes: () => Promise<void>
   fetchTransactionSources: () => Promise<void>
   fetchProgramGroupSorters: () => Promise<void>
   fetchAll: () => Promise<void>
@@ -51,6 +63,10 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
   incentiveResolvers: [],
   transactionCompilers: [],
   conversionTypes: [],
+  postConversionActionTypes: [],
+  postAllocationActionTypes: [],
+  engagementFilterTypes: [],
+  metricFilterTypes: [],
   transactionSources: [],
   programGroupSorters: [],
 
@@ -65,6 +81,10 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
     incentiveResolvers: false,
     transactionCompilers: false,
     conversionTypes: false,
+    postConversionActionTypes: false,
+    postAllocationActionTypes: false,
+    engagementFilterTypes: false,
+    metricFilterTypes: false,
     transactionSources: false,
     programGroupSorters: false,
   },
@@ -183,6 +203,86 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
     }
   },
 
+  fetchPostConversionActionTypes: async () => {
+    set((state) => ({
+      loadingStates: { ...state.loadingStates, postConversionActionTypes: true },
+      error: null,
+    }))
+    try {
+      const response = await registriesApi.postConversionActionTypes()
+      set((state) => ({
+        postConversionActionTypes: response.options,
+        loadingStates: { ...state.loadingStates, postConversionActionTypes: false },
+      }))
+    } catch (err) {
+      set((state) => ({
+        error: err instanceof Error ? err.message : 'Failed to fetch post-conversion action types',
+        loadingStates: { ...state.loadingStates, postConversionActionTypes: false },
+      }))
+    }
+  },
+
+  fetchPostAllocationActionTypes: async () => {
+    set((state) => ({
+      loadingStates: { ...state.loadingStates, postAllocationActionTypes: true },
+      error: null,
+    }))
+    try {
+      const response = await registriesApi.postAllocationActionTypes()
+      set((state) => ({
+        postAllocationActionTypes: response.options,
+        loadingStates: { ...state.loadingStates, postAllocationActionTypes: false },
+      }))
+    } catch (err) {
+      set((state) => ({
+        error: err instanceof Error ? err.message : 'Failed to fetch post-allocation action types',
+        loadingStates: { ...state.loadingStates, postAllocationActionTypes: false },
+      }))
+    }
+  },
+
+  fetchEngagementFilterTypes: async () => {
+    set((state) => ({
+      loadingStates: { ...state.loadingStates, engagementFilterTypes: true },
+      error: null,
+    }))
+    try {
+      const response = await registriesApi.engagementFilterTypes()
+      set((state) => ({
+        engagementFilterTypes: response.options,
+        loadingStates: { ...state.loadingStates, engagementFilterTypes: false },
+      }))
+    } catch {
+      // Customer filters are a Plus-only capability; on lower tiers the route doesn't exist
+      // (404). Treat any failure as "no filters available" rather than surfacing a global
+      // error — the Customer Filters card simply renders empty / hidden.
+      set((state) => ({
+        engagementFilterTypes: [],
+        loadingStates: { ...state.loadingStates, engagementFilterTypes: false },
+      }))
+    }
+  },
+
+  fetchMetricFilterTypes: async () => {
+    set((state) => ({
+      loadingStates: { ...state.loadingStates, metricFilterTypes: true },
+      error: null,
+    }))
+    try {
+      const response = await registriesApi.metricFilterTypes()
+      set((state) => ({
+        metricFilterTypes: response.options,
+        loadingStates: { ...state.loadingStates, metricFilterTypes: false },
+      }))
+    } catch {
+      // Plus-only route; on lower tiers it 404s. Treat as "no filters available".
+      set((state) => ({
+        metricFilterTypes: [],
+        loadingStates: { ...state.loadingStates, metricFilterTypes: false },
+      }))
+    }
+  },
+
   fetchTransactionSources: async () => {
     set((state) => ({
       loadingStates: { ...state.loadingStates, transactionSources: true },
@@ -233,6 +333,10 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
         state.fetchIncentiveResolvers(),
         state.fetchTransactionCompilers(),
         state.fetchConversionTypes(),
+        state.fetchPostConversionActionTypes(),
+        state.fetchPostAllocationActionTypes(),
+        state.fetchEngagementFilterTypes(),
+        state.fetchMetricFilterTypes(),
         state.fetchTransactionSources(),
         state.fetchProgramGroupSorters(),
       ])

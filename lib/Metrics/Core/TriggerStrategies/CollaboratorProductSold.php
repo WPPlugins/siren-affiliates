@@ -93,10 +93,12 @@ class CollaboratorProductSold implements MetricTriggerStrategy
 
 
     /**
-     * @param int $collaboratorId
+     * @param int      $collaboratorId
+     * @param int|null $opportunityId The sale's opportunity id, threaded through so metric
+     *                                 filters (e.g. skip-already-attributed) can apply.
      * @return Metric[]
      */
-    protected function createOrUpdateMetrics(int $collaboratorId): array
+    protected function createOrUpdateMetrics(int $collaboratorId, ?int $opportunityId = null): array
     {
         $distributors = $this->activeDistributorService->getActiveDistributorIds($this->getId(), $collaboratorId);
 
@@ -120,7 +122,7 @@ class CollaboratorProductSold implements MetricTriggerStrategy
             $result = array_merge(
                 $result,
                 $this->metricTriggerService->triggerMetrics(
-                    $distributor, $collaborator, $this->getId()
+                    $distributor, $collaborator, $this->getId(), $opportunityId
                 )
             );
         }
@@ -140,11 +142,12 @@ class CollaboratorProductSold implements MetricTriggerStrategy
         }
 
         $mappings = $this->getProductMappings($event);
+        $opportunityId = $event->getOpportunityId();
         $result = [];
 
         foreach($mappings as $mapping) {
             $collaboratorId = $mapping->getLocalId();
-           $result = Arr::merge($result, $this->createOrUpdateMetrics($collaboratorId));
+           $result = Arr::merge($result, $this->createOrUpdateMetrics($collaboratorId, $opportunityId));
         }
 
         return $result;

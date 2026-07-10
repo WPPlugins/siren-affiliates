@@ -10,6 +10,7 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
+use Siren\Mappings\Core\Services\MappingSetService;
 use Siren\WordPress\Integration\Traits\ProvidesAdminFormAllowedHtml;
 
 class ProductAdminService
@@ -23,6 +24,7 @@ class ProductAdminService
       protected CanRender $render,
       protected CollaboratorDatastore $collaborators,
       protected MappingDatastore $mappings,
+      protected MappingSetService $mappingSet,
       protected LoggerStrategy $logger,
       protected CanResolvePaths $pathResolver
     ) {
@@ -120,26 +122,23 @@ class ProductAdminService
 
             if (! empty($productId)) {
                 /** @var Collaborator $collaborator */
-                $collaborators = $this->collaborators->findMultiple(Arr::cast([$collaboratorId], 'int'));
+                $collaborators = empty($collaboratorId)
+                    ? []
+                    : $this->collaborators->findMultiple(Arr::cast([$collaboratorId], 'int'));
 
-                // Clear existing mappings.
-                $this->mappings->deleteWhere([
-                  ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
-                  ['column' => 'externalType', 'operator' => '=', 'value' => $this->externalType],
-                  ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ]);
-
-                // Create new mappings only if any collaborator is assigned.
-                if (! empty($collaboratorId)) {
-                    foreach ($collaborators as $collaborator) {
-                        $this->mappings->create([
-                          'externalId'   => $productId,
-                          'localId'      => $collaborator->getId(),
-                          'localType'    => 'collaborator',
-                          'externalType' => $this->externalType,
-                        ]);
-                    }
-                }
+                $this->mappingSet->replaceSet(
+                    [
+                      ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
+                      ['column' => 'externalType', 'operator' => '=', 'value' => $this->externalType],
+                      ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
+                    ],
+                    array_map(fn(Collaborator $collaborator) => [
+                      'externalId'   => $productId,
+                      'localId'      => $collaborator->getId(),
+                      'localType'    => 'collaborator',
+                      'externalType' => $this->externalType,
+                    ], $collaborators)
+                );
             }
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);

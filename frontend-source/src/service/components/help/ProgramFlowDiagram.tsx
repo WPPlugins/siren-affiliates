@@ -40,6 +40,12 @@ interface ProgramFlowDiagramProps {
   }
   /** Conversion types that earn credit */
   conversionTypes?: string[]
+  /** Selected post-conversion action type ids (run after a conversion is approved) */
+  postConversionActions?: string[]
+  /** Enabled engagement (customer) filter ids — vetoes applied before an engagement is created */
+  engagementFilters?: string[]
+  /** Readable labels for engagement filter ids (id → name); falls back to the id when absent */
+  engagementFilterLabels?: Record<string, string>
   /** Currency code (for fallback) */
   currency?: string
   /** Currency symbol from registry (preferred over currency code) */
@@ -54,6 +60,7 @@ interface ProgramFlowDiagramProps {
 
 // Map form section IDs to flow step IDs
 const sectionToStepMap: Record<string, string> = {
+  'customer-filters': 'customer-filters',
   'engagement-tracking': 'engagement',
   'incentive-structure': 'incentive',
   'attribution-model': 'attribution',
@@ -68,6 +75,19 @@ const engagementLabels: Record<string, string> = {
   manual: 'is manually attributed',
   collaboratorFormSubmitted: 'submits a form',
   boundCouponUsed: 'uses a coupon code',
+}
+
+// Natural language labels for post-conversion actions (unknown ids use the id as fallback)
+const postConversionActionLabels: Record<string, string> = {
+  bindCollaboratorToOpportunity: 'binds the customer for lifetime credit',
+}
+
+// Condition phrasing for customer (engagement) filters, rendered as an
+// "and only if the customer …" continuation of the engagement step (e.g.
+// "is not already attributed to a collaborator"). Unknown ids fall back to the
+// registry-provided label, then the id.
+const engagementFilterConditionLabels: Record<string, string> = {
+  suppressAttributedOpportunity: 'is not already attributed to a collaborator',
 }
 
 // Friendly labels for resolver types - which collaborator gets credit
@@ -171,6 +191,9 @@ export function ProgramFlowDiagram({
   currency: _currency,
   currencySymbol,
   conversionTypes,
+  postConversionActions = [],
+  engagementFilters = [],
+  engagementFilterLabels = {},
   onStepClick,
   activeSection,
   className,
@@ -192,6 +215,18 @@ export function ProgramFlowDiagram({
 
   // Get active engagement labels (fall back to ID for unknown types)
   const activeEngagements = engagementTypes.map((t) => engagementLabels[t] || t)
+
+  // Post-conversion actions run after a conversion is approved (e.g. lifetime-credit binding)
+  const activePostConversionActions = postConversionActions.map((a) => postConversionActionLabels[a] || a)
+  const hasPostConversionActions = activePostConversionActions.length > 0
+
+  // Customer filters veto engagement creation up front (e.g. skipping already-attributed
+  // customers). Rendered as an "and only if the customer …" condition on the engagement step,
+  // so the engagement box keeps its meaning rather than being displaced by the filter.
+  const activeEngagementFilterConditions = engagementFilters.map(
+    (f) => engagementFilterConditionLabels[f] || engagementFilterLabels[f] || f
+  )
+  const hasEngagementFilters = activeEngagementFilterConditions.length > 0
 
   const conversionTypesList = Array.isArray(conversionTypes) ? conversionTypes : []
   const hasCreditedConversions = conversionTypesList.length > 0
@@ -328,6 +363,38 @@ export function ProgramFlowDiagram({
           </div>
         </FlowStep>
 
+        {/* Engagement condition contributed by a customer filter — reads as
+            "and only if the customer …". The veto runs before the engagement is created,
+            so it qualifies the engagement step rather than replacing it. Only shown when
+            a customer filter is set. */}
+        {hasEngagementFilters && (
+          <>
+            <AnimatedArrow />
+            <FlowStep
+              active
+              highlight
+              onClick={() => onStepClick?.('customer-filters')}
+              clickable={!!onStepClick}
+              focused={hasFocusedStep ? activeStep === 'customer-filters' : undefined}
+            >
+              <div className="text-center">
+                <div className="text-xs text-muted-foreground mb-1">{translate('and only if the customer')}</div>
+                <div className="font-medium text-sm text-primary">
+                  {activeEngagementFilterConditions.length === 1 ? (
+                    activeEngagementFilterConditions[0]
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {activeEngagementFilterConditions.map((label, i) => (
+                        <li key={i}>{label}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </FlowStep>
+          </>
+        )}
+
         <AnimatedArrow />
 
         {/* Step 2: Purchase/Conversion */}
@@ -450,6 +517,34 @@ export function ProgramFlowDiagram({
             </div>
           </div>
         </FlowStep>
+
+        {/* Step 6: Post-conversion actions (only when configured) */}
+        {hasPostConversionActions && (
+          <>
+            <AnimatedArrow />
+            <FlowStep
+              active
+              highlight
+              onClick={() => onStepClick?.('post-conversion-actions')}
+              clickable={!!onStepClick}
+            >
+              <div className="text-center">
+                <div className="text-xs text-muted-foreground mb-1">{translate('After approval')}</div>
+                <div className="font-medium text-sm text-primary">
+                  {activePostConversionActions.length === 1 ? (
+                    activePostConversionActions[0]
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {activePostConversionActions.map((label, i) => (
+                        <li key={i}>{label}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </FlowStep>
+          </>
+        )}
       </div>
 
       {/* Summary */}

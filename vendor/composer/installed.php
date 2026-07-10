@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'siren/affiliates',
-        'pretty_version' => '3.4.1',
-        'version' => '3.4.1.0',
-        'reference' => 'd51ff37d6f60ad89932398b919061536921f7ba6',
+        'pretty_version' => '3.4.2',
+        'version' => '3.4.2.0',
+        'reference' => 'b116816130e1c8a8ffd916a40e14575f9e1a872e',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -362,9 +362,9 @@
             'dev_requirement' => false,
         ),
         'siren/affiliates' => array(
-            'pretty_version' => '3.4.1',
-            'version' => '3.4.1.0',
-            'reference' => 'd51ff37d6f60ad89932398b919061536921f7ba6',
+            'pretty_version' => '3.4.2',
+            'version' => '3.4.2.0',
+            'reference' => 'b116816130e1c8a8ffd916a40e14575f9e1a872e',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

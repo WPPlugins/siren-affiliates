@@ -51,6 +51,10 @@ export const DistributorSchema = z.object({
   dateCreated: z.string().nullish(),
   dateModified: z.string().nullish(),
   collaboratorCount: z.number().nullish(),
+  /** Bound post-allocation action type ids (Plus tier), normalized to a flat id list. */
+  postAllocationActions: z.array(z.string()).nullish(),
+  /** Enabled metric (customer) filter ids (Plus tier). */
+  metricFilters: z.array(z.string()).nullish(),
 })
 
 /**
@@ -67,6 +71,7 @@ export const DistributorInputSchema = z.object({
   schedule: z.array(z.string()).nullish(),
   engagementTypes: z.array(DistributorEngagementConfigSchema).nullish(),
   transactionCompilers: z.array(DistributorTransactionCompilerSchema).nullish(),
+  metricFilters: z.array(z.string()).nullish(),
 })
 
 export type DistributorSchemaType = z.infer<typeof DistributorSchema>

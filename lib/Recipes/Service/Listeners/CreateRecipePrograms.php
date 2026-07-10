@@ -8,8 +8,15 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
+use Siren\Incentives\Core\Handlers\Interceptors\SaveExpirationTime;
+use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
+use Siren\Incentives\Core\Interfaces\ProgramTransactionDetailProductSkuDatastore;
+use Siren\Incentives\Core\Interfaces\TransactionDetailLineItemTypesDatastore;
+use Siren\Incentives\Core\Interfaces\TransactionDetailMustBeOwnerSettingDatastore;
+use Siren\Incentives\Core\Interfaces\TransactionDetailProductCategoryDatastore;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
+use Siren\Programs\Core\Datastores\ProgramPostConversionActions\Interfaces\ProgramPostConversionActionDatastore;
 use Siren\Programs\Core\Models\Builder\ProgramBuilder;
 use Siren\Programs\Service\Services\ProgramSetupService;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
@@ -18,8 +25,11 @@ use Siren\Recipes\Core\Events\RecipeApplyRequested;
  * Handler that creates programs from a recipe payload.
  *
  * Listens for RecipeApplyRequested events and creates each program defined
- * in the recipe payload, configuring engagement types, transaction compilers,
- * and calculation-type-specific arguments.
+ * in the recipe payload, then wires up the full sidecar configuration the
+ * schema accepts: engagement types (with calculation-type-specific arguments),
+ * transaction compilers, the scalar incentive amount, line-item filters,
+ * post-conversion actions, the auto-approve flag, and the engagement-expiration
+ * window.
  *
  * @implements CanHandle<RecipeApplyRequested>
  * @see \Siren\Recipes\Core\Events\RecipeApplyRequested
@@ -27,32 +37,37 @@ use Siren\Recipes\Core\Events\RecipeApplyRequested;
  */
 class CreateRecipePrograms implements CanHandle
 {
-    protected ProgramDatastore $programDatastore;
-    protected ProgramSetupService $programSetupService;
-    protected ProgramEngagementTypeDatastore $engagementTypeDatastore;
-    protected ConfigDatastore $configs;
-    protected LoggerStrategy $logger;
+    /**
+     * Programs key their line-item filters on this type id, mirroring the
+     * REST PUT path's {@see \Siren\Incentives\Core\Handlers\Interceptors\SaveLineItemFilters}.
+     */
+    protected const LINE_ITEM_FILTER_TYPE = 'program';
+
+    /**
+     * Lead-based incentive type ids that carry a `leadRequalificationDays`
+     * window. Mirrors {@see \Siren\Incentives\Core\Handlers\Interceptors\SetLeadIncentiveTypeMeta}'s
+     * own list so the recipe path and the REST path agree on which programs
+     * the setting applies to.
+     */
+    protected const LEAD_INCENTIVE_TYPES = ['leadFixed', 'leadFixedPerConversion', 'leadPercentageOfValue'];
 
     public function __construct(
-        ProgramDatastore               $programDatastore,
-        ProgramSetupService            $programSetupService,
-        ProgramEngagementTypeDatastore $engagementTypeDatastore,
-        ConfigDatastore                $configs,
-        LoggerStrategy                 $logger
+        protected ProgramDatastore $programDatastore,
+        protected ProgramSetupService $programSetupService,
+        protected ProgramEngagementTypeDatastore $engagementTypeDatastore,
+        protected ProgramPostConversionActionDatastore $postConversionActions,
+        protected IncentiveConfigDatastore $incentiveConfigs,
+        protected ConfigDatastore $configs,
+        protected TransactionDetailLineItemTypesDatastore $lineItemTypesDatastore,
+        protected TransactionDetailMustBeOwnerSettingDatastore $ownershipDatastore,
+        protected ProgramTransactionDetailProductSkuDatastore $skuDatastore,
+        protected TransactionDetailProductCategoryDatastore $categoryDatastore,
+        protected LoggerStrategy $logger,
     ) {
-        $this->programDatastore = $programDatastore;
-        $this->programSetupService = $programSetupService;
-        $this->engagementTypeDatastore = $engagementTypeDatastore;
-        $this->configs = $configs;
-        $this->logger = $logger;
     }
 
     /**
      * Handle the RecipeApplyRequested event by creating programs.
-     *
-     * Iterates over the recipe payload's program definitions, creates each program
-     * in the datastore, then configures engagement types and transaction compilers.
-     * Each created program is added to the event for downstream handlers to reference.
      *
      * @param Event $event The RecipeApplyRequested event
      * @return void
@@ -96,11 +111,268 @@ class CreateRecipePrograms implements CanHandle
 
                 $this->applyEngagementTypes($program->getId(), $programData);
 
+                $programId = $program->getId();
+                $this->applyPostConversionActions($programId, $programData);
+                $this->applyEngagementFilters($programId, $programData);
+                $this->applyLineItemFilters($programId, $programData);
+                $this->applyAutoApprove($programId, $programData);
+                $this->applyExpirationDays($programId, $programData);
+                $this->applyActiveConversionTypes($programId, $programData);
+                $this->applyLeadRequalificationDays($programId, $incentiveType, $programData);
+
                 $event->addCreatedProgram($key, $program);
                 $event->reportProgress('programs', 1);
             } catch (\Exception $e) {
                 $this->logger->logException($e);
             }
+        }
+    }
+
+    /**
+     * Persists the post-conversion action strategies declared on the recipe program.
+     *
+     * Recipe action shape is `{type: string}` only. Concrete action strategies own any
+     * additional configuration via their own properly-structured datastores; the recipe just
+     * identifies which strategies are bound to the program.
+     *
+     * Delete-then-rewrite for idempotency, mirroring `ProgramSetupService::setupEngagementTypes`
+     * and `setupTransactionCompilers`.
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyPostConversionActions(int $programId, array $programData): void
+    {
+        $actions = Arr::get($programData, 'postConversionActions');
+        if (!is_array($actions)) {
+            return;
+        }
+
+        try {
+            $this->postConversionActions->deleteWhere([
+                ['column' => 'programId', 'operator' => '=', 'value' => $programId],
+            ]);
+
+            foreach ($actions as $entry) {
+                if (!is_array($entry) || !isset($entry['type']) || !is_string($entry['type']) || $entry['type'] === '') {
+                    continue;
+                }
+
+                $this->postConversionActions->create([
+                    'programId' => $programId,
+                    'actionType' => $entry['type'],
+                ]);
+            }
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Persists the engagement (customer) filters a recipe program opts into. Stored as a JSON
+     * id list under the generic `program` config type / `engagementFilters` key — the same
+     * storage contract owned by the Plus interceptor
+     * {@see \Siren\Plus\Core\Programs\Handlers\Interceptors\SaveProgramEngagementFilters}.
+     *
+     * Literals are used (not the Plus constants) so this core listener stays loadable on tiers
+     * that strip `lib/Plus`. An id with no registered filter is harmless — no filter matches it.
+     * Accepts both the flat string and `{type: string}` shapes for recipe round-trip parity.
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyEngagementFilters(int $programId, array $programData): void
+    {
+        $filters = Arr::get($programData, 'engagementFilters');
+        if (!is_array($filters)) {
+            return;
+        }
+
+        $ids = [];
+        foreach ($filters as $entry) {
+            if (is_string($entry) && $entry !== '') {
+                $ids[$entry] = true;
+            } elseif (is_array($entry) && isset($entry['type']) && is_string($entry['type']) && $entry['type'] !== '') {
+                $ids[$entry['type']] = true;
+            }
+        }
+
+        try {
+            $this->configs->setConfig('program', (string) $programId, 'engagementFilters', json_encode(array_keys($ids)));
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Mirrors {@see \Siren\Recipes\Service\Listeners\CreateRecipeDistributors::applyLineItemFilters}.
+     * Each filter axis is independent; absence/empty clears that axis so re-apply is idempotent.
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyLineItemFilters(int $programId, array $programData): void
+    {
+        $filters = Arr::get($programData, 'lineItemFilters');
+        if (!is_array($filters)) {
+            return;
+        }
+
+        $type = self::LINE_ITEM_FILTER_TYPE;
+
+        try {
+            $withTypes = $filters['withTypes'] ?? null;
+            if (is_array($withTypes) && $withTypes !== []) {
+                $this->lineItemTypesDatastore->setLineItemTypes(
+                    $programId,
+                    $type,
+                    array_values(array_filter($withTypes, 'is_string')),
+                );
+            } else {
+                $this->lineItemTypesDatastore->deleteLineItemTypes($programId, $type);
+            }
+
+            $collaboratorOwned = $filters['collaboratorOwned'] ?? null;
+            if ($collaboratorOwned === true) {
+                $this->ownershipDatastore->setRequiresOwnership($programId, $type, true);
+            } else {
+                $this->ownershipDatastore->deleteRequiresOwnership($programId, $type);
+            }
+
+            $withSkus = $filters['withSkus'] ?? null;
+            if (is_array($withSkus) && $withSkus !== []) {
+                $this->skuDatastore->setProductSkus(
+                    $programId,
+                    $type,
+                    array_values(array_filter($withSkus, 'is_string')),
+                );
+            } else {
+                $this->skuDatastore->deleteProductSkus($programId, $type);
+            }
+
+            $inCategories = $filters['inCategories'] ?? null;
+            if (is_array($inCategories) && $inCategories !== []) {
+                $this->categoryDatastore->setProductCategories(
+                    $programId,
+                    $type,
+                    array_map('strval', array_values($inCategories)),
+                );
+            } else {
+                $this->categoryDatastore->deleteProductCategories($programId, $type);
+            }
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Persist the recipe's autoApprove flag onto the program's incentive config.
+     * Mirrors {@see \Siren\Incentives\Core\Handlers\Interceptors\SetAutoApproveConfig}'s
+     * storage shape so the regular REST PUT and the recipe path agree.
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyAutoApprove(int $programId, array $programData): void
+    {
+        if (!array_key_exists('autoApprove', $programData)) {
+            return;
+        }
+
+        $autoApprove = $programData['autoApprove'];
+        if (!is_bool($autoApprove)) {
+            return;
+        }
+
+        try {
+            $this->incentiveConfigs->setConfig($programId, 'autoApprove', $autoApprove);
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Persist the engagement-expiration window. The recipe schema expresses
+     * this in days; storage uses seconds via the `expirationTime` config key
+     * (matching the regular REST path and {@see \Siren\Programs\Service\Listeners\RegisterExtendedProgramResolvers}'s
+     * read-side conversion).
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyExpirationDays(int $programId, array $programData): void
+    {
+        $days = Arr::get($programData, 'expirationDays');
+        if (!is_numeric($days)) {
+            return;
+        }
+
+        $seconds = (int) $days * SaveExpirationTime::DAY_IN_SECONDS;
+
+        try {
+            $this->incentiveConfigs->setConfig($programId, 'expirationTime', (string) $seconds);
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Override the auto-derived activeConversionTypes when the recipe
+     * declares the field explicitly. {@see \Siren\Programs\Service\Services\ProgramSetupService::setupIncentiveConfig}
+     * always derives this from the incentive type (saleTransactionPercentage
+     * → [sale, renewal], etc.) — without this override, a recipe that
+     * narrowed it to ['sale'] only would round-trip back to the default.
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyActiveConversionTypes(int $programId, array $programData): void
+    {
+        $types = Arr::get($programData, 'activeConversionTypes');
+        if (!is_array($types)) {
+            return;
+        }
+
+        $types = array_values(array_filter($types, 'is_string'));
+        if ($types === []) {
+            return;
+        }
+
+        try {
+            $this->incentiveConfigs->setConfig($programId, 'activeConversionTypes', json_encode($types));
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Persist the lead requalification window for lead-based programs. Stored
+     * as a plain integer day count under the `leadRequalificationDays` incentive
+     * config key — the same shape the REST path's
+     * {@see \Siren\Incentives\Core\Handlers\Interceptors\SetLeadIncentiveTypeMeta}
+     * writes and {@see \Siren\Programs\Service\Listeners\RegisterExtendedProgramResolvers}
+     * reads back. Independent of the scalar payout amount, so it rides alongside
+     * `payoutPerLead` in `incentiveArgs` rather than through `extractIncentiveAmount`.
+     *
+     * Gated on the lead incentive types so a non-lead recipe carrying a stray
+     * value never persists a config the program won't read.
+     *
+     * @param array<mixed> $programData
+     */
+    protected function applyLeadRequalificationDays(int $programId, string $incentiveType, array $programData): void
+    {
+        if (!in_array($incentiveType, self::LEAD_INCENTIVE_TYPES, true)) {
+            return;
+        }
+
+        $args = Arr::get($programData, 'incentiveArgs');
+        if (!is_array($args) || !array_key_exists('leadRequalificationDays', $args)) {
+            return;
+        }
+
+        $days = $args['leadRequalificationDays'];
+        if (!is_numeric($days)) {
+            return;
+        }
+
+        try {
+            $this->incentiveConfigs->setConfig($programId, 'leadRequalificationDays', (int) $days);
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
         }
     }
 

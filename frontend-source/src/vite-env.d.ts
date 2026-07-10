@@ -21,6 +21,9 @@ interface ImportMetaEnv {
   /** Plus tier */
   readonly FEATURE_COLLABORATOR_GROUPS: boolean
 
+  /** Collaborator-owned customers / lifetime attribution (Plus tier) */
+  readonly FEATURE_CUSTOMER_OWNERSHIP: boolean
+
   /** Licensed tiers (essentials/pro): render the License tab */
   readonly FEATURE_LICENSING: boolean
 }

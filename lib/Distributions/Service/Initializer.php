@@ -12,6 +12,7 @@ use Siren\Commerce\Events\RefundTriggered;
 use Siren\Distributions\Service\Handlers\Interceptors\BindCollaboratorToDistributors;
 use Siren\Distributions\Service\Handlers\Interceptors\SaveDistributorLineItemFilters;
 use Siren\Distributions\Service\Handlers\Interceptors\SaveDistributorMetricTypes;
+use Siren\Distributions\Service\Handlers\Interceptors\SaveDistributorPostAllocationActions;
 use Siren\Distributions\Service\Handlers\Interceptors\SaveDistributorRevenuePercentage;
 use Siren\Distributions\Service\Handlers\Interceptors\SaveDistributorTransactionCompilers;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
@@ -30,6 +31,11 @@ use Siren\Distributions\Core\Datastores\DistributionTransactionCompilers\Interfa
 use Siren\Distributions\Core\Datastores\DistributorMetricTypes\DistributorMetricTypeDatastore;
 use Siren\Distributions\Core\Datastores\DistributorMetricTypes\Interfaces\DistributorMetricTypeDatastore as DistributorMetricTypeDatastoreInterface;
 use Siren\Distributions\Core\Datastores\DistributorMetricTypes\Interfaces\DistributorMetricTypeDatastoreHandler as DistributorMetricTypeDatastoreHandlerInterface;
+use Siren\Distributions\Core\Datastores\DistributorPostAllocationActions\Interfaces\DistributorPostAllocationActionDatastore as DistributorPostAllocationActionDatastoreInterface;
+use Siren\Distributions\Core\Datastores\DistributorPostAllocationActions\Interfaces\DistributorPostAllocationActionDatastoreHandler as DistributorPostAllocationActionDatastoreHandlerInterface;
+use Siren\Distributions\Core\Datastores\DistributorPostAllocationActions\DistributorPostAllocationActionDatastore;
+use Siren\Distributions\Core\Interfaces\PostAllocationActionStrategyProvider as PostAllocationActionStrategyProviderInterface;
+use Siren\Distributions\Service\Services\PostAllocationActionStrategyProvider;
 use Siren\Distributions\Core\Datastores\Distributor\Interfaces\DistributorDatastore as DistributorDatastoreInterface;
 use Siren\Distributions\Core\Datastores\Distributor\Interfaces\DistributorDatastoreHandler;
 use Siren\Distributions\Core\Datastores\Distributor\Interfaces\DistributorJunctionContextProvider;
@@ -48,6 +54,7 @@ use Siren\Distributions\Service\Datastores\Distribution\DistributionDatabaseData
 use Siren\Distributions\Service\Datastores\DistributionTransactionCompiler\DistributionTransactionCompilerDatastoreHandler;
 use Siren\Distributions\Core\Datastores\DistributionTransactionCompilers\Interfaces\DistributionTransactionCompilerDatastoreHandler as DistributionTransactionCompilerDatastoreHandlerInterface;
 use Siren\Distributions\Service\Datastores\DistributorMetricType\DistributorMetricTypeDatastoreHandler;
+use Siren\Distributions\Service\Datastores\DistributorPostAllocationAction\DistributorPostAllocationActionDatastoreHandler;
 use Siren\Distributions\Service\Datastores\Distributor\DistributorDatabaseDatastoreHandler;
 use Siren\Distributions\Service\Datastores\Distributor\DistributorDatabaseJunctionContextProvider;
 use Siren\Distributions\Service\Rest\CreateNewDistributor;
@@ -57,6 +64,7 @@ use Siren\Distributions\Service\Rest\GetDistributionById;
 use Siren\Distributions\Service\Rest\GetDistributions;
 use Siren\Distributions\Service\Rest\GetDistributorById;
 use Siren\Distributions\Service\Rest\GetDistributors;
+use Siren\Distributions\Service\Rest\GetPostAllocationActionTypes;
 use Siren\Distributions\Service\Rest\GetMetricCalculations;
 use Siren\Distributions\Service\Rest\CreditMetric;
 use Siren\Distributions\Service\Rest\UpdateDistributor;
@@ -106,6 +114,11 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             DistributorMetricTypeDatastoreHandler::class => DistributorMetricTypeDatastoreHandlerInterface::class,
             DistributorMetricTypeDatastore::class => DistributorMetricTypeDatastoreInterface::class,
 
+            //Distributor Post-Allocation Actions
+            DistributorPostAllocationActionDatastoreHandler::class => DistributorPostAllocationActionDatastoreHandlerInterface::class,
+            DistributorPostAllocationActionDatastore::class => DistributorPostAllocationActionDatastoreInterface::class,
+            PostAllocationActionStrategyProvider::class => PostAllocationActionStrategyProviderInterface::class,
+
             //Collaborator Distribution Junction
             CollaboratorsDistributorsDatabaseDatastoreHandler::class => CollaboratorsDistributorsDatastoreHandlerInterface::class,
             CollaboratorsDistributorsDatastore::class => CollaboratorsDistributorsDatastoreInterface::class,
@@ -125,6 +138,11 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             // so WordPress's route matcher doesn't treat the literal segment
             // as an ID.
             GetMetricCalculations::class,
+            // Literal `/distributors/<segment>` listing routes — MUST precede the
+            // `/distributors/{id}` route below or WP's matcher binds the literal segment as {id}.
+            // (The Plus metric-filter-types listing route registers itself from the Plus
+            // initializer, also ahead of {id}.)
+            GetPostAllocationActionTypes::class,
             GetDistributors::class,
             GetDistributorById::class,
             CreateNewDistributor::class,
@@ -149,6 +167,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
                 SaveDistributorTransactionCompilers::class,
                 SaveDistributorRevenuePercentage::class,
                 SaveDistributorLineItemFilters::class,
+                SaveDistributorPostAllocationActions::class,
             ],
 
             // Collaborator REST API interceptors (bind distributors when creating/updating collaborators)

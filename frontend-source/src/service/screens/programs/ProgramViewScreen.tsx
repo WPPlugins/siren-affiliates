@@ -335,6 +335,8 @@ export function ProgramViewScreen() {
           currency={current.units}
           currencySymbol={currencySymbol}
           conversionTypes={current.incentiveCalculation?.activeConversionTypes || current.incentiveConfig?.activeConversionTypes}
+          postConversionActions={current.postConversionActions}
+          engagementFilters={current.engagementFilters}
         />
 
         <Card>

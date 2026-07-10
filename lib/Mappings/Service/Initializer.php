@@ -11,9 +11,11 @@ use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore as Mappin
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastoreHandler;
 use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
 use Siren\Mappings\Service\Datastores\Mapping\MappingDatabaseDatastoreHandler;
+use Siren\Mappings\Service\Listeners\AddMappingsToRecipeExport;
 use Siren\Mappings\Service\Listeners\RegisterMappingsUtilitiesCounts;
 use Siren\Mappings\Service\UpgradeRoutines\UpdateMappingTableSchema;
 use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
+use Siren\Recipes\Core\Events\RecipeExportRequested;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Mappings\Service\Listeners\RegisterMappingsExpectedTables;
 
@@ -48,6 +50,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             ],
             ExpectedTablesRequested::class => [
                 RegisterMappingsExpectedTables::class,
+            ],
+            RecipeExportRequested::class => [
+                AddMappingsToRecipeExport::class,
             ],
         ];
     }

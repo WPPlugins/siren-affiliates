@@ -3,7 +3,7 @@ Contributors: alexstandiford
 Tags: affiliate, referral, affiliate marketing, commission, partner program
 Requires at least: 6.4
 Tested up to: 7.0
-Stable tag: 3.4.1
+Stable tag: 3.4.2
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -211,8 +211,22 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 13. Partner performance charts
 14. Partner coupons
 15. Partner profile
+16. Add-program chooser: build from scratch or start from a recipe
+17. Recipe browser: ready-made program setups filtered to your store
+18. Recipe detail: goals, rewards, and compatibility at a glance
+19. Recipe setup wizard with optional add-ons
 
 == Changelog ==
+
+= 3.4.2 =
+
+* Customer filters: only reward genuinely new customers in programs & distributors (Plus)
+* fix(events): replace BasicTypes::Numeric with IsNumeric — unblocks sale event ingestion
+* fix(wporg): caption the recipe screenshots + gate caption drift in CI
+* fix(phpstan): annotate IsNumeric::getContext() iterable value type
+* fix: restore headless event ingestion in WordPress builds, gated to Pro (charter 652)
+* feat(essentials): add collaborator-owned customers (lifetime commissions)
+* SaaS list pagination total leaks global row count across tenants
 
 = 3.4.1 =
 
@@ -348,11 +362,7 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 * Refactor collaborator action event listeners to own junction binding (#38)
 * Set up PHPStan level 8 with CI integration (#34)
 
-= 3.0.0 =
-
-* Maintenance and stability release.
-
 == Upgrade Notice ==
 
-= 3.4.1 =
+= 3.4.2 =
 Adds a starter-recipe browser for launching pre-configured programs in a few clicks, and fixes collaborator-on-coupon assignment for Easy Digital Downloads 3.x.

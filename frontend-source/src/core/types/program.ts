@@ -115,6 +115,16 @@ export interface Program {
   incentiveCalculation?: IncentiveConfig
   lineItemFilters?: LineItemFilter
   featureSupport?: ProgramFeatureSupport
+  /**
+   * Bound post-conversion action type ids (Plus tier). Normalized from the GET
+   * `[{ type }]` resolver shape to a flat id list by the API layer.
+   */
+  postConversionActions?: string[]
+  /**
+   * Ids of the engagement (customer) filters this program opts into — vetoes applied before
+   * an engagement is created (e.g. "skip already-attributed customers"). Plus tier.
+   */
+  engagementFilters?: string[]
 }
 
 /**
@@ -139,4 +149,8 @@ export interface ProgramInput {
   transactionCompilers?: string[]
   incentiveConfig?: IncentiveConfig
   lineItemFilters?: LineItemFilter
+  /** Bound post-conversion action type ids (Plus tier). Sent as a flat id list. */
+  postConversionActions?: string[]
+  /** Enabled engagement (customer) filter ids (Plus tier). Sent as a flat id list. */
+  engagementFilters?: string[]
 }

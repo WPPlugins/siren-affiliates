@@ -33,7 +33,10 @@ class RegisterMetricTriggerStrategies
 
     protected function handleTrigger(Event $event, MetricTriggerStrategy $strategy): void
     {
-        if ($metrics = $strategy->maybeCreateOrUpdateMetrics($event)) {
+        // Drop nulls: a strategy yields null when creation is skipped.
+        $metrics = array_values(array_filter($strategy->maybeCreateOrUpdateMetrics($event)));
+
+        if ($metrics) {
             $this->event->broadcast(new MetricsTriggered($metrics, $strategy::getId()));
         }
     }

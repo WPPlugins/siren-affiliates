@@ -47,7 +47,10 @@ class RegisterEngagementTriggerStrategies
 
     protected function handleTrigger(Event $event, EngagementTriggerStrategy $strategy): void
     {
-        if ($engagements = $strategy->maybeCreateOrUpdateEngagements($event)) {
+        // Drop nulls: a strategy yields null when creation is skipped.
+        $engagements = array_values(array_filter($strategy->maybeCreateOrUpdateEngagements($event)));
+
+        if ($engagements) {
             $this->event->broadcast(new EngagementsTriggered($engagements, $strategy::getId()));
         }
     }

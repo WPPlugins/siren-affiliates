@@ -93,7 +93,7 @@
     },
     "mappings": {
       "type": "array",
-      "description": "Cross-system identity bridges. Each entry maps a Siren-owned entity (localType + localKey into a recipe stanza) to an external-system entity (externalType + externalId). Registry-backed on both type fields; unknown pairings surface in the preview as requiring an integration the install lacks.",
+      "description": "Cross-system identity bridges. Each entry maps a Siren-owned entity (localType + localKey into a recipe stanza) to an external-system entity (externalType + externalId). Registry-backed on both type fields; unknown pairings surface in the preview as requiring an integration the install lacks. Export emits only localTypes that have a recipe stanza (collaborator, program, distributor) so localKey resolves on re-import; runtime-only mappings such as opportunity→collaborator lifetime bindings are per-customer history and are intentionally excluded.",
       "items": {
         "$ref": "#/$defs/mapping"
       }
@@ -174,6 +174,20 @@
         },
         "lineItemFilters": {
           "$ref": "#/$defs/lineItemFilters"
+        },
+        "postConversionActions": {
+          "type": "array",
+          "description": "Post-conversion action strategies bound to this program. Each entry references a registered PostConversionActionStrategy by type ID. Concrete actions own any additional configuration via their own datastores.",
+          "items": {
+            "$ref": "#/$defs/programPostConversionAction"
+          }
+        },
+        "engagementFilters": {
+          "type": "array",
+          "description": "Engagement (customer) filter ids this program opts into — vetoes applied before an engagement is created (e.g. suppressAttributedOpportunity). Registry-backed; an id with no registered filter is a harmless no-op at apply time.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -275,6 +289,20 @@
         },
         "lineItemFilters": {
           "$ref": "#/$defs/lineItemFilters"
+        },
+        "postAllocationActions": {
+          "type": "array",
+          "description": "Post-allocation action strategies bound to this distributor. Each entry references a registered PostAllocationActionStrategy by type ID. Concrete actions own any additional configuration via their own datastores.",
+          "items": {
+            "$ref": "#/$defs/distributorPostAllocationAction"
+          }
+        },
+        "metricFilters": {
+          "type": "array",
+          "description": "Metric (customer) filter ids this distributor opts into — vetoes applied before a metric is created (e.g. suppressAttributedOpportunity). Registry-backed; an id with no registered filter is a harmless no-op at apply time.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -498,6 +526,34 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "programPostConversionAction": {
+      "type": "object",
+      "description": "Post-conversion action strategy attached to a program. Identified by registry key only — concrete action strategies persist any per-program configuration in their own datastores.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Registered PostConversionActionStrategy key."
+        }
+      }
+    },
+    "distributorPostAllocationAction": {
+      "type": "object",
+      "description": "Post-allocation action strategy attached to a distributor. Identified by registry key only — concrete action strategies persist any per-distributor configuration in their own datastores.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Registered PostAllocationActionStrategy key."
         }
       }
     }

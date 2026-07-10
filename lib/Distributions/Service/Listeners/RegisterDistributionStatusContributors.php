@@ -4,14 +4,15 @@ namespace Siren\Distributions\Service\Listeners;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
-use Siren\Utilities\Core\Events\StatusReportRequested;
-use Siren\Utilities\Service\Contributors\RegistryStatusContributor;
+use Siren\Distributions\Core\Interfaces\PostAllocationActionStrategyProvider;
 use Siren\Distributions\Core\Services\TransactionCompilerService;
 use Siren\Distributions\Service\Services\DistributionIncentiveResolverRegistryService;
+use Siren\Utilities\Core\Events\StatusReportRequested;
+use Siren\Utilities\Service\Contributors\RegistryStatusContributor;
 
 /**
  * Contributes Distribution registries (incentive resolvers, transaction
- * compilers) to the Utilities status report.
+ * compilers, post-allocation actions) to the Utilities status report.
  *
  * @implements CanHandle<StatusReportRequested>
  */
@@ -20,6 +21,7 @@ class RegisterDistributionStatusContributors implements CanHandle
     public function __construct(
         protected DistributionIncentiveResolverRegistryService $distributionIncentiveResolvers,
         protected TransactionCompilerService $transactionCompilers,
+        protected PostAllocationActionStrategyProvider $postAllocationActions,
     ) {
     }
 
@@ -39,6 +41,12 @@ class RegisterDistributionStatusContributors implements CanHandle
             'transaction-compilers',
             'Transaction compilers',
             fn (): array => $this->transactionCompilers->getAll(),
+        ));
+
+        $event->addContributor(new RegistryStatusContributor(
+            'post-allocation-actions',
+            'Post-allocation actions',
+            fn (): array => $this->postAllocationActions->getAll(),
         ));
     }
 }

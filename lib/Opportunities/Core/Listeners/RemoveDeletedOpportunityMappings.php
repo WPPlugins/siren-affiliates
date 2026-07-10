@@ -34,7 +34,7 @@ class RemoveDeletedOpportunityMappings implements CanHandle
         $id = Arr::get($event->getIdentity(), 'id');
 
         if ($id) {
-            $this->mappingDatastore->deleteMappingsForLocalId($id, 'opportunity');
+            $this->mappingDatastore->deleteMappingsForLocalId($id, Opportunity::MAPPING_LOCAL_TYPE);
         }
     }
 }

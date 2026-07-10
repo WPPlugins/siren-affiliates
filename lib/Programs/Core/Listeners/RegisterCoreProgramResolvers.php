@@ -2,16 +2,20 @@
 
 namespace Siren\Programs\Core\Listeners;
 
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
+use Siren\Programs\Core\Datastores\ProgramPostConversionActions\Interfaces\ProgramPostConversionActionDatastore;
 use Siren\Programs\Core\Events\ProgramResolverRegistryInitiated;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Programs\Core\Models\Program;
+use Siren\Programs\Core\Models\ProgramPostConversionAction;
 
 class RegisterCoreProgramResolvers implements CanHandle
 {
@@ -19,15 +23,21 @@ class RegisterCoreProgramResolvers implements CanHandle
     protected CollaboratorDatastore $collaboratorDatastore;
     protected ProgramDatastore $programDatastore;
     protected EngagementDatastore $engagementDatastore;
+    protected ProgramPostConversionActionDatastore $postConversionActions;
+    protected LoggerStrategy $logger;
 
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
         ProgramDatastore $programDatastore,
-        EngagementDatastore $engagementDatastore
+        EngagementDatastore $engagementDatastore,
+        ProgramPostConversionActionDatastore $postConversionActions,
+        LoggerStrategy $logger
     ) {
         $this->programDatastore = $programDatastore;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->engagementDatastore = $engagementDatastore;
+        $this->postConversionActions = $postConversionActions;
+        $this->logger = $logger;
     }
     /**
      * Registers the core Program field resolvers. JSON-output strategies for
@@ -71,6 +81,26 @@ class RegisterCoreProgramResolvers implements CanHandle
         $event->addResolver('engagementsCount', function (Program $program) {
             return $this->engagementDatastore->countAndWhere([
                 ['column' => 'programId', 'operator' => '=', 'value' => $program->getId()],
+            ]);
+        });
+
+        // Bound post-conversion action types, keyed by registry id. Returned as a list of
+        // `{type: string}` objects to match the recipe round-trip shape, so the same payload
+        // shape that comes back from GET /programs/{id}?fields=postConversionActions can be
+        // sent verbatim back through the recipe import path.
+        $event->addResolver('postConversionActions', function (Program $program) {
+            try {
+                $rows = $this->postConversionActions->getActionsForProgram($program->getId());
+            } catch (DatastoreErrorException $e) {
+                // Resolver runs inside a GET /programs response chain — log and degrade to an
+                // empty list so a transient datastore error doesn't take down the rest of the
+                // payload. Matches the log-and-empty contract on peer resolvers.
+                $this->logger->logException($e);
+                return [];
+            }
+
+            return Arr::map($rows, fn(ProgramPostConversionAction $row) => [
+                'type' => $row->getActionType(),
             ]);
         });
     }

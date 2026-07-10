@@ -109,6 +109,10 @@ export const ProgramSchema = z.object({
   incentiveConfig: IncentiveConfigSchema.nullish(),
   lineItemFilters: LineItemFilterSchema.nullish(),
   featureSupport: ProgramFeatureSupportSchema.nullish(),
+  /** Bound post-conversion action type ids (Plus tier), normalized to a flat id list. */
+  postConversionActions: z.array(z.string()).nullish(),
+  /** Enabled engagement (customer) filter ids (Plus tier). */
+  engagementFilters: z.array(z.string()).nullish(),
 })
 
 /**
@@ -127,6 +131,8 @@ export const ProgramInputSchema = z.object({
   transactionCompilers: z.array(TransactionCompilerSchema).nullish(),
   incentiveConfig: IncentiveConfigSchema.nullish(),
   lineItemFilters: LineItemFilterSchema.nullish(),
+  postConversionActions: z.array(z.string()).nullish(),
+  engagementFilters: z.array(z.string()).nullish(),
 })
 
 export type ProgramSchemaType = z.infer<typeof ProgramSchema>

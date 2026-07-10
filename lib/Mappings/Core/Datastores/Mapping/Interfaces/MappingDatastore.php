@@ -4,6 +4,8 @@ namespace Siren\Mappings\Core\Datastores\Mapping\Interfaces;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasCounts;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
@@ -11,6 +13,17 @@ use Siren\Mappings\Core\Models\Mapping;
 
 interface MappingDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCounts
 {
+    /**
+     * Creates a mapping record from the provided attributes.
+     *
+     * @param array<string, mixed> $attributes
+     * @return DataModel
+     * @throws DuplicateEntryException
+     * @throws DatastoreErrorException
+     * @see \Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore::create
+     */
+    public function create(array $attributes): DataModel;
+
     /**
      * Finds a single mapping based on the provided details.
      *

@@ -24,9 +24,9 @@ use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
-use Siren\Conversions\Core\Events\ConversionRejected;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Conversions\Core\Services\ConversionApproveService;
+use Siren\Conversions\Core\Services\ConversionRejectService;
 use Siren\Conversions\Service\Providers\ConversionsServiceConfigurationProvider;
 use Siren\Conversions\Service\Rest\Events\ConversionActionEvent;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
@@ -59,6 +59,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * - permanent_delete: Permanently removes records from the database
  *
  * @see \Siren\Conversions\Core\Services\ConversionApproveService
+ * @see \Siren\Conversions\Core\Services\ConversionRejectService
  * @see \Siren\Conversions\Core\Listeners\MarkObligationsAsPending
  * @see \Siren\Incentives\Core\Handlers\RejectObligations
  */
@@ -85,6 +86,7 @@ class ConversionBulkAction implements Controller, HasMiddleware, HasValidations,
     protected CurrentContextResolverStrategy $currentContextResolver;
     protected ConversionDatastore $datastore;
     protected ConversionApproveService $approveService;
+    protected ConversionRejectService $rejectService;
     protected EventStrategy $event;
     protected Response $response;
     protected LoggerStrategy $logger;
@@ -96,6 +98,7 @@ class ConversionBulkAction implements Controller, HasMiddleware, HasValidations,
         ConversionsServiceConfigurationProvider $config,
         ConversionDatastore                     $datastore,
         ConversionApproveService                $approveService,
+        ConversionRejectService                 $rejectService,
         LoggerStrategy                          $logger,
         EventStrategy                           $event,
         AuthPolicyEvaluatorService              $authPolicyEvaluatorService,
@@ -109,6 +112,7 @@ class ConversionBulkAction implements Controller, HasMiddleware, HasValidations,
         $this->config = $config;
         $this->datastore = $datastore;
         $this->approveService = $approveService;
+        $this->rejectService = $rejectService;
         $this->logger = $logger;
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
@@ -145,8 +149,9 @@ class ConversionBulkAction implements Controller, HasMiddleware, HasValidations,
             return $this->response;
         }
 
-        // Handle approve action via service to broadcast ConversionApproved event
-        // This triggers MarkObligationsAsPending listener to transition obligation from draft to pending
+        // Approve and reject delegate to their domain services so the obligation-transition
+        // chain (ConversionApproved → MarkObligationsAsPending, ConversionRejected → RejectObligations)
+        // stays owned in one place. See those services for the downstream contract.
         if ($action === 'approve') {
             $conversions = $this->fetchConversions($ids);
             if (!empty($conversions)) {
@@ -158,22 +163,14 @@ class ConversionBulkAction implements Controller, HasMiddleware, HasValidations,
             return $this->response;
         }
 
-        // Handle reject action with event broadcast
-        // This triggers RejectObligations listener to transition obligation from draft to rejected
         if ($action === 'reject') {
-            foreach ($ids as $id) {
-                try {
-                    $this->datastore->update((int) $id, ['status' => 'rejected']);
-                    /** @var Conversion $conversion */
-                    $conversion = $this->datastore->find((int) $id);
-                    $this->event->broadcast(new ConversionRejected($conversion));
-                    $affected++;
-                } catch (RecordNotFoundException $e) {
-                    // Skip non-existent records silently
-                } catch (DatastoreErrorException $e) {
-                    $this->logger->logException($e);
-                    // Continue processing other records
-                }
+            $conversions = $this->fetchConversions($ids);
+            if (!empty($conversions)) {
+                // affected reflects records whose ConversionRejected broadcast succeeded — not
+                // just records found. Per-record errors inside the service are logged and
+                // skipped, so a partially-successful bulk reject reports the actual number
+                // of state transitions that landed.
+                $affected = $this->rejectService->rejectConversions(...$conversions);
             }
 
             $this->response->setJson(['success' => true, 'affected' => $affected])->setStatus(200);

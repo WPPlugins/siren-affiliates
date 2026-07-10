@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Services\MappingSetService;
 
 /**
  * Syncs LearnDash course authors with Siren collaborator mappings.
@@ -21,15 +22,18 @@ class CourseAdminService
 {
     protected CollaboratorDatastore $collaborators;
     protected MappingDatastore $mappings;
+    protected MappingSetService $mappingSet;
     protected LoggerStrategy $logger;
 
     public function __construct(
         CollaboratorDatastore $collaborators,
         MappingDatastore      $mappings,
+        MappingSetService     $mappingSet,
         LoggerStrategy        $loggerStrategy
     ) {
         $this->logger = $loggerStrategy;
         $this->mappings = $mappings;
+        $this->mappingSet = $mappingSet;
         $this->collaborators = $collaborators;
     }
 
@@ -54,29 +58,28 @@ class CourseAdminService
                 return;
             }
 
-            // Remove existing course-to-collaborator mappings for this course.
-            $this->mappings->deleteWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $postId],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'ld_course'],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-            ]);
-
-            // Look up whether the course author has a linked Siren collaborator.
+            $newMapping = [];
             try {
                 $mapping = $this->mappings->getByExternalId($authorId, 'user', 'collaborator');
-                $collaboratorId = $mapping->getLocalId();
+                $newMapping = [[
+                    'externalId' => $postId,
+                    'externalType' => 'ld_course',
+                    'localType' => 'collaborator',
+                    'localId' => $mapping->getLocalId(),
+                ]];
             } catch (RecordNotFoundException $e) {
-                // Course author is not a Siren collaborator — nothing to map.
-                return;
+                // Course author is not (or no longer is) a Siren collaborator — fall through to
+                // replaceSet([]) below, which clears any prior mapping for this course.
             }
 
-            // Create the course-to-collaborator mapping.
-            $this->mappings->create([
-                'externalId' => $postId,
-                'externalType' => 'ld_course',
-                'localType' => 'collaborator',
-                'localId' => $collaboratorId,
-            ]);
+            $this->mappingSet->replaceSet(
+                [
+                    ['column' => 'externalId', 'operator' => '=', 'value' => $postId],
+                    ['column' => 'externalType', 'operator' => '=', 'value' => 'ld_course'],
+                    ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
+                ],
+                $newMapping
+            );
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }

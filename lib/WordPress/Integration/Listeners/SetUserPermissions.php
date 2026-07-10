@@ -20,6 +20,7 @@ use Siren\Fulfillments\Core\Models\Payout;
 use Siren\Metrics\Core\Models\Metric;
 use Siren\Notes\Core\Models\Note;
 use Siren\Obligations\Core\Models\Obligation;
+use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Plus\Core\Groups\Models\CollaboratorGroup;
 use Siren\ProgramGroups\Core\Models\ProgramGroup;
 use Siren\Programs\Core\Models\Program;
@@ -59,6 +60,7 @@ class SetUserPermissions implements CanHandle
             Metric::class,
             Note::class,
             Currency::class,
+            Opportunity::class,
             // Utilities tab + log viewer + repair actions. Admin/platform
             // manager only — logs and status reports can surface
             // cross-tenant/system info that shouldn't leak to program

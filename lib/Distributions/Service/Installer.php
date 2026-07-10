@@ -12,6 +12,7 @@ use Siren\Distributions\Service\Datastores\Distribution\DistributionsTable;
 use Siren\Distributions\Service\Datastores\DistributionTransactionCompiler\DistributionTransactionCompilersTable;
 use Siren\Distributions\Service\Datastores\Distributor\DistributorsTable;
 use Siren\Distributions\Service\Datastores\DistributorMetricType\DistributorMetricTypesTable;
+use Siren\Distributions\Service\Datastores\DistributorPostAllocationAction\DistributorPostAllocationActionsTable;
 
 class Installer implements CanSetContainer, Loadable
 {
@@ -31,6 +32,7 @@ class Installer implements CanSetContainer, Loadable
             DistributionTransactionCompilersTable::class,
             DistributorsTable::class,
             DistributorMetricTypesTable::class,
+            DistributorPostAllocationActionsTable::class,
             CollaboratorsDistributorsTable::class,
         ];
     }

@@ -34,6 +34,19 @@ function normalizeTransactionCompilers(compilers: unknown): string[] | undefined
 }
 
 /**
+ * Normalize post-conversion actions into plain string IDs. The resolver returns a list of
+ * `{ type: string }` objects (recipe round-trip shape); the form works with a flat id list.
+ */
+function normalizePostConversionActions(actions: unknown): string[] | undefined {
+  if (!actions || !Array.isArray(actions)) return undefined
+  return actions.map((a) => {
+    if (typeof a === 'string') return a
+    if (a && typeof a === 'object') return String((a as Record<string, unknown>).type || '')
+    return ''
+  }).filter(Boolean)
+}
+
+/**
  * Normalize a program response so registry fields are always plain strings.
  * The backend may return incentiveType/incentiveResolverType as {id, name} objects
  * and transactionCompilers as {id, compiler} objects.
@@ -45,6 +58,13 @@ function normalizeProgram<T extends Partial<Program>>(program: T): T {
     incentiveResolverType: resolveRegistryId(program.incentiveResolverType),
     ...(program.transactionCompilers !== undefined && {
       transactionCompilers: normalizeTransactionCompilers(program.transactionCompilers),
+    }),
+    ...(program.postConversionActions !== undefined && {
+      postConversionActions: normalizePostConversionActions(program.postConversionActions),
+    }),
+    ...(program.engagementFilters !== undefined && {
+      // Resolver returns a flat id list; normalize defensively (accepts strings or {type}).
+      engagementFilters: normalizePostConversionActions(program.engagementFilters),
     }),
   }
 }
@@ -150,6 +170,8 @@ export const programsApi = {
       'transactionCompilers',
       'incentiveCalculation',
       'lineItemFilters',
+      'postConversionActions',
+      'engagementFilters',
       'createdDate',
       'modifiedDate',
       'collaboratorCount',

@@ -18,6 +18,7 @@ use Siren\Distributions\Core\Handlers\HandleDistributionCompletion;
 use Siren\Distributions\Core\Handlers\MarkAllocationObligationAsPending;
 use Siren\Distributions\Core\Handlers\RegisterCoreDistributionIncentiveResolvers;
 use Siren\Distributions\Core\Handlers\ScheduleDistributions;
+use Siren\Distributions\Core\Listeners\DispatchPostAllocationActions;
 use Siren\Distributions\Core\Listeners\RegisterCoreDistributionResolvers;
 use Siren\Distributions\Core\Listeners\RegisterCoreDistributorResolvers;
 use Siren\Distributions\Core\Listeners\RegisterDistributionFieldStrategies;
@@ -41,7 +42,13 @@ class Initializer implements HasFacades, HasListeners, HasTaskHandlers
             DistributionIncentiveResolverRegistryInitiated::class => RegisterCoreDistributionIncentiveResolvers::class,
             DistributionHeartbeatInitialized::class => ScheduleDistributions::class,
             DistributionCompleted::class => AllocateDistribution::class,
-            AllocationCompleted::class => MarkAllocationObligationAsPending::class,
+            AllocationCompleted::class => [
+                MarkAllocationObligationAsPending::class,
+                // Single choke point for all post-allocation side effects on the distributor
+                // side. Empty registry by default — strategies must register on
+                // PostAllocationActionRegistryInitiated to be dispatched.
+                DispatchPostAllocationActions::class,
+            ],
             DistributorResolverRegistryInitiated::class => RegisterCoreDistributorResolvers::class,
             DistributionResolverRegistryInitiated::class => RegisterCoreDistributionResolvers::class,
             FieldStrategyRegistryInitiated::class => [

@@ -81,6 +81,9 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             \Siren\Utilities\Core\Events\UtilitiesInfoRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressUtilitiesContributor::class,
             \Siren\Utilities\Core\Events\StatusReportRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressStatusContributors::class,
             \Siren\Utilities\Core\Events\RepairActionsRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressRepairActions::class,
+            // Overrides the core `displayLabel` opportunity resolver with a WP-resolved customer
+            // name (transient, never persisted). Registered after Core → last-writer-wins.
+            \Siren\Opportunities\Core\Events\OpportunityResolverRegistryInitiated::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressOpportunityResolvers::class,
         ];
 
         if (class_exists(RegisterBlocks::class)) {

@@ -3,12 +3,14 @@
 namespace Siren\Opportunities\Service\Repairs;
 
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Utilities\Core\Interfaces\RepairAction;
 use Siren\Jobs\Core\Interfaces\JobContext;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
+use Siren\Opportunities\Core\Models\Opportunity;
 
 /**
- * Purges opportunity rows whose last-triggered timestamp is older than
+ * Purges unbound opportunity rows whose last-triggered timestamp is older than
  * the supplied cutoff. Defaults to 365 days — most referral cookie
  * windows are well under a year, so anything past 12 months is
  * effectively dead weight.
@@ -48,6 +50,7 @@ class PurgeStaleOpportunitiesRepair implements RepairAction
 
     public function __construct(
         protected OpportunityDatastore $opportunities,
+        protected MappingDatastore $mappings,
         protected LoggerStrategy $logger,
     ) {
     }
@@ -64,7 +67,7 @@ class PurgeStaleOpportunitiesRepair implements RepairAction
 
     public function getDescription(): string
     {
-        return 'Deletes opportunity rows older than the chosen cutoff. Safe to re-run; only rows past the cutoff are removed.';
+        return 'Deletes unbound opportunity rows older than the chosen cutoff. Safe to re-run; mapped opportunities are retained.';
     }
 
     public function getArgs(): array
@@ -85,7 +88,7 @@ class PurgeStaleOpportunitiesRepair implements RepairAction
             ? max(1, (int) $args['olderThanDays'])
             : 365;
         $cutoff = (new \DateTimeImmutable('-' . $days . ' days'))->format('Y-m-d H:i:s');
-        $conditions = [
+        $baseConditions = [
             ['column' => 'lastTriggered', 'operator' => '<', 'value' => $cutoff],
         ];
 
@@ -93,14 +96,11 @@ class PurgeStaleOpportunitiesRepair implements RepairAction
         // user-supplied REST params (FilterRepairArgsMiddleware drops
         // anything not in getArgs()), but continueAs preserves it
         // across passes.
-        $state = is_array($args['_state'] ?? null) ? $args['_state'] : [];
-        if (!isset($state['total'])) {
-            $state['total'] = $this->countEligible($conditions);
-            $state['purged'] = 0;
-        }
+        $state = $this->normalizeState($args, $baseConditions);
+        $conditions = $this->conditionsAfterCursor($baseConditions, (int) $state['cursor']);
 
         try {
-            $rows = $this->opportunities->andWhere($conditions, self::BATCH_SIZE);
+            $rows = $this->opportunities->andWhere($conditions, self::BATCH_SIZE, null, 'id', 'ASC');
         } catch (\Exception $e) {
             $this->logger->logException($e);
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
@@ -109,33 +109,36 @@ class PurgeStaleOpportunitiesRepair implements RepairAction
 
         $sinceLastFlush = 0;
         foreach ($rows as $opportunity) {
-            try {
-                $this->opportunities->delete($opportunity->getId());
-                $state['purged']++;
-                $sinceLastFlush++;
-            } catch (\Exception $e) {
-                // One bad row shouldn't abort the whole purge.
-                $this->logger->logException($e);
+            $opportunityId = $opportunity->getId();
+            $state['cursor'] = max((int) $state['cursor'], $opportunityId);
+            $state['processed']++;
+
+            if ($this->hasOpportunityMappings($opportunityId)) {
+                $state['skipped']++;
+            } else {
+                try {
+                    $this->opportunities->delete($opportunityId);
+                    $state['purged']++;
+                } catch (\Exception $e) {
+                    // One bad row shouldn't abort the whole purge.
+                    $this->logger->logException($e);
+                }
             }
 
+            $sinceLastFlush++;
+
             if ($sinceLastFlush >= self::PROGRESS_CHUNK) {
-                $context->updateProgress([
-                    JobContext::KEY_TOTAL => (int) $state['total'],
-                    JobContext::KEY_PROCESSED => (int) $state['purged'],
-                ]);
+                $context->updateProgress($this->progressFromState($state));
                 $sinceLastFlush = 0;
             }
         }
 
         // Final flush for the tail end of the batch.
-        $context->updateProgress([
-            JobContext::KEY_TOTAL => (int) $state['total'],
-            JobContext::KEY_PROCESSED => (int) $state['purged'],
-        ]);
+        $context->updateProgress($this->progressFromState($state));
 
         // If the batch came back full, more eligible rows exist —
-        // re-enqueue for another pass. The cutoff is recomputed on the
-        // next pass so drift across continuations is fine.
+        // re-enqueue for another pass from the last scanned id. The cutoff
+        // is recomputed on the next pass so drift across continuations is fine.
         if (count($rows) === self::BATCH_SIZE) {
             $context->continueAs([
                 'args' => [
@@ -144,17 +147,113 @@ class PurgeStaleOpportunitiesRepair implements RepairAction
                 ],
             ]);
             return sprintf(
-                'Purged %s of %s stale opportunities; continuing…',
+                'Scanned %s of %s stale opportunities; purged %s, skipped %s mapped; continuing…',
+                number_format((int) $state['processed']),
+                number_format((int) $state['total']),
                 number_format((int) $state['purged']),
-                number_format((int) $state['total'])
+                number_format((int) $state['skipped'])
             );
         }
 
         return sprintf(
-            'Purged %s opportunities older than %s.',
+            'Purged %s stale opportunities older than %s; skipped %s mapped opportunities.',
             number_format((int) $state['purged']),
-            $cutoff
+            $cutoff,
+            number_format((int) $state['skipped'])
         );
+    }
+
+    /**
+     * Normalizes continuation state into integer counters used by the purge loop.
+     *
+     * @param array<string, mixed> $args
+     * @param array<int, array{column: string, operator: string, value: mixed}> $conditions
+     * @return array{total: int, processed: int, purged: int, skipped: int, cursor: int}
+     */
+    private function normalizeState(array $args, array $conditions): array
+    {
+        $raw = is_array($args['_state'] ?? null) ? $args['_state'] : [];
+        $purged = $this->stateInt($raw, 'purged');
+        $skipped = $this->stateInt($raw, 'skipped');
+
+        return [
+            'total' => isset($raw['total']) && is_numeric($raw['total'])
+                ? (int) $raw['total']
+                : $this->countEligible($conditions),
+            'processed' => $this->stateInt($raw, 'processed', $purged + $skipped),
+            'purged' => $purged,
+            'skipped' => $skipped,
+            'cursor' => $this->stateInt($raw, 'cursor'),
+        ];
+    }
+
+    /**
+     * Reads an integer value from the continuation state.
+     *
+     * @param array<string, mixed> $state
+     * @param string $key
+     * @param int $default
+     * @return int
+     */
+    private function stateInt(array $state, string $key, int $default = 0): int
+    {
+        return isset($state[$key]) && is_numeric($state[$key])
+            ? max(0, (int) $state[$key])
+            : $default;
+    }
+
+    /**
+     * Adds an id cursor to the stale-row conditions so mapped rows can be skipped
+     * without being returned again on every continuation pass.
+     *
+     * @param array<int, array{column: string, operator: string, value: mixed}> $conditions
+     * @param int $cursor
+     * @return array<int, array{column: string, operator: string, value: mixed}>
+     */
+    private function conditionsAfterCursor(array $conditions, int $cursor): array
+    {
+        if ($cursor <= 0) {
+            return $conditions;
+        }
+
+        $conditions[] = ['column' => 'id', 'operator' => '>', 'value' => $cursor];
+        return $conditions;
+    }
+
+    /**
+     * Builds the progress payload from the normalized purge state.
+     *
+     * @param array{total: int, processed: int, purged: int, skipped: int, cursor: int} $state
+     * @return array<string, int>
+     */
+    private function progressFromState(array $state): array
+    {
+        return [
+            JobContext::KEY_TOTAL => $state['total'],
+            JobContext::KEY_PROCESSED => $state['processed'],
+            'purged' => $state['purged'],
+            'skipped' => $state['skipped'],
+        ];
+    }
+
+    /**
+     * Returns true when an opportunity has any mapping anchored to it.
+     *
+     * @param int $opportunityId
+     * @return bool
+     * @see \Siren\Opportunities\Core\Models\Opportunity::MAPPING_LOCAL_TYPE
+     */
+    private function hasOpportunityMappings(int $opportunityId): bool
+    {
+        try {
+            return $this->mappings->countAndWhere([
+                ['column' => 'localType', 'operator' => '=', 'value' => Opportunity::MAPPING_LOCAL_TYPE],
+                ['column' => 'localId', 'operator' => '=', 'value' => $opportunityId],
+            ]) > 0;
+        } catch (\Exception $e) {
+            $this->logger->logException($e);
+            return true;
+        }
     }
 
     /**
