@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\ModelAdapter;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Memberships\Core\Enums\Roles;
 use Siren\Memberships\Core\Models\Membership;
 
 class MembershipAdapter implements ModelAdapter
@@ -48,7 +49,8 @@ class MembershipAdapter implements ModelAdapter
             (int)Arr::get($array, 'id'),
             (int)Arr::get($array, 'userId'),
             (int)Arr::get($array, 'orgId'),
-            Arr::get($array, 'role', 'admin'),
+            // Rows written before the rename hold the old platform manager value.
+            Roles::normalize((string) Arr::get($array, 'role', Roles::Admin)),
             Arr::get($array, 'status', 'active'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified'))

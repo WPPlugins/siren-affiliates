@@ -18,9 +18,10 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorJunc
 use Siren\Collaborators\Core\Datastores\Junction\CollaboratorsProgramsJunctionDataHandler;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore as BaseCollaboratorDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorDeleted;
+use Siren\Collaborators\Core\Events\CollaboratorDeleting;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Distributions\Core\Interfaces\CollaboratorsDistributorsDatastore;
+use Siren\EventForwarding\Core\Services\ForwardedBinding;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 
 class CollaboratorDatastore implements BaseCollaboratorDatastore
@@ -35,7 +36,6 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
     protected JunctionContextProvider $contextProvider;
     protected MappingDatastore $mappingDatastore;
     protected CollaboratorsProgramsDatastore $collaboratorsPrograms;
-    protected CollaboratorsDistributorsDatastore $collaboratorsDistributors;
     protected EventStrategy $events;
 
     public function __construct(
@@ -44,7 +44,6 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
         CollaboratorJunctionContextProvider    $contextProvider,
         MappingDatastore $mappings,
         CollaboratorsProgramsDatastore $collaboratorsPrograms,
-        CollaboratorsDistributorsDatastore $collaboratorsDistributors,
         EventStrategy $events
     )
     {
@@ -53,15 +52,17 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
         $this->junctionHandler = $junctionHandler;
         $this->contextProvider = $contextProvider;
         $this->collaboratorsPrograms = $collaboratorsPrograms;
-        $this->collaboratorsDistributors = $collaboratorsDistributors;
         $this->events = $events;
     }
 
     /**
-     * Deletes a collaborator and its junction table entries.
+     * Deletes a collaborator and its program memberships.
      *
-     * Removes program and distributor associations before deleting
-     * the collaborator to satisfy foreign key constraints.
+     * Removes program associations before deleting the collaborator to
+     * satisfy foreign key constraints. Other domains remove their own rows:
+     * ones a foreign key ties to the collaborator, such as distributor
+     * memberships, on {@see CollaboratorDeleting}, and the rest, such as
+     * collaborator group memberships, on {@see CollaboratorDeleted}.
      *
      * @param int $id The collaborator ID to delete.
      * @return void
@@ -73,13 +74,11 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
             ['column' => 'collaboratorId', 'operator' => '=', 'value' => $id]
         ]);
 
-        $this->collaboratorsDistributors->deleteWhere([
-            ['column' => 'collaboratorId', 'operator' => '=', 'value' => $id]
-        ]);
+        $this->events->broadcast(new CollaboratorDeleting((int) $id));
 
         $this->datastoreHandler->delete($id);
 
-        // Broadcast post-delete so other domains (Plus collaborator groups, etc.)
+        // Broadcast post-delete so other domains (distributors, Plus collaborator groups)
         // can clean up data they own that references this collaborator without
         // coupling this datastore to them.
         $this->events->broadcast(new CollaboratorDeleted((int) $id));
@@ -142,15 +141,27 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
     }
 
     /**
-     * @param int $userId
+     * @inheritDoc
      * @return mixed|\Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel
-     * @throws DatastoreErrorException
-     * @throws RecordNotFoundException
      */
-    public function getCollaboratorFromUserId(int $userId)
+    public function getCollaboratorFromUserId(int $userId, string $userType = ForwardedBinding::USER_TYPE)
     {
-        $mapping = $this->mappingDatastore->getByExternalId($userId, 'user','collaborator');
+        // Exactly the type given. A connected site's user is linked in its
+        // own Property, and never matches another store's or a Cloud
+        // account's link with the same id.
+        $mapping = $this->mappingDatastore->getByExternalId($userId, $userType, 'collaborator');
 
         return $this->find($mapping->getLocalId());
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getOrgIdsWithCollaboratorEmail(string $email): array
+    {
+        /** @var \Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastoreHandler $handler */
+        $handler = $this->datastoreHandler;
+
+        return $handler->getOrgIdsWithCollaboratorEmail($email);
     }
 }

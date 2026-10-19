@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Fetch\Models\FetchPayload;
 use Siren\Recipes\Core\Exceptions\RecipeFetchException;
 use Siren\Recipes\Core\Interfaces\RecipeSourceConfigProvider;
 use Siren\Recipes\Core\Interfaces\RecipeSourceStrategy;
+use Siren\Recipes\Core\Traits\CanDescribeFetchFailure;
 
 /**
  * Fetches recipe JSON from the Beacon recipe handoff service.
@@ -20,6 +21,8 @@ use Siren\Recipes\Core\Interfaces\RecipeSourceStrategy;
  */
 class BeaconRecipeSourceStrategy implements RecipeSourceStrategy
 {
+    use CanDescribeFetchFailure;
+
     protected FetchStrategy $fetchStrategy;
     protected RecipeSourceConfigProvider $configProvider;
 
@@ -70,6 +73,20 @@ class BeaconRecipeSourceStrategy implements RecipeSourceStrategy
         }
 
         if ($status < 200 || $status >= 300) {
+            $reason = $this->describeFetchFailure($response);
+
+            if ($reason !== null) {
+                // This message reaches the client (FetchRecipe returns it), so
+                // it stays general. The reason rides along as the previous
+                // exception, and the SaaS fetch strategy logs it as well.
+                throw new RecipeFetchException(
+                    \esc_html("The Beacon request for recipe '{$recipeId}' failed."),
+                    0,
+                    // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
+                    new \RuntimeException($reason)
+                );
+            }
+
             throw new RecipeFetchException(
                 \esc_html("Beacon returned HTTP {$status} when fetching recipe '{$recipeId}'."
             ));

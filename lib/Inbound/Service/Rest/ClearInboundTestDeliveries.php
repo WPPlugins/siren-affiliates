@@ -1,0 +1,90 @@
+<?php
+
+namespace Siren\Inbound\Service\Rest;
+
+use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
+use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
+use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
+use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Http\Enums\Method;
+use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
+use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
+use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
+use Siren\Inbound\Core\Models\InboundConnection;
+use Siren\Inbound\Service\Services\InboundSourceProviderService;
+use Siren\Inbound\Service\Services\InboundTestModeService;
+
+/**
+ * DELETE /inbound/{sourceSlug}/test-deliveries — clears the test-mode log.
+ *
+ * Only test events are deleted. The test connection itself, and everything
+ * live, are left alone.
+ *
+ * @see \Siren\Inbound\Service\Services\InboundTestModeService
+ */
+class ClearInboundTestDeliveries implements Controller, HasMiddleware
+{
+    use CanCreateAuthMiddlewareFromCurrentContext;
+    use ResolvesInboundMode;
+
+    protected Response $response;
+    protected InboundSourceProviderService $sources;
+    protected InboundTestModeService $testMode;
+    protected CurrentContextResolverStrategy $currentContextResolver;
+
+    public function __construct(
+        Response                       $response,
+        InboundSourceProviderService   $sources,
+        InboundTestModeService         $testMode,
+        AuthPolicyEvaluatorService     $authPolicyEvaluatorService,
+        CurrentContextResolverStrategy $currentContextResolverStrategy
+    ) {
+        $this->response = $response;
+        $this->sources = $sources;
+        $this->testMode = $testMode;
+        $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
+        $this->currentContextResolver = $currentContextResolverStrategy;
+    }
+
+    /** @inheritDoc */
+    public function getResponse(Request $request): Response
+    {
+        $slug = (string) $request->getParam('sourceSlug');
+        $strategy = $this->sources->get($slug);
+
+        if (!$strategy || !$this->sourceSupportsTestMode($strategy)) {
+            return $this->response->setError('Test mode is not available for this source.', 404);
+        }
+
+        try {
+            $this->testMode->clear($slug);
+        } catch (DatastoreErrorException $e) {
+            throw new RestException('Failed to clear test events.', [], 500);
+        }
+
+        return $this->response->setJson(['success' => true])->setStatus(200);
+    }
+
+    /** @inheritDoc */
+    public function getMethod(): string
+    {
+        return Method::Delete;
+    }
+
+    /** @inheritDoc */
+    public function getEndpoint(): string
+    {
+        return '/inbound/{sourceSlug}/test-deliveries';
+    }
+
+    /** @inheritDoc */
+    public function getMiddleware(Request $request): array
+    {
+        return [
+            $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Delete, InboundConnection::class),
+        ];
+    }
+}

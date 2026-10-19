@@ -1,3 +1,4 @@
+import { createRequestSequence } from './request-sequence'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import type { Fulfillment } from '@core/types/fulfillment'
@@ -33,9 +34,13 @@ interface FulfillmentsState {
   fulfillPayouts: (fulfillmentId: number, payoutIds?: number[]) => Promise<void>
   exportPayouts: (payoutIds: number[], markAsPaid?: boolean) => Promise<void>
   bulkPayouts: (fulfillmentId: number, action: 'markPaid' | 'markUnpaid', payoutIds: number[]) => Promise<void>
+  retryPayout: (fulfillmentId: number, payoutId: number) => Promise<void>
   clearCurrent: () => void
   clearError: () => void
 }
+
+/** Orders this store's list requests, so a slow answer cannot overwrite a newer one. */
+const listRequests = createRequestSequence()
 
 export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
   // Initial state
@@ -51,9 +56,12 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
   lastListParams: null,
 
   fetchList: async (params) => {
+    const request = listRequests.begin()
     set({ isLoading: true, error: null, lastListParams: params || null })
     try {
       const response = await fulfillmentsApi.list(params)
+      // A newer list request went out while this one was in flight. Its answer is the one to show.
+      if (!listRequests.isCurrent(request)) return
       set({
         items: response.items,
         total: response.total,
@@ -63,6 +71,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
         isLoading: false,
       })
     } catch (err) {
+      if (!listRequests.isCurrent(request)) return
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch fulfillments',
         isLoading: false,
@@ -195,6 +204,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
 
       set({ isSubmitting: false })
       toast.success(`${result.exported} payout(s) exported, ${result.marked} marked as paid`)
+      if (result.held?.length) toast.warning(`${result.held.length} payout(s) left out. ${result.heldReason ?? ''}`.trim())
       get().fetchOne(fulfillmentId)
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fulfill payouts'
@@ -227,6 +237,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
         ? `${result.exported} payout(s) exported, ${result.marked} marked as paid`
         : `${result.exported} payout(s) exported`
       toast.success(message)
+      if (result.held?.length) toast.warning(`${result.held.length} payout(s) left out. ${result.heldReason ?? ''}`.trim())
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to export payouts'
       set({ error: message, isSubmitting: false })
@@ -238,16 +249,40 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
   bulkPayouts: async (fulfillmentId, action, payoutIds) => {
     set({ isSubmitting: true, error: null })
     try {
-      await fulfillmentsApi.bulkPayouts(action, payoutIds)
+      const result = await fulfillmentsApi.bulkPayouts(action, payoutIds)
       set({ isSubmitting: false })
       const actionLabel = action === 'markPaid' ? 'marked as paid' : 'marked as unpaid'
-      toast.success(`${payoutIds.length} payout(s) ${actionLabel}`)
+      const heldCount = result?.held?.length ?? 0
+      toast.success(`${payoutIds.length - heldCount} payout(s) ${actionLabel}`)
+      if (heldCount > 0) toast.warning(`${heldCount} payout(s) left out. ${result?.heldReason ?? ''}`.trim())
       get().fetchOne(fulfillmentId)
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to update payouts'
       set({ error: message, isSubmitting: false })
       toast.error(message)
       throw err
+    }
+  },
+
+  retryPayout: async (fulfillmentId, payoutId) => {
+    set({ isSubmitting: true })
+    try {
+      const result = await fulfillmentsApi.retryPayout(payoutId)
+      set({ isSubmitting: false })
+      if (result.status === 'paid') {
+        toast.success(`Payout #${payoutId} was paid`)
+      } else {
+        // The attempt runs on the background worker, so the payout still
+        // reads as failed for a few seconds.
+        toast.success(`Payout #${payoutId} is being sent again. Reload in a moment to see the result.`)
+      }
+      get().fetchOne(fulfillmentId)
+    } catch (err) {
+      // Not stored as the screen error: that would replace the whole
+      // fulfillment with an error page over one payout's retry.
+      const message = err instanceof Error ? err.message : 'Failed to retry payout'
+      set({ isSubmitting: false })
+      toast.error(message)
     }
   },
 

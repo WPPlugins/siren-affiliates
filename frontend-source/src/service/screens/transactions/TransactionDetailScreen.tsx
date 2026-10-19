@@ -7,10 +7,13 @@ import { useTransactionsStore } from '@service/stores/transactions'
 import { useConversionsStore } from '@service/stores/conversions'
 import { useRegistryStore } from '@service/stores/registries'
 import type { TransactionStatus } from '@core/types/transaction'
+import { transactionStatusColors, transactionStatusLabels } from './transaction-status'
 import type { Conversion } from '@core/types/conversion'
 import { DataTable } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
+import { linkedRecordName } from '@service/utils/linked-record'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import {
   Button,
   Card,
@@ -21,12 +24,6 @@ import {
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 
-const statusColors: Record<TransactionStatus, string> = {
-  pending: 'status-badge status-yellow',
-  complete: 'status-badge status-green',
-  failed: 'status-badge status-red',
-}
-
 const conversionStatusColors: Record<string, string> = {
   pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
@@ -36,12 +33,11 @@ const conversionStatusColors: Record<string, string> = {
 
 export function TransactionDetailScreen() {
   const { translate } = useTranslation()
+  const { formatMoney } = useMoneyFormatter()
 
-  const statusLabels: Record<TransactionStatus, string> = {
-  pending: translate('Pending'),
-  complete: translate('Complete'),
-  failed: translate('Failed'),
-}
+  const statusLabels = Object.fromEntries(
+    Object.entries(transactionStatusLabels).map(([status, label]) => [status, translate(label)])
+  ) as Record<TransactionStatus, string>
   const { transactionSources, fetchTransactionSources } = useRegistryStore()
   const sourceLabels = useMemo(
     () => Object.fromEntries(transactionSources.map((s) => [s.id, s.name])),
@@ -92,13 +88,7 @@ export function TransactionDetailScreen() {
     })
   }
 
-  const formatAmount = (amount: number | undefined, units?: string) => {
-    if (amount === undefined) return '—'
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: units || 'USD',
-    }).format(amount / 100)
-  }
+  const formatAmount = (amount: number | undefined, units?: string) => formatMoney(amount, units)
 
   const conversionColumns: ColumnDef<Conversion>[] = [
     {
@@ -113,7 +103,7 @@ export function TransactionDetailScreen() {
     {
       id: 'collaborator',
       header: translate('Collaborator'),
-      cell: (conversion) => conversion.collaboratorName || '—',
+      cell: (conversion) => linkedRecordName(conversion.collaboratorName, 'collaborator', translate),
     },
     {
       id: 'type',
@@ -123,7 +113,7 @@ export function TransactionDetailScreen() {
     {
       id: 'amount',
       header: translate('Amount'),
-      cell: (conversion) => formatAmount(conversion.amount),
+      cell: (conversion) => formatAmount(conversion.amount, conversion.obligationAwardType),
     },
     {
       id: 'status',
@@ -174,9 +164,9 @@ export function TransactionDetailScreen() {
 
   return (
     <div className="max-w-3xl">
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
-          <Button variant="ghost" size="icon" onClick={() => navigate('/transactions')}>
+          <Button variant="ghost" size="icon" onClick={() => navigate('/transactions')} aria-label={translate('Back')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
@@ -186,8 +176,8 @@ export function TransactionDetailScreen() {
             {formatDate(current.dateCreated)}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
-          <span className={statusColors[current.status]}>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          <span className={transactionStatusColors[current.status]}>
             {statusLabels[current.status]}
           </span>
           <ActivityDrawer
@@ -314,7 +304,6 @@ export function TransactionDetailScreen() {
               data={conversions}
               isLoading={conversionsLoading}
               emptyMessage={translate('No conversions created from this transaction.')}
-              getRowHref={(conversion) => `/conversions/${conversion.id}`}
             />
           </CardContent>
         </Card>

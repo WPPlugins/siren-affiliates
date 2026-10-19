@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\Configs\Core\Models\Config;
+use Siren\Engagements\Core\Services\EngagementExpiryService;
 use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
 use Siren\Incentives\Core\Interfaces\IncentiveResolverStorageService;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
@@ -30,6 +31,7 @@ class RegisterExtendedProgramResolvers implements CanHandle
     protected ProgramTransactionDetailProductSkuDatastore $skuDatastore;
     protected TransactionDetailProductCategoryDatastore $categoryDatastore;
     protected ConfigDatastore $configs;
+    protected EngagementExpiryService $engagementExpiry;
 
     public function __construct(
         IncentiveResolverStorageService $incentiveResolverStorageService,
@@ -41,7 +43,8 @@ class RegisterExtendedProgramResolvers implements CanHandle
         TransactionDetailMustBeOwnerSettingDatastore $ownershipDatastore,
         ProgramTransactionDetailProductSkuDatastore $skuDatastore,
         TransactionDetailProductCategoryDatastore $categoryDatastore,
-        ConfigDatastore $configs
+        ConfigDatastore $configs,
+        EngagementExpiryService $engagementExpiry
     ) {
         $this->incentiveResolverStorageService = $incentiveResolverStorageService;
         $this->incentiveStorageService = $incentiveStorageService;
@@ -53,6 +56,7 @@ class RegisterExtendedProgramResolvers implements CanHandle
         $this->skuDatastore = $skuDatastore;
         $this->categoryDatastore = $categoryDatastore;
         $this->configs = $configs;
+        $this->engagementExpiry = $engagementExpiry;
     }
 
     /**
@@ -157,14 +161,16 @@ class RegisterExtendedProgramResolvers implements CanHandle
         });
 
         $event->addResolver('expirationDays', function (Program $program) {
-            $expirationTime = $this->incentiveConfigDatastore->getConfig($program->getId(), 'expirationTime');
+            // The effective expiry, including one saved by the legacy program
+            // screen, so the merchant sees what is enforced.
+            $expirationTime = $this->engagementExpiry->getExpirationSeconds($program->getId());
 
             if ($expirationTime === null) {
                 return null;
             }
 
             // Convert seconds to days
-            return (int)$expirationTime / 86400;
+            return $expirationTime / 86400;
         });
 
         $event->addResolver('lineItemFilters', function (Program $program) {

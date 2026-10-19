@@ -17,10 +17,12 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Template\Exceptions\TemplateNotFound;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
-use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
+use Siren\Collaborators\Core\Interfaces\SignupEmailEnvelope;
+use Siren\Collaborators\Core\Interfaces\SignupEmailTemplates;
+use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
 use Siren\Programs\Core\Datastores\Program\ProgramDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Programs\Core\Models\Program;
@@ -38,7 +40,9 @@ class ValidateNewCollaborator implements CanHandle
     protected LoggerStrategy $logger;
     protected ProgramDatastore $programs;
     protected EmailStrategy $emailStrategy;
-    protected CanResolvePaths $pathResolver;
+    protected SignupEmailTemplates $templates;
+    protected SignupEmailEnvelope $envelope;
+    protected SignupFormTenantBinding $tenantBinding;
     protected CanRender $canRender;
     protected DateFormatterService $dateFormatterService;
     protected SirenUserLocatorStrategy $managerLocator;
@@ -60,8 +64,10 @@ class ValidateNewCollaborator implements CanHandle
         DateFormatterService             $dateFormatterService,
         JwtService                       $jwt,
         CanRender                        $canRender,
-        CanResolvePaths                  $pathResolver,
-        EventStrategy                    $event
+        SignupEmailTemplates             $templates,
+        EventStrategy                    $event,
+        SignupFormTenantBinding          $tenantBinding,
+        SignupEmailEnvelope $envelope
     )
     {
         $this->generateService = $generateService;
@@ -72,7 +78,9 @@ class ValidateNewCollaborator implements CanHandle
         $this->hashStrategy = $hashStrategy;
         $this->dateFormatterService = $dateFormatterService;
         $this->canRender = $canRender;
-        $this->pathResolver = $pathResolver;
+        $this->templates = $templates;
+        $this->tenantBinding = $tenantBinding;
+        $this->envelope = $envelope;
         $this->emailStrategy = $emailStrategy;
         $this->logger = $logger;
         $this->collaborators = $collaborators;
@@ -83,15 +91,23 @@ class ValidateNewCollaborator implements CanHandle
     {
         $payload = $builder->setIssuer($email)->build();
         $token = $this->jwt->encodeJwt($payload);
+
+        // The HTML content type, plus whatever the platform adds, such as a
+        // Reply-To on Siren Cloud.
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+        foreach ($this->envelope->headers(SignupEmailTemplates::APPROVE_NEW, $collaborator) as $name => $value) {
+            $headers[] = $name . ': ' . $value;
+        }
+
         try {
             $this->emailStrategy->send(
                 [$email],
-                "Action Required: New Collaborator",
+                $this->envelope->subject(SignupEmailTemplates::APPROVE_NEW, "Action Required: New Collaborator"),
                 $this->canRender->render(
-                    $this->pathResolver->getPath('wpl::public/templates/email/approve-new-collaborator'),
-                    ['token' => $token, 'collaborator' => $collaborator, 'programs' => $programs]
+                    $this->templates->getPath(SignupEmailTemplates::APPROVE_NEW),
+                    $this->envelope->variables(SignupEmailTemplates::APPROVE_NEW) + ['token' => $token, 'collaborator' => $collaborator, 'programs' => $programs]
                 ),
-                ['Content-Type: text/html; charset=UTF-8']
+                $headers
             );
         } catch (EmailSendFailedException $e) {
             $this->logger->warning('Failed to send new collaborator validation email.');
@@ -143,7 +159,6 @@ class ValidateNewCollaborator implements CanHandle
                             ]);
                         }
 
-
                         /**
                          * @var Program[] $programs
                          */
@@ -158,6 +173,12 @@ class ValidateNewCollaborator implements CanHandle
                             ->setIssuedAt($now)
                             ->set('action', 'approve-new-collaborator')
                             ->set('programs', Arr::pluck($programs, 'id'));
+
+                        // On a multi-org platform the approval link must name
+                        // the org it approves for. Nothing is added elsewhere.
+                        foreach ($this->tenantBinding->getClaims() as $claim => $value) {
+                            $builder->set($claim, $value);
+                        }
 
                         if (Arr::get($payload, 'statusOnSignup', 'pending') !== 'active') {
                             $emailAddresses = Arr::pluck($this->managerLocator->getUsersWithAllRoles(Roles::ProgramManager), 'email');

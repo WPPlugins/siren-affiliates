@@ -3,7 +3,7 @@ import { z } from 'zod'
 /**
  * Transaction status values.
  */
-export const TransactionStatusSchema = z.enum(['pending', 'complete', 'failed'])
+export const TransactionStatusSchema = z.enum(['pending', 'complete', 'failed', 'cancelled', 'refunded', 'unknown'])
 
 /**
  * A transaction detail represents a line item within a transaction.
@@ -24,7 +24,9 @@ export const TransactionDetailSchema = z.object({
  */
 export const TransactionSchema = z.object({
   id: z.number(),
-  status: TransactionStatusSchema.catch('pending'),
+  // A status this build does not know is shown as unknown. It must never be
+  // reported as pending, which reads as "still waiting" to the person looking.
+  status: TransactionStatusSchema.catch('unknown'),
   dateCreated: z.string().default(''),
   dateModified: z.string().nullish(),
   source: z.string().nullish(),

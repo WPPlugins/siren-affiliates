@@ -591,7 +591,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'program-groups': {
     title: 'Program Groups',
     summary:
-      'Groups related programs together to prevent double payouts. When a conversion occurs, only one program in the group triggers based on the group\'s attribution rules.',
+      'Groups related programs together to prevent double payouts. When a conversion occurs, only one program in the group triggers based on the group\'s attribution rules. A subscription\'s renewals follow the program and collaborator that won its first sale.',
     learnMoreTopic: 'program-groups',
   },
 
@@ -606,7 +606,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       {
         heading: 'How It Works',
         content:
-          'When programs are in a group, only ONE program can reward a conversion. The group\'s resolver type determines which program wins when multiple could apply.\n\n**Example:** A collaborator has both "Site Visited" and "Coupon Code Used" engagements. If both are in the same group with "Last Touch" attribution, only the most recent engagement earns the reward.',
+          'When programs are in a group, only ONE program can reward a conversion. The group\'s resolver type determines which program wins when multiple could apply.\n\n**Example:** A collaborator has both "Site Visited" and "Coupon Code Used" engagements. If both are in the same group with "Last Touch" attribution, only the most recent engagement earns the reward.\n\n**Renewals:** The group decides once, at the first sale. Each renewal pays the collaborator who won that sale, and later engagements don\'t change it. Programs outside any group each pay, so two ungrouped programs that both pay renewals both pay on every renewal.',
       },
       {
         heading: 'When to Use Groups',
@@ -636,7 +636,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'collaborator-status': {
     title: 'Collaborator Status',
     summary:
-      'Active collaborators can earn commissions. Pending collaborators are awaiting approval. Inactive collaborators cannot earn new commissions but retain their history.',
+      'Active collaborators can earn commissions. Pending collaborators are awaiting approval and are not credited for visits or sales until you activate them. Inactive collaborators cannot earn new commissions but retain their history.',
     learnMoreTopic: 'collaborator-status',
   },
 
@@ -831,7 +831,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'conversion-type': {
     title: 'Conversion Type',
     summary:
-      'Sale conversions are from purchases. Renewal conversions are from subscription renewals. Lead conversions are from form submissions or signups.',
+      'Sale conversions are from purchases. Renewal conversions are from later payments on a subscription, and they pay the collaborator who earned its first sale, even if someone else referred the customer since. Lead conversions are from form submissions or signups.',
     learnMoreTopic: 'conversion-type',
   },
 
@@ -890,30 +890,30 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   },
 
   'collab-available-balance': {
-    title: 'Available Balance',
+    title: 'Payable',
     summary:
-      'Earnings that have been approved and are ready for payout. This amount can be withdrawn or will be included in the next scheduled payout.',
+      'Rewards that have been approved and not paid yet. This amount is owed to you and goes out with the next payout.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
   'collab-pending-balance': {
-    title: 'Pending Balance',
+    title: 'Awaiting Approval',
     summary:
-      'Earnings that are being reviewed before approval. Pending rewards typically become available after a waiting period to account for refunds or cancellations.',
+      'Rewards from sales that have not been approved yet. They become payable once the sale is approved, and they are dropped if it is rejected.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
   'collab-this-month': {
     title: 'This Month',
     summary:
-      'Total earnings generated during the current calendar month. Includes both pending and approved rewards.',
+      'Payable and paid rewards from sales made during the current calendar month. Rewards still awaiting approval are not included.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
   'collab-lifetime-earnings': {
     title: 'Lifetime Earnings',
     summary:
-      'The total amount you\'ve earned since joining the program. This includes all approved and paid rewards across your entire history.',
+      'Everything you have earned since joining: payable plus paid. Rewards still awaiting approval are not included.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
@@ -1028,7 +1028,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       {
         heading: 'How Earnings Work',
         content:
-          'When customers make purchases through your referral links or coupon codes, you earn commissions. These start as **Pending** while being verified, then become **Approved** once confirmed, and finally **Paid** when you receive the money.',
+          'When customers make purchases through your referral links or coupon codes, you earn commissions. These start as **Awaiting approval**, become **Payable** once the sale is approved, and are **Paid** when you receive the money.',
       },
       {
         heading: 'Referral Links & Coupons',
@@ -1038,7 +1038,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       {
         heading: 'Balance Types',
         content:
-          '**Available Balance:** Money approved and ready for payout.\n\n**Pending Balance:** Earnings being reviewed (typically 30-60 days to account for refunds).\n\n**Lifetime Earnings:** Your all-time total, showing your program success.',
+          '**Awaiting approval:** Rewards from sales that have not been approved yet.\n\n**Payable:** Rewards that are approved and not paid yet.\n\n**Paid:** Rewards that have been paid to you.\n\n**Lifetime Earnings:** Payable plus paid.',
       },
       {
         heading: 'Performance Distributions',
@@ -1095,9 +1095,9 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   // Earnings Screen
   // ============================================
   'collab-earnings-confirmed': {
-    title: 'Confirmed Earnings',
+    title: 'Payable',
     summary:
-      'Commissions that have been approved and are guaranteed to be paid. These have passed the review period and will be included in your next payout.',
+      'Commissions that have been approved and not paid yet. They go out with the next payout.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
@@ -1109,9 +1109,9 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   },
 
   'collab-earnings-pending': {
-    title: 'Pending Review',
+    title: 'Awaiting Approval',
     summary:
-      'Commissions being verified before approval. The review period (usually 30-60 days) protects against refunds and fraud. Most pending commissions get approved.',
+      'Commissions from sales that have not been approved yet. They become payable once the sale is approved.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
@@ -1132,7 +1132,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'collab-earnings-status': {
     title: 'Commission Status',
     summary:
-      'Pending Review = being verified. Approved = confirmed, waiting for payout. Rejected = cancelled due to refund, fraud, or other issue.',
+      'Awaiting approval = the sale has not been approved yet. Payable = approved, not paid yet. Paid = paid to you. Rejected = cancelled due to refund, fraud, or other issue.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 

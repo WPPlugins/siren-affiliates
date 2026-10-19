@@ -13,4 +13,4 @@ export {
   getTooltipContent,
   getDrawerContent,
 } from './help-content'
-export { useDocsContent, docsSlugMap } from './use-docs-content'
+export { useDocsContent, docsSlugMap, docsSlugFor, isDocsHiddenOnPlatform } from './use-docs-content'

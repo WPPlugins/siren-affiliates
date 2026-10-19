@@ -14,6 +14,8 @@ use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Commerce\Events\TransactionCompleted;
 use Siren\Extensions\Core\Enums\Features;
+use Siren\Extensions\Core\Enums\StoreFeature;
+use Siren\Extensions\Core\Traits\ShowsStoreFeatures;
 use Siren\Extensions\Core\Interfaces\Extension;
 use Siren\Transactions\Core\Interfaces\HasTransactionSources;
 use Siren\WordPress\Extensions\NorthCommerce\Transformers\CouponAppliedTransformer;
@@ -27,6 +29,7 @@ use Siren\WordPress\Extensions\NorthCommerce\Services\ProductAdminService;
 class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
 {
     use HasSettableContainer;
+    use ShowsStoreFeatures;
 
     protected bool $isActive = false;
 
@@ -63,9 +66,9 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
           TransactionCompletedTransformer::class
         )->getTransactionCompletedEvent($event, $table, $old, $new, $processed);
 
-        $renewalTransformerCallback = fn() => $this->container->get(
+        $renewalTransformerCallback = fn($event, $table, $old, $new, $processed) => $this->container->get(
           RenewalTriggeredTransformer::class
-        )->getTransactionCompletedEvent();
+        )->getRenewalTriggeredEvent($event, $table, $old, $new, $processed);
 
         $couponTransformerCallback = fn($event, $table, $old, $new, $processed) => $this->container->get(
           CouponAppliedTransformer::class
@@ -93,18 +96,15 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
             ['action' => 'nc_db_event/order.payment_partially_refunded', 'transformer' => $refundTransformerCallback],
           ],
 
-            /**
-             * @TODO LIST 901104481947 Determine event actions for refund triggered event binding
-             * We need to determine what hook we're transforming for RenewalTriggered, which fires as soon as a
-             * subscription is renewed in NorthCommerce. This should run as soon as an order successfully renews.
-             *
-             * ## Acceptance Criteria
-             *  1. RefundTriggeredTransformer::getRefundTriggeredEvent and $refundTransformerCallback provide the correct arguments from the hook
-             *  2. The most appropriate hook (or hooks!) are used for the RenewalTriggered event binding.
-             *  3. A task to do discovery on the related transformer method is configured, with any necessary adapters stubbed.
-             */
+          /**
+           * North Commerce charges each subscription or payment plan cycle as
+           * a new order, and fires order.purchase when it is paid, as it does
+           * for a first purchase. The sale transformer passes over renewal
+           * orders, and this one raises their renewals. Its database.updated
+           * event, which approves the order's transaction, comes after.
+           */
           RenewalTriggered::class => [
-            ['action' => '', 'transformer' => $renewalTransformerCallback],
+            ['action' => 'nc_db_event/order.purchase', 'transformer' => $renewalTransformerCallback],
           ],
         ];
     }
@@ -135,8 +135,8 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     public function load() : void
     {
         $this->isActive = true;
-        add_action('plugins_loaded', fn() => $this->container->get(CouponAdminService::class)->init());
-        add_action('plugins_loaded', fn() => $this->container->get(ProductAdminService::class)->init());
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::CouponPanels, fn() => $this->container->get(CouponAdminService::class)->init()));
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::RecordLinkPanels, fn() => $this->container->get(ProductAdminService::class)->init()));
     }
 
     /**

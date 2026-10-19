@@ -23,10 +23,13 @@ use Siren\Recipes\Service\Listeners\AddTrackingToRecipeExport;
 use Siren\Recipes\Service\Listeners\AddTrackingToRecipePreview;
 use Siren\Recipes\Service\Listeners\ApplyRecipeCommerceSettings;
 use Siren\Recipes\Service\Listeners\ApplyRecipeTrackingSettings;
+use Siren\Recipes\Service\Listeners\CreateRecipeAutofulfillers;
 use Siren\Recipes\Service\Listeners\CreateRecipeCollaborators;
-use Siren\Recipes\Service\Listeners\CreateRecipeDistributors;
+use Siren\Recipes\Service\Listeners\CreateRecipeCurrencies;
+use Siren\Distributions\Service\Listeners\CreateRecipeDistributors;
+use Siren\Core\Support\ShippedCode;
 use Siren\Recipes\Service\Listeners\CreateRecipeMappings;
-use Siren\Recipes\Service\Listeners\CreateRecipeProgramGroups;
+use Siren\ProgramGroups\Service\Listeners\CreateRecipeProgramGroups;
 use Siren\Recipes\Service\Listeners\CreateRecipePrograms;
 use Siren\Recipes\Service\Listeners\NotifyBeaconOfAppliedRecipe;
 use Siren\Recipes\Service\Listeners\RegisterRecipeImportJobExecutor;
@@ -87,16 +90,43 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
         ];
     }
 
-    /** @return array<class-string, class-string[]> */
+    /**
+     * Returns event listeners for the Recipes domain.
+     *
+     * RecipeApplyRequested handlers are registered in dependency order:
+     * 1. ApplyRecipeCommerceSettings / ApplyRecipeTrackingSettings - site-wide singletons
+     * 2. CreateRecipeCurrencies - creates currencies first (programs reference currency codes)
+     * 3. CreateRecipeAutofulfillers - creates autofulfiller mappings (needs currencies to exist)
+     * 4. CreateRecipePrograms - creates programs (references currency codes)
+     * 5. CreateRecipeProgramGroups - creates groups and binds programs (needs program IDs)
+     * 6. CreateRecipeDistributors - creates distributors
+     * 7. CreateRecipeCollaborators - creates collaborators (reference programs/distributors)
+     *
+     * Steps 2, 3, 5 and 6 create custom currencies, automatic payouts,
+     * program groups and distributors, which are Essentials features that
+     * Lite does not ship. They register here, only where they ship, because
+     * their place in this order matters when one broadcast runs every
+     * stanza.
+     * 8. CreateRecipeMappings - creates cross-system mappings (reference all prior)
+     * 9. NotifyBeaconOfAppliedRecipe - tells Beacon the recipe was consumed (must be last)
+     *
+     * @return array<class-string, class-string[]>
+     */
     public function getListeners(): array
     {
         return [
             RecipeApplyRequested::class => [
                 ApplyRecipeCommerceSettings::class,
                 ApplyRecipeTrackingSettings::class,
+                ...ShippedCode::only([
+                    CreateRecipeCurrencies::class,
+                    CreateRecipeAutofulfillers::class,
+                ]),
                 CreateRecipePrograms::class,
-                CreateRecipeProgramGroups::class,
-                CreateRecipeDistributors::class,
+                ...ShippedCode::only([
+                    CreateRecipeProgramGroups::class,
+                    CreateRecipeDistributors::class,
+                ]),
                 CreateRecipeCollaborators::class,
                 CreateRecipeMappings::class,
                 NotifyBeaconOfAppliedRecipe::class,

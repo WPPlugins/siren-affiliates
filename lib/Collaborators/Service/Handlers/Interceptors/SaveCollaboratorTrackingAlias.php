@@ -4,122 +4,88 @@ namespace Siren\Collaborators\Service\Handlers\Interceptors;
 
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
-use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
+use Siren\Collaborators\Core\Exceptions\TrackingCodeTakenException;
+use Siren\Collaborators\Core\Services\TrackingCodeService;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
 
 /**
- * Saves the tracking alias for a collaborator during create/update operations.
+ * Saves the tracking code sent with a collaborator create or update request.
  *
- * Handles user-provided trackingId values from the REST API request. Creates
- * new alias records (the table uses historical tracking with timestamps).
+ * On create, the collaborator already has a code by the time this runs:
+ * GenerateCollaboratorTrackingAlias writes one as soon as the record exists.
+ * The request carries a code too, either the one the caller chose or one the
+ * create middleware generated to the organization's configured length. That
+ * second code used to be added beside the first, so every new collaborator
+ * held two codes and both credited them. The request's code now replaces the
+ * first, and a new collaborator has one.
  *
+ * On update, the new code is added and the old one is kept, so links shared
+ * under the old code keep working.
+ *
+ * A code another collaborator holds is refused with 400. The request
+ * validation reports that first with a field message. This is the check that
+ * holds when two requests race.
+ *
+ * @see TrackingCodeService
  * @extends CanHandle<CollaboratorActionEvent>
  */
 class SaveCollaboratorTrackingAlias implements CanHandle
 {
-    protected CollaboratorAliasesDatastore $aliasesDatastore;
+    protected TrackingCodeService $trackingCodes;
     protected LoggerStrategy $logger;
 
     public function __construct(
-        CollaboratorAliasesDatastore $aliasesDatastore,
+        TrackingCodeService $trackingCodes,
         LoggerStrategy $logger
     ) {
-        $this->aliasesDatastore = $aliasesDatastore;
+        $this->trackingCodes = $trackingCodes;
         $this->logger = $logger;
     }
 
     /**
-     * Handles the collaborator action event to save tracking alias.
-     *
      * @param CollaboratorActionEvent $event
      * @return void
-     * @throws RestException When alias creation fails
+     * @throws RestException When the code is taken (400) or cannot be saved (500).
      */
     public function handle(Event $event): void
     {
+        $request = $event->getRequest();
+        $action = $event->getAction();
+
+        if ($action !== ActionTypes::Create && $action !== ActionTypes::Update) {
+            return;
+        }
+
+        $trackingId = $request->getParam('trackingId');
+
+        if (!is_string($trackingId) || $trackingId === '') {
+            return;
+        }
+
         try {
-            $request = $event->getRequest();
-
-            if (!$request->hasParam('trackingId')) {
-                return;
-            }
-
-            $trackingId = $request->getParam('trackingId');
-
-            if (empty($trackingId)) {
-                return;
-            }
-
-            $collaboratorId = $event->getCollaboratorId();
-            $action = $event->getAction();
-
-            if ($action === ActionTypes::Create || $action === ActionTypes::Update) {
-                $this->saveTrackingAlias($collaboratorId, $trackingId);
-            }
-        } catch (RestException $e) {
-            // Re-throw RestExceptions as-is (e.g., duplicate code errors)
-            throw $e;
+            $this->trackingCodes->assign(
+                $event->getCollaboratorId(),
+                $trackingId,
+                $action === ActionTypes::Create
+            );
+        } catch (TrackingCodeTakenException $e) {
+            throw new RestException('Validations failed.', [
+                'type' => 'VALIDATION_FAILED',
+                'failedValidations' => [[
+                    'field' => 'trackingId',
+                    'message' => 'trackingId is already in use by another collaborator. Tracking codes ignore upper and lower case.',
+                    'type' => 'DUPLICATE_ENTRY',
+                    'context' => [],
+                ]],
+            ], 400);
         } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-            throw new RestException('Something went wrong when saving the tracking alias.', [], 500);
-        } catch (\Throwable $e) {
-            // Catch any unexpected errors and log them
-            $this->logger->error('Unexpected error in SaveCollaboratorTrackingAlias: ' . $e->getMessage());
-            if ($e instanceof \Exception) {
-                $this->logger->logException($e);
-            }
-            throw new RestException('Something went wrong when saving the tracking alias.', [], 500);
-        }
-    }
+            $this->logger->logException($e, 'Could not save the tracking code of collaborator ' . $event->getCollaboratorId() . '.');
 
-    /**
-     * Saves a tracking alias for a collaborator.
-     *
-     * The alias table uses historical tracking - each code change creates
-     * a new record with a new timestamp. The most recent record is used.
-     *
-     * @param int $collaboratorId
-     * @param string $trackingId
-     * @return void
-     * @throws DatastoreErrorException
-     * @throws RestException When the code is already in use
-     */
-    protected function saveTrackingAlias(int $collaboratorId, string $trackingId): void
-    {
-        try {
-            // Check if current alias already matches the requested code
-            $existing = $this->aliasesDatastore->getAliasForCollaborator($collaboratorId, 'tracking');
-
-            if ($existing->getCode() === $trackingId) {
-                // Already set to this code, nothing to do
-                return;
-            }
-        } catch (RecordNotFoundException $e) {
-            // No existing alias - will create below
-        }
-
-        // Create new alias record with a timestamp slightly in the future to ensure
-        // it's returned by getAliasForCollaborator (which returns most recent by dateIssued).
-        // This handles the case where GenerateCollaboratorTrackingAlias created an
-        // auto-generated alias in the same second.
-        try {
-            $futureDate = (new \DateTime())->modify('+1 second');
-            $this->aliasesDatastore->create([
-                'collaboratorId' => $collaboratorId,
-                'code' => $trackingId,
-                'type' => 'tracking',
-                'dateIssued' => $futureDate->format('Y-m-d H:i:s')
-            ]);
-            $this->logger->debug("Created tracking alias for collaborator {$collaboratorId}: {$trackingId}");
-        } catch (DuplicateEntryException $e) {
-            // Alias code already exists for another collaborator
-            throw new RestException('This referral code is already in use.', [], 400);
+            throw new RestException('Something went wrong when saving the tracking code.', [], 500);
         }
     }
 }

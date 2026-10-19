@@ -6,7 +6,9 @@ import {
   TooltipTrigger,
 } from '@service/components/ui/tooltip'
 import { HelpIcon } from './HelpIcon'
+import { usePlatform } from '@service/contexts/platform'
 import { getTooltipContent, type HelpTopic } from './help-content'
+import { isDocsHiddenOnPlatform } from './use-docs-content'
 
 interface HelpTooltipProps {
   /** Key to look up content in help-content.ts */
@@ -36,6 +38,7 @@ export function HelpTooltip({
   side = 'top',
   onLearnMore,
 }: HelpTooltipProps) {
+  const { isWordPress } = usePlatform()
   const content = getTooltipContent(topic)
 
   if (!content) {
@@ -71,7 +74,7 @@ export function HelpTooltip({
                 className="w-full h-auto rounded mt-2"
               />
             )}
-            {content.learnMoreTopic && onLearnMore && (
+            {content.learnMoreTopic && onLearnMore && !isDocsHiddenOnPlatform(content.learnMoreTopic, isWordPress) && (
               <button
                 onClick={handleLearnMoreClick}
                 className="text-xs text-primary hover:underline font-medium"

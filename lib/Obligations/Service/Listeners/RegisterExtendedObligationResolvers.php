@@ -2,6 +2,7 @@
 
 namespace Siren\Obligations\Service\Listeners;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -110,7 +111,9 @@ class RegisterExtendedObligationResolvers implements CanHandle
             }
             return array_reduce(
                 $transactionDetailsCache[$transactionId],
-                fn(int $total, TransactionDetail $detail) => $total + $detail->getValue()->getValue(),
+                // A detail's value is the unit price. The line total is value x quantity,
+                // which is also what incentive calculations pay on.
+                fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())),
                 0
             );
         });

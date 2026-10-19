@@ -24,6 +24,10 @@ namespace Siren\Jobs\Core\Interfaces;
  *    payload instead of marking complete. Calling twice in one pass
  *    overwrites the first payload and logs a warning so the double
  *    call is diagnosable.
+ *  - waitAs() records a follow-up payload too, but the framework keeps
+ *    the job open without running it again. Something outside the job,
+ *    such as a listener that hears what the job waits for, runs it
+ *    again with a {@see \Siren\Jobs\Core\Tasks\JobTask}.
  */
 interface JobContext
 {
@@ -70,6 +74,18 @@ interface JobContext
      * @param array<string, mixed> $nextPayload
      */
     public function continueAs(array $nextPayload): void;
+
+    /**
+     * Keep the job open with a new payload, and don't run it again now.
+     * Use when the next phase waits on something outside the job, such as
+     * a merchant's approval or another job finishing: the job stays queued
+     * with no task in flight, and whatever learns that the wait is over
+     * dispatches a {@see \Siren\Jobs\Core\Tasks\JobTask} for it. Replaces
+     * a {@see continueAs()} made in the same pass, and the other way round.
+     *
+     * @param array<string, mixed> $nextPayload
+     */
+    public function waitAs(array $nextPayload): void;
 
     /**
      * Read the in-memory accumulated result map — reflects every

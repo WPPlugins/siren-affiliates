@@ -83,6 +83,19 @@ export interface RecipeCommerceSettings {
   [key: string]: unknown
 }
 
+export interface CurrencyDefinition {
+  code?: string
+  name: string
+  symbol: string
+  symbolPosition: 'before' | 'after'
+  exchangeRate: number
+}
+
+export interface AutofulfillerDefinition {
+  currency: string
+  method: string
+}
+
 export interface RecipeData {
   version: number
   name: string
@@ -91,6 +104,8 @@ export interface RecipeData {
   programs?: Record<string, ProgramDefinition>
   programGroups?: Record<string, ProgramGroupDefinition>
   distributors?: Record<string, DistributorDefinition>
+  currencies?: Record<string, CurrencyDefinition>
+  autofulfillers?: Record<string, AutofulfillerDefinition>
   collaborators?: Record<string, CollaboratorDefinition>
   mappings?: RecipeMapping[]
   tracking?: RecipeTrackingSettings
@@ -101,6 +116,8 @@ export type PreviewSectionType =
   | 'programs'
   | 'programGroups'
   | 'distributors'
+  | 'currencies'
+  | 'autofulfillers'
   | 'collaborators'
   | 'mappings'
   | 'tracking'
@@ -138,11 +155,25 @@ export interface CreatedEntity {
   name: string
 }
 
+export interface CreatedCurrency {
+  key: string
+  code: string
+  name: string
+}
+
+export interface CreatedAutofulfiller {
+  key: string
+  currency: string
+  method: string
+}
+
 export interface CreatedEntities {
   programs: CreatedEntity[]
   programGroups: CreatedEntity[]
   distributors: CreatedEntity[]
   collaborators?: CreatedEntity[]
+  currencies?: CreatedCurrency[]
+  autofulfillers?: CreatedAutofulfiller[]
 }
 
 export type ImportJobStatus = 'queued' | 'running' | 'complete' | 'failed'
@@ -186,6 +217,8 @@ export const STANZA_LABELS: Record<ImportStanzaType, string> = {
   programs: 'Programs',
   programGroups: 'Program Groups',
   distributors: 'Distributors',
+  currencies: 'Custom Currencies',
+  autofulfillers: 'Autofulfillers',
   collaborators: 'Collaborators',
   mappings: 'External mappings',
   tracking: 'Tracking settings',
@@ -198,7 +231,7 @@ export interface ApplyResult {
   created: CreatedEntities
 }
 
-export type ValidationErrorCode = 'MISSING_CAPABILITY' | 'UNKNOWN_VALUE'
+export type ValidationErrorCode = 'MISSING_CAPABILITY' | 'UNKNOWN_VALUE' | 'PLAN_UPGRADE_REQUIRED'
 
 export type ValidationErrorKind =
   | 'engagementType'
@@ -208,6 +241,7 @@ export type ValidationErrorKind =
   | 'transactionCompiler'
   | 'units'
   | 'sorter'
+  | 'plan'
 
 export interface ValidationError {
   path: string

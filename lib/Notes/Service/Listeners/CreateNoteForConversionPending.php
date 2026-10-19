@@ -109,7 +109,11 @@ class CreateNoteForConversionPending implements CanHandle
             /** @var \Siren\Engagements\Core\Models\Engagement $engagement */
             $engagement = $this->engagementDatastore->find($conversion->getEngagementId());
             return $engagement->getCollaboratorId();
-        } catch (RecordNotFoundException|DatastoreErrorException $e) {
+        } catch (RecordNotFoundException $e) {
+            // The record is gone. There is nothing to add to the note, and
+            // nothing failed, so nothing is logged.
+            return null;
+        } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             return null;
         }

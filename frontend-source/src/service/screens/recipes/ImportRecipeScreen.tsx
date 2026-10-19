@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react'
 import { Link } from '@service/components/Link'
@@ -21,7 +21,9 @@ import { SectionCard } from './SectionCard'
  *
  * Entry points:
  *   1. `?recipe=<base64-json>` URL param — Beacon / UseRecipeModal handoff.
- *      Auto-previews on mount, bypassing upload.
+ *      Auto-previews on mount, bypassing upload. Add `&apply=1` and the
+ *      screen approves the preview on its own, so a "try it in the demo"
+ *      link lands straight on the finished import with no click.
  *   2. No token — the user uploads a JSON file via UploadView.
  *
  * On approve, the screen dispatches the apply task and navigates to
@@ -32,11 +34,10 @@ import { SectionCard } from './SectionCard'
 export function ImportRecipeScreen({ payload: payloadProp }: { payload?: string | null }) {
   const { translate } = useTranslation()
   const navigate = useNavigate()
-  const payload =
-    payloadProp ??
-    (typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('recipe')
-      : null)
+  const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+  const payload = payloadProp ?? search?.get('recipe') ?? null
+  const autoApply = payload !== null && search?.get('apply') === '1'
+  const autoApplied = useRef(false)
 
   const {
     step,
@@ -63,6 +64,15 @@ export function ImportRecipeScreen({ payload: payloadProp }: { payload?: string 
     }
   }
 
+  useEffect(() => {
+    if (autoApply && step === 'ready' && preview && !autoApplied.current) {
+      autoApplied.current = true
+      void handleApprove()
+    }
+    // handleApprove is recreated each render; the ref keeps this to one run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoApply, step, preview])
+
   const handleCancel = () => {
     reset()
     if (payload) {
@@ -86,7 +96,7 @@ export function ImportRecipeScreen({ payload: payloadProp }: { payload?: string 
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-2xl font-semibold">{translate('Import Recipe')}</h1>
         <Button variant="outline" asChild>
           <Link to="/import/imports">{translate('View all imports')}</Link>

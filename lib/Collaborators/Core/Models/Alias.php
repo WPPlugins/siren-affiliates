@@ -9,6 +9,13 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 
 class Alias implements DataModel
 {
+    /**
+     * The longest tracking code an alias can store. The database storage sizes
+     * its column from this, and the REST routes validate against it, so the
+     * two cannot drift apart.
+     */
+    public const CODE_LENGTH = 255;
+
     protected string $code;
     protected string $type;
     protected int $collaboratorId;

@@ -7,6 +7,6 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 /**
  * Handler interface for collaborator earnings period datastore operations.
  */
-interface CollaboratorEarningsPeriodDatastoreHandler extends Datastore
+interface CollaboratorEarningsPeriodDatastoreHandler extends Datastore, \Siren\Core\Interfaces\CanIncrementAtomically
 {
 }

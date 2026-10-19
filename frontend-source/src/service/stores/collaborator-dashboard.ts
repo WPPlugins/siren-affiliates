@@ -5,24 +5,21 @@ import type { Engagement } from '@core/types/engagement'
 import type { Payout } from '@core/types/fulfillment'
 import type { Obligation } from '@core/types/obligation'
 import type {
-  CollaboratorStats,
   CollaboratorCoupon,
   CollaboratorProfileInput,
   ReferralConfig,
 } from '@core/types/collaborator-dashboard'
 import { collaboratorDashboardApi, type ListParams } from '@service/api/collaborator-dashboard'
-import { fulfillmentsApi } from '@service/api/fulfillments'
 import { reportingApi } from '@service/api/reporting'
 import {
-  type CurrencyBalance,
   type ChartDataPoint,
   type ActivityCounts,
   toDateRange,
   toChartData,
   toActivityCounts,
   extractPercentile,
-  combineBalanceData,
 } from '@service/utils/reporting-helpers'
+import { summarizeMoney, type MoneySummary } from '@service/utils/collaborator-money'
 
 interface CollaboratorDashboardState {
   // Configuration (from sirenConfig)
@@ -34,16 +31,9 @@ interface CollaboratorDashboardState {
   isLoadingProfile: boolean
   isUpdatingProfile: boolean
 
-  // Stats data
-  stats: CollaboratorStats | null
-  isLoadingStats: boolean
-
-  // Rewards (obligations) list
+  // Every reward (obligation) of the collaborator. The whole list, not a page: the
+  // money totals and the commissions table are both built from it.
   rewards: Obligation[]
-  rewardsTotal: number
-  rewardsPage: number
-  rewardsPerPage: number
-  rewardsTotalPages: number
   isLoadingRewards: boolean
 
   // Engagements list
@@ -58,17 +48,16 @@ interface CollaboratorDashboardState {
   coupons: CollaboratorCoupon[]
   isLoadingCoupons: boolean
 
-  // Payouts list
+  // Every payout of the collaborator
   payouts: Payout[]
-  payoutsTotal: number
-  payoutsPage: number
-  payoutsPerPage: number
-  payoutsTotalPages: number
   isLoadingPayouts: boolean
 
+  // Money totals by currency, added up from rewards and payouts
+  balanceSummary: MoneySummary[]
+  // True when the collaborator has more rows than the portal reads, so totals are partial
+  moneyTruncated: boolean
+
   // Reporting data
-  balanceSummary: CurrencyBalance[]
-  earningsChartData: ChartDataPoint[]
   activityChartData: ChartDataPoint[]
   activityCounts: ActivityCounts | null
   standingPercentile: number | null
@@ -81,16 +70,12 @@ interface CollaboratorDashboardState {
   initialize: (collaboratorId: number, referralConfig: ReferralConfig) => void
   fetchProfile: () => Promise<void>
   updateProfile: (input: CollaboratorProfileInput) => Promise<Collaborator>
-  fetchStats: () => Promise<void>
-  fetchRewards: (params?: ListParams) => Promise<void>
   fetchEngagements: (params?: ListParams) => Promise<void>
   fetchCoupons: () => Promise<void>
-  fetchPayouts: (params?: ListParams) => Promise<void>
   clearError: () => void
 
   // Reporting actions
   fetchDashboardSummary: () => Promise<void>
-  fetchEarningsData: (timeRange: string) => Promise<void>
   fetchActivityData: (timeRange: string) => Promise<void>
   fetchStandingData: () => Promise<void>
 }
@@ -104,14 +89,8 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
   isLoadingProfile: false,
   isUpdatingProfile: false,
 
-  stats: null,
-  isLoadingStats: false,
 
   rewards: [],
-  rewardsTotal: 0,
-  rewardsPage: 1,
-  rewardsPerPage: 10,
-  rewardsTotalPages: 0,
   isLoadingRewards: false,
 
   engagements: [],
@@ -125,15 +104,12 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
   isLoadingCoupons: false,
 
   payouts: [],
-  payoutsTotal: 0,
-  payoutsPage: 1,
-  payoutsPerPage: 10,
-  payoutsTotalPages: 0,
   isLoadingPayouts: false,
 
-  // Reporting initial state
   balanceSummary: [],
-  earningsChartData: [],
+  moneyTruncated: false,
+
+  // Reporting initial state
   activityChartData: [],
   activityCounts: null,
   standingPercentile: null,
@@ -170,56 +146,20 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
 
     set({ isUpdatingProfile: true, error: null })
     try {
-      const profile = await collaboratorDashboardApi.updateProfile(collaboratorId, input)
-      set({ profile, isUpdatingProfile: false })
+      const updated = await collaboratorDashboardApi.updateProfile(collaboratorId, input)
+      // The PUT response is partial — it omits fields the edit form never sends
+      // back (referralCode, dateCreated). Hydrating straight from it would blank
+      // the referral code in state, and a second save would then submit an empty
+      // one (data loss). Re-fetch the authoritative full profile instead.
+      await get().fetchProfile()
+      set({ isUpdatingProfile: false })
       toast.success('Profile updated successfully')
-      return profile
+      return get().profile ?? updated
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to update profile'
       set({ error: message, isUpdatingProfile: false })
       toast.error(message)
       throw err
-    }
-  },
-
-  fetchStats: async () => {
-    const { collaboratorId } = get()
-    if (!collaboratorId) {
-      set({ error: 'Collaborator ID not set' })
-      return
-    }
-
-    set({ isLoadingStats: true, error: null })
-    try {
-      const stats = await collaboratorDashboardApi.getStats(collaboratorId)
-      set({ stats, isLoadingStats: false })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch stats'
-      set({ error: message, isLoadingStats: false })
-    }
-  },
-
-  fetchRewards: async (params) => {
-    const { collaboratorId } = get()
-    if (!collaboratorId) {
-      set({ error: 'Collaborator ID not set' })
-      return
-    }
-
-    set({ isLoadingRewards: true, error: null })
-    try {
-      const response = await collaboratorDashboardApi.getRewards(collaboratorId, params)
-      set({
-        rewards: response.items,
-        rewardsTotal: response.total,
-        rewardsPage: response.page,
-        rewardsPerPage: response.perPage,
-        rewardsTotalPages: response.totalPages,
-        isLoadingRewards: false,
-      })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch rewards'
-      set({ error: message, isLoadingRewards: false })
     }
   },
 
@@ -264,34 +204,16 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
     }
   },
 
-  fetchPayouts: async (params) => {
-    const { collaboratorId } = get()
-    if (!collaboratorId) {
-      set({ error: 'Collaborator ID not set' })
-      return
-    }
-
-    set({ isLoadingPayouts: true, error: null })
-    try {
-      const response = await fulfillmentsApi.getPayouts({ collaboratorId, ...params })
-      set({
-        payouts: response.items,
-        payoutsTotal: response.total,
-        payoutsPage: response.page,
-        payoutsPerPage: response.perPage,
-        payoutsTotalPages: response.totalPages,
-        isLoadingPayouts: false,
-      })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch payouts'
-      set({ error: message, isLoadingPayouts: false })
-    }
-  },
-
   clearError: () => set({ error: null }),
 
   // === Reporting Actions ===
 
+  /**
+   * Loads everything the money figures are built from: every reward and every payout
+   * of the collaborator. The totals are added up here, from those rows, through the
+   * status mapping in collaborator-money. The dashboard cards, the earnings cards, the
+   * chart and the commissions table all read this one result, so they cannot disagree.
+   */
   fetchDashboardSummary: async () => {
     const { collaboratorId } = get()
     if (!collaboratorId) {
@@ -299,77 +221,25 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
       return
     }
 
-    set({ isLoadingReporting: true, error: null })
+    set({ isLoadingReporting: true, isLoadingRewards: true, isLoadingPayouts: true, error: null })
     try {
-      // Fetch balance by currency and status, this month, and last month in parallel
-      const [balanceResponse, thisMonthResponse, lastMonthResponse] = await Promise.all([
-        reportingApi.query({
-          entity: 'obligations',
-          metrics: ['sum:value'],
-          dimensions: ['currency', 'status'],
-          filters: [['is', 'collaboratorId', [collaboratorId]]],
-        }),
-        reportingApi.query({
-          entity: 'obligations',
-          metrics: ['sum:value'],
-          dimensions: ['currency'],
-          date_range: 'month',
-          filters: [
-            ['is', 'collaboratorId', [collaboratorId]],
-            ['is', 'status', ['approved', 'complete']],
-          ],
-        }),
-        reportingApi.query({
-          entity: 'obligations',
-          metrics: ['sum:value'],
-          dimensions: ['currency'],
-          date_range: 'previous:month',
-          filters: [
-            ['is', 'collaboratorId', [collaboratorId]],
-            ['is', 'status', ['approved', 'complete']],
-          ],
-        }),
+      const [rewards, payouts] = await Promise.all([
+        collaboratorDashboardApi.getAllRewards(collaboratorId),
+        collaboratorDashboardApi.getAllPayouts(collaboratorId),
       ])
 
-      const balanceSummary = combineBalanceData(balanceResponse, thisMonthResponse, lastMonthResponse)
-      set({ balanceSummary, isLoadingReporting: false })
+      set({
+        rewards: rewards.items,
+        payouts: payouts.items,
+        balanceSummary: summarizeMoney(rewards.items, payouts.items),
+        moneyTruncated: rewards.truncated || payouts.truncated,
+        isLoadingReporting: false,
+        isLoadingRewards: false,
+        isLoadingPayouts: false,
+      })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch dashboard summary'
-      set({ error: message, isLoadingReporting: false })
-    }
-  },
-
-  fetchEarningsData: async (timeRange: string) => {
-    const { collaboratorId } = get()
-    if (!collaboratorId) {
-      set({ error: 'Collaborator ID not set' })
-      return
-    }
-
-    set({ isLoadingReporting: true, error: null })
-    try {
-      // Determine time dimension based on range
-      const timeDimension = timeRange === 'this-month' || timeRange === 'last-month'
-        ? 'time:day'
-        : 'time:month'
-
-      const response = await reportingApi.query({
-        entity: 'obligations',
-        metrics: ['sum:value'],
-        dimensions: ['currency', timeDimension],
-        date_range: toDateRange(timeRange),
-        filters: [
-          ['is', 'collaboratorId', [collaboratorId]],
-          ['is', 'status', ['approved', 'complete']],
-        ],
-        order_by: [[timeDimension, 'asc']],
-      })
-
-      const earningsChartData = toChartData(response, { pivotOn: 'currency' })
-      set({ earningsChartData, isLoadingReporting: false })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch earnings data'
-      set({ error: message, isLoadingReporting: false })
+      set({ error: message, isLoadingReporting: false, isLoadingRewards: false, isLoadingPayouts: false })
     }
   },
 
@@ -431,7 +301,9 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
         filters: [['is', 'collaboratorId', [collaboratorId]]],
       })
 
-      const standingPercentile = extractPercentile(response)
+      // No row means no standing has been worked out for this collaborator. Reading
+      // that as percentile 0 told every collaborator they were in the "Top 100%".
+      const standingPercentile = response.results.length > 0 ? extractPercentile(response) : null
       set({ standingPercentile })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch standing data'

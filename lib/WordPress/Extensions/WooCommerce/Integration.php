@@ -10,6 +10,7 @@ use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasEventBindings;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Collaborators\Core\Facades\Collaborators;
@@ -19,7 +20,11 @@ use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Commerce\Events\TransactionCompleted;
 use Siren\Extensions\Core\Enums\Features;
+use Siren\Extensions\Core\Enums\StoreFeature;
+use Siren\Extensions\Core\Traits\ShowsStoreFeatures;
+use Siren\Extensions\Core\Interfaces\AcceptsAddOns;
 use Siren\Extensions\Core\Interfaces\Extension;
+use Siren\Extensions\Core\Traits\HasAddOns;
 use Siren\Transactions\Core\Interfaces\HasTransactionSources;
 use Siren\WordPress\Extensions\WooCommerce\Listeners\LogToWooCommerceLogger;
 use Siren\WordPress\Extensions\WooCommerce\Services\ApprovalTransformerService;
@@ -31,9 +36,18 @@ use Siren\WordPress\Extensions\WooCommerce\Services\TransactionLocatorService;
 use Siren\WordPress\Extensions\WooCommerce\Services\TransactionTransformerService;
 use WC_Subscription;
 
-class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable, HasListeners, HasTransactionSources
+/**
+ * Sales, coupons, refunds and renewals from WooCommerce.
+ *
+ * Store credit at the checkout is an Essentials feature. It loads as
+ * {@see \Siren\WordPress\Extensions\WooCommerce\StoreCredit\StoreCreditAddOn}
+ * on the editions that ship it.
+ */
+class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasListeners, HasClassDefinitions, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
 {
     use HasSettableContainer;
+    use ShowsStoreFeatures;
+    use HasAddOns;
 
     /**
      * @var bool
@@ -85,6 +99,20 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
         return $triggers;
     }
 
+    /** @inheritDoc */
+    public function getListeners(): array
+    {
+        return [
+            ItemLogged::class => LogToWooCommerceLogger::class,
+        ];
+    }
+
+    /** @inheritDoc */
+    public function getClassDefinitions(): array
+    {
+        return [];
+    }
+
     public function getName(): string
     {
         return 'WooCommerce';
@@ -108,8 +136,8 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     public function load(): void
     {
         $this->isActive = true;
-        add_action('plugins_loaded', fn() => $this->container->get(CouponAdminService::class)->init());
-        add_action('plugins_loaded', fn() => $this->container->get(ProductAdminService::class)->init());
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::CouponPanels, fn() => $this->container->get(CouponAdminService::class)->init()));
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::RecordLinkPanels, fn() => $this->container->get(ProductAdminService::class)->init()));
         add_action('plugins_loaded', function () {
             //TODO: Probably should put this fetching methodology in a service.
             // It's also used in SetupCollaboratorAdmin::getCollaborator()
@@ -130,25 +158,18 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
         });
     }
 
-    public function getListeners(): array
-    {
-        return [
-            ItemLogged::class => LogToWooCommerceLogger::class,
-        ];
-    }
-
     public function getSupports(): array
     {
         $supports = [
             Features::Coupons,
-            Features::ManualOrdering
+            Features::ManualOrdering,
         ];
 
         if(class_exists('WC_Subscriptions')){
             $supports[] = Features::Renewals;
         }
 
-        return $supports;
+        return [...$supports, ...$this->getAddOnSupports()];
     }
 
     public function getIsActive(): bool

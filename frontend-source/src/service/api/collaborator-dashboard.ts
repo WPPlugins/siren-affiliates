@@ -6,12 +6,13 @@
  */
 
 import { api } from './client'
+import { isAliasType } from '@service/lib/aliasTypes'
 import type { ApiListResponse } from '@core/types/api'
 import type { Collaborator } from '@core/types/collaborator'
 import type { Engagement } from '@core/types/engagement'
 import type { Obligation } from '@core/types/obligation'
+import type { Payout } from '@core/types/fulfillment'
 import type {
-  CollaboratorStats,
   CollaboratorCoupon,
   CollaboratorProfileInput,
 } from '@core/types/collaborator-dashboard'
@@ -27,6 +28,7 @@ const PROFILE_FIELDS = [
   'status',
   'referralCode',
   'aliases',
+  'creditBalances',
   'dateCreated',
   'dateModified',
 ]
@@ -40,11 +42,65 @@ const OBLIGATIONS_FIELDS = [
   'status',
   'awardType',
   'value',
+  'payoutId',
   'programName',
+  'conversionId',
   'conversionType',
   'conversionAmount',
   'dateCreated',
 ]
+
+/**
+ * Every obligation status a collaborator's money can be in, plus rejected so the
+ * commissions table can show a reward that was turned down. The list is explicit
+ * because the admin lists leave draft out by default.
+ */
+const REWARD_STATUSES = 'draft,pending,approved,complete,rejected'
+
+/** Rows fetched per request when reading a whole list. */
+const FULL_LIST_PAGE_SIZE = 100
+
+/**
+ * Stop reading a list after this many requests. A collaborator past this many rows
+ * needs server-side totals, and the portal says the figures are partial.
+ */
+const FULL_LIST_MAX_PAGES = 50
+
+/** A whole list read page by page. */
+export interface FullList<T> {
+  items: T[]
+  /** True when the list was longer than the portal is willing to read. */
+  truncated: boolean
+}
+
+/**
+ * Reads every page of a list endpoint.
+ *
+ * The portal adds the collaborator's money up itself, so a total over one page of
+ * rows would be wrong. This keeps asking until the endpoint has no more rows.
+ */
+async function fetchFullList<T>(
+  endpoint: string,
+  params: Record<string, string | number | undefined>
+): Promise<FullList<T>> {
+  const items: T[] = []
+
+  for (let page = 0; page < FULL_LIST_MAX_PAGES; page++) {
+    const response = await api.get<ApiListResponse<T>>(endpoint, {
+      ...params,
+      offset: page * FULL_LIST_PAGE_SIZE,
+      number: FULL_LIST_PAGE_SIZE,
+    })
+
+    items.push(...response.items)
+
+    if (response.items.length < FULL_LIST_PAGE_SIZE || items.length >= response.total) {
+      return { items, truncated: false }
+    }
+  }
+
+  return { items, truncated: true }
+}
 
 /**
  * Fields to request for engagements list.
@@ -83,34 +139,44 @@ export const collaboratorDashboardApi = {
    * Update the current collaborator's profile.
    *
    * @param collaboratorId The collaborator ID
-   * @param input The fields to update (limited to what collaborators can edit)
+   * @param input The fields to update (limited to what collaborators can edit).
+   *              The request body carries exactly fullName, nickname and trackingId.
    */
-  updateProfile: (collaboratorId: number, input: CollaboratorProfileInput) =>
-    api.put<Collaborator>(`/collaborators/${collaboratorId}`, input),
+  updateProfile: (collaboratorId: number, input: CollaboratorProfileInput) => {
+    // The API reads a new referral code from `trackingId`. It returns the code as
+    // `referralCode` but ignores that name on write, so sending the form's field
+    // as-is reported a successful save and changed nothing.
+    const { referralCode, ...rest } = input
 
-  /**
-   * Get the current collaborator's rewards (obligations).
-   *
-   * The backend will automatically filter by collaboratorId via AutoFilterByOwnerMiddleware.
-   *
-   * @param collaboratorId The collaborator ID
-   * @param params Pagination and filtering params
-   */
-  getRewards: (collaboratorId: number, params?: ListParams) => {
-    const perPage = params?.perPage ?? 10
-    const page = params?.page ?? 1
-    const offset = (page - 1) * perPage
-
-    return api.get<ApiListResponse<Obligation>>('/obligations', {
-      offset,
-      number: perPage,
-      collaboratorId, // Explicit filter for clarity
-      status: params?.status,
-      orderBy: params?.orderBy ?? 'dateCreated',
-      order: params?.order ?? 'desc',
-      fields: OBLIGATIONS_FIELDS.join(','),
+    return api.put<Collaborator>(`/collaborators/${collaboratorId}`, {
+      ...rest,
+      ...(referralCode ? { trackingId: referralCode } : {}),
     })
   },
+
+  /**
+   * Get every reward (obligation) of the current collaborator, in every status that
+   * matters to them. The backend also limits the list to the caller's own rows via
+   * AutoFilterByOwnerMiddleware.
+   *
+   * @param collaboratorId The collaborator ID
+   */
+  getAllRewards: (collaboratorId: number): Promise<FullList<Obligation>> =>
+    fetchFullList<Obligation>('/obligations', {
+      collaboratorId,
+      status: REWARD_STATUSES,
+      orderBy: 'dateCreated',
+      order: 'desc',
+      fields: OBLIGATIONS_FIELDS.join(','),
+    }),
+
+  /**
+   * Get every payout of the current collaborator.
+   *
+   * @param collaboratorId The collaborator ID
+   */
+  getAllPayouts: (collaboratorId: number): Promise<FullList<Payout>> =>
+    fetchFullList<Payout>('/payouts', { collaboratorId }),
 
   /**
    * Get the current collaborator's engagements.
@@ -148,49 +214,8 @@ export const collaboratorDashboardApi = {
       fields: 'aliases',
     })
 
-    // Filter to only coupon-type aliases
+    // Coupons only, a connected site's `coupon@property:N` included
     const aliases = (profile as { aliases?: CollaboratorCoupon[] }).aliases ?? []
-    return aliases.filter((alias) => alias.type === 'coupon')
-  },
-
-  /**
-   * Get dashboard statistics for the collaborator.
-   *
-   * This aggregates data from multiple endpoints to build a summary.
-   *
-   * @param collaboratorId The collaborator ID
-   */
-  getStats: async (collaboratorId: number): Promise<CollaboratorStats> => {
-    // Fetch obligations and engagements in parallel
-    const [pendingRewards, completedRewards, engagements] = await Promise.all([
-      api.get<ApiListResponse<Obligation>>('/obligations', {
-        collaboratorId,
-        status: 'pending,approved',
-        number: 1, // Just need the count
-        fields: 'id,value',
-      }),
-      api.get<ApiListResponse<Obligation>>('/obligations', {
-        collaboratorId,
-        status: 'complete',
-        number: 1,
-        fields: 'id,value',
-      }),
-      api.get<ApiListResponse<Engagement>>('/engagements', {
-        collaboratorId,
-        number: 1,
-        fields: 'id',
-      }),
-    ])
-
-    // For totals, we'd need to fetch all or have a dedicated endpoint
-    // For now, we just return counts which are available from total
-    return {
-      pendingRewardsTotal: 0, // Would need aggregation endpoint
-      pendingRewardsCount: pendingRewards.total,
-      completedRewardsTotal: 0, // Would need aggregation endpoint
-      completedRewardsCount: completedRewards.total,
-      engagementsCount: engagements.total,
-      conversionsCount: completedRewards.total, // Approximation
-    }
+    return aliases.filter((alias) => isAliasType(alias, 'coupon'))
   },
 }

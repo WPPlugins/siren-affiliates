@@ -3,10 +3,12 @@
 namespace Siren\Notes\Core\Datastores\Note\Interfaces;
 
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasCounts;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasPrimaryKey;
 use Siren\Notes\Core\Models\Note;
 
-interface NoteDatastore extends Datastore, DatastoreHasPrimaryKey
+interface NoteDatastore extends Datastore, DatastoreHasPrimaryKey, DatastoreHasWhere, DatastoreHasCounts
 {
     /**
      * @param int|null    $sourceId     When null, returns every note linked to any entity of the given sourceType.

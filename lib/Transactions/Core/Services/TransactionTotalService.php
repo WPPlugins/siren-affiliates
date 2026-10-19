@@ -2,6 +2,7 @@
 
 namespace Siren\Transactions\Core\Services;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
@@ -38,7 +39,7 @@ class TransactionTotalService
             $details = [];
         }
 
-        $amounts = Arr::map($details, fn($detail) => new Amount($detail->getValue()->getValue() * $detail->getQuantity(), new Currency($detail->getUnits(),$this->currencyProviderService->getCurrencyFromCode($detail->getUnits())->getSymbol())));
+        $amounts = Arr::map($details, fn($detail) => new Amount(MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity()), new Currency($detail->getUnits(),$this->currencyProviderService->getCurrencyFromCode($detail->getUnits())->getSymbol())));
 
         return $this->totalCalculationService->getTotal($amounts);
     }

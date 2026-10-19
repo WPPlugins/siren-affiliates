@@ -2,7 +2,7 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 10-July-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\Database\Services;
@@ -36,6 +36,55 @@ class TableSchemaService
             $this->getCacheContext($table->getName() . 'PrimaryColumns'),
             fn() => $this->findPrimaryColumns($table)
         );
+    }
+
+    /**
+     * Read the supplied descriptor without this service consulting or changing
+     * its shared cache. Returns the same primary-column metadata that the cached
+     * lookup computes after a cache miss.
+     * Descriptor failures propagate unchanged. This does not inspect storage.
+     * Descriptor callbacks may invoke cached methods or perform other side effects.
+     *
+     * @return Column[]
+     */
+    public function getPrimaryColumnsForTableUncached(TableInterface $table): array
+    {
+        return $this->findPrimaryColumns($table);
+    }
+
+    /**
+     * Return the descriptor's sole primary Column without this service accessing
+     * its shared cache. Preserves the cached helper's cardinality rule and original
+     * Column object. Descriptor callbacks may cross their own cache boundaries.
+     *
+     * @throws ColumnNotFoundException When there is not exactly one primary column.
+     */
+    public function getPrimaryColumnNameForTableUncached(TableInterface $table): Column
+    {
+        $primaryColumns = $this->getPrimaryColumnsForTableUncached($table);
+
+        if (count($primaryColumns) !== 1) {
+            throw new ColumnNotFoundException('Junction Tables must have exactly one primary key column.');
+        }
+
+        /** @var Column $primaryColumn */
+        $primaryColumn = Arr::first($primaryColumns);
+
+        return $primaryColumn;
+    }
+
+    /**
+     * Compose the existing junction-column name without this service accessing
+     * its shared cache. Descriptor failures propagate unchanged. Descriptor
+     * callbacks may cross their own cache boundaries.
+     *
+     * @throws ColumnNotFoundException When there is not exactly one primary column.
+     */
+    public function getJunctionColumnNameFromTableUncached(TableInterface $table): string
+    {
+        $primaryColumn = $this->getPrimaryColumnNameForTableUncached($table);
+
+        return $table->getSingularUnprefixedName() . ucfirst($primaryColumn->getName());
     }
 
     /**

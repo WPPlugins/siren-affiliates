@@ -2,6 +2,8 @@
 
 namespace Siren\Recipes\Service\Listeners;
 
+use Siren\Validations\Core\IsEmailAddress;
+use Siren\Core\Interfaces\UnitOfWork;
 use DateTime;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
@@ -14,13 +16,15 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Distributions\Core\Interfaces\CollaboratorsDistributorsDatastore;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Recipes\Core\Events\RecipeCollaboratorBindingRequested;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
 
 /**
  * Handler that upserts collaborators from a recipe payload, writes their
- * typed aliases, and wires their bindings to programs and distributors
- * created earlier in the event chain.
+ * typed aliases, and wires their bindings to programs created earlier in the
+ * event chain. Bindings to other records, such as distributors, are bound by
+ * the domain that owns them through {@see RecipeCollaboratorBindingRequested}.
  *
  * Upsert is by email: a collaborator with the same email as the recipe
  * entry is found and reused rather than duplicated, matching the find-or-
@@ -40,9 +44,10 @@ class CreateRecipeCollaborators implements CanHandle
     public function __construct(
         protected CollaboratorDatastore $collaboratorDatastore,
         protected CollaboratorAliasesDatastore $aliasesDatastore,
-        protected CollaboratorsDistributorsDatastore $collaboratorsDistributors,
+        protected EventStrategy $events,
         protected DateFormatterService $dateFormatter,
         protected LoggerStrategy $logger,
+        protected UnitOfWork $unitOfWork,
     ) {
     }
 
@@ -61,14 +66,27 @@ class CreateRecipeCollaborators implements CanHandle
 
         foreach ($slice as $key => $data) {
             try {
-                $collaborator = $this->upsertCollaborator($data);
+                // One collaborator and everything written with it is one unit
+                // of work. If a write fails part way, the whole record is
+                // undone and reported as not created, so a recipe never
+                // leaves half a collaborator behind.
+                $collaborator = $this->unitOfWork->run(function () use ($event, $data) {
+                    $collaborator = $this->upsertCollaborator($data);
+                    if ($collaborator === null) {
+                        return null;
+                    }
+
+                    $this->writeAliases($collaborator, $data);
+                    $this->writeBindings($collaborator, $data, $event);
+
+                    return $collaborator;
+                });
+
                 if ($collaborator === null) {
                     continue;
                 }
 
-                $this->writeAliases($collaborator, $data);
-                $this->writeBindings($collaborator, $data, $event);
-
+                // Report the record only once its unit of work has been saved.
                 $event->addCreatedCollaborator((string) $key, $collaborator);
                 $event->reportProgress('collaborators', 1);
             } catch (\Exception $e) {
@@ -86,6 +104,14 @@ class CreateRecipeCollaborators implements CanHandle
     {
         $email = Arr::get($data, 'email');
         if (!is_string($email) || $email === '') {
+            return null;
+        }
+
+        // Checked before the lookup: the column's collation treats accented
+        // and full-width look-alikes as equal, so an invalid address could
+        // land on, or later link to, someone else's collaborator.
+        $email = trim($email);
+        if (!IsEmailAddress::check($email)) {
             return null;
         }
 
@@ -199,8 +225,7 @@ class CreateRecipeCollaborators implements CanHandle
             try {
                 match ($targetType) {
                     'program' => $this->bindProgram($collaborator, $targetKey, $event),
-                    'distributor' => $this->bindDistributor($collaborator, $targetKey, $event),
-                    default => null,
+                    default => $this->events->broadcast(new RecipeCollaboratorBindingRequested($collaborator, $targetType, $targetKey, $event)),
                 };
             } catch (DuplicateEntryException $e) {
                 // Binding already exists; idempotent re-apply.
@@ -222,19 +247,6 @@ class CreateRecipeCollaborators implements CanHandle
         $this->collaboratorDatastore->addCollaboratorToProgram(
             $collaborator->getId(),
             $programId,
-        );
-    }
-
-    protected function bindDistributor(Collaborator $collaborator, string $distributorKey, RecipeApplyRequested $event): void
-    {
-        $distributorId = $event->getDistributorIdForKey($distributorKey);
-        if ($distributorId === null) {
-            return;
-        }
-
-        $this->collaboratorsDistributors->bind(
-            $collaborator->getId(),
-            $distributorId,
         );
     }
 }

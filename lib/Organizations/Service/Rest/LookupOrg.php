@@ -13,6 +13,8 @@ use Siren\Vendor\PHPNomad\Rest\Traits\WithEndpointBase;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore;
 use Siren\Organizations\Service\Providers\OrgsServiceConfigurationProvider;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
+use Siren\Users\Core\Interfaces\AuthRateLimiterFactory;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 
@@ -28,27 +30,30 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * @see \Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore::getBySlug()
  */
-class LookupOrg implements Controller, HasInterceptors
+class LookupOrg implements Controller, HasInterceptors, HasMiddleware
 {
     use WithEndpointBase;
 
     protected Response $response;
-    protected OrgDatastore $sites;
+    protected OrgDatastore $orgs;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected AuthRateLimiterFactory $rateLimitFactory;
 
     public function __construct(
         OrgsServiceConfigurationProvider $config,
         Response                          $response,
         OrgDatastore                     $orgDatastore,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        AuthRateLimiterFactory $rateLimitFactory
     ) {
         $this->endpointBaseConfigProvider = $config;
         $this->response = $response;
         $this->orgs = $orgDatastore;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
+        $this->rateLimitFactory = $rateLimitFactory;
     }
 
     /**
@@ -62,7 +67,7 @@ class LookupOrg implements Controller, HasInterceptors
     {
         $slug = $request->getParam('slug');
 
-        if (empty($slug)) {
+        if (empty($slug) || !is_string($slug)) {
             throw new RestException('Missing required parameter: slug', [], 400);
         }
 
@@ -81,6 +86,22 @@ class LookupOrg implements Controller, HasInterceptors
         }
 
         return $this->response;
+    }
+
+    /**
+     * This route is public because the login page needs it before anyone has
+     * signed in. It answers one exact slug at a time, so the only way to
+     * discover orgs through it is to guess slugs. The limit (60 lookups a
+     * minute per client address) makes guessing slow without getting in the
+     * way of a login page.
+     *
+     * @inheritDoc
+     */
+    public function getMiddleware(Request $request): array
+    {
+        return [
+            $this->rateLimitFactory->forEndpoint('org_lookup', 60, 60),
+        ];
     }
 
     public function getMethod(): string

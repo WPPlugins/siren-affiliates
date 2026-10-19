@@ -14,6 +14,14 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
 // DATASTORE MAKE SENSE WHEN THEY'RE IN TWO SEPARATE DATASTORES.
 class Program implements DataModel, HasSingleIntIdentity
 {
+    /**
+     * The longest values these fields can store. The database storage sizes
+     * its columns from these, and the REST routes validate against them, so
+     * the two cannot drift apart.
+     */
+    public const NAME_LENGTH = 255;
+    public const DESCRIPTION_LENGTH = 255;
+
     use WithSingleIntIdentity;
     use WithModifiedDate;
     use WithCreatedDate;

@@ -6,9 +6,12 @@ import {
   CheckCircle2,
   ArrowUpRight,
   ArrowDownRight,
+  Coins,
+  Wallet,
 } from 'lucide-react'
 import { useCollaboratorDashboardStore } from '@service/stores/collaborator-dashboard'
 import { ReferralUrlGenerator } from '@service/components/collaborator-dashboard'
+import { formatCreditBalance } from '@service/utils/currency-formatter'
 import {
   Card,
   CardContent,
@@ -18,39 +21,11 @@ import { HelpTooltip } from '@service/components/help/HelpTooltip'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import { useTranslation } from '@service/i18n'
+import { usePortalMoney } from './usePortalMoney'
 
 // =============================================================================
 // HELPER FUNCTIONS
 // =============================================================================
-
-interface CurrencyData {
-  currency: string
-  symbol: string
-}
-
-function formatCurrency(cents: number, currencyData?: CurrencyData): string {
-  const dollars = cents / 100
-
-  if (currencyData?.symbol) {
-    try {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: currencyData.currency,
-      }).format(dollars)
-    } catch {
-      // Fall through to manual formatting
-    }
-  }
-
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(dollars)
-
-  return currencyData?.currency
-    ? `${formatted} ${currencyData.currency}`
-    : `$${formatted}`
-}
 
 // =============================================================================
 // SUB-COMPONENTS
@@ -71,6 +46,7 @@ interface EarningsCardProps {
 
 function EarningsCard({ label, amounts, icon, description, trend, helpTopic, onLearnMore }: EarningsCardProps) {
   const { translate } = useTranslation()
+  const { formatMoney } = usePortalMoney()
   return (
     <Card>
       <CardContent className="pt-6">
@@ -84,13 +60,13 @@ function EarningsCard({ label, amounts, icon, description, trend, helpTopic, onL
               <p className="text-2xl font-bold">&mdash;</p>
             ) : amounts.length === 1 ? (
               <p className="text-2xl font-bold">
-                {formatCurrency(amounts[0].value, amounts[0])}
+                {formatMoney(amounts[0].value, amounts[0].currency)}
               </p>
             ) : (
               <div className="space-y-0.5">
                 {amounts.map((a) => (
                   <p key={a.currency} className="text-lg font-bold">
-                    {formatCurrency(a.value, a)}
+                    {formatMoney(a.value, a.currency)}
                   </p>
                 ))}
               </div>
@@ -134,6 +110,7 @@ export function CollaboratorDashboardScreen() {
     profile,
     isLoadingProfile,
     balanceSummary,
+    moneyTruncated,
     isLoadingReporting,
     error,
     fetchProfile,
@@ -173,11 +150,13 @@ export function CollaboratorDashboardScreen() {
     ? Math.round(((primaryCurrency.thisMonth - primaryCurrency.lastMonth) / primaryCurrency.lastMonth) * 100)
     : 0
 
-  const getAmounts = (key: 'availableBalance' | 'pendingBalance' | 'lifetimeEarnings' | 'thisMonth') =>
+  // Every amount below comes from the same summary, which is added up from the
+  // collaborator's rewards through the status mapping in collaborator-money.
+  const getAmounts = (key: 'payable' | 'awaiting' | 'paid' | 'earned' | 'thisMonth') =>
     balanceSummary.map((e) => ({
       value: e[key],
       currency: e.currency,
-      symbol: e.symbol,
+      symbol: e.currency,
     }))
 
   return (
@@ -201,22 +180,33 @@ export function CollaboratorDashboardScreen() {
       {/* Earnings Summary */}
       <div>
         <h2 className="text-lg font-medium mb-3">{translate('Earnings')}</h2>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {moneyTruncated && (
+          <p className="mb-3 text-sm text-muted-foreground">
+            {translate('You have more rewards than this page can add up. The totals below cover your most recent rewards only.')}
+          </p>
+        )}
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
           <EarningsCard
-            label={translate('Available Balance')}
-            amounts={getAmounts('availableBalance')}
+            label={translate('Payable')}
+            amounts={getAmounts('payable')}
             icon={<DollarSign className="h-5 w-5" />}
-            description={translate('Ready for payout')}
+            description={translate('Approved, not paid yet')}
             helpTopic="collab-available-balance"
             onLearnMore={handleLearnMore}
           />
           <EarningsCard
-            label={translate('Pending')}
-            amounts={getAmounts('pendingBalance')}
+            label={translate('Awaiting approval')}
+            amounts={getAmounts('awaiting')}
             icon={<Clock className="h-5 w-5" />}
-            description={translate('Awaiting approval')}
+            description={translate('Sales not approved yet')}
             helpTopic="collab-pending-balance"
             onLearnMore={handleLearnMore}
+          />
+          <EarningsCard
+            label={translate('Paid')}
+            amounts={getAmounts('paid')}
+            icon={<Wallet className="h-5 w-5" />}
+            description={translate('Paid out to you')}
           />
           <EarningsCard
             label={translate('This Month')}
@@ -231,14 +221,40 @@ export function CollaboratorDashboardScreen() {
           />
           <EarningsCard
             label={translate('Lifetime Earnings')}
-            amounts={getAmounts('lifetimeEarnings')}
+            amounts={getAmounts('earned')}
             icon={<CheckCircle2 className="h-5 w-5" />}
-            description={translate('Total earned')}
+            description={translate('Payable plus paid')}
             helpTopic="collab-lifetime-earnings"
             onLearnMore={handleLearnMore}
           />
         </div>
       </div>
+
+      {/* Credit Balances */}
+      {profile?.creditBalances && profile.creditBalances.length > 0 && (
+        <div>
+          <h2 className="text-lg font-medium mb-3">{translate('Credit Balances')}</h2>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {profile.creditBalances.map((cb) => (
+              <EarningsCard
+                key={cb.currency}
+                label={cb.name}
+                amounts={[{
+                  value: cb.balance,
+                  currency: cb.currency,
+                  symbol: cb.symbol,
+                }]}
+                icon={<Coins className="h-5 w-5" />}
+                description={
+                  cb.onHold && cb.onHold > 0
+                    ? `${formatCreditBalance(cb.available ?? 0, cb)} ${translate('available')} · ${formatCreditBalance(cb.onHold, cb)} ${translate('on hold')}`
+                    : formatCreditBalance(cb.balance, cb)
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Referral URL Generator */}
       {referralConfig && referralConfig.trackingId && (

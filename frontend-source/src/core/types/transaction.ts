@@ -1,7 +1,15 @@
 /**
- * Transaction status values.
+ * Every status the backend writes to a transaction. A sale is recorded as
+ * `complete`. A refund event sets `cancelled`, and the bulk actions on the
+ * transactions list set `cancelled` or `refunded`.
  */
-export type TransactionStatus = 'pending' | 'complete' | 'failed'
+export const TRANSACTION_STATUSES = ['pending', 'complete', 'failed', 'cancelled', 'refunded'] as const
+
+/**
+ * Transaction status values. `unknown` stands in for a status this build does
+ * not know, so a new backend status is never shown as one of the others.
+ */
+export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number] | 'unknown'
 
 /**
  * A transaction represents a commerce event that may trigger conversions.

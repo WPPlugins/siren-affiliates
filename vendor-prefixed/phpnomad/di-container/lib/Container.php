@@ -2,7 +2,7 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 10-July-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\Di\Container;
@@ -13,7 +13,11 @@ use Siren\Vendor\PHPNomad\Di\Interfaces\InstanceProvider;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionIntersectionType;
 use ReflectionNamedType;
+use ReflectionParameter;
+use ReflectionType;
+use ReflectionUnionType;
 use Throwable;
 
 class Container implements InstanceProvider, HasBindings
@@ -147,18 +151,101 @@ class Container implements InstanceProvider, HasBindings
             }
         }
 
-        $constructorParams = $constructor->getParameters();
-
         $dependencies = [];
-        foreach ($constructorParams as $param) {
-            $paramType = $param->getType();
-            if (!$paramType->isBuiltin() && $paramType instanceof ReflectionNamedType) {
-                $dependencies[] = $this->get($paramType->getName());
-            } else {
-                $dependencies[] = $param;
+        foreach ($constructor->getParameters() as $param) {
+            // A variadic tail collects arguments the container has no way to supply.
+            if ($param->isVariadic()) {
+                break;
             }
+
+            $dependencies[] = $this->resolveParameter($param, $concrete);
         }
 
         return $reflectionClass->newInstanceArgs($dependencies);
+    }
+
+    /**
+     * Resolves a single constructor argument.
+     *
+     * A class or interface type gets autowired. Anything the container cannot
+     * autowire falls back to the parameter's declared default: a scalar, an
+     * array, a callable, an untyped parameter, and a class type the container
+     * has no binding for all take that path. A parameter the container can
+     * neither resolve nor default is a wiring mistake, so it throws.
+     *
+     * @param class-string $concrete The class being constructed, named in errors.
+     * @return mixed
+     * @throws DiException
+     */
+    protected function resolveParameter(ReflectionParameter $param, string $concrete)
+    {
+        $type = $param->getType();
+        $failure = null;
+
+        foreach ($this->autowirableTypes($type) as $className) {
+            try {
+                return $this->get($className);
+            } catch (DiException | ReflectionException $e) {
+                // Nothing is bound for this type. Try the next candidate, and
+                // then the declared default.
+                $failure = $e;
+            }
+        }
+
+        if ($param->isDefaultValueAvailable()) {
+            try {
+                return $param->getDefaultValue();
+            } catch (ReflectionException $e) {
+                throw new DiException(
+                    \esc_html('Could not read the default value for parameter $' . $param->getName()
+                    . ' of ' . $concrete . '::__construct.'),
+                    0,
+                    $e
+                );
+            }
+        }
+
+        throw new DiException(
+            \esc_html('Could not resolve parameter $' . $param->getName() . ' of ' . $concrete
+            . '::__construct. Its type ' . $this->describeType($type)
+            . ' is not something the container can autowire, and it declares no default value.'),
+            0,
+            $failure
+        );
+    }
+
+    /**
+     * Lists the class names a parameter's type offers for autowiring, in the
+     * order they are declared. A builtin type offers none.
+     *
+     * @return array<int, class-string>
+     */
+    protected function autowirableTypes(?ReflectionType $type): array
+    {
+        if ($type instanceof ReflectionNamedType) {
+            /** @var array<int, class-string> */
+            return $type->isBuiltin() ? [] : [$type->getName()];
+        }
+
+        if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
+            $names = [];
+            foreach ($type->getTypes() as $member) {
+                foreach ($this->autowirableTypes($member) as $name) {
+                    $names[] = $name;
+                }
+            }
+
+            return $names;
+        }
+
+        return [];
+    }
+
+    /**
+     * Names a parameter type for an error message.
+     */
+    protected function describeType(?ReflectionType $type): string
+    {
+        return $type === null ? '(none declared)' : (string)$type;
     }
 }

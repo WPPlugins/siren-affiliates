@@ -8,7 +8,6 @@ use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
 
 class RegisterCoreNoteBlueprints implements CanHandle
 {
-
     /**
      * Registers core note blueprint templates for all standard Siren lifecycle events.
      *
@@ -66,6 +65,7 @@ class RegisterCoreNoteBlueprints implements CanHandle
 
         // Commerce events
         $event->addNote('refund_triggered', fn(array $data) => 'Refund triggered for transaction #{transactionId}');
+        $event->addNote('partial_refund_received', fn(array $data) => 'Partial refund received for transaction #{transactionId}. The commission was left in place.');
         $event->addNote('coupon_applied', fn(array $data) => 'Coupon "{couponCode}" applied to opportunity #{opportunityId}');
 
         // Distribution lifecycle

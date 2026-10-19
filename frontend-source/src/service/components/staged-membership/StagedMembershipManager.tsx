@@ -216,7 +216,7 @@ export function StagedMembershipManager<
           </CardTitle>
           {description && <CardDescription>{description}</CardDescription>}
           {staged.isDirty && (
-            <p className="text-xs text-amber-600">
+            <p className="text-xs text-amber-700 dark:text-amber-400">
               {staged.pendingCount === 1
                 ? translate('1 unsaved change. Click Update to save.')
                 : `${staged.pendingCount} ${translate('unsaved changes. Click Update to save.')}`}

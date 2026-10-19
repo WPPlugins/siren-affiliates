@@ -2,7 +2,6 @@
 
 namespace Siren\WordPress\Extensions\WooCommerce\Services;
 
-use Automattic\WooCommerce\Admin\Overrides\Order;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
@@ -14,6 +13,7 @@ use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
+use Siren\Transactions\Core\Interfaces\OrderTransactionLocator;
 use Siren\Transactions\Core\Models\Transaction;
 use Siren\WordPress\Extensions\WooCommerce\Adapters\OrderToTransactionDetailsAdapter;
 
@@ -28,6 +28,7 @@ class RenewalTransformerService
     protected ConversionDatastore $conversions;
     protected EngagementDatastore $engagements;
     protected OrderToTransactionDetailsAdapter $detailsAdapter;
+    protected OrderTransactionLocator $orderTransactions;
 
     public function __construct(
         TransactionTransformerService    $transformerService,
@@ -38,9 +39,11 @@ class RenewalTransformerService
         OpportunityLocatorService        $opportunityLocator,
         ConversionDatastore              $conversions,
         EngagementDatastore              $engagements,
-        OrderToTransactionDetailsAdapter $adapter
+        OrderToTransactionDetailsAdapter $adapter,
+        OrderTransactionLocator          $orderTransactions
     )
     {
+        $this->orderTransactions = $orderTransactions;
         $this->detailsAdapter = $adapter;
         $this->engagements = $engagements;
         $this->conversions = $conversions;
@@ -66,7 +69,13 @@ class RenewalTransformerService
         return null;
     }
 
-    protected function getOriginalOrder(\WC_Subscription $subscription): ?Order
+    /**
+     * The order the subscription started with: the oldest of its orders.
+     *
+     * Typed to WC_Order, because that is what WooCommerce hands out when
+     * WooCommerce Admin is off. WooCommerce Admin's own order class extends it.
+     */
+    protected function getOriginalOrder(\WC_Subscription $subscription): ?\WC_Order
     {
         $relatedOrders = $subscription->get_related_orders('all');
 
@@ -94,6 +103,14 @@ class RenewalTransformerService
         return false;
     }
 
+    /**
+     * The transaction of the order the subscription started with.
+     *
+     * Found the way a completion or refund finds its order's transaction, so
+     * on a site connected to Siren Cloud an order whose sale went to Cloud
+     * gets a transaction that stands for Cloud's, and the renewal is
+     * forwarded by that order.
+     */
     protected function getOriginalTransaction($subscription): ?Transaction
     {
         $originalOrder = $this->getOriginalOrder($subscription);
@@ -102,15 +119,7 @@ class RenewalTransformerService
             return null;
         }
 
-        // Get the mapping
-        try {
-            $mapping = $this->mappings->getByExternalId($originalOrder->get_id(), 'wc_order', 'transaction');
-
-            /** @var Transaction */
-            return $this->transactions->find($mapping->getLocalId());
-        } catch (RecordNotFoundException $e) {
-            return null;
-        }
+        return $this->orderTransactions->findForOrder($originalOrder->get_id(), 'wc_order');
     }
 
     /**

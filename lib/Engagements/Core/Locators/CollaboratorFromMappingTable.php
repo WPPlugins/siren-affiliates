@@ -2,6 +2,8 @@
 
 namespace Siren\Engagements\Core\Locators;
 
+use InvalidArgumentException;
+use LogicException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -9,14 +11,12 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Interfaces\CollaboratorLocator;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Opportunities\Core\Services\OpportunityCreateOrUpdateService;
 
 class CollaboratorFromMappingTable implements CollaboratorLocator
 {
     protected ?string $externalId = null;
     protected ?string $externalType = null;
     protected MappingDatastore $mappingDatastore;
-    protected OpportunityCreateOrUpdateService $opportunityService;
     protected LoggerStrategy $logger;
     protected CollaboratorDatastore $collaboratorDatastore;
 
@@ -32,12 +32,16 @@ class CollaboratorFromMappingTable implements CollaboratorLocator
      */
     public function getCollaboratorId(): ?int
     {
-        if (!$this->externalId || !$this->externalType) {
+        if ($this->externalId === null || $this->externalId === '' || $this->externalType === null || $this->externalType === '') {
             return null;
         }
 
         try {
-            $mapping = $this->mappingDatastore->getByExternalId($this->externalId, $this->externalType, 'collaborator');
+            $this->mappingDatastore->validateExternalIdentity($this->externalId, $this->externalType);
+            $mapping = $this->mappingDatastore->findUniqueByExternalIdentity($this->externalId, $this->externalType, 'collaborator');
+            if ($mapping === null || $mapping->getLocalId() <= 0) {
+                return null;
+            }
 
             /** @var Collaborator $collaborator */
             $collaborator = $this->collaboratorDatastore->find($mapping->getLocalId());
@@ -46,6 +50,9 @@ class CollaboratorFromMappingTable implements CollaboratorLocator
         } catch (RecordNotFoundException $e) {
             return null;
         } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+            return null;
+        } catch (LogicException | InvalidArgumentException $e) {
             $this->logger->logException($e);
             return null;
         }

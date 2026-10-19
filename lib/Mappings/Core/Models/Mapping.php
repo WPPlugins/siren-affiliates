@@ -9,6 +9,19 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 
 final class Mapping implements DataModel
 {
+    public const EXTERNAL_ID_MAX_LENGTH = 32;
+    public const EXTERNAL_TYPE_MAX_LENGTH = 255;
+
+    /**
+     * Name of the UNIQUE index on the `uniqueKey` column.
+     *
+     * @see \Siren\Mappings\Database\Service\Datastores\Mapping\MappingsTable
+     */
+    public const UNIQUE_KEY_INDEX = 'unique_key_unique';
+
+    /** Length of a unique key: a SHA-1 in hex. */
+    public const UNIQUE_KEY_LENGTH = 40;
+
     use WithCreatedDate;
     use WithModifiedDate;
 
@@ -77,5 +90,23 @@ final class Mapping implements DataModel
             'localType'    => $this->getLocalType(),
             'externalType' => $this->getExternalType(),
         ];
+    }
+
+    /**
+     * The value stored in `uniqueKey` for a mapping that must be the only one
+     * of its kind for an external record.
+     *
+     * Most mappings may repeat an external id. One WooCommerce product maps to
+     * every collaborator who owns it, for example. A table-wide UNIQUE index
+     * on the external identity would refuse those. So the uniqueness is opt-in:
+     * a mapping that must be single stores this key, the column is NULL for
+     * every other mapping, and the index ignores NULLs.
+     *
+     * A hash, because the external type alone can be 255 characters and the
+     * indexed value has to stay short.
+     */
+    public static function uniqueKeyFor(string $localType, string $externalType, string $externalId): string
+    {
+        return sha1($localType . '|' . $externalType . '|' . $externalId);
     }
 }

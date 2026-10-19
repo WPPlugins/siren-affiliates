@@ -1,6 +1,9 @@
 export { DataTable } from './DataTable'
 export type { DataTableProps, ColumnDef } from './DataTable'
 
+export { ListPager } from './ListPager'
+export type { ListPagerProps } from './ListPager'
+
 export { BulkActionBar } from './BulkActionBar'
 export type { BulkActionBarProps, BulkAction } from './BulkActionBar'
 

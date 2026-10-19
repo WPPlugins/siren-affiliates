@@ -1,0 +1,1 @@
+const d={collaborator:"Deleted collaborator",program:"Deleted program",distributor:"Deleted distributor",group:"Deleted group"};function i(r){return typeof r=="string"&&r.trim()!==""}function l(r,e,o=t=>t){return i(r)?r:o(d[e])}export{i as h,l};

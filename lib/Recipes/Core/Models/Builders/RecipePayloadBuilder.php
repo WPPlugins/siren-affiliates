@@ -35,6 +35,10 @@ class RecipePayloadBuilder
     private array $tracking = [];
     /** @var array<string, mixed> */
     private array $commerce = [];
+    /** @var array<string, array<mixed>> */
+    private array $currencies = [];
+    /** @var array<string, array<mixed>> */
+    private array $autofulfillers = [];
 
     /**
      * Sets the recipe name.
@@ -198,6 +202,34 @@ class RecipePayloadBuilder
     }
 
     /**
+     * Adds a custom currency definition to the recipe under the given key.
+     *
+     * @param string $key The currency identifier.
+     * @param array{code: string, name: string, symbol: string, symbolPosition: string, exchangeRate: int} $definition
+     * @return $this
+     */
+    public function addCurrency(string $key, array $definition): self
+    {
+        $this->currencies[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
+     * Adds an autofulfiller definition to the recipe under the given key.
+     *
+     * @param string $key The autofulfiller identifier.
+     * @param array{currency: string, method: string} $definition
+     * @return $this
+     */
+    public function addAutofulfiller(string $key, array $definition): self
+    {
+        $this->autofulfillers[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
      * Builds and returns the RecipePayload from the accumulated configuration.
      *
      * Validates builder state before constructing the payload.
@@ -221,7 +253,9 @@ class RecipePayloadBuilder
             $this->collaborators,
             $this->mappings,
             $this->tracking,
-            $this->commerce
+            $this->commerce,
+            $this->currencies,
+            $this->autofulfillers
         );
     }
 

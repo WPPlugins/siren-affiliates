@@ -6,6 +6,22 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 
 final class Config implements DataModel
 {
+    /**
+     * The longest values these fields can store. The database storage sizes
+     * its columns from these, and the REST routes validate against them, so
+     * the two cannot drift apart.
+     */
+    public const VALUE_LENGTH = 255;
+
+    /**
+     * Width of the stored value column. Wider than VALUE_LENGTH because
+     * Cloud stores credentials encrypted, and a sealed value carries a
+     * nonce, an authentication tag, and base64 overhead on top of the text.
+     *
+     * @see \Siren\Configs\Service\Services\EncryptingConfigValueProtector
+     */
+    public const STORED_VALUE_LENGTH = 1024;
+
 
     protected string $type;
     protected string $subtype;
@@ -58,12 +74,15 @@ final class Config implements DataModel
     /**
      * Returns the stored configuration value.
      *
-     * The value can be of any type as configuration values are stored without type constraints.
+     * The backing column is VARCHAR, so DB-hydrated models always carry a
+     * string. Scalars are normalized to string here so a model hydrated from
+     * raw write attributes (create() pre-warms the cache with one) exposes
+     * the same type a DB read would.
      *
-     * @return mixed The configuration value.
+     * @return string|mixed|null The configuration value.
      */
     public function getValue()
     {
-        return $this->value;
+        return is_scalar($this->value) ? (string) $this->value : $this->value;
     }
 }

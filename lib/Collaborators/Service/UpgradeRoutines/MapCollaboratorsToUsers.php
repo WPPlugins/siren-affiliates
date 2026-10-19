@@ -7,24 +7,36 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Update\Interfaces\UpgradeRoutine;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Collaborators\Core\Interfaces\PlatformUserLookup;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Service\Services\CollaboratorMappingService;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 
+/**
+ * Maps each collaborator that has no user mapping to the platform user with
+ * the same email, where the platform has one.
+ *
+ * The lookup goes through {@see PlatformUserLookup}. WordPress answers from
+ * its user table. A platform with no user table of its own finds nobody, and
+ * the routine then maps nothing.
+ */
 class MapCollaboratorsToUsers implements UpgradeRoutine
 {
     protected CollaboratorDatastore $collaborators;
     protected MappingDatastore $mappings;
     protected CollaboratorMappingService $mappingService;
     protected LoggerStrategy $logger;
+    protected PlatformUserLookup $users;
 
     public function __construct(
         CollaboratorDatastore $collaborators,
         MappingDatastore $mappings,
         CollaboratorMappingService $mappingService,
-        LoggerStrategy $logger
+        LoggerStrategy $logger,
+        PlatformUserLookup $users
     )
     {
+        $this->users = $users;
         $this->collaborators = $collaborators;
         $this->mappings = $mappings;
         $this->mappingService = $mappingService;
@@ -72,16 +84,17 @@ class MapCollaboratorsToUsers implements UpgradeRoutine
                     } catch (RecordNotFoundException $e) {
                         // No mapping exists, try to create one
                         try {
-                            // Look up user by email using WordPress function
-                            $user = get_user_by('email', $collaborator->getEmail());
+                            // Ask the platform who owns this email.
+                            $email = (string) $collaborator->getEmail();
+                            $userId = $email === '' ? null : $this->users->findUserIdByEmail($email);
 
-                            if (!$user) {
+                            if ($userId === null) {
                                 $stats['noUser']++;
                                 continue;
                             }
 
                             // Create the mapping
-                            $this->mappingService->mapCollaboratorToUser($collaborator, $user->ID);
+                            $this->mappingService->mapCollaboratorToUser($collaborator, $userId);
                             $stats['mapped']++;
 
                         } catch (\Exception $e) {

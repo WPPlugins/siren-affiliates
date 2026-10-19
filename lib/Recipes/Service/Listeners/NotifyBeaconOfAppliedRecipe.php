@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Fetch\Models\FetchPayload;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
 use Siren\Recipes\Core\Interfaces\RecipeSourceConfigProvider;
+use Siren\Recipes\Core\Traits\CanDescribeFetchFailure;
 
 /**
  * Notifies Beacon that a recipe has been successfully applied.
@@ -24,6 +25,8 @@ use Siren\Recipes\Core\Interfaces\RecipeSourceConfigProvider;
  */
 class NotifyBeaconOfAppliedRecipe implements CanHandle
 {
+    use CanDescribeFetchFailure;
+
     protected FetchStrategy $fetchStrategy;
     protected RecipeSourceConfigProvider $configProvider;
     protected LoggerStrategy $logger;
@@ -83,8 +86,12 @@ class NotifyBeaconOfAppliedRecipe implements CanHandle
             $status = $response->getStatus();
 
             if ($status < 200 || $status >= 300) {
+                $reason = $this->describeFetchFailure($response);
+
                 $this->logger->warning(
-                    "Beacon applied callback returned HTTP {$status} for recipe {$recipeId}"
+                    $reason !== null
+                        ? "Beacon applied callback failed for recipe {$recipeId}: {$reason}"
+                        : "Beacon applied callback returned HTTP {$status} for recipe {$recipeId}"
                 );
             }
         } catch (\Exception $e) {

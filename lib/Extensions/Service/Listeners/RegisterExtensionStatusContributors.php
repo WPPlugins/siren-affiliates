@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Utilities\Core\Events\StatusReportRequested;
 use Siren\Utilities\Service\Contributors\RegistryStatusContributor;
 use Siren\Extensions\Service\Services\ExtensionRegistryService;
+use Siren\Utilities\Core\Interfaces\UtilitiesExposurePolicy;
 
 /**
  * Contributes the extension registry to the Utilities status report.
@@ -21,12 +22,19 @@ class RegisterExtensionStatusContributors implements CanHandle
 {
     public function __construct(
         protected ExtensionRegistryService $extensions,
+        protected UtilitiesExposurePolicy $exposure,
     ) {
     }
 
     public function handle(Event $event): void
     {
         if (!$event instanceof StatusReportRequested) {
+            return;
+        }
+
+        // The code loaded on a shared server (Siren Cloud) is a server
+        // detail, not the org's.
+        if (!$this->exposure->showsServerDetails()) {
             return;
         }
 

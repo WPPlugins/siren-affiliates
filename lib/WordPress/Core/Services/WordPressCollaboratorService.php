@@ -16,6 +16,7 @@ use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Models\InviteOutcome;
 use Siren\Collaborators\Service\Services\CollaboratorMappingService;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Mappings\Core\Models\Mapping;
@@ -23,6 +24,8 @@ use WP_User;
 
 class WordPressCollaboratorService
 {
+    protected const REGISTRATION_CLOSED = 'WordPress user registration is disabled. Enable it in Settings > General > "Anyone can register".';
+
     protected LoginUrlProvider $loginUrlProvider;
     protected MappingDatastore $mappingDatastore;
     protected EmailStrategy $emailStrategy;
@@ -57,15 +60,15 @@ class WordPressCollaboratorService
     }
 
     /**
-     * Sends a password reset email for multiple collaborators.
+     * Sends the account-setup email for multiple collaborators.
      *
-     * @param mixed ...$ids The IDs of the collaborators to send the password reset email to.
+     * @param mixed ...$ids The IDs of the collaborators to email.
      * @return void
      */
     public function sendRegistration(...$ids)
     {
-        if(!get_option('users_can_register')){
-            $this->logger->notice('Signup email skipped: WordPress user registration is disabled. Enable it in Settings > General > "Anyone can register".');
+        if (!$this->registrationIsOpen()) {
+            $this->logger->notice('Signup email skipped: ' . self::REGISTRATION_CLOSED);
             return;
         }
 
@@ -76,12 +79,52 @@ class WordPressCollaboratorService
                 $user = $this->getWpUserForCollaborator($collaborator);
 
                 if (!$user) {
-                    $this->sendAccountSetup($collaborator);
+                    try {
+                        $this->sendAccountSetup($collaborator);
+                    } catch (EmailSendFailedException | TemplateNotFound $e) {
+                        $this->logger->logException($e);
+                    }
                 }
             }
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }
+    }
+
+    /**
+     * Sends one collaborator's account-setup email and says what happened.
+     *
+     * Two skips are ordinary and neither is a failure: WordPress registration
+     * being closed, and the collaborator already having a WordPress account.
+     * A refused send used to disappear into the log while the admin was told
+     * the email had gone out; now it comes back as a failure.
+     */
+    public function sendInvite(Collaborator $collaborator): InviteOutcome
+    {
+        if (!$this->registrationIsOpen()) {
+            $this->logger->notice('Signup email skipped: ' . self::REGISTRATION_CLOSED);
+
+            return InviteOutcome::skipped(self::REGISTRATION_CLOSED);
+        }
+
+        if ($this->getWpUserForCollaborator($collaborator)) {
+            return InviteOutcome::skipped('This collaborator already has a WordPress account.');
+        }
+
+        try {
+            $this->sendAccountSetup($collaborator);
+
+            return InviteOutcome::sent();
+        } catch (EmailSendFailedException | TemplateNotFound $e) {
+            $this->logger->logException($e);
+
+            return InviteOutcome::failed($e->getMessage());
+        }
+    }
+
+    protected function registrationIsOpen(): bool
+    {
+        return (bool) get_option('users_can_register');
     }
 
     /**
@@ -187,24 +230,22 @@ class WordPressCollaboratorService
         return $this->jwt->encodeJwt($builder->build());
     }
 
+    /**
+     * @throws EmailSendFailedException When the mail transport refuses the send.
+     * @throws TemplateNotFound When the registration template is missing.
+     */
     protected function sendAccountSetup(Collaborator $collaborator)
     {
         $registrationUrl = $this->loginUrlProvider->getRegistrationUrl();
         $registrationUrl = add_query_arg(['siren_collaborator_token' => $this->createRegistrationToken($collaborator)], $registrationUrl);
 
-        try {
-            $this->emailStrategy->send(
-                [$collaborator->getEmail()],
-                'Finish Setting Up Your Account',
-                $this->render->render($this->pathResolver->getPath('wpl::public/templates/email/registration'), [
-                    'registrationUrl' => $registrationUrl
-                ]),
-                ['Content-Type: text/html; charset=UTF-8']
-            );
-        } catch (EmailSendFailedException $e) {
-            $this->logger->logException($e);
-        } catch (TemplateNotFound $e) {
-            $this->logger->logException($e);
-        }
+        $this->emailStrategy->send(
+            [$collaborator->getEmail()],
+            'Finish Setting Up Your Account',
+            $this->render->render($this->pathResolver->getPath('wpl::public/templates/email/registration'), [
+                'registrationUrl' => $registrationUrl
+            ]),
+            ['Content-Type: text/html; charset=UTF-8']
+        );
     }
 }

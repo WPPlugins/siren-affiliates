@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Engagements\Core\Services\EngagementExpiryService;
 use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
 use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
 use Siren\Incentives\Core\Traits\WithMetadataHandlerEventValidations;
@@ -18,6 +19,14 @@ use Siren\Incentives\Core\Traits\WithMetadataHandlerEventValidations;
  *
  * Expected request format: { "expirationDays": 30 }
  *
+ * 0, a negative number, or an empty string clears the expiry. A request
+ * without expirationDays, or with null, leaves the saved expiry alone, which
+ * is why the program editor sends 0 when its field is empty.
+ *
+ * Once the new value is stored, saving also removes the legacy `program`
+ * expiry row, which {@see EngagementExpiryService} falls back to. Otherwise
+ * clearing the expiry here would leave the old row in force.
+ *
  * @extends CanHandle<ProgramActionEvent>
  */
 class SaveExpirationTime implements CanHandle
@@ -26,14 +35,16 @@ class SaveExpirationTime implements CanHandle
 
     protected IncentiveConfigDatastore $datastore;
     protected LoggerStrategy $logger;
+    protected EngagementExpiryService $expiry;
 
     /** Seconds in a day. Public so the recipe round-trip (read/write) can use the same constant. */
     public const DAY_IN_SECONDS = 86400;
 
-    public function __construct(IncentiveConfigDatastore $datastore, LoggerStrategy $logger)
+    public function __construct(IncentiveConfigDatastore $datastore, LoggerStrategy $logger, EngagementExpiryService $expiry)
     {
         $this->logger = $logger;
         $this->datastore = $datastore;
+        $this->expiry = $expiry;
     }
 
     /**
@@ -57,15 +68,19 @@ class SaveExpirationTime implements CanHandle
 
         // Convert to integer and validate
         $days = (int)$expirationDays;
+        $programId = $event->getProgramId();
 
         // If 0 or negative, remove the config (no expiration)
         if ($days <= 0) {
             try {
-                $this->datastore->deleteConfig($event->getProgramId(), 'expirationTime');
+                $this->datastore->deleteConfig($programId, 'expirationTime');
             } catch (DatastoreErrorException $e) {
-                // Config may not exist, that's fine
+                // Keep the legacy row too, so the program keeps the expiry it had.
                 $this->logger->logException($e);
+                return;
             }
+
+            $this->expiry->clearLegacyExpiration($programId);
             return;
         }
 
@@ -74,12 +89,16 @@ class SaveExpirationTime implements CanHandle
 
         try {
             $this->datastore->setConfig(
-                $event->getProgramId(),
+                $programId,
                 'expirationTime',
                 (string)$expirationTime
             );
         } catch (DatastoreErrorException $e) {
+            // Nothing was saved, so leave the legacy row alone.
             $this->logger->logException($e);
+            return;
         }
+
+        $this->expiry->clearLegacyExpiration($programId);
     }
 }

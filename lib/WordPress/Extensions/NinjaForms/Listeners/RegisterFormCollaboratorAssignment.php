@@ -2,6 +2,8 @@
 
 namespace Siren\WordPress\Extensions\NinjaForms\Listeners;
 
+use Siren\Extensions\Core\Enums\StoreFeature;
+use Siren\Extensions\Core\Interfaces\StoreFeatureGate;
 use Siren\Vendor\PHPNomad\Core\Events\Ready;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -38,7 +40,8 @@ class RegisterFormCollaboratorAssignment implements CanHandle
     public function __construct(
         protected CollaboratorDatastore $collaboratorDatastore,
         protected MappingDatastore $mappingDatastore,
-        protected LoggerStrategy $logger
+        protected LoggerStrategy $logger,
+        protected ?StoreFeatureGate $features = null
     ) {
 
     }
@@ -55,6 +58,10 @@ class RegisterFormCollaboratorAssignment implements CanHandle
      */
     public function handle(Event $event): void
     {
+        if ($this->features !== null && !$this->features->shows(StoreFeature::RecordLinkPanels)) {
+            return;
+        }
+
         add_filter('ninja_forms_form_display_settings', [$this, 'addCollaboratorSetting']);
         add_action('ninja_forms_save_form', [$this, 'saveFormCollaborator']);
     }

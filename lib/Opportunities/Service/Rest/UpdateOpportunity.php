@@ -107,7 +107,7 @@ class UpdateOpportunity implements Controller, HasValidations, HasMiddleware, Ha
     /**
      * Override UpdateController::getResponse so the response body returns the updated record
      * (the trait only sets status 200, which causes frontend JSON parse errors). Mirrors
-     * {@see \Siren\Programs\Service\Rest\UpdateProgram::getResponse}.
+     * {@see \Siren\Programs\Rest\Service\UpdateProgram::getResponse}.
      *
      * @inheritDoc
      */

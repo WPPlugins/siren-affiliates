@@ -96,6 +96,7 @@ const DEFAULT_LIST_FIELDS = [
   'incentiveType',
   'incentiveResolverType',
   'programGroupId',
+  'units',
   'collaboratorCount',
   'engagementsCount',
 ]
@@ -113,6 +114,7 @@ export interface ListProgramsParams {
   incentiveType?: string
   resolverType?: string
   programGroupId?: number
+  units?: string
   orderBy?: string
   order?: 'asc' | 'desc'
   /** Fields to include in response. Defaults to standard list fields if not provided. */
@@ -140,6 +142,7 @@ export const programsApi = {
       incentiveType: params?.incentiveType,
       incentiveResolverType: params?.resolverType,
       programGroupId: params?.programGroupId,
+      units: params?.units,
       orderBy: params?.orderBy,
       order: params?.order,
       fields: fields.join(','),

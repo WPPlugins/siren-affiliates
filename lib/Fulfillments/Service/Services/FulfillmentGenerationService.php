@@ -31,7 +31,12 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
     public function generate(?array $obligationIds = null): array
     {
         $args = [
-            ['column' => 'status', 'operator' => '=', 'value' => 'pending']
+            ['column' => 'status', 'operator' => '=', 'value' => 'pending'],
+            // A store credit reward a store's migration brought waits for an
+            // org admin to approve the store's imported store credit, so no
+            // payout pays it before. A migrated reward in a built-in currency is
+            // never held, and is paid here as it would be on WordPress.
+            ['column' => 'heldForProperty', 'operator' => 'IS NULL', 'value' => []],
         ];
 
         if (!empty($obligationIds)) {
@@ -39,6 +44,26 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
         }
 
         $obligations = $this->obligations->andWhere($args);
+
+        // An obligation already tied to a live payout must NOT get another
+        // one: re-marking obligations pending after a failed disbursement
+        // used to mint a duplicate payout per regenerate. Failed payouts are
+        // retried in place (see AutofulfillmentService), so regeneration
+        // only covers obligations with no surviving payout at all.
+        $obligations = Arr::filter($obligations, function (Obligation $obligation) {
+            if ((int) $obligation->getPayoutId() === 0) {
+                return true;
+            }
+
+            try {
+                $this->payouts->find($obligation->getPayoutId());
+
+                return false;
+            } catch (\Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException) {
+                return true; // Dangling reference — the payout is gone.
+            }
+        });
+
         if (empty($obligations)) {
             return [];
         }

@@ -31,7 +31,10 @@ use Siren\WordPress\Core\Listeners\MapCollaboratorToUser;
 use Siren\WordPress\Core\Listeners\MaybeUpdatePlatform;
 use Siren\WordPress\Core\Listeners\SetCollaboratorRole;
 use Siren\WordPress\Core\Listeners\UpdateServices;
+use Siren\WordPress\Core\Listeners\RememberDispatchedRestRoute;
 use Siren\WordPress\Core\Listeners\UpdateUserCapabilities;
+use Siren\Core\Support\ShippedCode;
+use Siren\WordPress\Core\Middlewares\WordPressIngestionAuthMiddleware;
 use Siren\WordPress\Core\Providers\WordPressPluginConfigProvider;
 use Siren\Organizations\Core\Interfaces\TenantColumnProvider as TenantColumnProviderInterface;
 use Siren\Organizations\Core\Interfaces\TenantScopingStrategy as TenantScopingStrategyInterface;
@@ -40,9 +43,10 @@ use Siren\Organizations\Service\Strategies\NullTenantScopingStrategy;
 use Siren\Events\Core\Interfaces\EventIngestionAuthMiddleware;
 use Siren\Events\Core\Interfaces\EventIngestionRateLimitMiddleware;
 use Siren\Events\Core\Interfaces\EventIngestionScopeMiddleware;
+use Siren\Core\Interfaces\DelayedTaskStrategy;
 use Siren\Core\Interfaces\PlatformInstaller;
+use Siren\WordPress\Core\Listeners\RegisterDelayedTaskDispatcher;
 use Siren\Core\Services\PlatformInstallerService;
-use Siren\Events\Service\Providers\NullEventIngestionAuthMiddleware;
 use Siren\Events\Service\Providers\NullEventIngestionRateLimitMiddleware;
 use Siren\Events\Service\Providers\NullEventIngestionScopeMiddleware;
 
@@ -62,7 +66,7 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
     /** @inheritDoc */
     public function getClassDefinitions(): array
     {
-        return [
+        $definitions = [
             WordPressPluginConfigProvider::class => [
                 HasTextDomain::class,
                 HasRestNamespace::class,
@@ -79,11 +83,30 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
             SirenUserValidationStrategy::class => SirenUserValidationStrategyInterface::class,
             JwtStrategy::class => JwtStrategyInterface::class,
             NullTenantColumnProvider::class => TenantColumnProviderInterface::class,
+            \Siren\Properties\Service\Providers\NullPropertyColumnProvider::class => \Siren\Properties\Core\Interfaces\PropertyColumnProvider::class,
             NullTenantScopingStrategy::class => TenantScopingStrategyInterface::class,
-            NullEventIngestionAuthMiddleware::class => EventIngestionAuthMiddleware::class,
-            NullEventIngestionRateLimitMiddleware::class => EventIngestionRateLimitMiddleware::class,
-            NullEventIngestionScopeMiddleware::class => EventIngestionScopeMiddleware::class,
+            // Settings live in the merchant's own database on WordPress, so
+            // they are stored as they are. Cloud binds an encrypting one.
+            \Siren\Configs\Core\Services\PassthroughConfigValueProtector::class => \Siren\Configs\Core\Interfaces\ConfigValueProtector::class,
+        ];
+
+        // POST /event/{slug} records sales and refunds, so every event on it
+        // needs a signed-in user who may record transactions. Application
+        // passwords cover headless frontends. Browsers record visits on
+        // POST /track/visit. Only the builds that ship event ingestion, which
+        // these middlewares stand in for, have its contracts to bind.
+        if (ShippedCode::has(EventIngestionAuthMiddleware::class)) {
+            $definitions += [
+                WordPressIngestionAuthMiddleware::class => EventIngestionAuthMiddleware::class,
+                NullEventIngestionRateLimitMiddleware::class => EventIngestionRateLimitMiddleware::class,
+                NullEventIngestionScopeMiddleware::class => EventIngestionScopeMiddleware::class,
+            ];
+        }
+
+        return $definitions + [
+            \Siren\Collaborators\Core\Services\NullSignupFormTenantBinding::class => \Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding::class,
             PlatformInstallerService::class => PlatformInstaller::class,
+            ActionSchedulerDelayedTaskStrategy::class => DelayedTaskStrategy::class,
         ];
     }
 
@@ -114,7 +137,9 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
     {
         return [
             Ready::class => [
-                UpdateUserCapabilities::class
+                UpdateUserCapabilities::class,
+                RememberDispatchedRestRoute::class,
+                RegisterDelayedTaskDispatcher::class,
             ],
             RecordCreated::class => [
                 MapCollaboratorToUser::class

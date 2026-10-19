@@ -27,9 +27,11 @@ class RecipeResultAdapter
      *     programGroups?: array<string, ProgramGroup>,
      *     distributors?: array<string, Distributor>,
      *     collaboratorGroups?: array<string, array{id: int, name: string}>,
-     *     collaborators?: array<string, Collaborator>
+     *     collaborators?: array<string, Collaborator>,
+     *     currencies?: array<string, \Siren\Configs\Core\Models\CustomCurrency>,
+     *     autofulfillers?: array<string, \Siren\Fulfillments\Core\Models\Autofulfiller>
      * } $results The created entities keyed by recipe key.
-     * @return array{programs: list<array{key: string, id: int, name: string}>, programGroups: list<array{key: string, id: int, name: string}>, distributors: list<array{key: string, id: int, name: string}>, collaboratorGroups: list<array{key: string, id: int, name: string}>, collaborators: list<array{key: string, id: int, name: string}>}
+     * @return array{programs: list<array{key: string, id: int, name: string}>, programGroups: list<array{key: string, id: int, name: string}>, distributors: list<array{key: string, id: int, name: string}>, collaboratorGroups: list<array{key: string, id: int, name: string}>, collaborators: list<array{key: string, id: int, name: string}>, currencies: array<int, array{key: string, code: string, name: string}>, autofulfillers: array<int, array{key: string, currency: string, method: string}>}
      * @see \Siren\Recipes\Core\Events\RecipeApplyRequested::getCreatedPrograms()
      */
     public function toApplyResponse(array $results): array
@@ -40,6 +42,8 @@ class RecipeResultAdapter
             'distributors' => $this->summarizeNamed($results['distributors'] ?? []),
             'collaboratorGroups' => $this->summarizeTuples($results['collaboratorGroups'] ?? []),
             'collaborators' => $this->summarizeCollaborators($results['collaborators'] ?? []),
+            'currencies' => $this->summarizeCurrencies($results['currencies'] ?? []),
+            'autofulfillers' => $this->summarizeAutofulfillers($results['autofulfillers'] ?? []),
         ];
     }
 
@@ -92,6 +96,40 @@ class RecipeResultAdapter
                 'key' => (string) $key,
                 'id' => $entity->getId(),
                 'name' => $entity->getFullName() ?? $entity->getEmail() ?? $key,
+            ];
+        }
+        return $summaries;
+    }
+
+    /**
+     * @param array<string, \Siren\Configs\Core\Models\CustomCurrency> $currencies
+     * @return array<int, array{key: string, code: string, name: string}>
+     */
+    private function summarizeCurrencies(array $currencies): array
+    {
+        $summaries = [];
+        foreach ($currencies as $key => $currency) {
+            $summaries[] = [
+                'key' => $key,
+                'code' => $currency->getId(),
+                'name' => $currency->getName(),
+            ];
+        }
+        return $summaries;
+    }
+
+    /**
+     * @param array<string, \Siren\Fulfillments\Core\Models\Autofulfiller> $autofulfillers
+     * @return array<int, array{key: string, currency: string, method: string}>
+     */
+    private function summarizeAutofulfillers(array $autofulfillers): array
+    {
+        $summaries = [];
+        foreach ($autofulfillers as $key => $autofulfiller) {
+            $summaries[] = [
+                'key' => $key,
+                'currency' => $autofulfiller->getCurrency(),
+                'method' => $autofulfiller->getMethod(),
             ];
         }
         return $summaries;

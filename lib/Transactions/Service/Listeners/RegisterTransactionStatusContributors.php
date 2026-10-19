@@ -31,7 +31,7 @@ class RegisterTransactionStatusContributors implements CanHandle
             'Transaction sources',
             fn (): array => $this->transactionSources->getTransactionSources(),
             null,
-            'No active e-commerce extension. Install WooCommerce, EDD, LifterLMS, North Commerce, or Gravity Forms to register sources.',
+            'No commerce or form integration is active here, so nothing has registered a transaction source.',
         ));
     }
 }

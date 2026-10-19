@@ -1,3 +1,4 @@
+import { createRequestSequence } from './request-sequence'
 import { create } from 'zustand'
 import type { Engagement } from '@core/types/engagement'
 import { engagementsApi, type ListEngagementsParams } from '@service/api/engagements'
@@ -24,6 +25,9 @@ interface EngagementsState {
   clearError: () => void
 }
 
+/** Orders this store's list requests, so a slow answer cannot overwrite a newer one. */
+const listRequests = createRequestSequence()
+
 export const useEngagementsStore = create<EngagementsState>((set) => ({
   // Initial state
   items: [],
@@ -36,9 +40,12 @@ export const useEngagementsStore = create<EngagementsState>((set) => ({
   current: null,
 
   fetchList: async (params) => {
+    const request = listRequests.begin()
     set({ isLoading: true, error: null })
     try {
       const response = await engagementsApi.list(params)
+      // A newer list request went out while this one was in flight. Its answer is the one to show.
+      if (!listRequests.isCurrent(request)) return
       set({
         items: response.items,
         total: response.total,
@@ -48,6 +55,7 @@ export const useEngagementsStore = create<EngagementsState>((set) => ({
         isLoading: false,
       })
     } catch (err) {
+      if (!listRequests.isCurrent(request)) return
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch engagements',
         isLoading: false,

@@ -191,6 +191,26 @@ class JobService
     }
 
     /**
+     * Opens a failed job again with a new payload, so it runs on from where
+     * it stopped rather than starting over as a new job. The error and the
+     * completion time go, and the job is queued. Dispatching its next
+     * {@see \Siren\Jobs\Core\Tasks\JobTask} is the caller's to do.
+     *
+     * @param array<string, mixed> $payload
+     * @throws DatastoreErrorException
+     * @throws RecordNotFoundException
+     */
+    public function reopen(Job $job, array $payload): Job
+    {
+        return $this->update($job, [
+            'status' => Job::STATUS_QUEUED,
+            'payload' => $this->encode($payload),
+            'errorMessage' => null,
+            'completedDate' => null,
+        ]);
+    }
+
+    /**
      * @throws DatastoreErrorException
      * @throws RecordNotFoundException
      */

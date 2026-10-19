@@ -22,11 +22,14 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { linkedRecordName } from '@service/utils/linked-record'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 
 type SortField = 'dateCreated' | 'status' | 'value'
 type SortOrder = 'asc' | 'desc'
 
 const statusColors: Record<ObligationStatus, string> = {
+  draft: 'status-badge status-gray',
   pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
   complete: 'status-badge status-green',
@@ -34,10 +37,26 @@ const statusColors: Record<ObligationStatus, string> = {
   deleted: 'status-badge status-red',
 }
 
+/**
+ * What "All Statuses" asks for: everything outside the trash. Drafts are
+ * included, so an admin can see the reward a pending conversion will produce.
+ */
+const ALL_STATUSES = 'draft,pending,approved,complete,rejected'
+
+/**
+ * A draft cannot be selected. It belongs to a conversion that is not approved
+ * yet, so it must not be paid, and approving or rejecting it is done on the
+ * conversion.
+ */
+const isSelectable = (obligation: Obligation) => obligation.status !== 'draft'
+
 export function ObligationsListScreen() {
   const { translate } = useTranslation()
+  const { formatMoney } = useMoneyFormatter()
 
   const statusLabels: Record<ObligationStatus, string> = {
+  // A draft is the reward a conversion will produce once it is approved.
+  draft: translate('Awaiting conversion approval'),
   pending: translate('Pending'),
   approved: translate('Approved'),
   complete: translate('Complete'),
@@ -83,7 +102,7 @@ export function ObligationsListScreen() {
   // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
   const getStatusParam = (status?: string) => {
     const s = status ?? statusFilter
-    if (s === 'all') return 'pending,approved,complete,rejected'
+    if (s === 'all') return ALL_STATUSES
     return s
   }
 
@@ -100,7 +119,7 @@ export function ObligationsListScreen() {
     if (payoutId && payoutId !== payoutIdFilter) {
       setPayoutIdFilter(payoutId)
     }
-  }, [searchParams])
+  }, [searchParams, statusFilter, collaboratorIdFilter, payoutIdFilter])
 
   // Clear selection when filters change
   useEffect(() => {
@@ -113,7 +132,7 @@ export function ObligationsListScreen() {
       perPage: localPerPage,
       orderBy: sortField,
       order: sortOrder,
-      status: getStatusParam(),
+      status: statusFilter === 'all' ? ALL_STATUSES : statusFilter,
       collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
       payoutId: payoutIdFilter ? parseInt(payoutIdFilter) : undefined,
     })
@@ -249,7 +268,7 @@ export function ObligationsListScreen() {
           to={`/collaborators/${obligation.collaboratorId}/view`}
           className="text-primary hover:underline"
         >
-          {obligation.collaboratorName || `Collaborator #${obligation.collaboratorId}`}
+          {linkedRecordName(obligation.collaboratorName, 'collaborator', translate)}
         </Link>
       ),
     },
@@ -272,25 +291,9 @@ export function ObligationsListScreen() {
       id: 'value',
       header: translate('Amount'),
       sortable: true,
-      cell: (obligation) => {
-        const currency = obligation.awardType?.length === 3 ? obligation.awardType : 'USD'
-        try {
-          return (
-            <span className="font-medium">
-              {new Intl.NumberFormat('en-US', {
-                style: 'currency',
-                currency,
-              }).format(obligation.value / 100)}
-            </span>
-          )
-        } catch {
-          return (
-            <span className="font-medium">
-              {(obligation.value / 100).toFixed(2)} {obligation.awardType}
-            </span>
-          )
-        }
-      },
+      cell: (obligation) => (
+        <span className="font-medium">{formatMoney(obligation.value, obligation.awardType)}</span>
+      ),
     },
     {
       id: 'status',
@@ -301,6 +304,19 @@ export function ObligationsListScreen() {
           <span className={statusColors[obligation.status]}>
             {statusLabels[obligation.status]}
           </span>
+          {obligation.heldForProperty ? (
+            <span
+              className="status-badge status-gray ml-1"
+              data-testid={`obligation-held-${obligation.id}`}
+              title={translate(
+                obligation.heldForProperty > 0
+                  ? "A store's migration brought this store credit reward. No payout pays it until an org admin approves that store's imported store credit under Connected sites."
+                  : "An org admin rejected the imported store credit of the store whose migration brought this reward, so no payout pays it."
+              )}
+            >
+              {obligation.heldForProperty > 0 ? translate('Held for approval') : translate('Imported, rejected')}
+            </span>
+          ) : null}
         </FilterLink>
       ),
     },
@@ -423,7 +439,7 @@ export function ObligationsListScreen() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Obligations')}
           <HelpTooltip topic="what-is-obligation" side="right" />
@@ -441,11 +457,12 @@ export function ObligationsListScreen() {
 
       <div className="flex gap-2 mb-4 flex-wrap">
         <Select value={statusFilter} onValueChange={handleStatusChange}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger aria-label={translate('Filter by status')} className="w-[240px]">
             <SelectValue placeholder={translate('Status')} />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
+            <SelectItem value="draft">{translate('Awaiting conversion approval')}</SelectItem>
             <SelectItem value="pending">{translate('Pending')}</SelectItem>
             <SelectItem value="approved">{translate('Approved')}</SelectItem>
             <SelectItem value="complete">{translate('Complete')}</SelectItem>
@@ -468,6 +485,7 @@ export function ObligationsListScreen() {
         isLoading={isLoading}
         emptyMessage={translate('No obligations found.')}
         selectable
+        isRowSelectable={isSelectable}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
         getRowHref={(obligation) => `/obligations/${obligation.id}`}
@@ -476,8 +494,8 @@ export function ObligationsListScreen() {
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -485,7 +503,7 @@ export function ObligationsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -547,16 +565,7 @@ export function ObligationsListScreen() {
                 <p className="text-sm">
                   <span className="text-muted-foreground">Total: </span>
                   <span className="font-medium">
-                    {(() => {
-                      try {
-                        return new Intl.NumberFormat('en-US', {
-                          style: 'currency',
-                          currency: preview.currency,
-                        }).format(preview.total / 100)
-                      } catch {
-                        return `${(preview.total / 100).toFixed(2)} ${preview.currency}`
-                      }
-                    })()}
+                    {formatMoney(preview.total, preview.currency)}
                   </span>
                 </p>
               </div>

@@ -38,6 +38,13 @@ export interface Conversion {
   engagementStatus?: string
   obligationValue?: number
   obligationStatus?: string
+  /** The obligation's id while it is still a draft, waiting for this conversion to be approved. */
+  draftObligationId?: number
+  /** Currency of the reward, for example 'USD' or an org currency code. */
+  obligationAwardType?: string
+  programId?: number
+  /** Null when the program was deleted. */
+  programName?: string | null
 }
 
 /**

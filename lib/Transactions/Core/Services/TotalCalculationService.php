@@ -2,6 +2,7 @@
 
 namespace Siren\Transactions\Core\Services;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Commerce\Models\Amount;
@@ -32,8 +33,7 @@ class TotalCalculationService
     private function calculateTotal($details): int
     {
         return Arr::reduce($details, function(int $acc, Amount $detail){
-            $acc += $detail->getValue();
-            return $acc;
+            return MoneyMath::add($acc, $detail->getValue());
         }, 0);
     }
 }

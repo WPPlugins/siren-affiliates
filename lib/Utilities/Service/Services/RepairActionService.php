@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Di\Interfaces\InstanceProvider;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Utilities\Core\Events\RepairActionsRequested;
 use Siren\Utilities\Core\Interfaces\RepairAction;
+use Siren\Utilities\Core\Interfaces\UtilitiesExposurePolicy;
 use Siren\Utilities\Core\Models\RepairActionDescription;
 use Siren\Utilities\Service\Registries\RepairActionRegistry;
 use Siren\Jobs\Service\Providers\NullJobContext;
@@ -30,7 +31,8 @@ class RepairActionService
     public function __construct(
         RepairActionRegistry $storage,
         EventStrategy $events,
-        InstanceProvider $provider
+        InstanceProvider $provider,
+        protected UtilitiesExposurePolicy $exposure
     ) {
         $this->storage = $storage;
         $this->events = $events;
@@ -52,6 +54,11 @@ class RepairActionService
     {
         $descriptions = [];
         foreach ($this->collect() as $action) {
+            // A repair this platform does not let the caller run is not listed.
+            if (!$this->exposure->allowsRepair($action)) {
+                continue;
+            }
+
             $descriptions[] = new RepairActionDescription(
                 $action::getId(),
                 $action->getLabel(),
@@ -66,6 +73,16 @@ class RepairActionService
     {
         $instance = $this->initRegistry()->storage->get($id);
         return $instance instanceof RepairAction ? $instance : null;
+    }
+
+    /**
+     * Whether the repair exists and this platform lets the caller run it.
+     */
+    public function isAllowed(string $id): bool
+    {
+        $action = $this->find($id);
+
+        return $action !== null && $this->exposure->allowsRepair($action);
     }
 
     /**

@@ -1,0 +1,1 @@
+function e(t,o){const a=t.toLocaleString("en-US",{maximumFractionDigits:0});return o.symbolPosition==="before"?`${o.symbol}${a}`:`${a} ${o.symbol}`}function i(t){var a;const o=(a=t.label)==null?void 0:a.trim();return!o||o===t.code?t.code:`${t.code} - ${o}`}export{e as a,i as f};

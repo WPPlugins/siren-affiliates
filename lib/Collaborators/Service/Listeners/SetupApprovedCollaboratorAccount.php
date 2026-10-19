@@ -12,6 +12,7 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorAccountReady;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Validations\Core\Events\TokenActionSubmitted;
 
 class SetupApprovedCollaboratorAccount implements CanHandle
 {
@@ -28,6 +29,10 @@ class SetupApprovedCollaboratorAccount implements CanHandle
 
     public function handle(Event $event): void
     {
+        if (!$event instanceof TokenActionSubmitted) {
+            return;
+        }
+
         $payload = $event->getPayload();
 
         try {
@@ -40,12 +45,12 @@ class SetupApprovedCollaboratorAccount implements CanHandle
                     $this->collaborators->update($collaborator->getId(), ['status' => 'active']);
                     $this->event->broadcast(new CollaboratorAccountReady($collaborator));
                 } catch (RecordNotFoundException $exception) {
-                    $event->setIsSuccess(500);
+                    $event->setStatus(500);
                     return;
                 }
             }
         } catch (DatastoreErrorException $exception) {
-            $event->setIsSuccess(500);
+            $event->setStatus(500);
             $this->logger->logException($exception);
         }
     }

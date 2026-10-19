@@ -5,6 +5,8 @@ namespace Siren\WordPress\Extensions\EDD;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasEventBindings;
+use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Commerce\Events\CouponApplied;
@@ -13,7 +15,11 @@ use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Commerce\Events\TransactionCompleted;
 use Siren\Extensions\Core\Enums\Features;
+use Siren\Extensions\Core\Enums\StoreFeature;
+use Siren\Extensions\Core\Traits\ShowsStoreFeatures;
+use Siren\Extensions\Core\Interfaces\AcceptsAddOns;
 use Siren\Extensions\Core\Interfaces\Extension;
+use Siren\Extensions\Core\Traits\HasAddOns;
 use Siren\Transactions\Core\Interfaces\HasTransactionSources;
 use Siren\WordPress\Extensions\EDD\Transformers\SaleTriggeredTransformer;
 use Siren\WordPress\Extensions\EDD\Transformers\RefundTriggeredTransformer;
@@ -23,9 +29,18 @@ use Siren\WordPress\Extensions\EDD\Transformers\CouponAppliedTransformer;
 use Siren\WordPress\Extensions\EDD\Services\CouponAdminService;
 use Siren\WordPress\Extensions\EDD\Services\ProductAdminService;
 
-class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
+/**
+ * Sales, discounts, refunds and renewals from Easy Digital Downloads.
+ *
+ * Store credit at the checkout is an Essentials feature. It loads as
+ * {@see \Siren\WordPress\Extensions\EDD\StoreCredit\StoreCreditAddOn}
+ * on the editions that ship it.
+ */
+class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasListeners, HasClassDefinitions, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
 {
     use HasSettableContainer;
+    use ShowsStoreFeatures;
+    use HasAddOns;
 
     protected bool $isActive = false;
 
@@ -50,6 +65,7 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
           Features::Coupons,
           Features::ManualOrdering,
           Features::Renewals,
+          ...$this->getAddOnSupports(),
         ];
     }
 
@@ -125,8 +141,26 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     public function load() : void
     {
         $this->isActive = true;
-        add_action('plugins_loaded', fn() => $this->container->get(ProductAdminService::class)->init());
-        add_action('plugins_loaded', fn() => $this->container->get(CouponAdminService::class)->init());
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::RecordLinkPanels, fn() => $this->container->get(ProductAdminService::class)->init()));
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::CouponPanels, fn() => $this->container->get(CouponAdminService::class)->init()));
+    }
+
+    /**
+     * @inheritDoc
+     * @return array<class-string, class-string> Map of event class to listener class.
+     */
+    public function getListeners(): array
+    {
+        return [];
+    }
+
+    /**
+     * @inheritDoc
+     * @return array<class-string, class-string> Map of concrete class to the interface it binds.
+     */
+    public function getClassDefinitions(): array
+    {
+        return [];
     }
 
     /**

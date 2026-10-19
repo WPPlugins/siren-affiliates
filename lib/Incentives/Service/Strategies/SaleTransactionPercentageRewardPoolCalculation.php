@@ -2,19 +2,21 @@
 
 namespace Siren\Incentives\Service\Strategies;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
-use Siren\Vendor\PHPNomad\Utils\Helpers\Num;
 use Siren\Programs\Core\Datastores\ProgramTransactionCompilers\Interfaces\ProgramTransactionCompilerDatastore;
 use Siren\Commerce\Models\Amount;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
-use Siren\Distributions\Core\Services\TransactionCompilerService;
+use Siren\Incentives\Core\Services\TransactionCompilerService;
 use Siren\Incentives\Service\Datastore\IncentiveConfigDatastore;
 use Siren\Incentives\Service\Services\CurrencyFromGroupIncentiveService;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
+use Siren\Transactions\Core\Events\RevenueLinesSelected;
 use Siren\Transactions\Core\Models\Transaction;
 use Siren\Transactions\Core\Models\TransactionDetail;
 
@@ -30,7 +32,11 @@ class SaleTransactionPercentageRewardPoolCalculation
     protected TransactionCompilerService $transactionCompilerService;
     protected TransactionDetailDatastore $transactionDetailDatastore;
     protected ProgramTransactionCompilerDatastore $programTransactionCompilerDatastore;
+    protected ?EventStrategy $events;
 
+    /**
+     * @param EventStrategy|null $events Raises {@see RevenueLinesSelected}, so a platform can leave lines out. The container always supplies it.
+     */
     public function __construct(
         EngagementDatastore $engagementDatastore,
         CurrencyFromGroupIncentiveService $currencyProvider,
@@ -38,8 +44,10 @@ class SaleTransactionPercentageRewardPoolCalculation
         IncentiveConfigDatastore $incentiveConfigDatastore,
         TransactionCompilerService $transactionCompilerService,
         TransactionDetailDatastore $transactionDetailDatastore,
-        ProgramTransactionCompilerDatastore $programTransactionCompilerDatastore
+        ProgramTransactionCompilerDatastore $programTransactionCompilerDatastore,
+        ?EventStrategy $events = null
     ) {
+        $this->events = $events;
         $this->engagementDatastore = $engagementDatastore;
         $this->currencyProvider = $currencyProvider;
         $this->logger = $logger;
@@ -75,11 +83,35 @@ class SaleTransactionPercentageRewardPoolCalculation
 
         $programId = $binding->getProgramId();
         $rate = $this->incentiveConfigDatastore->getConfig($programId, 'transactionPercent', 0);
+        $currency = $this->currencyProvider->buildCurrency($programId);
 
-        $transactionTotal = $this->getTransactionTotalForProgram($programId, $transaction, $conversion);
-        $pool = (int)round($transactionTotal * Num::toPercentageFloat($rate));
+        if ($currency === null) {
+            return null;
+        }
 
-        return new Amount($pool, $this->currencyProvider->buildCurrency($programId));
+        $lines = $this->compileTransactionDetails($programId, $transaction, $conversion);
+
+        // A platform may leave lines out, such as lines in a currency the
+        // program does not pay in. See RevenueLinesSelected.
+        if ($this->events !== null && $lines !== []) {
+            $selected = new RevenueLinesSelected(
+                $transaction,
+                RevenueLinesSelected::PAYER_PROGRAM,
+                $programId,
+                $currency->getId(),
+                $lines
+            );
+            $this->events->broadcast($selected);
+            $lines = $selected->getLines();
+        }
+
+        $transactionTotal = $this->totalOf($lines);
+        // The rate can carry decimals (the editor steps by 0.01). The vendor
+        // Num::toPercentageFloat() takes an int, so a 12.5 percent program paid
+        // 12 percent. MoneyMath keeps the decimals and stays in integers.
+        $pool = MoneyMath::percentageOf($transactionTotal, $rate);
+
+        return new Amount($pool, $currency);
     }
 
     protected function getTransactionDetails(Transaction $transaction, array $args = []): array
@@ -110,9 +142,16 @@ class SaleTransactionPercentageRewardPoolCalculation
 
     protected function getTransactionTotalForProgram(int $programId, Transaction $transaction, Conversion $conversion, array $args = []): int
     {
-        return Arr::reduce($this->compileTransactionDetails($programId, $transaction, $conversion, $args), function (int $acc, TransactionDetail $detail) {
-            $acc += $detail->getValue()->getValue() * $detail->getQuantity();
-            return $acc;
+        return $this->totalOf($this->compileTransactionDetails($programId, $transaction, $conversion, $args));
+    }
+
+    /**
+     * @param TransactionDetail[] $lines
+     */
+    protected function totalOf(array $lines): int
+    {
+        return Arr::reduce($lines, function (int $acc, TransactionDetail $detail) {
+            return MoneyMath::add($acc, MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity()));
         }, 0);
     }
 }

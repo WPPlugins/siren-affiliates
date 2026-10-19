@@ -1,6 +1,8 @@
+import { createRequestSequence } from './request-sequence'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import type { Obligation, ObligationInput } from '@core/types/obligation'
+import type { GenerateFulfillmentsResponse } from '@core/types/fulfillment'
 import { obligationsApi, type ListObligationsParams } from '@service/api/obligations'
 
 interface ObligationsState {
@@ -32,10 +34,13 @@ interface ObligationsState {
   bulkDelete: (ids: number[]) => Promise<void>
   bulkPermanentDelete: (ids: number[]) => Promise<void>
   bulkRestore: (ids: number[]) => Promise<void>
-  generateFulfillments: (ids: number[]) => Promise<{ fulfillments: Array<{ id: number; currency: string; obligationCount: number; total: number }> }>
+  generateFulfillments: (ids: number[]) => Promise<GenerateFulfillmentsResponse>
   clearCurrent: () => void
   clearError: () => void
 }
+
+/** Orders this store's list requests, so a slow answer cannot overwrite a newer one. */
+const listRequests = createRequestSequence()
 
 export const useObligationsStore = create<ObligationsState>((set, get) => ({
   // Initial state
@@ -51,9 +56,12 @@ export const useObligationsStore = create<ObligationsState>((set, get) => ({
   lastListParams: null,
 
   fetchList: async (params) => {
+    const request = listRequests.begin()
     set({ isLoading: true, error: null, lastListParams: params || null })
     try {
       const response = await obligationsApi.list(params)
+      // A newer list request went out while this one was in flight. Its answer is the one to show.
+      if (!listRequests.isCurrent(request)) return
       set({
         items: response.items,
         total: response.total,
@@ -63,6 +71,7 @@ export const useObligationsStore = create<ObligationsState>((set, get) => ({
         isLoading: false,
       })
     } catch (err) {
+      if (!listRequests.isCurrent(request)) return
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch obligations',
         isLoading: false,

@@ -26,6 +26,14 @@ export const CollaboratorSchema = z.object({
   programIds: z.array(z.number()).nullish(),
   groupIds: z.array(z.number()).nullish(),
   engagementsCount: z.number().nullish(),
+  creditBalances: z.array(z.object({
+    currency: z.string(),
+    balance: z.number(),
+    name: z.string(),
+    symbol: z.string(),
+    symbolPosition: z.enum(['before', 'after']),
+    exchangeRate: z.number(),
+  })).nullish(),
   distributorId: z.number().nullish(),
   distributorName: z.string().nullish(),
 })

@@ -7,6 +7,8 @@ use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Memberships\Service\Datastores\Membership\MembershipsTable;
+use Siren\Memberships\Service\Datastores\MembershipProperty\MembershipPropertiesTable;
+use Siren\Memberships\Service\Datastores\OrgInvite\OrgInvitesTable;
 
 class Installer implements CanSetContainer, Loadable
 {
@@ -22,6 +24,8 @@ class Installer implements CanSetContainer, Loadable
     {
         return [
             MembershipsTable::class,
+            MembershipPropertiesTable::class,
+            OrgInvitesTable::class,
         ];
     }
 }

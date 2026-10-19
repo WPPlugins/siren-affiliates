@@ -19,13 +19,18 @@ use Siren\Vendor\PHPNomad\Core\Events\ItemLogged;
  *
  * Handlers chain to any previously-registered handler so WP's wp_die, Xdebug
  * formatters, and other plugins continue to behave as before. We only add
- * a log side-effect, we don't replace the display behavior.
+ * a log side-effect, we don't replace the display behavior. Where no handler
+ * was registered before, the exception is thrown again after it is logged, so
+ * PHP's own handling (the error output and a non-zero exit) still happens.
  */
 class FatalErrorCapture
 {
     private const FATAL_MASK = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR;
 
     private bool $registered = false;
+
+    /** Set once an uncaught exception has been logged and handed back to PHP. */
+    private bool $rethrown = false;
 
     public function __construct(
         protected UtilitiesLogService $logs,
@@ -41,6 +46,18 @@ class FatalErrorCapture
 
         $previousException = set_exception_handler(function (\Throwable $e): void {
             $this->logThrowable($e);
+
+            // No other handler was installed, so before this class existed
+            // PHP itself would have ended the process: print the error and
+            // exit 255. Installing a handler replaces that. PHP treats the
+            // exception as handled and exits 0, and a console command that
+            // died looked like one that worked. Throwing it again from inside
+            // the handler hands it back to PHP, which fails as it always did.
+            // The shutdown function below would log that fatal a second
+            // time, so it is told this one is already recorded.
+            $this->rethrown = true;
+
+            throw $e;
         });
 
         if ($previousException !== null) {
@@ -55,7 +72,7 @@ class FatalErrorCapture
 
         register_shutdown_function(function (): void {
             $error = error_get_last();
-            if ($error === null) {
+            if ($error === null || $this->rethrown) {
                 return;
             }
             $type = $error['type'];

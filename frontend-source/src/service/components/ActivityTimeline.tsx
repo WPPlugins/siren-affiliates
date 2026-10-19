@@ -97,8 +97,13 @@ const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
   program: (id) => `/programs/${id}/view`,
   transaction: (id) => `/transactions/${id}`,
   opportunity: (id) => `/opportunities/${id}`,
-  distribution: (id) => `/distributions/${id}`,
-  distributor: (id) => `/distributors/${id}/view`,
+  // Distributors have screens only where the edition ships them.
+  ...(import.meta.env.FEATURE_DISTRIBUTORS
+    ? {
+        distribution: (id: number) => `/distributions/${id}`,
+        distributor: (id: number) => `/distributors/${id}/view`,
+      }
+    : {}),
   org: (id) => `/orgs/${id}`,
 }
 
@@ -240,7 +245,7 @@ export function ActivityTimeline({
         }
       }
     },
-    [sourceType, sourceId],
+    [sourceType, sourceId, pageSize],
   )
 
   // Initial load + refetch whenever source or any filter changes.

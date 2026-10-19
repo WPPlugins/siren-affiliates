@@ -10,6 +10,8 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Commerce\Events\TransactionCompleted;
 use Siren\Extensions\Core\Enums\Features;
+use Siren\Extensions\Core\Enums\StoreFeature;
+use Siren\Extensions\Core\Traits\ShowsStoreFeatures;
 use Siren\Extensions\Core\Interfaces\Extension;
 use Siren\LMS\Core\Events\StudentCompletedCourse;
 use Siren\LMS\Core\Events\StudentCompletedLesson;
@@ -22,6 +24,7 @@ use Siren\WordPress\Extensions\LearnDash\Services\TransactionTransformerService;
 class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable
 {
     use HasSettableContainer;
+    use ShowsStoreFeatures;
 
     /**
      * @var bool
@@ -76,7 +79,7 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     public function load(): void
     {
         $this->isActive = true;
-        add_action('plugins_loaded', fn() => $this->container->get(CourseAdminService::class)->init());
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::RecordLinkPanels, fn() => $this->container->get(CourseAdminService::class)->init()));
     }
 
     public function getSupports(): array

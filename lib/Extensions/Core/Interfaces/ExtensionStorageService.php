@@ -29,4 +29,7 @@ interface ExtensionStorageService
     public function add(string $id, callable $modelGetter);
 
     public function getExtensions(): array;
+
+    /** Returns whether an active extension supports all requested features. */
+    public function extensionsSupportFeatures(string $feature, string ...$features): bool;
 }

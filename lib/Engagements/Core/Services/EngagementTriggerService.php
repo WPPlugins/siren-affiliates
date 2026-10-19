@@ -19,6 +19,7 @@ use Siren\Engagements\Core\Models\EngagementCalculationResult;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
 use Siren\Programs\Core\Models\Program;
+use Siren\Core\Services\OccurredAtContext;
 
 /**
  * Creates engagements for a (program, engagement type, opportunity)
@@ -35,6 +36,7 @@ class EngagementTriggerService
     protected EngagementCalculationStrategyProviderService $calculations;
     protected CollaboratorDatastore $collaborators;
     protected EventStrategy $events;
+    protected ?OccurredAtContext $occurredAt;
 
     public function __construct(
         ProgramEngagementTypeDatastore        $programEngagementTypes,
@@ -43,8 +45,10 @@ class EngagementTriggerService
         LoggerStrategy                        $logger,
         EngagementCalculationStrategyProviderService  $calculations,
         CollaboratorDatastore                 $collaborators,
-        EventStrategy                         $events
+        EventStrategy                         $events,
+        ?OccurredAtContext                    $occurredAt = null
     ) {
+        $this->occurredAt = $occurredAt;
         $this->programEngagementTypes = $programEngagementTypes;
         $this->logger = $logger;
         $this->engagements = $engagements;
@@ -199,13 +203,21 @@ class EngagementTriggerService
 
         try {
             if (!$existing) {
-                return $this->engagements->create([
+                $attributes = [
                     'collaboratorId' => $collaboratorId,
                     'programId' => $program->getId(),
                     'opportunityId' => $opportunity->getId(),
                     'status' => 'active',
                     'score' => $score,
-                ]);
+                ];
+
+                // A forwarded event dates the engagement when it happened.
+                $occurredAt = $this->occurredAt?->get();
+                if ($occurredAt !== null) {
+                    $attributes['dateCreated'] = $this->dateFormatter->getDateStringOrNull($this->occurredAt->now());
+                }
+
+                return $this->engagements->create($attributes);
             }
 
             $this->engagements->update($existing->getId(), [

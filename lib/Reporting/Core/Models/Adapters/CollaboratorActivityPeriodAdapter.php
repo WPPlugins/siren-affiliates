@@ -56,7 +56,9 @@ class CollaboratorActivityPeriodAdapter implements ModelAdapter
             Arr::get($array, 'periodType'),
             Arr::get($array, 'periodValue'),
             Arr::get($array, 'count'),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
+            // Only Siren Cloud's rows carry a store.
+            (int) ($array['propertyId'] ?? 0)
         );
     }
 }

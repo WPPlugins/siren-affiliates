@@ -38,6 +38,9 @@ class DefaultJobContext implements JobRuntimeContext
     /** @var array<string, mixed>|null */
     private ?array $pendingContinuation = null;
 
+    /** Whether the pending continuation waits rather than runs again now. */
+    private bool $waiting = false;
+
     /** @var array<string, mixed> */
     private array $result;
 
@@ -82,6 +85,13 @@ class DefaultJobContext implements JobRuntimeContext
             );
         }
         $this->pendingContinuation = $nextPayload;
+        $this->waiting = false;
+    }
+
+    public function waitAs(array $nextPayload): void
+    {
+        $this->continueAs($nextPayload);
+        $this->waiting = true;
     }
 
     /** @return array<string, mixed> */
@@ -107,6 +117,11 @@ class DefaultJobContext implements JobRuntimeContext
     public function getPendingContinuation(): ?array
     {
         return $this->pendingContinuation;
+    }
+
+    public function isWaiting(): bool
+    {
+        return $this->pendingContinuation !== null && $this->waiting;
     }
 
     /**

@@ -2,20 +2,28 @@
 
 namespace Siren\Collaborators\Core\Services;
 
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
-use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionComplete;
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionReceived;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Models\CollaboratorSubmissionResult;
 
+/**
+ * Records a sign-up from any form: Siren's own registration form, Gravity
+ * Forms, Ninja Forms, Siren Cloud's application page, or a connected site's
+ * form that Siren Cloud records.
+ *
+ * The form decides whether a new collaborator starts active or pending, and
+ * whether a collaborator who already exists joins its programs without
+ * review. Signing up again for a program someone is already in is not an
+ * error. They stay in it.
+ */
 class CollaboratorSubmissionService
 {
-
     public function __construct(
         protected EventStrategy         $event,
         protected CollaboratorDatastore $collaborators,
@@ -31,37 +39,56 @@ class CollaboratorSubmissionService
      * Handles the event flow for submitting collaborator requests.
      *
      * @param CollaboratorSubmissionReceived $event
-     * @return void
+     * @return CollaboratorSubmissionResult|null What the sign-up did, or null when it could not be recorded.
      */
-    public function submitCollaboratorRequest(CollaboratorSubmissionReceived $event): void
+    public function submitCollaboratorRequest(CollaboratorSubmissionReceived $event): ?CollaboratorSubmissionResult
     {
+        // Read before the listeners hear the sign-up: Siren's own form holds a
+        // new collaborator unvalidated until they confirm.
+        $statusOnSignup = (string) $event->collaboratorBuilder->getStatus();
+
         $this->event->broadcast($event);
 
+        $enrolled = [];
+
         try {
-            $collaborator = $this->getOrCreateCollaborator($event);
+            [$collaborator, $created] = $this->getOrCreateCollaborator($event);
             foreach($event->submissionBuilder->programIds as $programId){
-                $this->collaborators->addCollaboratorToProgram($collaborator->getId(), $programId);
+                try {
+                    $this->collaborators->addCollaboratorToProgram($collaborator->getId(), $programId);
+                    $enrolled[] = (int) $programId;
+                } catch (DuplicateEntryException $e) {
+                    // Already in it, such as a program that runs on every
+                    // store and that they joined through another one.
+                }
             }
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
-            return;
+            return null;
         }
 
         $this->event->broadcast(new CollaboratorSubmissionComplete($collaborator, $event->submissionBuilder, $event->source));
+
+        return new CollaboratorSubmissionResult($collaborator, $created, $statusOnSignup, $event->submissionBuilder, $enrolled);
     }
 
     /**
-     * @param $event
-     * @return Collaborator
+     * @param CollaboratorSubmissionReceived $event
+     * @return array{0: Collaborator, 1: bool} The collaborator, and whether this sign-up created them.
      * @throws DatastoreErrorException
      */
-    protected function getOrCreateCollaborator($event): Collaborator
+    protected function getOrCreateCollaborator(CollaboratorSubmissionReceived $event): array
     {
         try {
-            return $this->collaborators->create($event->collaboratorBuilder->build());
+            /** @var Collaborator $collaborator */
+            $collaborator = $this->collaborators->create($event->collaboratorBuilder->build());
+
+            return [$collaborator, true];
         } catch(DuplicateEntryException $e){
-            /** @var Collaborator */
-            return $this->collaborators->findBy('email', $event->collaboratorBuilder->getEmail());
+            /** @var Collaborator $collaborator */
+            $collaborator = $this->collaborators->findBy('email', $event->collaboratorBuilder->getEmail());
+
+            return [$collaborator, false];
         }
     }
 }

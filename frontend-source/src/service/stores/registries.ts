@@ -6,6 +6,7 @@ interface RegistryState {
   // Registry data
   currencies: CurrencyOption[]
   engagementTypes: RegistryOption[]
+  metricTypes: RegistryOption[]
   incentiveTypes: RegistryOption[]
   incentiveResolvers: RegistryOption[]
   transactionCompilers: RegistryOption[]
@@ -26,6 +27,7 @@ interface RegistryState {
   loadingStates: {
     currencies: boolean
     engagementTypes: boolean
+    metricTypes: boolean
     incentiveTypes: boolean
     incentiveResolvers: boolean
     transactionCompilers: boolean
@@ -41,6 +43,7 @@ interface RegistryState {
   // Actions
   fetchCurrencies: () => Promise<void>
   fetchEngagementTypes: () => Promise<void>
+  fetchMetricTypes: () => Promise<void>
   fetchIncentiveTypes: () => Promise<void>
   fetchIncentiveResolvers: () => Promise<void>
   fetchTransactionCompilers: () => Promise<void>
@@ -59,6 +62,7 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
   // Registry data
   currencies: [],
   engagementTypes: [],
+  metricTypes: [],
   incentiveTypes: [],
   incentiveResolvers: [],
   transactionCompilers: [],
@@ -77,6 +81,7 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
   loadingStates: {
     currencies: false,
     engagementTypes: false,
+    metricTypes: false,
     incentiveTypes: false,
     incentiveResolvers: false,
     transactionCompilers: false,
@@ -123,6 +128,25 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
       set((state) => ({
         error: err instanceof Error ? err.message : 'Failed to fetch engagement types',
         loadingStates: { ...state.loadingStates, engagementTypes: false },
+      }))
+    }
+  },
+
+  fetchMetricTypes: async () => {
+    set((state) => ({
+      loadingStates: { ...state.loadingStates, metricTypes: true },
+      error: null,
+    }))
+    try {
+      const response = await registriesApi.metricTypes()
+      set((state) => ({
+        metricTypes: response.options,
+        loadingStates: { ...state.loadingStates, metricTypes: false },
+      }))
+    } catch (err) {
+      set((state) => ({
+        error: err instanceof Error ? err.message : 'Failed to fetch metric types',
+        loadingStates: { ...state.loadingStates, metricTypes: false },
       }))
     }
   },
@@ -329,6 +353,7 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
       await Promise.all([
         state.fetchCurrencies(),
         state.fetchEngagementTypes(),
+        state.fetchMetricTypes(),
         state.fetchIncentiveTypes(),
         state.fetchIncentiveResolvers(),
         state.fetchTransactionCompilers(),

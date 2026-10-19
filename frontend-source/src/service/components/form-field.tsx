@@ -29,9 +29,16 @@ export function FormField({
       </Label>
       {children}
       {description && !error && (
-        <p className="text-sm text-muted-foreground">{description}</p>
+        <p id={htmlFor ? `${htmlFor}-description` : undefined} className="text-sm text-muted-foreground">
+          {description}
+        </p>
       )}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {/* role="alert" so a screen reader reads the message when a submit attempt puts it there. */}
+      {error && (
+        <p id={htmlFor ? `${htmlFor}-error` : undefined} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

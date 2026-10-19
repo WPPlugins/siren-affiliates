@@ -10,7 +10,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * Carries the program ID and the new status so downstream listeners
  * can look up the entity and create activity notes.
  *
- * @see \Siren\Programs\Service\Rest\ProgramBulkAction
+ * @see \Siren\Programs\Rest\Service\ProgramBulkAction
  */
 class ProgramStatusChanged implements Event
 {

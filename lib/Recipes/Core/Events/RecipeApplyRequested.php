@@ -4,7 +4,9 @@ namespace Siren\Recipes\Core\Events;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Configs\Core\Models\CustomCurrency;
 use Siren\Distributions\Core\Models\Distributor;
+use Siren\Fulfillments\Core\Models\Autofulfiller;
 use Siren\ProgramGroups\Core\Models\ProgramGroup;
 use Siren\Programs\Core\Models\Program;
 use Siren\Recipes\Core\Models\RecipeApplyContext;
@@ -42,6 +44,12 @@ class RecipeApplyRequested implements Event
 
     /** @var array<string, Collaborator> */
     protected array $createdCollaborators = [];
+
+    /** @var array<string, CustomCurrency> */
+    protected array $createdCurrencies = [];
+
+    /** @var array<string, Autofulfiller> */
+    protected array $createdAutofulfillers = [];
 
     /**
      * Progress tallied by stanza type as listeners do work.
@@ -195,6 +203,46 @@ class RecipeApplyRequested implements Event
     public function getCreatedDistributors(): array
     {
         return $this->createdDistributors;
+    }
+
+    /**
+     * Records a custom currency created by a handler.
+     *
+     * @param string $key The recipe-defined currency key.
+     * @param CustomCurrency $currency The created currency model.
+     * @return void
+     */
+    public function addCreatedCurrency(string $key, CustomCurrency $currency): void
+    {
+        $this->createdCurrencies[$key] = $currency;
+    }
+
+    /**
+     * Records an autofulfiller created by a handler.
+     *
+     * @param string $key The recipe-defined autofulfiller key.
+     * @param Autofulfiller $autofulfiller The created autofulfiller model.
+     * @return void
+     */
+    public function addCreatedAutofulfiller(string $key, Autofulfiller $autofulfiller): void
+    {
+        $this->createdAutofulfillers[$key] = $autofulfiller;
+    }
+
+    /**
+     * @return array<string, CustomCurrency>
+     */
+    public function getCreatedCurrencies(): array
+    {
+        return $this->createdCurrencies;
+    }
+
+    /**
+     * @return array<string, Autofulfiller>
+     */
+    public function getCreatedAutofulfillers(): array
+    {
+        return $this->createdAutofulfillers;
     }
 
     /**

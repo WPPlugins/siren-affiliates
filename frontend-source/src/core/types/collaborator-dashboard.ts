@@ -30,6 +30,35 @@ export interface BaseSirenConfig {
     recipeImport?: boolean
     recipeExport?: boolean
   }
+  /**
+   * Where this store runs Siren. Only the Siren Cloud connector injects it,
+   * for users who manage Siren. A store Siren Cloud manages shows the
+   * doorway admin.
+   */
+  connectedSite?: {
+    connected: boolean
+    forwarding: boolean
+    /** The Siren Cloud dashboard, which "Go to dashboard" opens. */
+    dashboardUrl: string
+    /** True once the site cut over to Siren Cloud. It stays on Siren Cloud from then on. */
+    cutOver?: boolean
+    /** True when Siren Cloud refused the site's grant, after a disconnect here or by an admin there. */
+    cloudDisconnected?: boolean
+    /**
+     * How much of the Siren admin the site shows. The Siren Cloud connector
+     * shows only Connection settings ('connect-only') until it connects, and
+     * the doorway after. Left out by a site that decides by forwarding alone.
+     */
+    adminScope?: 'full' | 'connect-only' | 'doorway'
+  }
+  /**
+   * Where the Siren Cloud screen links: Siren Cloud's sign-in, which leads to
+   * "Get the connector", and its sign-up page.
+   */
+  sirenCloud?: {
+    signInUrl: string
+    signUpUrl: string
+  }
 }
 
 /**
@@ -45,24 +74,6 @@ export interface CollaboratorSirenConfig extends BaseSirenConfig {
   logoutUrl?: string // URL to logout and redirect
   collaboratorStatus?: string // Collaborator account status (e.g., "active", "inactive", "deleted")
   logoUrl?: string // Custom logo URL for portal sidebar branding
-}
-
-/**
- * Dashboard statistics summary for a collaborator.
- */
-export interface CollaboratorStats {
-  /** Total pending rewards (obligations) value */
-  pendingRewardsTotal: number
-  /** Number of pending rewards */
-  pendingRewardsCount: number
-  /** Total completed rewards value */
-  completedRewardsTotal: number
-  /** Number of completed rewards */
-  completedRewardsCount: number
-  /** Total engagements (clicks, referrals) */
-  engagementsCount: number
-  /** Number of conversions from engagements */
-  conversionsCount: number
 }
 
 /**

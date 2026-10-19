@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { Copy, Check, Link as LinkIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@service/components/ui/card'
@@ -6,6 +6,7 @@ import { Input } from '@service/components/ui/input'
 import { Button } from '@service/components/ui/button'
 import { useTranslation } from '@service/i18n'
 import type { ReferralConfig } from '@core/types/collaborator-dashboard'
+import { buildReferralUrl } from '@service/utils/referral-url'
 
 interface ReferralUrlGeneratorProps {
   config: ReferralConfig
@@ -19,9 +20,24 @@ interface ReferralUrlGeneratorProps {
  */
 export function ReferralUrlGenerator({ config }: ReferralUrlGeneratorProps) {
   const [inputUrl, setInputUrl] = useState(config.baseUrl)
-  const [referralUrl, setReferralUrl] = useState('')
+  const [referralUrl, setReferralUrl] = useState(() => buildReferralUrl(config.baseUrl, config) ?? '')
   const [copied, setCopied] = useState(false)
   const { translate } = useTranslation()
+
+  // The site and the code can arrive after the first render (the hosted portal reads
+  // them from the API). Show a ready link for the site as soon as both are known, and
+  // refresh it when the code changes. Leave a page the collaborator typed alone.
+  useEffect(() => {
+    setInputUrl((current) => current || config.baseUrl)
+    setReferralUrl((current) => {
+      const fromInput = buildReferralUrl(inputUrl || config.baseUrl, config)
+
+      return fromInput ?? current
+    })
+    // inputUrl is read on purpose without being a dependency: typing must not
+    // regenerate the link until the collaborator asks for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.baseUrl, config.trackingId, config.urlReference])
 
   /**
    * Generate a referral URL from the input URL.
@@ -32,23 +48,15 @@ export function ReferralUrlGenerator({ config }: ReferralUrlGeneratorProps) {
       return
     }
 
-    try {
-      // Parse the URL (add protocol if missing)
-      let url = inputUrl
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        url = 'https://' + url
-      }
+    const built = buildReferralUrl(inputUrl, config)
 
-      const urlObj = new URL(url)
-
-      // Add the referral parameter
-      urlObj.searchParams.set(config.urlReference, config.trackingId)
-
-      setReferralUrl(urlObj.toString())
-    } catch {
+    if (!built) {
       toast.error(translate('Please enter a valid URL'))
+      return
     }
-  }, [inputUrl, config])
+
+    setReferralUrl(built)
+  }, [inputUrl, config, translate])
 
   /**
    * Copy the referral URL to clipboard.
@@ -66,7 +74,7 @@ export function ReferralUrlGenerator({ config }: ReferralUrlGeneratorProps) {
     } catch {
       toast.error(translate('Failed to copy to clipboard'))
     }
-  }, [referralUrl])
+  }, [referralUrl, translate])
 
   /**
    * Handle Enter key press to generate URL.

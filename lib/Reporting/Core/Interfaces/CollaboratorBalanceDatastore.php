@@ -3,6 +3,8 @@
 namespace Siren\Reporting\Core\Interfaces;
 
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasCounts;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
 
 /**
  * Datastore interface for querying collaborator balance aggregates.
@@ -10,6 +12,6 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
  * Provides access to pre-aggregated balance data grouped by collaborator,
  * currency, and status.
  */
-interface CollaboratorBalanceDatastore extends Datastore
+interface CollaboratorBalanceDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCounts
 {
 }

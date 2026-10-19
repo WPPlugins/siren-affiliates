@@ -18,6 +18,13 @@ use Siren\Organizations\Service\Traits\HasTenantColumns;
 
 class MembershipsTable extends Table
 {
+    /*
+     * Lengths of the text columns that API fields are stored in. The column
+     * definitions below and the request validations both read them, so the
+     * limit the API enforces cannot drift from the column.
+     */
+    public const ROLE_LENGTH = 50;
+
     use HasTenantColumns;
 
     public function __construct(
@@ -48,7 +55,11 @@ class MembershipsTable extends Table
     /** @inheritDoc */
     public function getTableVersion(): string
     {
-        return '2';
+        // v3 briefly carried a JSON `propertyScope` column; per-member property
+        // access now lives in the membership_properties junction table instead.
+        // v4 drops that column — bumped past v3 so schema-sync reconciles any
+        // environment that installed the interim shape.
+        return '4';
     }
 
     /** @inheritDoc */
@@ -57,7 +68,7 @@ class MembershipsTable extends Table
         return $this->mergeTenantColumns([
             (new PrimaryKeyFactory())->toColumn(),
             new Column('userId', 'INT', [11], 'NOT NULL'),
-            new Column('role', 'VARCHAR', [50], 'NOT NULL'),
+            new Column('role', 'VARCHAR', [self::ROLE_LENGTH], 'NOT NULL'),
             new Column('status', 'VARCHAR', [50], 'NOT NULL'),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn(),

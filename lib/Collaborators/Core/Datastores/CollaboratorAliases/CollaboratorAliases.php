@@ -14,6 +14,7 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastoreHandler;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Alias;
+use Siren\EventForwarding\Core\Services\ForwardedBinding;
 
 class CollaboratorAliases implements CollaboratorAliasesDatastore
 {
@@ -33,19 +34,24 @@ class CollaboratorAliases implements CollaboratorAliasesDatastore
         $this->datastoreHandler = $datastoreHandler;
     }
 
-    /** @inheritDoc */
+    /**
+     * @inheritDoc
+     *
+     * A type matches in every namespace: `coupon` also finds a code a
+     * connected site created as `coupon@property:5`, so checkout and tracking
+     * find a code whichever store created it.
+     */
     public function getAliasByCode(string $code, string $type, ?DateTime $before = null): Alias
     {
        $args = [
            ['column' => 'code', 'operator' => '=', 'value' => $code],
-           ['column' => 'type', 'operator' => '=', 'value' => $type],
        ];
 
        if($before){
            $args[] = ['column' => 'dateIssued', 'operator' => '<', 'value' => $this->dateFormatter->getDateStringOrNull($before)];
        }
 
-       $results = $this->andWhere($args,1,0,'dateIssued','DESC');
+       $results = $this->where($this->withTypeInAnyNamespace($args, $type),1,null,'dateIssued','DESC');
 
        if(empty($results)){
            throw new RecordNotFoundException('No collaborator has ever used that alias.');
@@ -54,25 +60,40 @@ class CollaboratorAliases implements CollaboratorAliasesDatastore
        return Arr::first($results);
     }
 
-    /** @inheritDoc */
+    /**
+     * @inheritDoc
+     *
+     * Like {@see getAliasByCode()}, a type matches in every namespace.
+     */
     public function getAliasForCollaborator(int $id, string $type, ?DateTime $before = null): Alias
     {
         $args = [
             ['column' => 'collaboratorId', 'operator' => '=', 'value' => $id],
-            ['column' => 'type', 'operator' => '=', 'value' => $type],
         ];
 
         if($before){
             $args[] = ['column' => 'dateIssued', 'operator' => '<', 'value' => $this->dateFormatter->getDateStringOrNull($before)];
         }
 
-        $results = $this->andWhere($args,1,0,'dateIssued','DESC');
+        $results = $this->where($this->withTypeInAnyNamespace($args, $type),1,null,'dateIssued','DESC');
 
         if(empty($results)){
             throw new RecordNotFoundException('No alias of that type found.');
         }
 
         return Arr::first($results);
+    }
+
+    /**
+     * @param array<int, array{column: string, operator: string, value: mixed}> $clauses
+     * @return array<int, array{type?: string, clauses: array<int, array{column: string, operator: string, value: mixed}>}>
+     */
+    protected function withTypeInAnyNamespace(array $clauses, string $type): array
+    {
+        return [
+            ['type' => 'AND', 'clauses' => $clauses],
+            ForwardedBinding::anyPropertyGroup('type', ForwardedBinding::unqualify($type)),
+        ];
     }
 
     /**
@@ -84,7 +105,8 @@ class CollaboratorAliases implements CollaboratorAliasesDatastore
      * @param array<string, mixed> $attributes The attributes for the new alias record. Expected keys include
      *                                         'code', 'type', 'collaboratorId', and optionally 'dateIssued'.
      * @return DataModel The created Alias model instance.
-     * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException If an alias with the same identity already exists.
+     * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException If an alias with the same identity already exists,
+     *         or the code is held under the same plain type in any namespace.
      * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException If a datastore operation error occurs.
      */
     public function create(array $attributes): DataModel
@@ -94,6 +116,7 @@ class CollaboratorAliases implements CollaboratorAliasesDatastore
             $attributes['dateIssued'] = $this->dateFormatter->getDateStringOrNull(new DateTime());
         }
 
+        // The handler refuses a code held under this type in any namespace.
         return $this->datastoreHandler->create($attributes);
     }
 

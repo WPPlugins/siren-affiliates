@@ -7,47 +7,28 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Events\TransactionCompleted;
-use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
-use Siren\Transactions\Core\Datastores\Transaction\TransactionDatastore;
-use Siren\WordPress\Extensions\LifterLMS\Services\TransactionTransformerService;
+use Siren\Transactions\Core\Interfaces\OrderTransactionLocator;
 use Siren\Transactions\Core\Models\Transaction;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 
 class TransactionCompletedTransformer
 {
-    protected MappingDatastore              $mappings;
-    protected LoggerStrategy                $logger;
-    protected TransactionDatastore          $transactions;
-    protected EventStrategy                 $event;
-    protected TransactionTransformerService $transformerService;
+    protected OrderTransactionLocator $orderTransactions;
+    protected LoggerStrategy $logger;
+    protected EventStrategy $event;
 
     public function __construct(
-      TransactionTransformerService $transformerService,
       EventStrategy $event,
-      MappingDatastore $mappingDatastore,
-      LoggerStrategy $loggerStrategy,
-      TransactionDatastore $transactions
+      OrderTransactionLocator $orderTransactions,
+      LoggerStrategy $loggerStrategy
     ) {
-        $this->transformerService = $transformerService;
         $this->event = $event;
-        $this->transactions = $transactions;
         $this->logger = $loggerStrategy;
-        $this->mappings = $mappingDatastore;
+        $this->orderTransactions = $orderTransactions;
     }
 
     protected function getOrderTransaction(string $orderId) : ?Transaction
     {
-        try {
-            $mapping = $this->mappings->getByExternalId($orderId, 'nc_order', 'transaction');
-
-            return $this->transactions->find($mapping->getLocalId());
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-
-        return null;
+        return $this->orderTransactions->findForOrder($orderId, 'nc_order');
     }
 
     /**

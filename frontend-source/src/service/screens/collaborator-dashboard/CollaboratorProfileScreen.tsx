@@ -17,6 +17,8 @@ import {
 } from '@service/components/ui/dialog'
 import { HelpTooltip } from '@service/components/help/HelpTooltip'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
+import { StripeConnectCard } from './StripeConnectCard'
+import { PayPalReceiverCard } from '@service/components/payouts/PayPalReceiverCard'
 import type { HelpTopic } from '@service/components/help/help-content'
 import type { CollaboratorProfileInput } from '@core/types/collaborator-dashboard'
 import { useTranslation } from '@service/i18n'
@@ -217,7 +219,7 @@ export function CollaboratorProfileScreen() {
               </p>
             )}
             {isEditing && referralCodeChanged && (
-              <p className="text-xs text-amber-600 flex items-center gap-1">
+              <p className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1">
                 <AlertTriangle className="h-3 w-3" />
                 Changing your referral code will require updating all your URLs.
               </p>
@@ -272,11 +274,19 @@ export function CollaboratorProfileScreen() {
         </CardFooter>
       </Card>
 
+      {/* Stripe payout connection */}
+      {import.meta.env.FEATURE_STRIPE_CONNECT && (
+        <StripeConnectCard collaboratorId={collaboratorId} email={profile?.email || ''} />
+      )}
+
+      {/* PayPal payout address. PayPal payouts ship with Plus and up. */}
+      {import.meta.env.FEATURE_PAYPAL_PAYOUTS && <PayPalReceiverCard collaboratorId={collaboratorId} audience="self" />}
+
       {/* Referral Code Change Warning Dialog */}
       <Dialog open={showReferralWarning} onOpenChange={setShowReferralWarning}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-amber-600">
+            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-5 w-5" />
               Changing Referral Code
             </DialogTitle>

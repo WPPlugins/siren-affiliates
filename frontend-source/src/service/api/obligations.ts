@@ -1,6 +1,7 @@
 import { api } from './client'
 import type { ApiListResponse } from '@core/types/api'
 import type { Obligation, ObligationInput } from '@core/types/obligation'
+import type { GenerateFulfillmentsResponse } from '@core/types/fulfillment'
 import { ObligationSchema } from '@core/schemas/obligation.schema'
 import { createApiListResponseSchema } from '@core/schemas/api.schema'
 
@@ -22,6 +23,32 @@ export interface ListObligationsParams {
   orderBy?: string
   order?: 'asc' | 'desc'
 }
+
+/**
+ * Every field the obligation detail screen draws. The API only sends what is
+ * asked for by name, so a field missing here renders as a dash.
+ */
+const DETAIL_FIELDS = [
+  'id',
+  'collaboratorId',
+  'status',
+  'awardType',
+  'value',
+  'payoutId',
+  'dateCreated',
+  'dateModified',
+  'collaboratorName',
+  'collaboratorEmail',
+  'conversionId',
+  'conversionType',
+  'conversionDate',
+  'conversionAmount',
+  'programId',
+  'programName',
+  'fulfillmentId',
+  'payoutStatus',
+  'payoutDate',
+].join(',')
 
 export const obligationsApi = {
   /**
@@ -49,7 +76,7 @@ export const obligationsApi = {
   /**
    * Get a single obligation by ID.
    */
-  get: (id: number) => api.get<Obligation>(`/obligations/${id}`, { include: 'extended' })
+  get: (id: number) => api.get<Obligation>(`/obligations/${id}`, { fields: DETAIL_FIELDS })
     .then(response => obligationResponse.parse(response) as Obligation),
 
   /**
@@ -70,7 +97,7 @@ export const obligationsApi = {
    * Obligations are grouped by currency - each fulfillment handles one currency.
    */
   generateFulfillments: (obligationIds: number[]) =>
-    api.post<{ success: boolean; fulfillments: Array<{ id: number; currency: string; obligationCount: number; total: number }> }>(
+    api.post<GenerateFulfillmentsResponse>(
       '/fulfillments/generate',
       { obligationIds }
     ),

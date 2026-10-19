@@ -11,6 +11,7 @@ use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
+use Siren\Transactions\Core\Interfaces\OrderTransactionLocator;
 use Siren\Transactions\Core\Models\Transaction;
 use Siren\WordPress\Extensions\EDD\Adapters\OrderToTransactionDetailsAdapter;
 
@@ -62,6 +63,11 @@ class RenewalTriggeredTransformer
     protected OrderToTransactionDetailsAdapter $detailsAdapter;
 
     /**
+     * @var OrderTransactionLocator
+     */
+    protected OrderTransactionLocator $orderTransactions;
+
+    /**
      * Constructor to initialize dependencies.
      *
      * @param EventStrategy                    $event
@@ -71,6 +77,7 @@ class RenewalTriggeredTransformer
      * @param OpportunityLocatorService        $opportunityLocator
      * @param EngagementDatastore              $engagements
      * @param OrderToTransactionDetailsAdapter $adapter
+     * @param OrderTransactionLocator          $orderTransactions
      */
     public function __construct(
       EventStrategy $event,
@@ -79,8 +86,10 @@ class RenewalTriggeredTransformer
       TransactionDatastore $transactions,
       OpportunityLocatorService $opportunityLocator,
       EngagementDatastore $engagements,
-      OrderToTransactionDetailsAdapter $adapter
+      OrderToTransactionDetailsAdapter $adapter,
+      OrderTransactionLocator $orderTransactions
     ) {
+        $this->orderTransactions = $orderTransactions;
         $this->detailsAdapter = $adapter;
         $this->engagements = $engagements;
         $this->opportunityLocator = $opportunityLocator;
@@ -93,21 +102,18 @@ class RenewalTriggeredTransformer
     /**
      * Get the original transaction based on the parent payment ID.
      *
+     * Found the way a completion or refund finds its order's transaction, so
+     * on a site connected to Siren Cloud an order whose sale went to Cloud
+     * gets a transaction that stands for Cloud's, and the renewal is
+     * forwarded by that order.
+     *
      * @param int $parentPaymentId Parent payment ID.
      *
      * @return Transaction|null The associated transaction or null if not found.
      */
     protected function getOriginalTransaction(int $parentPaymentId) : ?Transaction
     {
-        // Get the mapping
-        try {
-            $mapping = $this->mappings->getByExternalId($parentPaymentId, $this->externalType, 'transaction');
-
-            /** @var Transaction */
-            return $this->transactions->find($mapping->getLocalId());
-        } catch (RecordNotFoundException $e) {
-            return null;
-        }
+        return $this->orderTransactions->findForOrder($parentPaymentId, $this->externalType);
     }
 
     /**

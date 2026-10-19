@@ -91,5 +91,13 @@ class RegisterExtendedFulfillmentResolvers implements CanHandle
                 return $payoutArray;
             }, $payouts);
         });
+
+        // Payouts the provider refused. They are also inside unpaidCount,
+        // which counts every payout that is not paid.
+        /** @var FulfillmentResolverRegistryInitiated $event */
+        $event->addResolver('failedCount', function (Fulfillment $f) use ($getPayouts) {
+            $payouts = $getPayouts($f);
+            return count(array_filter($payouts, fn($p) => $p->getStatus() === 'failed'));
+        });
     }
 }

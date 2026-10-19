@@ -3,8 +3,9 @@
 namespace Siren\Commerce\Events;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Opportunities\Core\Interfaces\HasOpportunityId;
 
-class LeadTriggered implements Event
+class LeadTriggered implements Event, HasOpportunityId
 {
     protected int $opportunityId;
     protected ?string $bindingDataType;

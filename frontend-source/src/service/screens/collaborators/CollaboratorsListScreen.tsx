@@ -28,8 +28,10 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { useListRequest } from '@service/hooks/useListRequest'
 
-type SortField = 'fullName' | 'email' | 'status' | 'unfulfilledObligationCount' | 'fulfilledObligationCount' | 'engagementsCount'
+// The columns GET /collaborators can order by. Keep in step with GetCollaborators::SORTABLE_COLUMNS.
+type SortField = 'fullName' | 'email' | 'status'
 type SortOrder = 'asc' | 'desc'
 
 const statusColors: Record<CollaboratorStatus, string> = {
@@ -87,22 +89,20 @@ export function CollaboratorsListScreen() {
   // Initialize from URL params
   const initialStatus = searchParams.get('status') || 'all'
   const initialProgramId = searchParams.get('programId') || ''
+  const initialDistributorId = searchParams.get('distributorId') || ''
 
   const [search, setSearch] = useState('')
+  // The text the list is filtered by. It trails the search box until the user submits it.
+  const [appliedSearch, setAppliedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [programIdFilter, setProgramIdFilter] = useState<string>(initialProgramId)
+  const [distributorIdFilter, setDistributorIdFilter] = useState<string>(initialDistributorId)
   const [deleteTarget, setDeleteTarget] = useState<Collaborator | null>(null)
   const [localPerPage, setLocalPerPage] = useState(10)
   const [sortField, setSortField] = useState<SortField>('fullName')
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc')
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const isDeletedView = statusFilter === 'deleted'
-
-  // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
-  const getStatusParam = () => {
-    if (statusFilter === 'all') return 'active,pending,inactive,rejected'
-    return statusFilter
-  }
 
   // Program selection dialog
   const [programDialogAction, setProgramDialogAction] = useState<'add' | 'remove' | null>(null)
@@ -143,35 +143,42 @@ export function CollaboratorsListScreen() {
     if (programId && programId !== programIdFilter) {
       setProgramIdFilter(programId)
     }
-  }, [searchParams])
+    const distributorId = searchParams.get('distributorId')
+    if (distributorId && distributorId !== distributorIdFilter) {
+      setDistributorIdFilter(distributorId)
+    }
+  }, [searchParams, statusFilter, programIdFilter, distributorIdFilter])
 
   // Clear selection when filters change
   useEffect(() => {
     setSelectedIds(new Set())
   }, [statusFilter])
 
-  useEffect(() => {
-    fetchList({
-      page: 1,
-      perPage: localPerPage,
-      orderBy: sortField,
-      order: sortOrder,
-      status: getStatusParam(),
-      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
-    })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, programIdFilter])
+  // The whole list request as one object. The hook fetches when it changes,
+  // so a sort, a filter or a page size change always carries the search.
+  const list = useListRequest(fetchList, {
+    perPage: localPerPage,
+    search: appliedSearch,
+    orderBy: sortField,
+    order: sortOrder,
+    status: statusFilter === 'all' ? 'active,pending,inactive,rejected' : statusFilter,
+    programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    distributorId: distributorIdFilter ? parseInt(distributorIdFilter) : undefined,
+  })
+
 
   const handleSearch = () => {
-    fetchList({
-      page: 1,
-      perPage: localPerPage,
-      search,
-      status: getStatusParam(),
-      orderBy: sortField,
-      order: sortOrder,
-      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
-    })
+    if (search.trim() === appliedSearch.trim()) {
+      list.refetch()
+      return
+    }
+    setAppliedSearch(search)
   }
+
+  const handlePageChange = (newPage: number) => list.setPage(newPage)
+
+  const handlePerPageChange = (value: string) => setLocalPerPage(parseInt(value))
+
 
   const handleStatusChange = (value: string) => {
     setStatusFilter(value)
@@ -183,31 +190,7 @@ export function CollaboratorsListScreen() {
     setSearchParams(searchParams)
   }
 
-  const handlePageChange = (newPage: number) => {
-    fetchList({
-      page: newPage,
-      perPage: localPerPage,
-      search,
-      status: getStatusParam(),
-      orderBy: sortField,
-      order: sortOrder,
-      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
-    })
-  }
 
-  const handlePerPageChange = (value: string) => {
-    const newPerPage = parseInt(value)
-    setLocalPerPage(newPerPage)
-    fetchList({
-      page: 1,
-      perPage: newPerPage,
-      search,
-      status: getStatusParam(),
-      orderBy: sortField,
-      order: sortOrder,
-      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
-    })
-  }
 
   const handleSort = (field: string) => {
     const newOrder = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc'
@@ -264,8 +247,13 @@ export function CollaboratorsListScreen() {
   }
 
   const handleBulkSendSignupEmail = async () => {
-    await bulkSendSignupEmail(Array.from(selectedIds))
-    setSelectedIds(new Set())
+    try {
+      await bulkSendSignupEmail(Array.from(selectedIds))
+      setSelectedIds(new Set())
+    } catch {
+      // The store has already told the user. The selection is kept so they
+      // can try again without picking everyone a second time.
+    }
   }
 
   const handleBulkPermanentDelete = async () => {
@@ -377,34 +365,40 @@ export function CollaboratorsListScreen() {
         </div>
       ),
     },
-    {
-      id: 'groups',
-      header: translate('Groups'),
-      cell: (collaborator) => {
-        const ids = collaborator.groupIds ?? []
-        if (ids.length === 0) return <span className="text-muted-foreground">—</span>
-        return (
-          <div className="flex flex-wrap gap-1">
-            {ids.map((groupId) => {
-              const group = collaboratorGroups.find((g) => g.id === groupId)
+    // Collaborator groups ship with Plus and up.
+    ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS
+      ? [
+          {
+            id: 'groups',
+            header: translate('Groups'),
+            cell: (collaborator: Collaborator) => {
+              const ids = collaborator.groupIds ?? []
+              if (ids.length === 0) return <span className="text-muted-foreground">—</span>
               return (
-                <Link
-                  key={groupId}
-                  to={`/collaborator-groups/${groupId}/view`}
-                  className="text-primary hover:underline text-sm"
-                >
-                  {group?.name ?? `Group #${groupId}`}
-                </Link>
+                <div className="flex flex-wrap gap-1">
+                  {ids.map((groupId) => {
+                    const group = collaboratorGroups.find((g) => g.id === groupId)
+                    return (
+                      <Link
+                        key={groupId}
+                        to={`/collaborator-groups/${groupId}/view`}
+                        className="text-primary hover:underline text-sm"
+                      >
+                        {group?.name ?? `Group #${groupId}`}
+                      </Link>
+                    )
+                  })}
+                </div>
               )
-            })}
-          </div>
-        )
-      },
-    },
+            },
+          },
+        ]
+      : []),
     {
       id: 'unfulfilledObligationCount',
       header: 'Pending',
-      sortable: true,
+      // Not sortable: the count is worked out per row after the list is
+      // fetched, so the API cannot order by it.
       cell: (collaborator) => (
         <Link
           to={`/obligations?collaboratorId=${collaborator.id}&status=pending`}
@@ -417,7 +411,8 @@ export function CollaboratorsListScreen() {
     {
       id: 'fulfilledObligationCount',
       header: translate('Paid'),
-      sortable: true,
+      // Not sortable: the count is worked out per row after the list is
+      // fetched, so the API cannot order by it.
       cell: (collaborator) => (
         <Link
           to={`/obligations?collaboratorId=${collaborator.id}&status=complete`}
@@ -430,7 +425,8 @@ export function CollaboratorsListScreen() {
     {
       id: 'engagementsCount',
       header: translate('Engagements'),
-      sortable: true,
+      // Not sortable: the count is worked out per row after the list is
+      // fetched, so the API cannot order by it.
       cell: (collaborator) => collaborator.engagementsCount ?? 0,
     },
     {
@@ -507,14 +503,18 @@ export function CollaboratorsListScreen() {
           label: translate('Remove from Program'),
           onClick: () => setProgramDialogAction('remove'),
         },
-        {
-          label: translate('Add to Collaborator Group'),
-          onClick: () => setGroupDialogAction('add'),
-        },
-        {
-          label: translate('Remove from Collaborator Group'),
-          onClick: () => setGroupDialogAction('remove'),
-        },
+        ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS
+          ? [
+              {
+                label: translate('Add to Collaborator Group'),
+                onClick: () => setGroupDialogAction('add'),
+              },
+              {
+                label: translate('Remove from Collaborator Group'),
+                onClick: () => setGroupDialogAction('remove'),
+              },
+            ]
+          : []),
         ...(supports.distributors
           ? [
               {
@@ -554,16 +554,28 @@ export function CollaboratorsListScreen() {
         setSearchParams(searchParams)
       },
     }] : []),
+    ...(distributorIdFilter ? [{
+      key: 'distributorId',
+      label: 'Distributor',
+      value: distributorIdFilter,
+      displayValue:
+        distributors.find((d) => d.id === parseInt(distributorIdFilter))?.name ?? `#${distributorIdFilter}`,
+      onRemove: () => {
+        setDistributorIdFilter('')
+        searchParams.delete('distributorId')
+        setSearchParams(searchParams)
+      },
+    }] : []),
   ]
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Collaborators')}
           <HelpTooltip topic="what-is-collaborator" side="right" />
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="collaborator" contextLabel="all collaborators" />
           <Button asChild>
             <Link to="/collaborators/new">
@@ -594,7 +606,7 @@ export function CollaboratorsListScreen() {
           />
         </div>
         <Select value={statusFilter} onValueChange={handleStatusChange}>
-          <SelectTrigger className="w-[150px]">
+          <SelectTrigger aria-label={translate('Filter by status')} className="w-[150px]">
             <SelectValue placeholder={translate('Status')} />
           </SelectTrigger>
           <SelectContent>
@@ -610,6 +622,17 @@ export function CollaboratorsListScreen() {
           {translate('Search')}
         </Button>
       </div>
+
+      {!isDeletedView && items.some((collaborator) => collaborator.status === 'pending') && (
+        <p
+          className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          data-testid="pending-collaborators-hint"
+        >
+          {translate(
+            'Pending collaborators are not credited for visits or sales yet. Select them and choose Activate to start crediting them.'
+          )}
+        </p>
+      )}
 
       <BulkActionBar
         selectedCount={selectedIds.size}
@@ -634,8 +657,8 @@ export function CollaboratorsListScreen() {
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -643,7 +666,7 @@ export function CollaboratorsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -725,7 +748,7 @@ export function CollaboratorsListScreen() {
           </DialogHeader>
           <div className="py-4">
             <Select value={selectedProgramId} onValueChange={setSelectedProgramId}>
-              <SelectTrigger>
+              <SelectTrigger aria-label={translate('Select a program')}>
                 <SelectValue placeholder={translate('Select a program')} />
               </SelectTrigger>
               <SelectContent>
@@ -789,7 +812,7 @@ export function CollaboratorsListScreen() {
               </p>
             ) : (
               <Select value={selectedGroupId} onValueChange={setSelectedGroupId}>
-                <SelectTrigger>
+                <SelectTrigger aria-label={translate('Select a group')}>
                   <SelectValue placeholder={translate('Select a group')} />
                 </SelectTrigger>
                 <SelectContent>
@@ -836,7 +859,7 @@ export function CollaboratorsListScreen() {
               </p>
             ) : (
               <Select value={selectedDistributorId} onValueChange={setSelectedDistributorId}>
-                <SelectTrigger>
+                <SelectTrigger aria-label={translate('Select a distributor')}>
                   <SelectValue placeholder={translate('Select a distributor')} />
                 </SelectTrigger>
                 <SelectContent>

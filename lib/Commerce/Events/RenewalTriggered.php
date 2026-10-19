@@ -13,18 +13,19 @@ class RenewalTriggered implements Event
      */
     protected array $transactionDetails;
     protected ?string $bindingDataType;
-    protected ?int $bindingId;
+    protected int|string|null $bindingId;
     protected Transaction $transaction;
 
     /**
      * @param Transaction $originalTransaction
-     * @param int|null $bindingId
+     * @param int|string|null $bindingId The renewal order's id. WordPress order ids are whole
+     *        numbers. A Stripe invoice id, such as `in_1Pq...`, is text.
      * @param string|null $bindingDataType
      */
     public function __construct(
         Transaction   $originalTransaction,
         array $transactionDetails,
-        ?int    $bindingId = null,
+        int|string|null $bindingId = null,
         ?string $bindingDataType = null
     )
     {
@@ -34,7 +35,7 @@ class RenewalTriggered implements Event
         $this->bindingDataType = $bindingDataType;
     }
 
-    public function getBindingId(): ?int
+    public function getBindingId(): int|string|null
     {
         return $this->bindingId;
     }

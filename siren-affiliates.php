@@ -5,10 +5,10 @@ defined('ABSPATH') || exit;
  * Description: Design and run custom affiliate programs, referral systems, and partner incentives for WooCommerce. No coding required.
  * Author: Novatorius, LLC
  * Author URI: https://sirenaffiliates.com
- * Version: 3.4.2
+ * Version: 3.6.256
  * Requires PHP: 8.2
  * Requires at least: 6.4
- * Tested up to: 7.0
+ * Tested up to: 7.1
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: siren-affiliates
@@ -16,7 +16,18 @@ defined('ABSPATH') || exit;
  */
 
 use Siren\Application\Application as Application;
+use Siren\LiteApplication\Composition as BuildComposition;
 use Siren\LiteApplication\Initializer as LiteInitializer;
+
+// An edition never runs beside the Siren Cloud connector. The edition the
+// connector moves the store from finishes its queued engine work and then
+// stands down. Any other deactivates itself and says why.
+if (!class_exists(\Siren\WordPress\Handoff\EditionGuard::class, false)) {
+    require_once __DIR__ . '/lib/WordPress/Handoff/EditionGuard.php';
+}
+if (!\Siren\WordPress\Handoff\EditionGuard::admits(__FILE__, 'Siren Affiliates')) {
+    return;
+}
 
 // Prevent running if another Siren tier is already active
 if (defined('SIREN_TIER_ACTIVE')) {
@@ -26,7 +37,7 @@ if (defined('SIREN_TIER_ACTIVE')) {
     return;
 }
 define('SIREN_TIER_ACTIVE', 'lite');
-define('SIREN_PLUGIN_VERSION', '3.4.2');
+define('SIREN_PLUGIN_VERSION', '3.6.256');
 define('SIREN_BEACON_URL', 'https://beacon.sirenaffiliates.com/beacon/v1');
 
 // Carries the entry-file path so plugin_basename() can derive the exact key
@@ -53,12 +64,12 @@ define('SIREN_FRONTEND_DIST_PATH', __DIR__ . '/frontend');
  * Registers the installation process, which runs when the plugin activates.
  */
 register_activation_hook(__FILE__, function () {
-	(new Application())->install();
+	(new Application(new BuildComposition()))->install();
 });
 
 /**
  * Bootstrap the plugin.
  */
-(new Application())->init(
+(new Application(new BuildComposition()))->init(
 	new LiteInitializer()
 );

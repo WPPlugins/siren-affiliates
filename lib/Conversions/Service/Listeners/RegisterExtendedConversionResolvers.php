@@ -2,6 +2,7 @@
 
 namespace Siren\Conversions\Service\Listeners;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -12,9 +13,11 @@ use Siren\Conversions\Core\Events\ConversionResolverRegistryInitiated;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
+use Siren\Programs\Core\Models\Program;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
-use Siren\Transactions\Core\Models\TransactionDetail;
+use Siren\Transactions\Core\Models\TransactionDetail;use Siren\EventForwarding\Core\Services\ForwardedBinding;
 
 class RegisterExtendedConversionResolvers implements CanHandle
 {
@@ -23,19 +26,22 @@ class RegisterExtendedConversionResolvers implements CanHandle
     protected TransactionDatastore $transactionDatastore;
     protected TransactionDetailDatastore $transactionDetailDatastore;
     protected MappingDatastore $mappingDatastore;
+    protected ProgramDatastore $programDatastore;
 
     public function __construct(
         EngagementDatastore $engagementDatastore,
         CollaboratorDatastore $collaboratorDatastore,
         TransactionDatastore $transactionDatastore,
         TransactionDetailDatastore $transactionDetailDatastore,
-        MappingDatastore $mappingDatastore
+        MappingDatastore $mappingDatastore,
+        ProgramDatastore $programDatastore
     ) {
         $this->engagementDatastore = $engagementDatastore;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->transactionDatastore = $transactionDatastore;
         $this->transactionDetailDatastore = $transactionDetailDatastore;
         $this->mappingDatastore = $mappingDatastore;
+        $this->programDatastore = $programDatastore;
     }
 
     /**
@@ -105,6 +111,28 @@ class RegisterExtendedConversionResolvers implements CanHandle
             return $collaborator ? $collaborator->getFullName() : null;
         });
 
+        // The program the engagement belongs to. Null when the program is gone,
+        // so a screen can say the program was deleted.
+        $programCache = [];
+
+        $event->addResolver('programName', function (Conversion $conversion) use ($getEngagement, &$programCache) {
+            $engagement = $getEngagement($conversion);
+            if (!$engagement) {
+                return null;
+            }
+            $programId = $engagement->getProgramId();
+            if (!array_key_exists($programId, $programCache)) {
+                try {
+                    $programCache[$programId] = $this->programDatastore->find($programId);
+                } catch (RecordNotFoundException $e) {
+                    $programCache[$programId] = null;
+                }
+            }
+            $program = $programCache[$programId];
+
+            return $program instanceof Program ? $program->getName() : null;
+        });
+
         // Cache transactions to avoid N+1 queries
         $transactionCache = [];
 
@@ -150,7 +178,8 @@ class RegisterExtendedConversionResolvers implements CanHandle
             $details = $getTransactionDetails($conversion);
             return array_reduce(
                 $details,
-                fn(int $total, TransactionDetail $detail) => $total + $detail->getValue()->getValue(),
+                // A detail's value is its unit price, so a line is worth value x quantity.
+                fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())),
                 0
             );
         });
@@ -168,6 +197,10 @@ class RegisterExtendedConversionResolvers implements CanHandle
                     $results = $this->mappingDatastore->andWhere([
                         ['column' => 'localId', 'operator' => '=', 'value' => $transactionId],
                         ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
+                        // A migrated transaction also has the migration's own
+                        // mapping (externalType "wpmig:property:{id}"). That row
+                        // records where it came from, not the order it is for.
+                        ['column' => 'externalType', 'operator' => 'NOT LIKE', 'value' => 'wpmig:%'],
                     ], 1);
                     $mappingCache[$transactionId] = Arr::get($results, 0);
                 } catch (DatastoreErrorException $e) {
@@ -178,7 +211,10 @@ class RegisterExtendedConversionResolvers implements CanHandle
         };
 
         $event->addResolver('transactionSource', function (Conversion $conversion) use ($getTransactionMapping) {
-            return $getTransactionMapping($conversion)?->getExternalType();
+            $type = $getTransactionMapping($conversion)?->getExternalType();
+
+            // A connected site's order is recorded as wc_order@property:5. Show wc_order.
+            return $type === null ? null : ForwardedBinding::unqualify($type);
         });
 
         $event->addResolver('transactionSourceId', function (Conversion $conversion) use ($getTransactionMapping) {

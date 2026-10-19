@@ -19,7 +19,6 @@ use Siren\Programs\Core\Models\ProgramPostConversionAction;
 
 class RegisterCoreProgramResolvers implements CanHandle
 {
-
     protected CollaboratorDatastore $collaboratorDatastore;
     protected ProgramDatastore $programDatastore;
     protected EngagementDatastore $engagementDatastore;

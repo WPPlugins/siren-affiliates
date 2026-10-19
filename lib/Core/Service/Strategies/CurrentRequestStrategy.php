@@ -31,12 +31,12 @@ class CurrentRequestStrategy implements CurrentRequestStrategyInterface
     }
 
     /**
-     * Sets the current HTTP request.
+     * Sets the current HTTP request, or clears it.
      *
-     * @param Request $request The request to store.
+     * @param Request|null $request The request to store, or null for none.
      * @return void
      */
-    public function setCurrentRequest(Request $request): void
+    public function setCurrentRequest(?Request $request): void
     {
         $this->request = $request;
     }

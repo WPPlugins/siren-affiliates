@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react'
-import { ChevronDown, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown, Info } from 'lucide-react'
+import { ChevronDown, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
 import { AreaChart } from '@service/components/charts'
 import {
   Button,
@@ -23,9 +23,19 @@ import { HelpTooltip } from '@service/components/help/HelpTooltip'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import { useTranslation } from '@service/i18n'
+import { usePortalMoney } from './usePortalMoney'
 import type { Obligation } from '@core/types/obligation'
 import type { Payout } from '@core/types/fulfillment'
 import { useCollaboratorDashboardStore } from '@service/stores/collaborator-dashboard'
+import {
+  currencyOf,
+  earningsOverTime,
+  indexPayoutStatuses,
+  moneyStateFor,
+  payoutStatusOf,
+  rewardStatusBadge,
+  rewardStatusLabel,
+} from '@service/utils/collaborator-money'
 
 // =============================================================================
 // CONSTANTS
@@ -57,7 +67,12 @@ interface CommissionItem {
   orderTotal: number
   commission: number
   currency: string
-  status: 'pending' | 'approved' | 'paid' | 'rejected'
+  // What the collaborator is told about this reward, and the key the status filter
+  // matches on. Both come from the status mapping in collaborator-money: a money
+  // state when the reward is in one, the raw status otherwise (e.g. "rejected").
+  statusKey: string
+  statusLabel: string
+  statusBadge: string
   date: string
   programName?: string
 }
@@ -67,9 +82,9 @@ interface PayoutItem {
   amount: number
   currency: string
   itemCount: number
-  status: 'pending' | 'processing' | 'paid' | 'failed'
+  status: 'pending' | 'paid' | 'failed'
   date: string
-  items?: Array<{
+  items: Array<{
     id: number
     description: string
     amount: number
@@ -83,73 +98,63 @@ interface PayoutItem {
 
 /**
  * Maps Obligation to CommissionItem for display.
+ *
+ * The label and color come from the one status mapping the portal's totals use, so
+ * a row can never be labelled differently from the card it is counted in.
  */
-function toCommissionItem(obligation: Obligation): CommissionItem {
-  // Map obligation status to commission status
-  const statusMap: Record<string, CommissionItem['status']> = {
-    pending: 'pending',
-    approved: 'approved',
-    complete: 'paid',
-    rejected: 'rejected',
-  }
+function toCommissionItem(obligation: Obligation, payoutStatuses: Map<number, string>): CommissionItem {
+  const payoutStatus = payoutStatusOf(obligation, payoutStatuses)
 
   return {
     id: obligation.id,
     orderId: obligation.conversionId ? `#${obligation.conversionId}` : `#${obligation.id}`,
     orderTotal: obligation.conversionAmount ?? obligation.value,
     commission: obligation.value,
-    currency: obligation.awardType === 'currency' ? 'USD' : obligation.awardType,
-    status: statusMap[obligation.status] ?? 'pending',
+    currency: currencyOf(obligation),
+    statusKey: moneyStateFor(obligation.status, payoutStatus) ?? obligation.status,
+    statusLabel: rewardStatusLabel(obligation.status, payoutStatus),
+    statusBadge: rewardStatusBadge(obligation.status, payoutStatus),
     date: obligation.dateCreated,
     programName: obligation.programName,
   }
 }
 
 /**
- * Maps Payout to PayoutItem for display.
+ * Maps Payout to PayoutItem for display, with the rewards it paid.
  */
-function toPayoutItem(payout: Payout): PayoutItem {
-  // Map payout status - unpaid → pending for display
+function toPayoutItem(payout: Payout, rewards: Obligation[]): PayoutItem {
+  // A payout that is not paid has not reached the collaborator, whatever else it is.
   const statusMap: Record<string, PayoutItem['status']> = {
     paid: 'paid',
     unpaid: 'pending',
+    failed: 'failed',
   }
+  const included = rewards.filter((reward) => reward.payoutId === payout.id)
 
   return {
     id: payout.id,
     amount: payout.value,
     currency: payout.currency,
-    itemCount: payout.obligationCount ?? 0,
+    itemCount: included.length,
     status: statusMap[payout.status] ?? 'pending',
-    date: payout.dateCreated,
-    // items not available from backend payout
+    date: payout.datePaid || payout.dateCreated,
+    items: included.map((reward) => ({
+      id: reward.id,
+      description: reward.conversionId ? `Order #${reward.conversionId}` : `Reward #${reward.id}`,
+      amount: reward.value,
+      date: reward.dateCreated,
+    })),
   }
 }
 
-const commissionStatusLabels: Record<CommissionItem['status'], string> = {
-  pending: 'Pending Review',
-  approved: 'Approved',
-  paid: 'Paid',
-  rejected: 'Rejected',
-}
-
-const commissionStatusColors: Record<CommissionItem['status'], string> = {
-  pending: 'status-badge status-yellow',
-  approved: 'status-badge status-blue',
-  paid: 'status-badge status-green',
-  rejected: 'status-badge status-red',
-}
-
 const payoutStatusLabels: Record<PayoutItem['status'], string> = {
-  pending: 'Scheduled',
-  processing: 'Processing',
+  pending: 'Not paid yet',
   paid: 'Paid',
   failed: 'Failed',
 }
 
 const payoutStatusColors: Record<PayoutItem['status'], string> = {
   pending: 'status-badge status-yellow',
-  processing: 'status-badge status-blue',
   paid: 'status-badge status-green',
   failed: 'status-badge status-red',
 }
@@ -160,26 +165,6 @@ function formatDate(dateString: string) {
     month: 'short',
     day: 'numeric',
   })
-}
-
-function formatCurrency(cents: number, currency: string = 'USD') {
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-    }).format(cents / 100)
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`
-  }
-}
-
-function formatCompactValue(cents: number, currency?: string): string {
-  const value = cents / 100
-  const symbol = currency ? (currency === 'EUR' ? '€' : '$') : ''
-  if (value >= 1000) {
-    return `${symbol}${(value / 1000).toFixed(1)}K`
-  }
-  return `${symbol}${value.toFixed(0)}`
 }
 
 // =============================================================================
@@ -204,18 +189,22 @@ function SortableHeader({ label, field, currentField, currentOrder, onSort, alig
   const isActive = currentField === field
   return (
     <th className={`py-3 px-4 text-sm font-medium text-muted-foreground ${align === 'right' ? 'text-right' : 'text-left'}`}>
-      <button
-        onClick={() => onSort(field)}
-        className={`inline-flex items-center gap-1 hover:text-foreground ${align === 'right' ? 'flex-row-reverse' : ''}`}
-      >
-        {label}
+      {/* The help tooltip is itself a <button>; keep it a sibling of the sort
+          control rather than nesting a button inside a button (invalid DOM). */}
+      <span className={`inline-flex items-center gap-1 ${align === 'right' ? 'flex-row-reverse' : ''}`}>
+        <button
+          onClick={() => onSort(field)}
+          className={`inline-flex items-center gap-1 hover:text-foreground ${align === 'right' ? 'flex-row-reverse' : ''}`}
+        >
+          {label}
+          {isActive ? (
+            currentOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
+          ) : (
+            <ArrowUpDown className="h-4 w-4 opacity-50" />
+          )}
+        </button>
         {helpTopic && onLearnMore && <HelpTooltip topic={helpTopic} onLearnMore={onLearnMore} />}
-        {isActive ? (
-          currentOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
-        ) : (
-          <ArrowUpDown className="h-4 w-4 opacity-50" />
-        )}
-      </button>
+      </span>
     </th>
   )
 }
@@ -228,6 +217,7 @@ interface CommissionsTableProps {
 
 function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProps) {
   const { translate } = useTranslation()
+  const { formatMoney } = usePortalMoney()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [sortField, setSortField] = useState<SortField | null>('date')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
@@ -254,7 +244,7 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
 
     // Filter
     if (statusFilter !== 'all') {
-      result = result.filter((item) => item.status === statusFilter)
+      result = result.filter((item) => item.statusKey === statusFilter)
     }
 
     // Sort
@@ -272,7 +262,7 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
             comparison = a.commission - b.commission
             break
           case 'status':
-            comparison = a.status.localeCompare(b.status)
+            comparison = a.statusLabel.localeCompare(b.statusLabel)
             break
         }
         return sortOrder === 'asc' ? comparison : -comparison
@@ -297,13 +287,14 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
             <CardDescription>Sales attributed to you and your commission earned</CardDescription>
           </div>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger aria-label={translate('Filter by status')} className="w-[160px]">
               <SelectValue placeholder={translate('Status')} />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Statuses</SelectItem>
-              <SelectItem value="pending">Pending Review</SelectItem>
-              <SelectItem value="approved">Approved</SelectItem>
+              <SelectItem value="awaiting">Awaiting approval</SelectItem>
+              <SelectItem value="payable">Payable</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
               <SelectItem value="rejected">Rejected</SelectItem>
             </SelectContent>
           </Select>
@@ -347,14 +338,14 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
                       )}
                     </td>
                     <td className="py-3 px-4 text-right text-sm">
-                      {formatCurrency(item.orderTotal, item.currency)}
+                      {formatMoney(item.orderTotal, item.currency)}
                     </td>
                     <td className="py-3 px-4 text-right font-medium">
-                      {formatCurrency(item.commission, item.currency)}
+                      {formatMoney(item.commission, item.currency)}
                     </td>
                     <td className="py-3 px-4">
-                      <span className={commissionStatusColors[item.status]}>
-                        {commissionStatusLabels[item.status]}
+                      <span className={item.statusBadge}>
+                        {item.statusLabel}
                       </span>
                     </td>
                   </tr>
@@ -365,8 +356,8 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
         </div>
 
         {/* Pagination */}
-        <div className="flex items-center justify-between mt-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">
               Showing {processedData.length === 0 ? 0 : (page - 1) * perPage + 1} to{' '}
               {Math.min(page * perPage, processedData.length)} of {processedData.length} results
@@ -374,7 +365,7 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Per page:</span>
               <Select value={perPage.toString()} onValueChange={handlePerPageChange}>
-                <SelectTrigger className="w-[80px] h-8">
+                <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -421,6 +412,7 @@ interface PaymentsTableProps {
 
 function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
   const { translate } = useTranslation()
+  const { formatMoney } = usePortalMoney()
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [sortField, setSortField] = useState<PaymentSortField | null>('date')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
@@ -514,13 +506,12 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
             <CardDescription>Your payout history - click a row to see what was included</CardDescription>
           </div>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger aria-label={translate('Filter by status')} className="w-[160px]">
               <SelectValue placeholder={translate('Status')} />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Statuses</SelectItem>
-              <SelectItem value="pending">Scheduled</SelectItem>
-              <SelectItem value="processing">Processing</SelectItem>
+              <SelectItem value="pending">Not paid yet</SelectItem>
               <SelectItem value="paid">Paid</SelectItem>
               <SelectItem value="failed">Failed</SelectItem>
             </SelectContent>
@@ -556,11 +547,11 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
                 paginatedData.map((payout) => (
                   <React.Fragment key={payout.id}>
                     <tr
-                      className={`border-b hover:bg-muted/50 ${payout.items ? 'cursor-pointer' : ''}`}
-                      onClick={() => payout.items && toggleExpanded(payout.id)}
+                      className={`border-b hover:bg-muted/50 ${payout.items.length > 0 ? 'cursor-pointer' : ''}`}
+                      onClick={() => payout.items.length > 0 && toggleExpanded(payout.id)}
                     >
                       <td className="py-3 px-2 text-muted-foreground">
-                        {payout.items && (
+                        {payout.items.length > 0 && (
                           expandedId === payout.id
                             ? <ChevronDown className="h-4 w-4" />
                             : <ChevronRight className="h-4 w-4" />
@@ -570,10 +561,10 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
                         {formatDate(payout.date)}
                       </td>
                       <td className="py-3 px-4 text-right font-medium">
-                        {formatCurrency(payout.amount, payout.currency)}
+                        {formatMoney(payout.amount, payout.currency)}
                       </td>
                       <td className="py-3 px-4 text-right text-sm text-muted-foreground">
-                        {payout.itemCount} items
+                        {payout.itemCount} {payout.itemCount === 1 ? 'item' : 'items'}
                       </td>
                       <td className="py-3 px-4">
                         <span className={payoutStatusColors[payout.status]}>
@@ -581,7 +572,7 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
                         </span>
                       </td>
                     </tr>
-                    {expandedId === payout.id && payout.items && (
+                    {expandedId === payout.id && payout.items.length > 0 && (
                       <tr key={`${payout.id}-details`}>
                         <td colSpan={5} className="bg-muted/30 px-4 py-3">
                           <div className="text-sm">
@@ -593,7 +584,7 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
                                     <span className="text-sm">{item.description}</span>
                                     <span className="text-muted-foreground text-xs">{formatDate(item.date)}</span>
                                   </div>
-                                  <span className="font-medium">{formatCurrency(item.amount, payout.currency)}</span>
+                                  <span className="font-medium">{formatMoney(item.amount, payout.currency)}</span>
                                 </div>
                               ))}
                             </div>
@@ -609,8 +600,8 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
         </div>
 
         {/* Pagination */}
-        <div className="flex items-center justify-between mt-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">
               Showing {processedData.length === 0 ? 0 : (page - 1) * perPage + 1} to{' '}
               {Math.min(page * perPage, processedData.length)} of {processedData.length} results
@@ -618,7 +609,7 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Per page:</span>
               <Select value={perPage.toString()} onValueChange={handlePerPageChange}>
-                <SelectTrigger className="w-[80px] h-8">
+                <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -669,11 +660,13 @@ function MultiCurrencyAmount({
   amounts: Array<{ value: number; currency: string }>
   colorClass?: string
 }) {
+  const { formatMoney } = usePortalMoney()
+
   return (
     <div className="space-y-1">
       {amounts.map((a, i) => (
         <div key={a.currency} className={i === 0 ? `text-2xl font-bold ${colorClass || ''}` : 'text-sm text-muted-foreground'}>
-          {formatCurrency(a.value, a.currency)}
+          {formatMoney(a.value, a.currency)}
         </div>
       ))}
     </div>
@@ -681,23 +674,25 @@ function MultiCurrencyAmount({
 }
 
 /**
- * Earnings screen showing confirmed earnings, estimated bonus, and payment history.
+ * Earnings screen showing what the collaborator is owed, what is awaiting approval,
+ * what has been paid, and the payment history.
+ *
+ * Every figure here is built from the collaborator's rewards and payouts through the
+ * status mapping in collaborator-money, so the cards, the chart and the tables agree.
  */
 export function CollaboratorRewardsScreen() {
   const { translate } = useTranslation()
+  const { formatMoney, formatCompactMoney } = usePortalMoney()
   const {
     collaboratorId,
     balanceSummary,
-    earningsChartData,
+    moneyTruncated,
     isLoadingReporting,
     rewards,
     isLoadingRewards,
     payouts,
     isLoadingPayouts,
     fetchDashboardSummary,
-    fetchEarningsData,
-    fetchRewards,
-    fetchPayouts,
   } = useCollaboratorDashboardStore()
 
   const [activeTab, setActiveTab] = useState<'overview' | 'commissions' | 'payments'>('overview')
@@ -705,20 +700,16 @@ export function CollaboratorRewardsScreen() {
   const [drawerTopic, setDrawerTopic] = useState<HelpTopic | null>(null)
   const handleLearnMore = (topic: HelpTopic) => setDrawerTopic(topic)
 
-  // Fetch data on mount and when time range changes
   useEffect(() => {
     if (collaboratorId) {
       fetchDashboardSummary()
-      fetchRewards()
-      fetchPayouts()
     }
-  }, [collaboratorId, fetchDashboardSummary, fetchRewards, fetchPayouts])
+  }, [collaboratorId, fetchDashboardSummary])
 
-  useEffect(() => {
-    if (collaboratorId) {
-      fetchEarningsData(timeRange)
-    }
-  }, [collaboratorId, timeRange, fetchEarningsData])
+  const earningsChartData = useMemo(
+    () => earningsOverTime(rewards, payouts, timeRange),
+    [rewards, payouts, timeRange]
+  )
 
   // Build chart series from unique currencies in balance summary
   const currencies = balanceSummary.map((b) => b.currency)
@@ -726,23 +717,22 @@ export function CollaboratorRewardsScreen() {
     dataKey: currency,
     name: currency,
     color: CHART_COLORS[i % CHART_COLORS.length],
-    formatValue: (v: number) => formatCompactValue(v, currency),
+    formatValue: (v: number) => formatCompactMoney(v, currency),
   }))
 
-  // Aggregate amounts for summary cards from balance summary
-  const confirmedAmounts = balanceSummary.map((c) => ({ value: c.availableBalance, currency: c.currency }))
-  const pendingAmounts = balanceSummary.map((c) => ({ value: c.pendingBalance, currency: c.currency }))
-  const lifetimeAmounts = balanceSummary.map((c) => ({ value: c.lifetimeEarnings, currency: c.currency }))
-
-  // Calculate estimated bonus (15% of approved - this matches the mock processor)
-  const estimatedAmounts = balanceSummary.map((c) => ({
-    value: Math.round(c.availableBalance * 0.15),
-    currency: c.currency,
-  }))
+  // Amounts for the summary cards
+  const payableAmounts = balanceSummary.map((c) => ({ value: c.payable, currency: c.currency }))
+  const awaitingAmounts = balanceSummary.map((c) => ({ value: c.awaiting, currency: c.currency }))
+  const paidAmounts = balanceSummary.map((c) => ({ value: c.paid, currency: c.currency }))
+  const lifetimeAmounts = balanceSummary.map((c) => ({ value: c.earned, currency: c.currency }))
 
   // Map API data to display items
-  const commissionItems = useMemo(() => rewards.map(toCommissionItem), [rewards])
-  const payoutItems = useMemo(() => payouts.map(toPayoutItem), [payouts])
+  const payoutStatuses = useMemo(() => indexPayoutStatuses(payouts), [payouts])
+  const commissionItems = useMemo(
+    () => rewards.map((reward) => toCommissionItem(reward, payoutStatuses)),
+    [rewards, payoutStatuses]
+  )
+  const payoutItems = useMemo(() => payouts.map((payout) => toPayoutItem(payout, rewards)), [payouts, rewards])
 
   if (isLoadingReporting && balanceSummary.length === 0) {
     return (
@@ -764,49 +754,49 @@ export function CollaboratorRewardsScreen() {
         </p>
       </div>
 
+      {moneyTruncated && (
+        <p className="text-sm text-muted-foreground">
+          {translate('You have more rewards than this page can add up. The totals and tables below cover your most recent rewards only.')}
+        </p>
+      )}
+
       {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="pt-6">
             <div className="text-sm text-muted-foreground mb-2">
-              Confirmed Earnings
+              Payable
               <HelpTooltip topic="collab-earnings-confirmed" onLearnMore={handleLearnMore} />
             </div>
-            <MultiCurrencyAmount amounts={confirmedAmounts} colorClass="text-green-600" />
-            <div className="text-xs text-muted-foreground mt-1">approved, awaiting payout</div>
+            <MultiCurrencyAmount amounts={payableAmounts} colorClass="text-green-600" />
+            <div className="text-xs text-muted-foreground mt-1">approved, not paid yet</div>
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="pt-6">
             <div className="text-sm text-muted-foreground mb-2">
-              Estimated Bonus
-              <HelpTooltip topic="collab-earnings-estimated" onLearnMore={handleLearnMore} />
-            </div>
-            <MultiCurrencyAmount amounts={estimatedAmounts} />
-            <div className="flex items-center gap-1 text-xs text-muted-foreground mt-1">
-              <Info className="h-3 w-3" />
-              based on current standing
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="text-sm text-muted-foreground mb-2">
-              Pending Review
+              Awaiting approval
               <HelpTooltip topic="collab-earnings-pending" onLearnMore={handleLearnMore} />
             </div>
-            <MultiCurrencyAmount amounts={pendingAmounts} colorClass="text-yellow-600" />
-            <div className="text-xs text-muted-foreground mt-1">awaiting approval</div>
+            <MultiCurrencyAmount amounts={awaitingAmounts} colorClass="text-yellow-600" />
+            <div className="text-xs text-muted-foreground mt-1">sales not approved yet</div>
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="pt-6">
-            <div className="text-sm text-muted-foreground mb-2">Total Paid Out</div>
+            <div className="text-sm text-muted-foreground mb-2">Paid</div>
+            <MultiCurrencyAmount amounts={paidAmounts} />
+            <div className="text-xs text-muted-foreground mt-1">paid out to you</div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="pt-6">
+            <div className="text-sm text-muted-foreground mb-2">Lifetime Earnings</div>
             <MultiCurrencyAmount amounts={lifetimeAmounts} />
-            <div className="text-xs text-muted-foreground mt-1">lifetime earnings</div>
+            <div className="text-xs text-muted-foreground mt-1">payable plus paid</div>
           </CardContent>
         </Card>
       </div>
@@ -826,10 +816,10 @@ export function CollaboratorRewardsScreen() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                   <CardTitle>Earnings Over Time</CardTitle>
-                  <CardDescription>Total earnings by currency</CardDescription>
+                  <CardDescription>Payable and paid rewards by the date of the sale</CardDescription>
                 </div>
                 <Select value={timeRange} onValueChange={setTimeRange}>
-                  <SelectTrigger className="w-[160px]">
+                  <SelectTrigger className="w-[160px]" aria-label="Time range">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -848,7 +838,7 @@ export function CollaboratorRewardsScreen() {
                   data={earningsChartData}
                   height={280}
                   series={chartSeries}
-                  formatValue={(v) => formatCompactValue(v)}
+                  formatValue={(v) => formatCompactMoney(v)}
                   showGrid
                   showLegend
                 />
@@ -882,9 +872,9 @@ export function CollaboratorRewardsScreen() {
                           <span className="text-xs text-muted-foreground ml-2">{formatDate(item.date)}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-medium">{formatCurrency(item.commission, item.currency)}</span>
-                          <span className={commissionStatusColors[item.status] + ' text-xs'}>
-                            {commissionStatusLabels[item.status]}
+                          <span className="font-medium">{formatMoney(item.commission, item.currency)}</span>
+                          <span className={item.statusBadge + ' text-xs'}>
+                            {item.statusLabel}
                           </span>
                         </div>
                       </div>
@@ -914,10 +904,12 @@ export function CollaboratorRewardsScreen() {
                       <div key={item.id} className="flex items-center justify-between py-2 border-b last:border-0">
                         <div>
                           <span className="text-sm">{formatDate(item.date)}</span>
-                          <span className="text-xs text-muted-foreground ml-2">{item.itemCount} items</span>
+                          <span className="text-xs text-muted-foreground ml-2">
+                            {item.itemCount} {item.itemCount === 1 ? 'item' : 'items'}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-medium">{formatCurrency(item.amount, item.currency)}</span>
+                          <span className="font-medium">{formatMoney(item.amount, item.currency)}</span>
                           <span className={payoutStatusColors[item.status] + ' text-xs'}>
                             {payoutStatusLabels[item.status]}
                           </span>

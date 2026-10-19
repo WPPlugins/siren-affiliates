@@ -13,16 +13,16 @@ class ConversionRenewed implements Event
     protected string  $conversionType;
     protected Transaction $transaction;
     protected ?string $bindingDataType;
-    protected ?int $bindingId;
+    protected int|string|null $bindingId;
 
     /**
      * @param Engagement[] $originalEngagements
      * @param array{description: string, name: string, value: int}[] $transactionDetails
      * @param string $type
-     * @param int|null $bindingId
+     * @param int|string|null $bindingId
      * @param string|null $bindingDataType
      */
-    public function __construct(array $originalEngagements, Transaction $transaction, string $type, ?int $bindingId = null, ?string $bindingDataType = null)
+    public function __construct(array $originalEngagements, Transaction $transaction, string $type, int|string|null $bindingId = null, ?string $bindingDataType = null)
     {
         $this->originalEngagements = $originalEngagements;
         $this->transaction = $transaction;
@@ -31,7 +31,7 @@ class ConversionRenewed implements Event
         $this->bindingId = $bindingId;
     }
 
-    public function getBindingId(): ?int
+    public function getBindingId(): int|string|null
     {
         return $this->bindingId;
     }

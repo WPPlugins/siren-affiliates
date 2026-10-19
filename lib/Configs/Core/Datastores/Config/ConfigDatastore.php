@@ -11,7 +11,9 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreWhereDecorator;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore as ConfigDatastoreInterface;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastoreHandler;
+use Siren\Configs\Core\Interfaces\ConfigValueProtector;
 use Siren\Configs\Core\Models\Config;
+use Siren\Configs\Core\Services\ProtectedConfigKeys;
 
 class ConfigDatastore implements ConfigDatastoreInterface
 {
@@ -21,33 +23,54 @@ class ConfigDatastore implements ConfigDatastoreInterface
 
     protected Datastore $datastoreHandler;
 
+    /** The same handler, typed for the stored-value lookup. */
+    protected ConfigDatastoreHandler $configHandler;
+
     public function __construct(
-        ConfigDatastoreHandler $datastoreHandler
+        ConfigDatastoreHandler $datastoreHandler,
+        protected ConfigValueProtector $protector,
+        protected ProtectedConfigKeys $protectedKeys
     )
     {
         $this->datastoreHandler = $datastoreHandler;
+        $this->configHandler = $datastoreHandler;
     }
 
     /**
      * @inheritDoc
+     *
+     * A credential is opened against the address asked for here, not the
+     * stored row's spelling. The table's collation also returns rows that
+     * differ in accents or character width, such as `strípe` for `stripe`,
+     * and judging by that spelling would hand back whatever plain text was
+     * put there.
      */
     public function getConfig(string $type, string $subtype, string $key, $default = null)
     {
         try {
             //TODO: REPLACE COLUMN NAMES IN QUERIES WITH ENUMS.
             // THAT WAY IF THE COLUMN NAMES CHANGE YOU HAVE A SINGLE SOURCE OF TRUTH TO CHANGE.
-            /** @var Config[] $result */
-            $result = $this->datastoreHandler->andWhere([
+            $conditions = [
                 ['column' => 'type', 'operator' => '=', 'value' => $type],
                 ['column' => 'subtype', 'operator' => '=', 'value' => $subtype],
                 ['column' => 'configKey', 'operator' => '=', 'value' => $key],
-            ], 1);
+            ];
+
+            if (!$this->protectedKeys->isProtected($type, $subtype, $key)) {
+                /** @var Config[] $result */
+                $result = $this->datastoreHandler->andWhere($conditions, 1);
+
+                return empty($result) ? new Config($type, $subtype, $key, $default) : Arr::first($result);
+            }
+
+            /** @var Config[] $result */
+            $result = $this->configHandler->whereStored([['type' => 'AND', 'clauses' => $conditions]], 1);
 
             if (empty($result)) {
                 return new Config($type, $subtype, $key, $default);
             }
 
-            return Arr::first($result);
+            return new Config($type, $subtype, $key, $this->protector->reveal($type, $subtype, $key, Arr::first($result)->getValue()));
         } catch (RecordNotFoundException $e) {
             return $default;
         }

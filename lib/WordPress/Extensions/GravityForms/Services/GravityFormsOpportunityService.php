@@ -2,17 +2,17 @@
 
 namespace Siren\WordPress\Extensions\GravityForms\Services;
 
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Opportunities\Service\LocatorGroups\VisitorOpportunity;
 
 class GravityFormsOpportunityService
 {
-    protected OpportunityLocatorService $opportunityLocator;
+    protected ShopperOpportunityLocator $opportunityLocator;
     protected VisitorOpportunity $visitorLocators;
 
     public function __construct(
-        OpportunityLocatorService $opportunityLocator,
+        ShopperOpportunityLocator $opportunityLocator,
         VisitorOpportunity $visitorLocators
     )
     {

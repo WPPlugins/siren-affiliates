@@ -6,6 +6,14 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 
 class TransactionDetailAttribute implements DataModel
 {
+    /**
+     * The longest values these fields can store. The database storage sizes
+     * its columns from these, and the REST routes validate against them, so
+     * the two cannot drift apart.
+     */
+    public const DETAIL_KEY_LENGTH = 255;
+    public const VALUE_LENGTH = 255;
+
     protected int $transactionDetailId;
     protected string $key;
     protected $value;

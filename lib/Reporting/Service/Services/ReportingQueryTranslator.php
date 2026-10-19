@@ -461,17 +461,25 @@ class ReportingQueryTranslator
         $periods = $this->activityDatastore->andWhere($where);
 
         if ($hasTimeDimension) {
+            // One row per type and period. Siren Cloud keeps a row for each
+            // store a collaborator works with, so a read across stores adds
+            // them up here.
             $rows = [];
             foreach ($periods as $period) {
-                $rows[] = [
-                    'dimensions' => [
-                        $period->getActivityType(),
-                        $period->getPeriodValue(),
-                    ],
+                $dimensions = [$period->getActivityType(), $period->getPeriodValue()];
+                $key = $this->dimensionsKey($dimensions);
+
+                if (isset($rows[$key])) {
+                    $rows[$key]['metrics'][0] += $period->getCount();
+                    continue;
+                }
+
+                $rows[$key] = [
+                    'dimensions' => $dimensions,
                     'metrics' => [$period->getCount()],
                 ];
             }
-            return $rows;
+            return array_values($rows);
         }
 
         // Aggregate by activityType

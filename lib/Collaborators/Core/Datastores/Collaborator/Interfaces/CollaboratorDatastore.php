@@ -55,10 +55,33 @@ interface CollaboratorDatastore extends Datastore, DatastoreHasWhere, DatastoreH
     public function removeCollaboratorFromProgram(int $collaboratorId, int $programId): void;
 
     /**
-     * @param int $userId
+     * The collaborator a platform user is linked to.
+     *
+     * @param int $userId The user's id on the platform that names it.
+     * @param string $userType The mapping type the id is linked under. The
+     *        default, `user`, is the platform's own user. A user a connected
+     *        site forwarded is `wordpress_user@property:<id>`, see
+     *        {@see \Siren\EventForwarding\Core\Services\ForwardedBinding::userType()}.
+     *        Only that exact type is looked up, so a site's user matches only
+     *        its own Property's links.
      * @return mixed
      * @throws RecordNotFoundException
      * @throws DatastoreErrorException
      */
-    public function getCollaboratorFromUserId(int $userId);
+    public function getCollaboratorFromUserId(int $userId, string $userType = 'user');
+
+    /**
+     * Every org holding a collaborator row for this email, ACROSS tenants.
+     *
+     * Used only to link an address the person has proved they control:
+     * email is a lookup attribute here, never a durable key. From the link
+     * onward, the user-to-collaborator mapping is the key. The match is
+     * exact apart from letter case and surrounding spaces. Accented or
+     * full-width look-alikes of the address never match.
+     *
+     * @param string $email
+     * @return array<int, int> orgId => collaborator id.
+     * @throws DatastoreErrorException
+     */
+    public function getOrgIdsWithCollaboratorEmail(string $email): array;
 }

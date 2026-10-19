@@ -18,6 +18,7 @@ use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionReceived;
+use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Service\Providers\CollaboratorSubmissionJwtProvider;
 
@@ -26,7 +27,6 @@ use Siren\Collaborators\Service\Providers\CollaboratorSubmissionJwtProvider;
  */
 class HandleCollaboratorSubmission implements CanHandle
 {
-
     public function __construct(
         protected EventStrategy                     $event,
         protected CollaboratorDatastore             $collaborators,
@@ -37,7 +37,8 @@ class HandleCollaboratorSubmission implements CanHandle
         protected JwtService                        $jwt,
         protected CanRender                         $canRender,
         protected CollaboratorSubmissionJwtProvider $jwtProvider,
-        protected CanResolvePaths                   $pathResolver
+        protected CanResolvePaths                   $pathResolver,
+        protected SignupFormTenantBinding           $tenantBinding
     )
     {
     }
@@ -95,5 +96,11 @@ class HandleCollaboratorSubmission implements CanHandle
             ->setIssuedAt($now)
             ->set('approveOnSignup', $approveOnSignup)
             ->set('programs', $programs);
+
+        // On a multi-org platform the confirmation link must name the org the
+        // applicant applied to. A single-org platform adds nothing.
+        foreach ($this->tenantBinding->getClaims() as $claim => $value) {
+            $this->jwtProvider->getBuilder()->set($claim, $value);
+        }
     }
 }

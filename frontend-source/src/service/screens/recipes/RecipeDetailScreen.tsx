@@ -25,6 +25,8 @@ import type {
   SimilarProgram,
 } from '@service/api/catalog'
 import { useRecipeCatalogStore } from '@service/stores/recipeCatalog'
+import { usePlatform } from '@service/contexts/platform'
+import { upgradeUrl } from '@service/recipes/upgrade'
 import {
   Button,
   Card,
@@ -47,7 +49,10 @@ import {
   integrationLabel,
   audienceLabel,
   tierBadgeClass,
-  TIER_LABELS,
+  tierPlanName,
+  recipePlanBadge,
+  addonPlanBadge,
+  planLabel,
   DIFFICULTY_LABELS,
 } from './catalog-taxonomy'
 import { RecipeConstructs } from './RecipeConstructs'
@@ -173,9 +178,37 @@ function SnapshotGrid({ snapshot }: { snapshot: RecipeSnapshot }) {
 /**
  * Fit status as a compact card for the right rail: answers "can I apply this
  * right now" beside the apply panel, instead of a full-width stacked band.
+ *
+ * A plan-tier gap takes priority over a capability gap: activating a missing
+ * integration wouldn't fix a recipe the current plan doesn't cover, so that's
+ * the more fundamental blocker to surface first.
  */
-function FitCard({ recipe }: { recipe: CatalogRecipe }) {
+function FitCard({
+  recipe,
+  tierLabel,
+}: {
+  recipe: CatalogRecipe
+  /** Set when the recipe's base tier is above the install's plan. */
+  tierLabel?: string
+}) {
   const { translate } = useTranslation()
+  if (tierLabel) {
+    return (
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
+            {translate('Needs a higher plan')}
+          </p>
+        </div>
+        <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+          {translate('This recipe needs the {plan} plan. Upgrade to apply it.').replace('{plan}', tierLabel)}
+        </p>
+      </div>
+    )
+  }
   if (recipe.fits) {
     return (
       <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
@@ -217,33 +250,46 @@ function FitCard({ recipe }: { recipe: CatalogRecipe }) {
   )
 }
 
-/** Optional capabilities that unlock above the recipe's base tier. */
+/**
+ * Optional capabilities that unlock above the recipe's base tier. In Siren
+ * Cloud an add-on that every plan includes carries no plan pill.
+ */
 function OptionalUpgrades({ enhancements }: { enhancements: RecipeEnhancement[] }) {
+  const { isWordPress } = usePlatform()
   return (
     <section className="space-y-5">
       <SectionHeader
         icon={TrendingUp}
         title="Optional upgrades"
-        description="Not needed to run this recipe. Each unlocks on a higher plan."
+        description={
+          isWordPress
+            ? 'Not needed to run this recipe. Each unlocks on a higher plan.'
+            : 'Not needed to run this recipe. An add-on marked with a plan needs that plan.'
+        }
       />
       <SectionBody>
         <div className="grid gap-4 sm:grid-cols-2">
-          {enhancements.map((enhancement) => (
+          {enhancements.map((enhancement) => {
+            const badge = addonPlanBadge(enhancement, { isWordPress })
+            return (
             <div key={enhancement.key} className="rounded-lg border p-4">
               <div className="flex items-start justify-between gap-2">
                 <span className="text-sm font-medium">{enhancement.label}</span>
-                <span
-                  className={cn(
-                    'inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[0.7rem] font-medium',
-                    tierBadgeClass(enhancement.tier),
-                  )}
-                >
-                  {enhancement.tierLabel}
-                </span>
+                {badge && (
+                  <span
+                    className={cn(
+                      'inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[0.7rem] font-medium',
+                      tierBadgeClass(enhancement.tier),
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{enhancement.adds}</p>
             </div>
-          ))}
+            )
+          })}
         </div>
       </SectionBody>
     </section>
@@ -292,12 +338,13 @@ function SimilarRecipes({
  */
 function useRecipeBySlug(slug: string | null | undefined) {
   const { status, recipes, load } = useRecipeCatalogStore()
+  const { isWordPress } = usePlatform()
 
   useEffect(() => {
     if (slug && status === 'idle') {
-      void load()
+      void load({ isWordPress })
     }
-  }, [slug, status, load])
+  }, [slug, status, load, isWordPress])
 
   const recipe = useMemo(
     () => (slug ? recipes.find((r) => r.slug === slug) ?? null : null),
@@ -321,10 +368,22 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
   const ClusterIcon = cluster.icon
   const fit = recipeFitReasons(recipe)
   const steps = deriveAfterApplySteps(recipe)
-  const considerations = deriveConsiderations(recipe)
-  const tierLabel = TIER_LABELS[recipe.tier] ?? recipe.tier
+  const { isWordPress } = usePlatform()
+  const considerations = deriveConsiderations(recipe, { isWordPress })
+  // The rail always names a plan. The header pill follows the card's rule, so
+  // Siren Cloud skips it for a recipe every Cloud plan covers.
+  const tierLabel = tierPlanName(recipe.tier, { isWordPress })
+  const headerBadge = recipePlanBadge(recipe, { isWordPress })
   const difficultyLabel = DIFFICULTY_LABELS[recipe.difficulty] ?? recipe.difficulty
   const openRecipe = (slug: string) => navigate(`/recipes/browse/${slug}`)
+
+  // The server decides this, from what the recipe actually uses against what
+  // this site's plan covers. Surfacing it here means a merchant learns it with
+  // an upgrade link before the wizard, instead of after stepping through it and
+  // hitting a rejected apply.
+  const requiredPlan = recipe.requiredPlan
+  const recipeExceedsTier = requiredPlan !== undefined
+  const requiredPlanLabel = requiredPlan ? planLabel(requiredPlan) : null
 
   const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
   const createsSummary = [
@@ -346,9 +405,11 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
               <ClusterIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {translate(cluster.label)}
             </span>
-            <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-              {translate(tierLabel)}
-            </span>
+            {headerBadge && (
+              <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                {translate(headerBadge.label)}
+              </span>
+            )}
             <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">
               {translate(difficultyLabel)}
             </span>
@@ -511,12 +572,20 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
 
         {/* Sticky summary + primary action */}
         <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-          <FitCard recipe={recipe} />
+          <FitCard recipe={recipe} tierLabel={requiredPlanLabel ?? undefined} />
           <div className="rounded-xl border bg-card p-5">
-            <Button className="w-full" disabled={!recipe.fits} onClick={() => setModalOpen(true)}>
-              {translate('Use this recipe')}
-            </Button>
-            {!recipe.fits && (
+            {recipeExceedsTier ? (
+              <Button asChild className="w-full">
+                <a href={upgradeUrl(isWordPress, requiredPlan ?? recipe.tier, 'recipe-base')} target="_blank" rel="noreferrer">
+                  {translate('Upgrade to {plan}').replace('{plan}', requiredPlanLabel ?? '')}
+                </a>
+              </Button>
+            ) : (
+              <Button className="w-full" disabled={!recipe.fits} onClick={() => setModalOpen(true)}>
+                {translate('Use this recipe')}
+              </Button>
+            )}
+            {!recipeExceedsTier && !recipe.fits && (
               <p className="mt-2 text-center text-xs text-muted-foreground">
                 {translate('Activate the setup noted above to apply this recipe.')}
               </p>

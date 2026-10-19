@@ -9,18 +9,19 @@ use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\Collabora
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
 use Siren\Collaborators\Core\Models\Alias;
 use Siren\Collaborators\Core\Models\CollaboratorsPrograms;
-use Siren\Distributions\Core\Interfaces\CollaboratorsDistributorsDatastore;
-use Siren\Distributions\Core\Models\CollaboratorsDistributors;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Recipes\Core\Events\RecipeCollaboratorBindingsExportRequested;
 
 /**
  * Bulk-loads the per-collaborator data the export listener nests under each
- * collaborator entry — typed aliases, program bindings, distributor bindings —
- * into in-memory maps keyed by collaboratorId, and stashes them on the request.
+ * collaborator entry into in-memory maps keyed by collaboratorId, and stashes
+ * them on the request: typed aliases, program bindings, and the bindings other
+ * features add, such as distributors.
  *
- * Without this prep, the export listener would issue 1 + 3N queries (one per
- * collaborator, per nested concern). With it, the listener reads pre-grouped
- * maps in O(1) per collaborator and the request makes exactly four queries
- * total regardless of fleet size.
+ * Without this prep, the export listener would issue a query per collaborator
+ * per nested concern. With it, the listener reads pre-grouped maps in O(1) per
+ * collaborator, and the request makes one query per concern regardless of
+ * fleet size.
  *
  * @see \Siren\Collaborators\Service\Listeners\AddCollaboratorsToRecipeExport
  *      consumer of the stashed maps
@@ -29,12 +30,12 @@ class PrepareCollaboratorRecipeDataMiddleware implements Middleware
 {
     public const ALIASES_PARAM = 'preparedCollaboratorAliases';
     public const PROGRAM_BINDINGS_PARAM = 'preparedCollaboratorProgramBindings';
-    public const DISTRIBUTOR_BINDINGS_PARAM = 'preparedCollaboratorDistributorBindings';
+    public const OTHER_BINDINGS_PARAM = 'preparedCollaboratorOtherBindings';
 
     public function __construct(
         protected CollaboratorAliasesDatastore $aliases,
         protected CollaboratorsProgramsDatastore $collaboratorsPrograms,
-        protected CollaboratorsDistributorsDatastore $collaboratorsDistributors,
+        protected EventStrategy $events,
     ) {
     }
 
@@ -42,7 +43,7 @@ class PrepareCollaboratorRecipeDataMiddleware implements Middleware
     {
         $request->setParam(self::ALIASES_PARAM, $this->groupAliases());
         $request->setParam(self::PROGRAM_BINDINGS_PARAM, $this->groupProgramBindings());
-        $request->setParam(self::DISTRIBUTOR_BINDINGS_PARAM, $this->groupDistributorBindings());
+        $request->setParam(self::OTHER_BINDINGS_PARAM, $this->groupOtherBindings());
     }
 
     /**
@@ -85,21 +86,16 @@ class PrepareCollaboratorRecipeDataMiddleware implements Middleware
     }
 
     /**
+     * The bindings other features add, each feature reading its own rows
+     * once for every collaborator.
+     *
      * @return array<int, list<array{targetType: string, targetKey: string}>>
      */
-    protected function groupDistributorBindings(): array
+    protected function groupOtherBindings(): array
     {
-        /** @var list<CollaboratorsDistributors> $records */
-        $records = $this->collaboratorsDistributors->andWhere([]);
+        $request = new RecipeCollaboratorBindingsExportRequested();
+        $this->events->broadcast($request);
 
-        $map = [];
-        foreach ($records as $link) {
-            $map[$link->getCollaboratorId()][] = [
-                'targetType' => 'distributor',
-                'targetKey' => 'distributor_' . $link->getDistributorId(),
-            ];
-        }
-
-        return $map;
+        return $request->getBindings();
     }
 }

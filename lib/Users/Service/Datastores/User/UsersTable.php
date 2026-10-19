@@ -11,6 +11,9 @@ use Siren\Vendor\PHPNomad\Database\Factories\Index;
 
 class UsersTable extends Table
 {
+    /** Length of a text column. Request validations read it from here. */
+    public const EMAIL_LENGTH = 255;
+
     /** @inheritDoc */
     public function getUnprefixedName(): string
     {
@@ -34,7 +37,7 @@ class UsersTable extends Table
     {
         return [
             (new PrimaryKeyFactory())->toColumn(),
-            new Column('email', 'VARCHAR', [255], 'NOT NULL'),
+            new Column('email', 'VARCHAR', [self::EMAIL_LENGTH], 'NOT NULL'),
             new Column('passwordHash', 'VARCHAR', [255], 'NOT NULL'),
             new Column('status', 'VARCHAR', [50], 'NOT NULL'),
             (new DateCreatedFactory())->toColumn(),

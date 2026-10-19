@@ -5,23 +5,30 @@ namespace Siren\Recipes\Service\Services;
 use Siren\Vendor\PHPNomad\JsonSchema\Exceptions\ValidationError;
 use Siren\Vendor\PHPNomad\JsonSchema\Interfaces\JsonSchemaValidatorStrategy;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
-use Siren\Distributions\Core\Interfaces\DistributionIncentiveResolverStorageService;
-use Siren\Distributions\Core\Interfaces\PostAllocationActionStrategyProvider;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Recipes\Service\Events\RecipeValidationRequested;
+use Siren\Engagements\Core\Interfaces\EngagementCalculationStrategyProviderService;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
 use Siren\Incentives\Core\Interfaces\IncentiveResolverStorageService;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
 use Siren\Programs\Core\Interfaces\PostConversionActionStrategyProvider;
+use Siren\Users\Core\Enums\Capabilities;
+use Siren\Users\Core\Interfaces\EntitlementTokenProvider;
+use Siren\Users\Core\Interfaces\RequiresCapability;
+use Siren\Users\Service\Services\CapabilityService;
 
 /**
  * Validates a recipe array.
  *
  * Structural checks (required fields, types, enums, refs) are delegated to
  * recipe.schema.json via the JsonSchemaValidatorStrategy abstraction.
- * Registry-membership checks that can't be expressed in static JSON Schema —
- * verifying incentive types, engagement triggers, currencies, distribution
- * resolvers, transaction compilers, sorters, and cross-references against
- * Siren's live registries — run in PHP after the schema pass and accumulate
- * errors into the same flat {path, message} array.
+ * Registry-membership checks that can't be expressed in static JSON Schema run
+ * in PHP after the schema pass and accumulate errors into the same flat
+ * {path, message} array. They verify incentive types, engagement triggers,
+ * currencies, transaction compilers, sorters, and cross-references against
+ * Siren's live registries. Stanzas whose registries ship only with some
+ * editions, such as distributors, are checked by their own domain through
+ * {@see RecipeValidationRequested}.
  *
  * @see \Siren\Recipes\Service\Middleware\RecipeValidationMiddleware
  * @see \Siren\Recipes\Service\Rest\ApplyRecipe
@@ -62,9 +69,11 @@ class RecipeSchemaValidator
         protected IncentiveResolverStorageService $incentiveResolverStorage,
         protected EngagementTriggerStrategyProviderService $engagementTriggerProvider,
         protected CurrencyProviderService $currencyProvider,
-        protected DistributionIncentiveResolverStorageService $distributionResolverStorage,
         protected PostConversionActionStrategyProvider $postConversionActionProvider,
-        protected PostAllocationActionStrategyProvider $postAllocationActionProvider,
+        protected EntitlementTokenProvider $entitlements,
+        protected CapabilityService $capabilities,
+        protected EngagementCalculationStrategyProviderService $engagementCalculations,
+        protected EventStrategy $events,
     ) {
         $this->schemaPath = dirname(__DIR__, 2) . '/Core/recipe.schema.json';
     }
@@ -76,12 +85,67 @@ class RecipeSchemaValidator
     private const KIND_ENGAGEMENT = 'engagementType';
     private const KIND_INCENTIVE = 'incentiveType';
     private const KIND_INCENTIVE_RESOLVER = 'incentiveResolverType';
-    private const KIND_DISTRIBUTION_RESOLVER = 'distributionResolver';
+    public const KIND_DISTRIBUTION_RESOLVER = 'distributionResolver';
     private const KIND_TRANSACTION_COMPILER = 'transactionCompiler';
-    private const KIND_CURRENCY = 'units';
+    public const KIND_CURRENCY = 'units';
     private const KIND_SORTER = 'sorter';
     private const KIND_POST_CONVERSION_ACTION = 'postConversionAction';
-    private const KIND_POST_ALLOCATION_ACTION = 'postAllocationAction';
+    public const KIND_POST_ALLOCATION_ACTION = 'postAllocationAction';
+    private const KIND_PLAN = 'plan';
+
+    /**
+     * Recipe stanzas that only a paid plan covers, and the capability each one
+     * needs. Derived from the recipe itself, so no client can drop a field to
+     * escape the check.
+     *
+     * @var array<string, string>
+     */
+    private const STANZA_CAPABILITIES = [
+        'programGroups' => Capabilities::ProgramGroups,
+        'distributors' => Capabilities::Distributors,
+        'currencies' => Capabilities::CustomCurrencies,
+        'collaboratorGroups' => Capabilities::CollaboratorGroups,
+    ];
+
+    /**
+     * Recipe stanzas that only a domain from a paid edition applies, with the
+     * noun a merchant reads and the plan that includes it. That domain says
+     * so through {@see RecipeValidationRequested::handles()}. Where it isn't
+     * loaded, the stanza is refused rather than left out.
+     *
+     * @var array<string, array{0: string, 1: string}>
+     */
+    public const EDITION_STANZAS = [
+        'autofulfillers' => ['automatic payouts', 'essentials'],
+    ];
+
+    /** Plain nouns for the message a merchant reads, one per gated capability. */
+    private const CAPABILITY_NOUNS = [
+        Capabilities::ProgramGroups => 'program groups',
+        Capabilities::Distributors => 'distributors',
+        Capabilities::CustomCurrencies => 'custom currencies',
+        Capabilities::CollaboratorGroups => 'collaborator groups',
+        Capabilities::ReportingLineOverrides => 'reporting-line overrides',
+        Capabilities::CustomerSuppressionFilters => 'customer filters',
+        Capabilities::StripePayouts => 'Stripe payouts',
+        Capabilities::PayPalPayouts => 'PayPal payouts',
+    ];
+
+    /**
+     * Fields inside a stanza's entries that only a paid plan covers, as
+     * stanza => [field => capability]. A recipe that fills one in needs the
+     * capability even though the stanza itself is open to every plan.
+     *
+     * Customer filters are a field rather than a registry choice here
+     * because their registry ships only with Plus, and this check has to
+     * hold on the builds that do not ship it.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const ENTRY_FIELD_CAPABILITIES = [
+        'programs' => ['engagementFilters' => Capabilities::CustomerSuppressionFilters],
+        'distributors' => ['metricFilters' => Capabilities::CustomerSuppressionFilters],
+    ];
 
     /**
      * Kinds whose allowed set is contributed by extensions. Unknown ids for
@@ -151,11 +215,191 @@ class RecipeSchemaValidator
             }
         }
 
+        $this->validatePlanCapabilities($recipe, $errors);
         $this->validateProgramRegistries($recipe, $errors);
         $this->validateProgramGroupRegistries($recipe, $errors);
-        $this->validateDistributorRegistries($recipe, $errors);
 
-        return $errors;
+        // Stanzas whose ids come from registries only some editions ship,
+        // such as distributors, are checked by the domains that own them.
+        $extended = new RecipeValidationRequested($recipe, $this);
+        $this->events->broadcast($extended);
+        $this->refuseStanzasNoDomainHandles($recipe, $extended, $errors);
+
+        return array_merge($errors, $extended->getErrors());
+    }
+
+    /**
+     * A stanza from {@see EDITION_STANZAS} that no loaded domain took charge
+     * of names a feature this edition doesn't ship. Refusing it here keeps a
+     * recipe from applying with that part quietly left out.
+     *
+     * @param array<mixed> $recipe
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string, plan?: string|null}> $errors
+     */
+    protected function refuseStanzasNoDomainHandles(array $recipe, RecipeValidationRequested $extended, array &$errors): void
+    {
+        foreach (self::EDITION_STANZAS as $stanza => [$noun, $plan]) {
+            if ($this->entriesOf($recipe, $stanza) === [] || $extended->isHandled($stanza)) {
+                continue;
+            }
+
+            $errors[] = [
+                'path' => $stanza,
+                'message' => "Recipe uses '{$stanza}', which this edition of Siren does not include.",
+                'code' => 'PLAN_UPGRADE_REQUIRED',
+                'humanMessage' => sprintf(
+                    'This recipe uses %s, which the %s plan includes. Upgrade your plan to apply it.',
+                    $noun,
+                    ucfirst($plan)
+                ),
+                'kind' => self::KIND_PLAN,
+                'capability' => $stanza,
+                'plan' => $plan,
+            ];
+        }
+    }
+
+    /**
+     * Guard against applying a recipe that uses a feature the site's plan does
+     * not cover. Distinct from the registry checks below: those catch a value
+     * an inactive extension would have contributed; this catches a whole
+     * capability the plan itself withholds, so it gets its own code and names
+     * the plan instead of telling the merchant to install something.
+     *
+     * The requirement comes from the recipe's own stanzas, never from a field
+     * the caller supplies, so it cannot be sidestepped by editing the request.
+     * What the site is entitled to comes from
+     * {@see \Siren\Users\Core\Interfaces\EntitlementTokenProvider}, which
+     * each platform answers from its own source of truth. An unrestricted
+     * session (null tokens) skips the check entirely.
+     *
+     * @param array<mixed> $recipe
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string, plan?: string|null}> $errors
+     */
+    protected function validatePlanCapabilities(array $recipe, array &$errors): void
+    {
+        $tokens = $this->entitlements->getEntitlements();
+        if ($tokens === null) {
+            return;
+        }
+
+        foreach (self::STANZA_CAPABILITIES as $stanza => $capability) {
+            if (empty($recipe[$stanza]) || !is_array($recipe[$stanza])) {
+                continue;
+            }
+
+            if ($this->capabilities->grants($tokens, $capability)) {
+                continue;
+            }
+
+            $errors[] = $this->planUpgradeError(
+                $stanza,
+                "Recipe uses '{$stanza}', which this site's plan does not include.",
+                $capability
+            );
+        }
+
+        // A calculation from a higher tier (Pro's upline and downline
+        // cascades) needs that tier's capability, wherever it is chosen.
+        // Distributors check their metric calculations the same way, from
+        // the Distributions domain.
+        foreach (['programs' => $this->engagementCalculations] as $stanza => $calculations) {
+            if (empty($recipe[$stanza]) || !is_array($recipe[$stanza])) {
+                continue;
+            }
+
+            foreach ($recipe[$stanza] as $key => $entity) {
+                if (!is_array($entity) || !isset($entity['engagementTypes']) || !is_array($entity['engagementTypes'])) {
+                    continue;
+                }
+
+                foreach ($entity['engagementTypes'] as $i => $engagement) {
+                    $calculationType = is_array($engagement) ? ($engagement['calculationType'] ?? null) : null;
+                    if (!is_string($calculationType) || $calculationType === '') {
+                        continue;
+                    }
+
+                    $strategy = $calculations->get($calculationType);
+                    if (!$strategy instanceof RequiresCapability) {
+                        continue;
+                    }
+
+                    $capability = $strategy->getRequiredCapability();
+                    if ($this->capabilities->grants($tokens, $capability)) {
+                        continue;
+                    }
+
+                    $errors[] = $this->planUpgradeError(
+                        "{$stanza}.{$key}.engagementTypes.{$i}.calculationType",
+                        "Recipe uses the '{$calculationType}' calculation, which this site's plan does not include.",
+                        $capability
+                    );
+                }
+            }
+        }
+
+        // Plan-only fields inside stanzas every plan may use.
+        foreach (self::ENTRY_FIELD_CAPABILITIES as $stanza => $fields) {
+            foreach ($this->entriesOf($recipe, $stanza) as $key => $entry) {
+                foreach ($fields as $field => $capability) {
+                    if (empty($entry[$field]) || $this->capabilities->grants($tokens, $capability)) {
+                        continue;
+                    }
+
+                    $errors[] = $this->planUpgradeError(
+                        "{$stanza}.{$key}.{$field}",
+                        "Recipe uses '{$stanza}.{$key}.{$field}', which this site's plan does not include.",
+                        $capability
+                    );
+                }
+            }
+        }
+
+        // An automatic payout through a method from a higher tier (Plus's
+        // PayPal and Stripe payouts) is checked where automatic payouts
+        // live, in the Essentials domain.
+    }
+
+    /**
+     * The array entries of one recipe stanza, keyed as the recipe keys them.
+     *
+     * @param array<mixed> $recipe
+     * @return array<int|string, array<mixed>>
+     */
+    public function entriesOf(array $recipe, string $stanza): array
+    {
+        if (!isset($recipe[$stanza]) || !is_array($recipe[$stanza])) {
+            return [];
+        }
+
+        return array_filter($recipe[$stanza], 'is_array');
+    }
+
+    /**
+     * One PLAN_UPGRADE_REQUIRED error naming the plan that covers the capability.
+     *
+     * @return array{path: string, message: string, code: string, humanMessage: string, kind: string, capability: string, plan: string|null}
+     */
+    public function planUpgradeError(string $path, string $message, string $capability): array
+    {
+        $noun = self::CAPABILITY_NOUNS[$capability] ?? $capability;
+        $plan = $this->capabilities->minimumTierFor($capability);
+
+        return [
+            'path' => $path,
+            'message' => $message,
+            'code' => 'PLAN_UPGRADE_REQUIRED',
+            'humanMessage' => $plan === null
+                ? sprintf('This recipe uses %s, which your plan does not include.', $noun)
+                : sprintf(
+                    'This recipe uses %s, which the %s plan includes. Upgrade your plan to apply it.',
+                    $noun,
+                    ucfirst($plan)
+                ),
+            'kind' => self::KIND_PLAN,
+            'capability' => $capability,
+            'plan' => $plan,
+        ];
     }
 
     /**
@@ -163,7 +407,7 @@ class RecipeSchemaValidator
      * null, or the wrong basic type — JSON Schema reports those.
      *
      * @param array<mixed> $recipe
-     * @param array<int, array{path: string, message: string}> $errors
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string}> $errors
      */
     protected function validateProgramRegistries(array $recipe, array &$errors): void
     {
@@ -173,7 +417,7 @@ class RecipeSchemaValidator
 
         $validIncentiveTypes = $this->incentiveStorage->getKeys();
         $validResolverTypes = $this->incentiveResolverStorage->getKeys();
-        $validUnits = $this->currencyProvider->getCurrencyIdentifiers();
+        $validUnits = $this->validUnits($recipe);
         $validEngagementTypes = $this->engagementTriggerProvider->getKeys();
 
         foreach ($recipe['programs'] as $key => $program) {
@@ -243,7 +487,7 @@ class RecipeSchemaValidator
 
     /**
      * @param array<mixed> $recipe
-     * @param array<int, array{path: string, message: string}> $errors
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string}> $errors
      */
     protected function validateProgramGroupRegistries(array $recipe, array &$errors): void
     {
@@ -281,45 +525,21 @@ class RecipeSchemaValidator
     }
 
     /**
+     * The currencies a recipe may name in `units`: the site's own, and the
+     * ones the recipe defines itself.
+     *
      * @param array<mixed> $recipe
-     * @param array<int, array{path: string, message: string}> $errors
+     * @return array<string>
      */
-    protected function validateDistributorRegistries(array $recipe, array &$errors): void
+    public function validUnits(array $recipe): array
     {
-        if (!isset($recipe['distributors']) || !is_array($recipe['distributors'])) {
-            return;
-        }
-
-        $validDistributionResolvers = $this->distributionResolverStorage->getKeys();
         $validUnits = $this->currencyProvider->getCurrencyIdentifiers();
 
-        foreach ($recipe['distributors'] as $key => $distributor) {
-            if (!is_array($distributor)) {
-                continue;
-            }
-
-            $prefix = "distributors.{$key}";
-
-            $this->checkInSet($distributor, 'distributionResolver', $validDistributionResolvers, $prefix, self::KIND_DISTRIBUTION_RESOLVER, $errors);
-            $this->checkInSet($distributor, 'units', $validUnits, $prefix, self::KIND_CURRENCY, $errors);
-
-            if (isset($distributor['postAllocationActions']) && is_array($distributor['postAllocationActions'])) {
-                $validActionTypes = $this->postAllocationActionProvider->getKeys();
-                foreach ($distributor['postAllocationActions'] as $i => $action) {
-                    if (!is_array($action) || !isset($action['type']) || !is_string($action['type'])) {
-                        continue;
-                    }
-                    if (!in_array($action['type'], $validActionTypes, true)) {
-                        $errors[] = $this->buildUnknownValueError(
-                            "{$prefix}.postAllocationActions.{$i}.type",
-                            self::KIND_POST_ALLOCATION_ACTION,
-                            $action['type'],
-                            $validActionTypes
-                        );
-                    }
-                }
-            }
+        if (isset($recipe['currencies']) && is_array($recipe['currencies'])) {
+            $validUnits = array_merge($validUnits, array_keys($recipe['currencies']));
         }
+
+        return $validUnits;
     }
 
     /**
@@ -328,9 +548,9 @@ class RecipeSchemaValidator
      *
      * @param array<mixed> $data
      * @param array<string> $allowed
-     * @param array<int, array<string, mixed>> $errors
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string}> $errors
      */
-    protected function checkInSet(array $data, string $field, array $allowed, string $prefix, string $kind, array &$errors): void
+    public function checkInSet(array $data, string $field, array $allowed, string $prefix, string $kind, array &$errors): void
     {
         if (!array_key_exists($field, $data)) {
             return;
@@ -359,7 +579,7 @@ class RecipeSchemaValidator
      * @param array<string> $allowed
      * @return array{path: string, message: string, code: string, humanMessage: string, kind: string, capability: string}
      */
-    protected function buildUnknownValueError(string $path, string $kind, string $value, array $allowed): array
+    public function buildUnknownValueError(string $path, string $kind, string $value, array $allowed): array
     {
         $descriptor = self::KIND_DESCRIPTIONS[$kind] ?? $kind;
         $humanValue = $this->humanizeIdentifier($value);
@@ -367,9 +587,12 @@ class RecipeSchemaValidator
         if (in_array($kind, self::EXTENSION_CONTRIBUTED_KINDS, true)) {
             $code = 'MISSING_CAPABILITY';
             $humanMessage = sprintf(
-                "This recipe uses the %s \"%s\", which isn't available on your site. " .
-                "That's usually because an extension that provides it isn't installed or active. " .
-                "Install the required extension, or contact the recipe's author for the full list of dependencies.",
+                // Worded for every platform. A WordPress site gets the capability
+                // from a plugin, and a hosted account gets it from a connected
+                // integration, so the message names neither.
+                "This recipe uses the %s \"%s\", which isn't available here yet. " .
+                "That's usually because the integration that provides it isn't set up or active. " .
+                "Set up that integration, or contact the recipe's author for the full list of dependencies.",
                 $descriptor,
                 $humanValue
             );

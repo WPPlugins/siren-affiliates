@@ -131,7 +131,7 @@ function getCommissionText(
     hasSale && hasRenewal ? 'initial + recurring' : hasSale ? 'initial' : hasRenewal ? 'recurring' : null
 
   switch (incentiveType) {
-    case 'saleTransactionPercentage':
+    case 'saleTransactionPercentage': {
       const percent = config?.transactionPercent
       if (saleScope === 'initial') return percent ? `${percent}% of initial sale` : '% of initial sale'
       if (saleScope === 'recurring') return percent ? `${percent}% of recurring revenue` : '% of recurring revenue'
@@ -139,7 +139,8 @@ function getCommissionText(
         return percent ? `${percent}% of initial + recurring revenue` : '% of initial + recurring revenue'
       }
       return percent ? `${percent}% of sale` : '% of sale'
-    case 'saleFixedPerTransaction':
+    }
+    case 'saleFixedPerTransaction': {
       const perTx = config?.payoutPerTransaction
       if (saleScope === 'initial') {
         return perTx ? `${formatCurrency(perTx, currencySymbol)} per initial order` : 'per initial order'
@@ -151,7 +152,8 @@ function getCommissionText(
         return perTx ? `${formatCurrency(perTx, currencySymbol)} per order (initial + renewals)` : 'per order (initial + renewals)'
       }
       return perTx ? `${formatCurrency(perTx, currencySymbol)} per order` : 'per order'
-    case 'saleFixedPerProduct':
+    }
+    case 'saleFixedPerProduct': {
       const perProduct = config?.payoutPerProduct
       if (saleScope === 'initial') {
         return perProduct ? `${formatCurrency(perProduct, currencySymbol)} per product (initial)` : 'per product (initial)'
@@ -165,12 +167,14 @@ function getCommissionText(
           : 'per product (initial + recurring)'
       }
       return perProduct ? `${formatCurrency(perProduct, currencySymbol)} per product` : 'per product'
-    case 'leadFixed':
+    }
+    case 'leadFixed': {
       const perLead = config?.payoutPerLead
       if (hasLead) {
         return perLead ? `${formatCurrency(perLead, currencySymbol)} per lead` : 'per lead'
       }
       return perLead ? `${formatCurrency(perLead, currencySymbol)} per lead` : 'per lead'
+    }
     default:
       return ''
   }
@@ -188,7 +192,6 @@ export function ProgramFlowDiagram({
   transactionCompilers = [],
   lineItemFilters,
   commissionConfig,
-  currency: _currency,
   currencySymbol,
   conversionTypes,
   postConversionActions = [],
@@ -357,7 +360,7 @@ export function ProgramFlowDiagram({
                   </TooltipProvider>
                 )
               ) : (
-                <span className="text-amber-600">{translate('Select engagement type')}</span>
+                <span className="text-amber-700 dark:text-amber-400">{translate('Select engagement type')}</span>
               )}
             </div>
           </div>
@@ -459,7 +462,7 @@ export function ProgramFlowDiagram({
                     translate('transaction components')
                   )
                 ) : (
-                  <span className="text-amber-600">{translate('Select commission inputs')}</span>
+                  <span className="text-amber-700 dark:text-amber-400">{translate('Select commission inputs')}</span>
                 )}
                 {hasCompilers && commissionModifiers.length > 0 && (
                   <div className="text-xs text-muted-foreground mt-0.5">
@@ -467,7 +470,7 @@ export function ProgramFlowDiagram({
                   </div>
                 )}
                 {calculationWarning && (
-                  <div className="text-xs text-amber-600/80 mt-0.5">
+                  <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
                     {calculationWarningMessage}
                   </div>
                 )}
@@ -508,7 +511,7 @@ export function ProgramFlowDiagram({
                 </div>
               )}
               {commissionWarning && (
-                <div className="text-xs text-amber-600/80 mt-0.5">
+                <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
                   {!hasCreditedConversions
                     ? translate('Select at least one conversion type to enable commissions.')
                     : translate('Set a commission amount to enable payouts.')}
@@ -566,7 +569,7 @@ export function ProgramFlowDiagram({
               )}
             </>
           ) : (
-            <span className="font-medium text-amber-600">
+            <span className="font-medium text-amber-700 dark:text-amber-400">
               {!hasCreditedConversions
                 ? translate('No commissions: no credited conversion types selected.')
                 : translate('No commissions: commission amount not set.')}

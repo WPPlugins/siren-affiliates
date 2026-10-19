@@ -24,6 +24,8 @@ use Siren\Utilities\Core\Models\UtilitiesAccess;
 use Siren\Utilities\Service\Executors\RepairJobExecutor;
 use Siren\Utilities\Service\Middleware\FilterRepairArgsMiddleware;
 use Siren\Utilities\Service\Middleware\RepairJobLiveGuardMiddleware;
+use Siren\Utilities\Service\Middleware\RequireAllowedRepairMiddleware;
+use Siren\Utilities\Service\Middleware\RequireKnownRepairMiddleware;
 use Siren\Utilities\Service\Providers\UtilitiesServiceConfigurationProvider;
 use Siren\Utilities\Service\Services\RepairActionService;
 use Siren\Utilities\Service\Validations\RepairActionExists;
@@ -39,8 +41,8 @@ use Siren\Jobs\Service\Services\JobService;
  * frontend polls GET /jobs/{jobId} for progress.
  *
  * All the "should I even dispatch this?" logic lives in middleware:
- *  - {@see \Siren\Utilities\Service\Validations\RepairActionExists} —
- *    validates the id resolves to a registered repair.
+ *  - {@see RequireKnownRepairMiddleware} answers 404 when the id is not a
+ *    registered repair, so no job is queued for it.
  *  - {@see FilterRepairArgsMiddleware} — narrows request params to the
  *    action's declared arg schema.
  *  - {@see RepairJobLiveGuardMiddleware} — returns 409 when a job of
@@ -118,6 +120,10 @@ class RunRepair implements Controller, HasMiddleware, HasInterceptors, HasValida
     {
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, UtilitiesAccess::class),
+            // After auth, before anything is queued: an unknown id is a 404.
+            new RequireKnownRepairMiddleware($this->repairs),
+            // A known repair the platform keeps from this caller is a 403.
+            new RequireAllowedRepairMiddleware($this->repairs),
             new FilterRepairArgsMiddleware($this->repairs),
             new RepairJobLiveGuardMiddleware($this->jobs, $this->repairs),
         ];
@@ -129,7 +135,10 @@ class RunRepair implements Controller, HasMiddleware, HasInterceptors, HasValida
     }
 
     /**
-     * Validates the repair id and confirms the action is registered.
+     * Describes the id parameter for callers that read a route's validations.
+     *
+     * Nothing runs these for this route. The unknown-id check that answers
+     * the request is {@see RequireKnownRepairMiddleware}.
      *
      * @return array<string, ValidationSet>
      */

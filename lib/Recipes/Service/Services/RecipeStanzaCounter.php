@@ -23,6 +23,8 @@ class RecipeStanzaCounter
         $totals = [];
         foreach (
             [
+                'currencies' => $payload->getCurrencies(),
+                'autofulfillers' => $payload->getAutofulfillers(),
                 'programs' => $payload->getPrograms(),
                 'programGroups' => $payload->getProgramGroups(),
                 'distributors' => $payload->getDistributors(),

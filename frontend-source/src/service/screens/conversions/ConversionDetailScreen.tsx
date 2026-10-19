@@ -1,7 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { conversionsApi } from '@service/api/conversions'
 import { usePlatform } from '@service/contexts/platform'
 import { useConversionsStore } from '@service/stores/conversions'
 import { useRegistryStore } from '@service/stores/registries'
@@ -9,6 +11,8 @@ import type { ConversionStatus, ConversionType } from '@core/types/conversion'
 import { DataTable } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
+import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import {
   Button,
   Card,
@@ -35,6 +39,7 @@ const typeLabels: Record<ConversionType, string> = {
 }
 
 const obligationStatusColors: Record<string, string> = {
+  draft: 'status-badge status-gray',
   pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
   complete: 'status-badge status-green',
@@ -45,11 +50,13 @@ const obligationStatusColors: Record<string, string> = {
 interface ObligationRow {
   id: number
   value?: number
+  awardType?: string
   status?: string
 }
 
 export function ConversionDetailScreen() {
   const { translate } = useTranslation()
+  const { formatMoney } = useMoneyFormatter()
 
   const statusLabels: Record<ConversionStatus, string> = {
   pending: translate('Pending'),
@@ -80,6 +87,26 @@ export function ConversionDetailScreen() {
     fetchTransactionSources()
   }, [fetchTransactionSources])
 
+  // Approve or reject this one conversion. The list screen does the same through its
+  // bulk bar, and both go through POST /conversions/bulk, which owns the obligation
+  // side effects (approval makes the reward payable, rejection cancels it).
+  const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null)
+
+  const decide = async (action: 'approve' | 'reject') => {
+    if (!id) return
+
+    setDeciding(action)
+    try {
+      await conversionsApi.bulk(action, [parseInt(id)])
+      toast.success(action === 'approve' ? translate('Conversion approved') : translate('Conversion rejected'))
+      await fetchOne(parseInt(id))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : translate('Failed to update conversion'))
+    } finally {
+      setDeciding(null)
+    }
+  }
+
   useEffect(() => {
     if (id) {
       fetchOne(parseInt(id))
@@ -100,13 +127,7 @@ export function ConversionDetailScreen() {
     })
   }
 
-  const formatAmount = (amount?: number) => {
-    if (amount === undefined) return '—'
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(amount / 100)
-  }
+  const formatAmount = (amount?: number, units?: string) => formatMoney(amount, units)
 
   if (isLoading) {
     return (
@@ -126,6 +147,19 @@ export function ConversionDetailScreen() {
     )
   }
 
+  // The obligation is a draft until the conversion is approved. The API
+  // reports a draft under its own field, so it is shown here, labelled, and
+  // an admin can see the reward approval will produce.
+  const shownObligationId = current?.obligationId ?? current?.draftObligationId
+  const obligationRows: ObligationRow[] = shownObligationId
+    ? [{
+        id: shownObligationId,
+        value: current?.obligationValue ?? current?.amount ?? undefined,
+        status: current?.obligationId ? current?.obligationStatus ?? undefined : 'draft',
+        awardType: current?.obligationAwardType ?? undefined,
+      }]
+    : []
+
   const obligationColumns: ColumnDef<ObligationRow>[] = [
     {
       id: 'id',
@@ -140,7 +174,7 @@ export function ConversionDetailScreen() {
       id: 'value',
       header: translate('Value'),
       cell: (obligation) => (
-        <span className="font-medium">{formatAmount(obligation.value)}</span>
+        <span className="font-medium">{formatAmount(obligation.value, obligation.awardType)}</span>
       ),
     },
     {
@@ -149,7 +183,9 @@ export function ConversionDetailScreen() {
       cell: (obligation) =>
         obligation.status ? (
           <span className={obligationStatusColors[obligation.status] || ''}>
-            {obligation.status.charAt(0).toUpperCase() + obligation.status.slice(1)}
+            {obligation.status === 'draft'
+              ? translate('Awaiting conversion approval')
+              : obligation.status.charAt(0).toUpperCase() + obligation.status.slice(1)}
           </span>
         ) : (
           '—'
@@ -167,9 +203,9 @@ export function ConversionDetailScreen() {
 
   return (
     <div className="max-w-2xl">
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
-          <Button variant="ghost" size="icon" onClick={() => navigate('/conversions')}>
+          <Button variant="ghost" size="icon" onClick={() => navigate('/conversions')} aria-label={translate('Back')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
@@ -179,10 +215,22 @@ export function ConversionDetailScreen() {
             Created {formatDate(current.dateCreated)}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-3">
           <span className={statusColors[current.status]}>
             {statusLabels[current.status]}
           </span>
+          {current.status === 'pending' && (
+            <>
+              <Button size="sm" onClick={() => decide('approve')} disabled={deciding !== null}>
+                <Check className="h-4 w-4 mr-1" />
+                {deciding === 'approve' ? translate('Approving...') : translate('Approve')}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => decide('reject')} disabled={deciding !== null}>
+                <X className="h-4 w-4 mr-1" />
+                {deciding === 'reject' ? translate('Rejecting...') : translate('Reject')}
+              </Button>
+            </>
+          )}
           <ActivityDrawer
             sourceType="conversion"
             sourceId={current.id}
@@ -224,9 +272,11 @@ export function ConversionDetailScreen() {
           <CardContent>
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium">{current.collaboratorName || 'Unknown'}</p>
+                <p className="font-medium">
+                  {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
+                </p>
               </div>
-              {current.collaboratorId && (
+              {current.collaboratorId && hasLinkedRecord(current.collaboratorName) && (
                 <Button variant="outline" size="sm" asChild>
                   <Link to={`/collaborators/${current.collaboratorId}/view`}>
                     {translate('View Profile')}
@@ -236,6 +286,26 @@ export function ConversionDetailScreen() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Program */}
+        {current.programId && (
+          <Card>
+            <CardHeader>
+              <CardTitle>{translate('Program')}</CardTitle>
+              <CardDescription>{translate('The program this conversion counts toward')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between">
+                <p className="font-medium">{linkedRecordName(current.programName, 'program', translate)}</p>
+                {hasLinkedRecord(current.programName) && (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to={`/programs/${current.programId}/view`}>{translate('View Program')}</Link>
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Transaction Details */}
         <Card>
@@ -338,13 +408,8 @@ export function ConversionDetailScreen() {
           <CardContent>
             <DataTable
               columns={obligationColumns}
-              data={current.obligationId ? [{
-                id: current.obligationId,
-                value: current.obligationValue,
-                status: current.obligationStatus,
-              }] : []}
+              data={obligationRows}
               emptyMessage={translate('No obligations for this conversion.')}
-              getRowHref={(obligation) => `/obligations/${obligation.id}`}
             />
           </CardContent>
         </Card>

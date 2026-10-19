@@ -9,8 +9,7 @@ use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\Collabora
 use Siren\Collaborators\Core\Events\CollaboratorResolverRegistryInitiated;
 use Siren\Collaborators\Core\Models\Alias;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Distributions\Core\Datastores\Distributor\Interfaces\DistributorDatastore;
-use Siren\Distributions\Core\Interfaces\CollaboratorsDistributorsDatastore;
+use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 
 /**
@@ -23,19 +22,16 @@ class RegisterExtendedCollaboratorResolvers implements CanHandle
 {
     protected ObligationDatastore $obligations;
     protected CollaboratorAliasesDatastore $aliases;
-    protected CollaboratorsDistributorsDatastore $collaboratorsDistributors;
-    protected DistributorDatastore $distributors;
+    protected EngagementDatastore $engagements;
 
     public function __construct(
         ObligationDatastore $obligationDatastore,
         CollaboratorAliasesDatastore $aliasesDatastore,
-        CollaboratorsDistributorsDatastore $collaboratorsDistributorsDatastore,
-        DistributorDatastore $distributorDatastore
+        EngagementDatastore $engagementDatastore
     ) {
         $this->obligations = $obligationDatastore;
         $this->aliases = $aliasesDatastore;
-        $this->collaboratorsDistributors = $collaboratorsDistributorsDatastore;
-        $this->distributors = $distributorDatastore;
+        $this->engagements = $engagementDatastore;
     }
 
     /**
@@ -44,6 +40,7 @@ class RegisterExtendedCollaboratorResolvers implements CanHandle
      * Adds resolvers for:
      * - unfulfilledObligationCount: Count of pending obligations
      * - fulfilledObligationCount: Count of completed obligations
+     * - engagementsCount: Count of every engagement credited to the collaborator
      * - aliases: All alias codes for the collaborator
      * - referralCode: The current tracking alias code (convenience field)
      *
@@ -63,6 +60,15 @@ class RegisterExtendedCollaboratorResolvers implements CanHandle
             return $this->obligations->countAndWhere([
                 ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaborator->getId()],
                 ['column' => 'status', 'operator' => '=', 'value' => 'complete']
+            ]);
+        });
+
+        // The collaborator screens have always shown this figure, but nothing resolved it, so
+        // it read 0 for everyone. It counts the same rows GET /engagements?collaboratorId=
+        // returns, so the number on the collaborator page matches the engagements list.
+        $event->addResolver('engagementsCount', function (Collaborator $collaborator) {
+            return $this->engagements->countAndWhere([
+                ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaborator->getId()],
             ]);
         });
 
@@ -88,45 +94,6 @@ class RegisterExtendedCollaboratorResolvers implements CanHandle
                 return $alias->getCode();
             } catch (RecordNotFoundException $e) {
                 return null;
-            }
-        });
-
-        $event->addResolver('distributorId', function (Collaborator $collaborator) {
-            try {
-                $junctions = $this->collaboratorsDistributors->andWhere([
-                    ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaborator->getId()]
-                ]);
-
-                // Return the first distributor ID (for backward compatibility)
-                return !empty($junctions) ? $junctions[0]->getDistributorId() : null;
-            } catch (RecordNotFoundException $e) {
-                return null;
-            }
-        });
-
-        $event->addResolver('distributors', function (Collaborator $collaborator) {
-            try {
-                $junctions = $this->collaboratorsDistributors->andWhere([
-                    ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaborator->getId()]
-                ]);
-
-                return array_map(function ($junction) {
-                    $distributorId = $junction->getDistributorId();
-                    try {
-                        $distributor = $this->distributors->find($distributorId);
-                        return [
-                            'id' => $distributorId,
-                            'name' => $distributor->getName(),
-                        ];
-                    } catch (RecordNotFoundException $e) {
-                        return [
-                            'id' => $distributorId,
-                            'name' => null,
-                        ];
-                    }
-                }, $junctions);
-            } catch (RecordNotFoundException $e) {
-                return [];
             }
         });
     }

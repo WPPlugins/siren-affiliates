@@ -83,7 +83,7 @@ export function ProgramGroupFlowDiagram({
                   </TooltipProvider>
                 )
               ) : (
-                <span className="text-amber-600">{translate('Select programs')}</span>
+                <span className="text-amber-700 dark:text-amber-400">{translate('Select programs')}</span>
               )}
             </div>
           </div>
@@ -118,7 +118,7 @@ export function ProgramGroupFlowDiagram({
       {/* Summary */}
       <div className={cn(
         'mt-4 pt-3 border-t text-xs text-center',
-        hasPrograms ? 'text-muted-foreground' : 'text-amber-600'
+        hasPrograms ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400'
       )}>
         {hasPrograms ? (
           <>

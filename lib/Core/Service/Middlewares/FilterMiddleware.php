@@ -29,7 +29,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
  * $records = $this->datastore->where($filters, ...);
  * ```
  *
- * @see \Siren\Programs\Service\Rest\GetPrograms Example usage
+ * @see \Siren\Programs\Rest\Service\GetPrograms Example usage
  */
 class FilterMiddleware implements Middleware
 {

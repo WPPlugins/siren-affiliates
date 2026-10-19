@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import {
   Button,
@@ -46,11 +46,7 @@ export function ExportTab() {
   const [isExporting, setIsExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    void loadSizes()
-  }, [])
-
-  async function loadSizes() {
+  const loadSizes = useCallback(async () => {
     try {
       setError(null)
       const response = await countExportSizes()
@@ -58,7 +54,11 @@ export function ExportTab() {
     } catch (err) {
       setError(err instanceof Error ? err.message : translate('Failed to count export sizes.'))
     }
-  }
+  }, [translate])
+
+  useEffect(() => {
+    void loadSizes()
+  }, [loadSizes])
 
   function toggle(type: ImportStanzaType) {
     const next = new Set(selected)
@@ -92,7 +92,7 @@ export function ExportTab() {
         <CardTitle>{translate('Export configuration')}</CardTitle>
         <CardDescription>
           {translate(
-            'Serialize the current Siren setup as a recipe JSON. The file can be re-imported on another install or attached to a support ticket.'
+            'Save your current Siren setup as a recipe file. You can import it into another Siren site or account, or attach it to a support ticket.'
           )}
         </CardDescription>
       </CardHeader>

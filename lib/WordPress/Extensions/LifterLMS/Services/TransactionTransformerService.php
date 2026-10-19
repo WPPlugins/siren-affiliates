@@ -3,41 +3,39 @@
 namespace Siren\WordPress\Extensions\LifterLMS\Services;
 
 use LLMS_Order;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\CouponApplied;
 use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
-use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Core\Locators\OpportunityFromCookie;
 use Siren\Opportunities\Core\Locators\OpportunityFromMappingTable;
 use Siren\Opportunities\Core\Models\Opportunity;
+use Siren\Transactions\Core\Interfaces\OrderSaleHistory;
 use Siren\WordPress\Extensions\LifterLMS\Factories\LifterProductToTransactionDetailFactory;
 
 class TransactionTransformerService
 {
     protected OpportunityDatastore $opportunityDatastore;
-    protected OpportunityLocatorService $opportunityLocator;
+    protected ShopperOpportunityLocator $opportunityLocator;
     protected LifterProductToTransactionDetailFactory $transactionDetailAdapter;
     protected LoggerStrategy $logger;
-    protected MappingDatastore $mappings;
+    protected OrderSaleHistory $sales;
     protected EventStrategy $event;
 
     public function __construct(
         OpportunityDatastore                    $datastore,
-        OpportunityLocatorService               $opportunityLocator,
+        ShopperOpportunityLocator               $opportunityLocator,
         LifterProductToTransactionDetailFactory $transactionDetailAdapter,
-        MappingDatastore                        $mappings,
+        OrderSaleHistory                        $sales,
         EventStrategy                                   $event,
         LoggerStrategy                          $logger
     )
     {
         $this->event = $event;
-        $this->mappings = $mappings;
+        $this->sales = $sales;
         $this->logger = $logger;
         $this->opportunityDatastore = $datastore;
         $this->opportunityLocator = $opportunityLocator;
@@ -65,17 +63,12 @@ class TransactionTransformerService
     }
 
 
-    protected function orderHasTransaction(int $orderId)
+    /**
+     * Whether the order's sale was already recorded here or sent to Siren Cloud.
+     */
+    protected function orderHasTransaction(int $orderId): bool
     {
-        try {
-            $this->mappings->getByExternalId($orderId, 'llms_order', 'transaction');
-            return true;
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-
-        return false;
+        return $this->sales->hasSale($orderId, 'llms_order');
     }
 
     protected function maybeFireCouponAppliedEvent($order, Opportunity $opportunity): void
@@ -109,7 +102,7 @@ class TransactionTransformerService
             $opportunity->getId(),
             $this->transactionDetailAdapter->toArray($order->id),
             'llms',
-            $order->id,
+            (string) $order->id,
             'llms_order'
         );
     }

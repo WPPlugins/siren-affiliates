@@ -12,6 +12,8 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Commerce\Events\LeadTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Extensions\Core\Enums\Features;
+use Siren\Extensions\Core\Enums\StoreFeature;
+use Siren\Extensions\Core\Traits\ShowsStoreFeatures;
 use Siren\Extensions\Core\Interfaces\Extension;
 use Siren\Transactions\Core\Interfaces\HasTransactionSources;
 use Siren\WordPress\Extensions\GravityForms\Listeners\InitializeGravityFormsAddon;
@@ -23,6 +25,7 @@ use Siren\WordPress\Extensions\GravityForms\Transformers\SaleTriggeredTransforme
 class Integration implements Extension, HasEventBindings, HasListeners, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
 {
     use HasSettableContainer;
+    use ShowsStoreFeatures;
 
     protected bool $isActive = false;
 
@@ -77,7 +80,7 @@ class Integration implements Extension, HasEventBindings, HasListeners, HasLoadC
         return [
             Ready::class => [
                 InitializeGravityFormsAddon::class
-            ]
+            ],
         ];
     }
 
@@ -105,7 +108,7 @@ class Integration implements Extension, HasEventBindings, HasListeners, HasLoadC
         $this->isActive = true;
 
         // Initialize admin UI for assigning collaborators to product fields
-        add_action('plugins_loaded', fn() => $this->container->get(ProductFieldAdminService::class)->init());
+        add_action('plugins_loaded', fn() => $this->whenShown(StoreFeature::RecordLinkPanels, fn() => $this->container->get(ProductFieldAdminService::class)->init()));
 
         // Initialize merge tag provider for Gravity Forms notifications
         add_action('plugins_loaded', fn() => $this->container->get(SirenMergeTagProvider::class)->init());

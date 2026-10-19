@@ -3,8 +3,9 @@
 namespace Siren\Commerce\Events;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Opportunities\Core\Interfaces\HasOpportunityId;
 
-class SaleInitialized implements Event
+class SaleInitialized implements Event, HasOpportunityId
 {
     protected int $opportunityId;
 

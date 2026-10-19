@@ -8,6 +8,7 @@ import {
   type GoalId,
 } from '@service/api/catalog'
 import { ApiRequestError } from '@service/api/client'
+import { recipeCopyForPlatform } from '@service/recipes/platform-copy'
 import {
   CLUSTERS,
   GOAL_ORDER,
@@ -61,7 +62,8 @@ interface RecipeCatalogState {
    */
   currentPlanOrder: number
 
-  load: () => Promise<void>
+  /** Pass the platform so recipe copy matches where it is shown. */
+  load: (options?: { isWordPress?: boolean }) => Promise<void>
   setPlanOrder: (order: number) => void
   toggleCompatible: () => void
   toggleInPlan: () => void
@@ -86,14 +88,17 @@ export const useRecipeCatalogStore = create<RecipeCatalogState>((set, get) => ({
   facets: { ...EMPTY_FACETS },
   currentPlanOrder: tierOrder('pro'),
 
-  async load() {
+  async load(options) {
     if (get().status === 'loading') return
     set({ status: 'loading', error: null })
     try {
       const response = await fetchRecipeCatalog()
+      // The catalog is written for the WordPress plugin. Any other platform
+      // gets the same recipes with the WordPress framing reworded.
+      const isWordPress = options?.isWordPress ?? false
       set({
         status: 'ready',
-        recipes: response.recipes ?? [],
+        recipes: (response.recipes ?? []).map((recipe) => recipeCopyForPlatform(recipe, isWordPress)),
         store: response.store ?? { integrations: [], capabilities: [] },
       })
     } catch (err) {

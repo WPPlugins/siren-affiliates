@@ -8,7 +8,16 @@ import {
   ExportTab,
   LogsTab,
   MainMenuScreen,
+  SirenCloudCallToAction,
+  SirenCloudFeaturesGained,
+  SirenCloudFeaturesKept,
 } from '@service/screens/main-menu'
+// Connected mode, which only the Siren Cloud connector builds. The editions'
+// feature flags drop every path that uses these, so no edition ships them,
+// and the free plugin's source package compiles them to stand-ins.
+import { SirenCloudTab } from '@service/screens/main-menu/SirenCloudTab'
+import { ConnectOnlyNotice, ManagedInCloudBanner } from '@service/screens/main-menu/ManagedInCloudBanner'
+import { mainMenuLayout } from './mainMenuLayout'
 
 // LicenseTab is lazy-loaded so its license-activation UI strings split
 // into a separate chunk, and the whole thing is gated on the compile-time
@@ -46,11 +55,55 @@ if (window.sirenConfig) {
 // rework.
 const tier = window.sirenConfig?.tier as Tier | undefined
 const capabilities = window.sirenConfig?.capabilities
-const defaultRoute =
-  import.meta.env.FEATURE_LICENSING && (tier === 'essentials' || tier === 'pro')
-    ? '/license'
-    : '/import'
+const licensedTier = Boolean(import.meta.env.FEATURE_LICENSING) && (tier === 'essentials' || tier === 'pro')
+
+// The Siren Cloud connector says how much of the admin it shows: only the
+// Siren Cloud tab until it connects, then the doorway, which keeps this screen
+// for troubleshooting without the tabs that write the store's own records. The
+// editions never connect, so they read none of it.
+const connectedSite = import.meta.env.FEATURE_MOVE_TO_CLOUD ? window.sirenConfig?.connectedSite : undefined
+const isDoorway = connectedSite?.adminScope
+  ? connectedSite.adminScope === 'doorway'
+  : Boolean(connectedSite && (connectedSite.forwarding || connectedSite.cutOver))
+const managedInCloud =
+  connectedSite && isDoorway
+    ? {
+        dashboardUrl: connectedSite.dashboardUrl,
+        connected: connectedSite.connected,
+        cloudDisconnected: connectedSite.cloudDisconnected === true,
+        cutOver: connectedSite.cutOver === true,
+      }
+    : undefined
+// Where the screen opens, and which tabs it shows. See mainMenuLayout.
+const { defaultRoute, localRecords, connectOnly } = mainMenuLayout({
+  connector: Boolean(import.meta.env.FEATURE_MOVE_TO_CLOUD),
+  adminScope: connectedSite?.adminScope,
+  managedInCloud: Boolean(managedInCloud),
+  licensedTier,
+})
 const fallbackRedirect = defaultRoute.replace(/^\//, '')
+
+// An edition's Siren Cloud screen explains Siren Cloud and links to it. Lite
+// lists what every Siren Cloud plan adds, and a paid edition says which plans
+// carry its own features. The flags pick one at build time.
+const sirenCloud = window.sirenConfig?.sirenCloud
+const sirenCloudScreen = import.meta.env.FEATURE_MOVE_TO_CLOUD ? (
+  <SirenCloudTab />
+) : (
+  <SirenCloudCallToAction
+    features={
+      !import.meta.env.FEATURE_PROGRAM_GROUPS ? (
+        <SirenCloudFeaturesGained />
+      ) : (
+        <SirenCloudFeaturesKept
+          edition={!import.meta.env.FEATURE_COLLABORATOR_GROUPS ? 'essentials' : tier === 'pro' ? 'pro' : 'plus'}
+        />
+      )
+    }
+    signInUrl={sirenCloud?.signInUrl}
+    signUpUrl={sirenCloud?.signUpUrl}
+  />
+)
 
 const container = document.getElementById('siren-main-menu')
 if (container) {
@@ -60,19 +113,38 @@ if (container) {
         <Toaster position="top-right" richColors />
         <div className="p-4">
           <Routes>
-            <Route element={<MainMenuScreen />}>
+            <Route
+              element={
+                <MainMenuScreen
+                  notice={
+                    connectOnly ? (
+                      <ConnectOnlyNotice />
+                    ) : managedInCloud ? (
+                      <ManagedInCloudBanner managedInCloud={managedInCloud} />
+                    ) : undefined
+                  }
+                  hideLocalRecordTabs={!localRecords}
+                  connectOnly={connectOnly}
+                />
+              }
+            >
               <Route index element={<Navigate to={fallbackRedirect} replace />} />
               {import.meta.env.FEATURE_LICENSING && (
                 <Route path="license" element={<Suspense fallback={null}><LicenseTab /></Suspense>} />
               )}
-              <Route path="import" element={<ImportRecipeScreen />} />
-              <Route path="import/imports" element={<ImportsListScreen />} />
-              <Route path="import/imports/:jobId" element={<ImportDetailScreen />} />
-              <Route path="recipes/browse" element={<RecipeBrowserScreen />} />
-              <Route path="recipes/browse/:slug" element={<RecipeDetailScreen />} />
-              <Route path="export" element={<ExportTab />} />
-              <Route path="utilities" element={<UtilitiesTab />} />
-              <Route path="logs" element={<LogsTab />} />
+              {localRecords && (
+                <>
+                  <Route path="import" element={<ImportRecipeScreen />} />
+                  <Route path="import/imports" element={<ImportsListScreen />} />
+                  <Route path="import/imports/:jobId" element={<ImportDetailScreen />} />
+                  <Route path="recipes/browse" element={<RecipeBrowserScreen />} />
+                  <Route path="recipes/browse/:slug" element={<RecipeDetailScreen />} />
+                  <Route path="export" element={<ExportTab />} />
+                </>
+              )}
+              {!connectOnly && <Route path="utilities" element={<UtilitiesTab />} />}
+              {!connectOnly && <Route path="logs" element={<LogsTab />} />}
+              <Route path="siren-cloud" element={sirenCloudScreen} />
               <Route path="*" element={<Navigate to={fallbackRedirect} replace />} />
             </Route>
           </Routes>

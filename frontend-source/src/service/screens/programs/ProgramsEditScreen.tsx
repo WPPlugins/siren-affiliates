@@ -1,6 +1,10 @@
+import { FormRequirements } from '@service/components/FormRequirements'
+import { unmetRequirements } from '@service/utils/form-requirements'
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { cn } from '@service/components/lib/utils'
+import { formatCurrencyOptionLabel } from '@service/utils/currency-formatter'
+import { incentiveConfigToMajor, incentiveConfigToMinor } from '@core/utils/money'
 import { useProgramsStore } from '@service/stores/programs'
 import { useRegistryStore } from '@service/stores/registries'
 import { useEngagementCalculationsStore } from '@service/stores/engagement-calculations'
@@ -53,14 +57,22 @@ import { TransactionCompilerList } from '@service/components/commission-calculat
 import {
   validate,
   required,
+  maxLength,
+  wholeNumberInRange,
+  hasAtMostDecimals,
   getFieldError,
+  API_LIMITS,
   type ValidationError,
   type ValidationRule,
 } from '@service/lib/validation'
 import { HelpTooltip, HelpDrawer, ProgramFlowDiagram, type HelpTopic } from '@service/components/help'
 import { RegistryActionSelector } from '@service/components/registry-action-selector'
 import { CustomerFilterSelector } from '@service/components/customer-filter-selector'
+import { PlanUpgradeNotice } from '@service/components/plan-upgrade-notice'
+import { usePlatform } from '@service/contexts/platform'
 import { useTranslation } from '@service/i18n'
+import { useCategoryFilterSupport } from '@service/hooks/useCategoryFilterSupport'
+import { CategoryFilterNotice } from '@service/components/CategoryFilterNotice'
 
 // The backend may return registry values as plain strings OR as {id, name} objects.
 // This normalizes either format to a plain string ID.
@@ -156,6 +168,17 @@ const defaultFormData: FormData = {
 export function ProgramsEditScreen() {
   const supportsProgramGroups = import.meta.env.FEATURE_PROGRAM_GROUPS as boolean
   const { translate } = useTranslation()
+  // Customer filters belong to Plus. A plan without them sees an upgrade
+  // prompt in place of the card and never sends the field, so saving the rest
+  // of the program keeps working and filters stored earlier stay as they are.
+  const { planAllows } = usePlatform()
+  const canUseCustomerFilters = planAllows('customer-suppression-filters')
+  // An edition whose plugin does not ship customer filters has no filter
+  // routes to ask, so it never asks. The paid editions without them show the
+  // Plus upgrade prompt in their place, and the free plugin shows nothing.
+  const shipsCustomerFilters = import.meta.env.FEATURE_CUSTOMER_FILTERS
+  const showsCustomerFiltersPrompt = import.meta.env.FEATURE_CUSTOMER_FILTERS_PROMPT
+  const categoryFilterSupport = useCategoryFilterSupport()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const isNew = !id
@@ -331,7 +354,7 @@ export function ProgramsEditScreen() {
       if (!loadingStates.transactionCompilers) fetchTransactionCompilers()
       if (!loadingStates.conversionTypes) fetchConversionTypes()
       if (!loadingStates.postConversionActionTypes) fetchPostConversionActionTypes()
-      if (!loadingStates.engagementFilterTypes) fetchEngagementFilterTypes()
+      if (shipsCustomerFilters && canUseCustomerFilters && !loadingStates.engagementFilterTypes) fetchEngagementFilterTypes()
       // Also fetch currencies on mount - needed for edit mode to display current value
       if (!currenciesLoaded && !isCurrenciesLoading) fetchCurrencies()
       setRegistriesLoaded(true)
@@ -447,6 +470,8 @@ export function ProgramsEditScreen() {
   const getValidationRules = (): ValidationRule<FormData>[] => {
     const rules: ValidationRule<FormData>[] = [
       { field: 'name', validate: required('Program name is required') },
+      { field: 'name', validate: maxLength(API_LIMITS.TEXT_LENGTH, 'Program name must be 255 characters or fewer') },
+      { field: 'description', validate: maxLength(API_LIMITS.TEXT_LENGTH, 'Description must be 255 characters or fewer') },
       { field: 'units', validate: required('Currency is required') },
     ]
 
@@ -460,8 +485,11 @@ export function ProgramsEditScreen() {
           if (percent === undefined || percent === null) {
             return 'Transaction percent is required'
           }
-          if (percent < 0 || percent > 100) {
-            return 'Percent must be between 0 and 100'
+          if (percent < API_LIMITS.MIN_PERCENT || percent > API_LIMITS.MAX_PERCENT) {
+            return 'Percent must be between 0.01 and 100'
+          }
+          if (!hasAtMostDecimals(percent, 2)) {
+            return 'Percent can have at most 2 decimal places'
           }
           return null
         },
@@ -474,8 +502,11 @@ export function ProgramsEditScreen() {
         validate: (value) => {
           const config = value as FormData['incentiveConfig']
           const amount = config?.payoutPerTransaction
-          if (amount === undefined || amount === null || amount < 0) {
-            return 'Payout amount must be 0 or greater'
+          if (amount === undefined || amount === null || amount <= 0) {
+            return 'Payout amount must be greater than 0'
+          }
+          if (amount > API_LIMITS.MAX_MONEY_MAJOR) {
+            return 'Payout amount must be 999,999,999.99 or less'
           }
           return null
         },
@@ -488,8 +519,11 @@ export function ProgramsEditScreen() {
         validate: (value) => {
           const config = value as FormData['incentiveConfig']
           const amount = config?.payoutPerProduct
-          if (amount === undefined || amount === null || amount < 0) {
-            return 'Payout amount must be 0 or greater'
+          if (amount === undefined || amount === null || amount <= 0) {
+            return 'Payout amount must be greater than 0'
+          }
+          if (amount > API_LIMITS.MAX_MONEY_MAJOR) {
+            return 'Payout amount must be 999,999,999.99 or less'
           }
           return null
         },
@@ -505,6 +539,9 @@ export function ProgramsEditScreen() {
           if (amount === undefined || amount === null || amount < 0) {
             return 'Payout amount must be 0 or greater'
           }
+          if (amount > API_LIMITS.MAX_MONEY_MAJOR) {
+            return 'Payout amount must be 999,999,999.99 or less'
+          }
           return null
         },
       })
@@ -513,8 +550,8 @@ export function ProgramsEditScreen() {
         validate: (value) => {
           const config = value as FormData['incentiveConfig']
           const days = config?.leadRequalificationDays
-          if (days !== undefined && days !== null && days < 0) {
-            return 'Lead re-qualification window must be 0 or greater'
+          if (days !== undefined && days !== null && (!Number.isInteger(days) || days < 0 || days > API_LIMITS.MAX_DAYS)) {
+            return 'Lead re-qualification window must be a whole number of days from 0 to 3650'
           }
           return null
         },
@@ -524,12 +561,7 @@ export function ProgramsEditScreen() {
     // Expiration days validation
     rules.push({
       field: 'expirationDays',
-      validate: (value) => {
-        if (value !== undefined && value !== null && (value as number) < 0) {
-          return 'Expiration days must be 0 or greater'
-        }
-        return null
-      },
+      validate: wholeNumberInRange(0, API_LIMITS.MAX_DAYS, 'Expiration days must be a whole number from 0 to 3650'),
     })
 
     return rules
@@ -566,8 +598,11 @@ export function ProgramsEditScreen() {
 
   useEffect(() => {
     if (current) {
-      // Convert current program to form data
-      const engagementTypes: FormData['engagementTypes'] = { ...defaultEngagementTypes }
+      // Convert current program to form data. This reads the program alone,
+      // never the registries, so a registry that answers late or not at all
+      // cannot leave a saved program unsavable. The effect below adds the
+      // registry's unchecked rows when they arrive.
+      const engagementTypes: FormData['engagementTypes'] = {}
       // API now returns array form:
       //   [{ id, type, calculationType, calculationArgs }]
       // Each row's args is a generic key→value bag (e.g. {value: 100} for `fixed`).
@@ -581,38 +616,32 @@ export function ProgramsEditScreen() {
         })
       }
 
-      // For existing programs, use API values if present, otherwise use defaults
-      // This handles legacy programs that may have empty transactionCompilers
-      const transactionCompilers: FormData['transactionCompilers'] = { ...defaultTransactionCompilers }
+      // Handle multiple formats from backend:
+      // - String format: ['includeLineItems', 'includeDiscounts']
+      // - Object with compiler: [{ compiler: 'includeLineItems' }]
+      // - Object with id: [{ id: 'includeLineItems' }]
+      // - Object with both: [{ id: 1, compiler: 'includeLineItems' }]
+      const transactionCompilers: FormData['transactionCompilers'] = {}
+      ;(current.transactionCompilers ?? []).forEach((tc) => {
+        let compilerKey: string | undefined
+        if (typeof tc === 'string') {
+          compilerKey = tc
+        } else if (typeof tc === 'object' && tc !== null) {
+          // Try different property names that backend might use
+          const obj = tc as Record<string, unknown>
+          compilerKey = (obj.compiler as string) || (obj.id as string) || (obj.type as string)
+        }
+        if (compilerKey) {
+          transactionCompilers[compilerKey] = true
+        }
+      })
 
-      // If API returns compilers, use them (overwriting defaults)
-      if (current.transactionCompilers && current.transactionCompilers.length > 0) {
-        // Reset to all disabled, then enable only what API returns
-        Object.keys(transactionCompilers).forEach((key) => {
-          transactionCompilers[key] = false
-        })
-        // Handle multiple formats from backend:
-        // - String format: ['includeLineItems', 'includeDiscounts']
-        // - Object with compiler: [{ compiler: 'includeLineItems' }]
-        // - Object with id: [{ id: 'includeLineItems' }]
-        // - Object with both: [{ id: 1, compiler: 'includeLineItems' }]
-        current.transactionCompilers.forEach((tc) => {
-          let compilerKey: string | undefined
-          if (typeof tc === 'string') {
-            compilerKey = tc
-          } else if (typeof tc === 'object' && tc !== null) {
-            // Try different property names that backend might use
-            const obj = tc as Record<string, unknown>
-            compilerKey = (obj.compiler as string) || (obj.id as string) || (obj.type as string)
-          }
-          if (compilerKey && compilerKey in transactionCompilers) {
-            transactionCompilers[compilerKey] = true
-          }
-        })
-      }
+      // A legacy program may hold no compilers at all. It takes the registry
+      // defaults in the effect below, and those turn line items on.
+      const hasStoredCompilers = Object.keys(transactionCompilers).length > 0
 
       // Check if includeLineItems is enabled - if not, all line item filters should be reset
-      const hasLineItems = transactionCompilers.includeLineItems
+      const hasLineItems = hasStoredCompilers ? !!transactionCompilers.includeLineItems : true
 
       // Load line item filter values from API, but normalize orphaned states
       // If a parent is disabled, its children should be reset to defaults
@@ -649,7 +678,9 @@ export function ProgramsEditScreen() {
         transactionCompilers,
         // Merge API incentiveCalculation/incentiveConfig with defaults to ensure all fields exist
         // Filter out null/undefined/empty values from API response so they don't overwrite defaults
-        incentiveConfig: {
+        // The API holds fixed payouts in minor units (cents). The form holds what a person
+        // types, major units, so convert here and convert back in buildProgramInput.
+        incentiveConfig: incentiveConfigToMajor({
           ...defaultFormData.incentiveConfig,
           ...Object.fromEntries(
             Object.entries(current.incentiveCalculation || current.incentiveConfig || {})
@@ -661,7 +692,7 @@ export function ProgramsEditScreen() {
                 return true
               })
           ),
-        },
+        }),
         lineItemCategories,
         lineItemCategoryIds,
         lineItemSkus,
@@ -673,6 +704,27 @@ export function ProgramsEditScreen() {
         engagementFilters: current.engagementFilters ?? [],
       })
     }
+  }, [current])
+
+  // Add the registry's rows to a loaded program without touching anything the
+  // person has already changed. Registries can answer after the program does,
+  // and re-reading the whole form from the program at that point would throw
+  // away edits made in between.
+  useEffect(() => {
+    if (!current) return
+    setFormData((prev) => {
+      const hasCompilers = Object.keys(prev.transactionCompilers).length > 0
+      return {
+        ...prev,
+        engagementTypes: { ...defaultEngagementTypes, ...prev.engagementTypes },
+        transactionCompilers: hasCompilers
+          ? {
+              ...Object.fromEntries(Object.keys(defaultTransactionCompilers).map((key) => [key, false])),
+              ...prev.transactionCompilers,
+            }
+          : { ...defaultTransactionCompilers },
+      }
+    })
   }, [current, defaultEngagementTypes, defaultTransactionCompilers])
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -688,11 +740,13 @@ export function ProgramsEditScreen() {
 
     // Convert form data back to ProgramInput. Backend expects:
     //   { [type]: { calculationType, calculationArgs: {value: N, ...} } }
-    // Only include engagement types that are registered on the backend.
+    // Only include engagement types that are registered on the backend. When
+    // the registry never loaded there is nothing to check against, so keep
+    // what the program already holds instead of saving it with none.
     const availableIds = new Set(registeredEngagementTypes.map((t) => t.id))
     const engagementTypes: Record<string, { calculationType: string; calculationArgs: Record<string, unknown> }> = {}
     Object.entries(formData.engagementTypes)
-      .filter(([type, config]) => config.enabled && availableIds.has(type))
+      .filter(([type, config]) => config.enabled && (availableIds.size === 0 || availableIds.has(type)))
       .forEach(([type, config]) => {
         engagementTypes[type] = {
           calculationType: config.calculationType,
@@ -727,12 +781,17 @@ export function ProgramsEditScreen() {
       programGroupId: formData.programGroupId,
       collaboratorGroupId: finalCollaboratorGroupId,
       collaboratorIds: finalCollaboratorIds,
-      expirationDays: formData.expirationDays,
+      // An empty field means no expiry. Send 0 so the save clears a stored
+      // expiry, because the API keeps the saved value when the field is left out.
+      expirationDays: formData.expirationDays ?? 0,
       incentiveType: formData.incentiveType,
       incentiveResolverType: formData.incentiveResolverType,
       engagementTypes,
       transactionCompilers,
-      incentiveConfig: formData.incentiveConfig,
+      // Payout amounts are typed in major units and stored in minor units (cents).
+      incentiveConfig: formData.incentiveConfig
+        ? incentiveConfigToMinor(formData.incentiveConfig)
+        : formData.incentiveConfig,
       lineItemFilters: formData.transactionCompilers.includeLineItems
         ? {
             inCategories:
@@ -758,7 +817,7 @@ export function ProgramsEditScreen() {
           }
         : undefined,
       postConversionActions: formData.postConversionActions ?? [],
-      engagementFilters: formData.engagementFilters ?? [],
+      ...(canUseCustomerFilters ? { engagementFilters: formData.engagementFilters ?? [] } : {}),
     }
 
     try {
@@ -869,6 +928,21 @@ export function ProgramsEditScreen() {
     }))
   }
 
+  // The backend applies autoApprove per program whatever the incentive type,
+  // when a sale's transaction completes. Every sale incentive offers it.
+  const renderAutoApproveOption = () => (
+    <div className="flex items-center space-x-2">
+      <Checkbox
+        id="auto-approve"
+        checked={formData.incentiveConfig?.autoApprove}
+        onCheckedChange={(checked) => updateIncentiveConfig('autoApprove', checked === true)}
+      />
+      <Label htmlFor="auto-approve" className="font-normal">
+        Auto Approve Completed Transactions
+      </Label>
+    </div>
+  )
+
   const toggleConversionType = (type: string) => {
     // Ensure activeConversionTypes is always an array
     const rawTypes = formData.incentiveConfig?.activeConversionTypes
@@ -902,15 +976,15 @@ export function ProgramsEditScreen() {
     switch (formData.incentiveType) {
       case 'saleTransactionPercentage': {
         const percent = formData.incentiveConfig?.transactionPercent
-        return percent !== undefined && percent !== null && percent >= 0 && percent <= 100
+        return percent !== undefined && percent !== null && percent >= API_LIMITS.MIN_PERCENT && percent <= API_LIMITS.MAX_PERCENT
       }
       case 'saleFixedPerTransaction': {
         const amount = formData.incentiveConfig?.payoutPerTransaction
-        return amount !== undefined && amount !== null && amount >= 0
+        return amount !== undefined && amount !== null && amount > 0
       }
       case 'saleFixedPerProduct': {
         const amount = formData.incentiveConfig?.payoutPerProduct
-        return amount !== undefined && amount !== null && amount >= 0
+        return amount !== undefined && amount !== null && amount > 0
       }
       case 'leadFixed': {
         const amount = formData.incentiveConfig?.payoutPerLead
@@ -928,18 +1002,69 @@ export function ProgramsEditScreen() {
     return currency?.symbol || currency?.code || '$'
   }, [formData.units, currencies])
 
-  const isSaveDisabled =
-    isSubmitting ||
-    !formData.name.trim() ||
-    !formData.units ||
-    !hasEngagements ||
-    !hasCreditedConversions ||
-    !hasCompilers ||
-    hasInvalidLineItemFilters ||
-    !commissionConfigValid ||
-    // Group tab requires an actual selection — there's no "no group" option,
-    // since "no group" is what the Direct tab is for.
-    (collaboratorMode === 'group' && !formData.collaboratorGroupId)
+  // Everything the form still needs before it can be saved, in the order the
+  // fields appear. The save button is disabled from this same list, so the
+  // button and the explanation beside it can never disagree.
+  const missingRequirements = unmetRequirements([
+    [formData.name.trim() !== '', { key: 'name', message: translate('Enter a name.'), targetId: 'name' }],
+    [Boolean(formData.units), { key: 'units', message: translate('Choose a currency.'), targetId: 'units' }],
+    [
+      // Group tab requires an actual selection — there's no "no group" option,
+      // since "no group" is what the Direct tab is for.
+      !(collaboratorMode === 'group' && !formData.collaboratorGroupId),
+      {
+        key: 'collaboratorGroup',
+        message: translate('Choose a collaborator group, or switch to adding collaborators directly.'),
+        targetId: 'collaboratorGroup',
+      },
+    ],
+    [
+      hasEngagements,
+      {
+        key: 'engagementTypes',
+        message: translate('Choose at least one engagement type.'),
+        targetId: 'engagement-tracking',
+      },
+    ],
+    [
+      hasCompilers,
+      {
+        key: 'commissionComponents',
+        message: translate(
+          'Under Commission Calculation, choose at least one part of the transaction, such as Line Items.'
+        ),
+        targetId: 'commission-calculation',
+      },
+    ],
+    [
+      !hasInvalidLineItemFilters,
+      {
+        key: 'lineItemFilters',
+        message: translate('Finish the line item filter you turned on, or turn it off.'),
+        targetId: 'commission-calculation',
+      },
+    ],
+    [
+      commissionConfigValid,
+      {
+        key: 'commissionAmount',
+        message:
+          formData.incentiveType === 'saleTransactionPercentage'
+            ? translate('Enter a commission rate from 0 to 100.')
+            : translate('Enter the commission amount.'),
+        targetId: 'incentive-structure',
+      },
+    ],
+    [
+      hasCreditedConversions,
+      {
+        key: 'conversionTypes',
+        message: translate('Choose at least one conversion type to credit.'),
+        targetId: 'incentive-structure',
+      },
+    ],
+  ])
+  const isSaveDisabled = isSubmitting || missingRequirements.length > 0
 
   const getConversionTypeOptions = (incentiveTypeId: string) => {
     let options = conversionTypesByIncentive[incentiveTypeId] || []
@@ -951,6 +1076,29 @@ export function ProgramsEditScreen() {
       options = options.filter((type) => type !== 'lead')
     }
     return options
+  }
+
+  // Each incentive type pays on its own conversion types. A lead program pays
+  // on "lead" alone and its section offers no conversion checkboxes, so a
+  // switch carries the selection over to what the new type supports. Without
+  // this a new lead program kept the default "sale" and never paid.
+  const changeIncentiveType = (incentiveType: string) => {
+    const supported = getConversionTypeOptions(incentiveType)
+    setFormData((prev) => {
+      if (supported.length === 0) return { ...prev, incentiveType }
+      const active = Array.isArray(prev.incentiveConfig?.activeConversionTypes)
+        ? prev.incentiveConfig.activeConversionTypes
+        : []
+      const kept = active.filter((type) => supported.includes(type))
+      return {
+        ...prev,
+        incentiveType,
+        incentiveConfig: {
+          ...prev.incentiveConfig,
+          activeConversionTypes: (kept.length > 0 ? kept : [supported[0]]) as typeof active,
+        },
+      }
+    })
   }
 
   const renderConversionTypeOptions = (incentiveTypeId: string) => {
@@ -1002,30 +1150,42 @@ export function ProgramsEditScreen() {
     updateTransactionCompiler('includeTaxes', checked)
   }
 
+  // Stripe and Shopify lines carry no categories, so on an org whose sales
+  // cannot carry them the filter is hidden. A record that already filters
+  // by category keeps it on screen, with a warning, so it can be removed.
+  const hideCategoryFilter = !categoryFilterSupport.available && !formData.lineItemCategories
+
   const renderLineItemOptions = () => (
     <>
-      <div className="space-y-2">
-        <div className="flex items-center space-x-2">
-          <Checkbox
-            id="lineItemCategories"
-            checked={formData.lineItemCategories}
-            onCheckedChange={(checked) => updateLineItemFilter('lineItemCategories', checked === true)}
-          />
-          <Label htmlFor="lineItemCategories" className="font-normal flex items-center">
-            In all of these Categories
-            <HelpTooltip topic="filter-by-category" side="right" onLearnMore={setHelpDrawerTopic} />
-          </Label>
-        </div>
-        {formData.lineItemCategories && (
-          <div className="ml-6 pl-4 border-l">
-            <Input
-              placeholder={translate('Enter category slugs (comma-separated)')}
-              value={formData.lineItemCategoryIds || ''}
-              onChange={(e) => updateField('lineItemCategoryIds', e.target.value)}
+      {hideCategoryFilter ? (
+        <CategoryFilterNotice inUse={false} />
+      ) : (
+        <div className="space-y-2">
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="lineItemCategories"
+              checked={formData.lineItemCategories}
+              onCheckedChange={(checked) => updateLineItemFilter('lineItemCategories', checked === true)}
             />
+            <Label htmlFor="lineItemCategories" className="font-normal flex items-center">
+              In all of these Categories
+              <HelpTooltip topic="filter-by-category" side="right" onLearnMore={setHelpDrawerTopic} />
+            </Label>
           </div>
-        )}
-      </div>
+          {formData.lineItemCategories && (
+            <div className="ml-6 pl-4 border-l">
+              <Input
+                placeholder={translate('Enter category slugs (comma-separated)')}
+                value={formData.lineItemCategoryIds || ''}
+                onChange={(e) => updateField('lineItemCategoryIds', e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {!categoryFilterSupport.available && formData.lineItemCategories && (
+        <CategoryFilterNotice inUse />
+      )}
 
       <div className="space-y-2">
         <div className="flex items-center space-x-2">
@@ -1137,7 +1297,7 @@ export function ProgramsEditScreen() {
 
       <div className="flex gap-8 items-start relative">
         {/* Main form column */}
-        <form onSubmit={handleSubmit} className="flex-1 max-w-2xl space-y-6 min-h-0 pb-[50vh]">
+        <form onSubmit={handleSubmit} className="flex-1 min-w-0 max-w-2xl space-y-6 min-h-0 pb-[50vh]">
         {/* Basic Information */}
         <div className="space-y-4">
           <FormField
@@ -1154,7 +1314,11 @@ export function ProgramsEditScreen() {
             />
           </FormField>
 
-          <FormField label={translate('Description')} htmlFor="description">
+          <FormField
+            label={translate('Description')}
+            htmlFor="description"
+            error={getFieldError(validationErrors, 'description')}
+          >
             <Input
               id="description"
               value={formData.description}
@@ -1189,7 +1353,14 @@ export function ProgramsEditScreen() {
             >
               <Select
                 value={formData.units}
-                onValueChange={(value) => updateField('units', value)}
+                onValueChange={(value) => {
+                  // The select reports an empty value when the saved currency
+                  // is not among its options yet, which is the case until the
+                  // currency list loads. A currency cannot be cleared from
+                  // this field, so an empty value is never a real choice and
+                  // must not wipe the one the record was saved with.
+                  if (value) updateField('units', value)
+                }}
                 onOpenChange={handleCurrencyOpen}
               >
                 <SelectTrigger id="units">
@@ -1201,7 +1372,7 @@ export function ProgramsEditScreen() {
                   ) : currencies.length > 0 ? (
                     currencies.map((currency) => (
                       <SelectItem key={currency.code} value={currency.code}>
-                        {currency.code} - {currency.label}
+                        {formatCurrencyOptionLabel(currency)}
                       </SelectItem>
                     ))
                   ) : (
@@ -1271,7 +1442,14 @@ export function ProgramsEditScreen() {
             Mutually exclusive: bind to a CollaboratorGroup (dynamic membership)
             OR pick collaborators directly. Switching tabs and saving clears
             the other side's binding, since group structure can change which
-            engagement types are valid. */}
+            engagement types are valid.
+
+            Plus-tier only: both the direct picker (collaboratorIds) and the
+            group picker are persisted by Plus listeners
+            (BindCollaboratorsToProgram, group binding resolvers). Gate on the
+            build-time flag so lower tiers neither render a dead-end section nor
+            ship its code — mirrors the fetch guard above. */}
+        {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
         <Card>
           <CardHeader>
             <CardTitle className="inline-flex items-center">
@@ -1385,12 +1563,26 @@ export function ProgramsEditScreen() {
             </Tabs>
           </CardContent>
         </Card>
+        )}
 
         {/* Customer Filters — registry-driven vetoes applied before an engagement is created.
             Rendered only when filters are registered (tier-gated, like post-conversion actions),
             and placed above engagement tracking to match the flowchart order (filters gate the
             customer before the engagement step). */}
-        {(registeredEngagementFilterTypes ?? []).length > 0 && (
+        {showsCustomerFiltersPrompt && !(shipsCustomerFilters && canUseCustomerFilters) && (
+          <Card id="customer-filters">
+            <CardHeader>
+              <CardTitle>{translate('Customer Filters')}</CardTitle>
+              <CardDescription>
+                {translate('Limit which customers create engagements for this program.')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PlanUpgradeNotice feature={translate('customer filters')} plan="plus" />
+            </CardContent>
+          </Card>
+        )}
+        {shipsCustomerFilters && canUseCustomerFilters && (registeredEngagementFilterTypes ?? []).length > 0 && (
           <Card
             id="customer-filters"
             className={cn(
@@ -1633,7 +1825,7 @@ export function ProgramsEditScreen() {
             ) : (
               <RadioGroup
                 value={formData.incentiveType}
-                onValueChange={(value: string) => updateField('incentiveType', value)}
+                onValueChange={changeIncentiveType}
               >
                 {registeredIncentiveTypes.map((regType) => (
                   <div key={regType.id} className="space-y-2">
@@ -1683,18 +1875,7 @@ export function ProgramsEditScreen() {
                             />
                           </FormField>
                           {renderConversionTypeOptions(regType.id)}
-                          <div className="flex items-center space-x-2">
-                            <Checkbox
-                              id="auto-approve"
-                              checked={formData.incentiveConfig?.autoApprove}
-                              onCheckedChange={(checked) =>
-                                updateIncentiveConfig('autoApprove', checked === true)
-                              }
-                            />
-                            <Label htmlFor="auto-approve" className="font-normal">
-                              Auto Approve Completed Transactions
-                            </Label>
-                          </div>
+                          {renderAutoApproveOption()}
                         </>
                       )}
 
@@ -1727,6 +1908,7 @@ export function ProgramsEditScreen() {
                             </div>
                           </FormField>
                           {renderConversionTypeOptions(regType.id)}
+                          {renderAutoApproveOption()}
                         </>
                       )}
 
@@ -1759,6 +1941,7 @@ export function ProgramsEditScreen() {
                             </div>
                           </FormField>
                           {renderConversionTypeOptions(regType.id)}
+                          {renderAutoApproveOption()}
                         </>
                       )}
 
@@ -1848,8 +2031,20 @@ export function ProgramsEditScreen() {
           </Card>
         )}
 
+        <FormRequirements
+          id="program-requirements"
+          intro={
+            isNew ? translate('Before you can create this program:') : translate('Before you can save this program:')
+          }
+          requirements={missingRequirements}
+        />
+
         <div className="flex gap-2">
-          <Button type="submit" disabled={isSaveDisabled}>
+          <Button
+            type="submit"
+            disabled={isSaveDisabled}
+            aria-describedby={missingRequirements.length > 0 ? 'program-requirements' : undefined}
+          >
             {isSubmitting ? 'Saving...' : isNew ? translate('Create') : translate('Update')}
           </Button>
           <Button type="button" variant="outline" onClick={() => navigate('/programs')}>
@@ -1925,7 +2120,7 @@ export function ProgramsEditScreen() {
                 Example: If your commission is $100 per order and 3 collaborators have engagements,
                 you will pay <strong>$300 total</strong> ($100 × 3 collaborators).
               </p>
-              <p className="text-amber-600">
+              <p className="text-amber-700 dark:text-amber-400">
                 This is not a split. Your payout costs multiply with each engaged collaborator.
               </p>
             </DialogDescription>

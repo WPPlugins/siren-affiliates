@@ -1,3 +1,4 @@
+import { createRequestSequence } from './request-sequence'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import type { Program, ProgramInput } from '@core/types/program'
@@ -39,6 +40,9 @@ interface ProgramsState {
   clearError: () => void
 }
 
+/** Orders this store's list requests, so a slow answer cannot overwrite a newer one. */
+const listRequests = createRequestSequence()
+
 export const useProgramsStore = create<ProgramsState>((set, get) => ({
   // Initial state
   items: [],
@@ -54,9 +58,12 @@ export const useProgramsStore = create<ProgramsState>((set, get) => ({
   lastListParams: null,
 
   fetchList: async (params) => {
+    const request = listRequests.begin()
     set({ isLoading: true, error: null, lastListParams: params || null })
     try {
       const response = await programsApi.list(params)
+      // A newer list request went out while this one was in flight. Its answer is the one to show.
+      if (!listRequests.isCurrent(request)) return
       set({
         items: response.items,
         total: response.total,
@@ -67,6 +74,7 @@ export const useProgramsStore = create<ProgramsState>((set, get) => ({
         hasLoaded: true,
       })
     } catch (err) {
+      if (!listRequests.isCurrent(request)) return
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch programs',
         isLoading: false,

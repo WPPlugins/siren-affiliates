@@ -90,6 +90,20 @@ class RecipePayloadAdapter
             $builder->setCommerce($commerce);
         }
 
+        $currencies = Arr::get($data, 'currencies', []);
+        if (is_array($currencies)) {
+            foreach ($currencies as $key => $currencyData) {
+                $builder->addCurrency((string) $key, $currencyData);
+            }
+        }
+
+        $autofulfillers = Arr::get($data, 'autofulfillers', []);
+        if (is_array($autofulfillers)) {
+            foreach ($autofulfillers as $key => $autofulfillerData) {
+                $builder->addAutofulfiller((string) $key, $autofulfillerData);
+            }
+        }
+
         return $builder->build();
     }
 }

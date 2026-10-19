@@ -26,6 +26,7 @@ import {
 } from '@service/lib/validation'
 import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 
 interface DetailRow extends TransactionDetailInput {
   tempId: string
@@ -62,6 +63,7 @@ const currencies = [
 
 export function TransactionEditScreen() {
   const { translate } = useTranslation()
+  const { formatMajorMoney } = useMoneyFormatter()
   const navigate = useNavigate()
   const { isSubmitting, error, create, clearError } = useTransactionsStore()
 
@@ -125,7 +127,6 @@ export function TransactionEditScreen() {
     try {
       const transaction = await create({
         // Convert values from dollars to cents (backend expects smallest currency unit)
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         details: details.map(({ tempId, ...detail }) => ({
           ...detail,
           value: Math.round(detail.value * 100),
@@ -141,12 +142,7 @@ export function TransactionEditScreen() {
    * Format a dollar amount for display.
    * Note: Form values are in dollars, not cents. Backend conversion happens on submit.
    */
-  const formatCurrency = (value: number, currency: string) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-    }).format(value)
-  }
+  const formatCurrency = (value: number, currency: string) => formatMajorMoney(value, currency)
 
   // Calculate totals grouped by currency
   const totals = details.reduce((acc, detail) => {
@@ -184,8 +180,8 @@ export function TransactionEditScreen() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Header row */}
-            <div className="grid grid-cols-[60px_1fr_1fr_120px_100px_100px_40px] gap-2 text-sm font-medium text-muted-foreground">
+            {/* Header row. On a narrow screen each item stacks, and every field carries its own name. */}
+            <div className="hidden lg:grid grid-cols-[60px_1fr_1fr_120px_100px_100px_40px] gap-2 text-sm font-medium text-muted-foreground">
               <div>Qty</div>
               <div>Name</div>
               <div>Description</div>
@@ -202,7 +198,7 @@ export function TransactionEditScreen() {
             {details.map((detail) => (
               <div
                 key={detail.tempId}
-                className="grid grid-cols-[60px_1fr_1fr_120px_100px_100px_40px] gap-2 items-start"
+                className="grid grid-cols-6 gap-2 items-start rounded-md border p-2 lg:grid-cols-[60px_1fr_1fr_120px_100px_100px_40px] lg:rounded-none lg:border-0 lg:p-0"
               >
                 <Input
                   type="number"
@@ -211,25 +207,28 @@ export function TransactionEditScreen() {
                   onChange={(e) =>
                     updateDetail(detail.tempId, 'quantity', parseInt(e.target.value) || 1)
                   }
-                  className="h-9"
+                  className="h-9 col-span-2 lg:col-span-1"
+                  aria-label={translate('Quantity')}
                 />
                 <Input
                   value={detail.name}
                   onChange={(e) => updateDetail(detail.tempId, 'name', e.target.value)}
                   placeholder={translate('Item name')}
-                  className="h-9"
+                  aria-label={translate('Item name')}
+                  className="h-9 col-span-4 lg:col-span-1"
                 />
                 <Input
                   value={detail.description || ''}
                   onChange={(e) => updateDetail(detail.tempId, 'description', e.target.value)}
                   placeholder={translate('Description (optional)')}
-                  className="h-9"
+                  aria-label={translate('Description')}
+                  className="h-9 col-span-6 lg:col-span-1"
                 />
                 <Select
                   value={detail.type}
                   onValueChange={(value) => updateDetail(detail.tempId, 'type', value)}
                 >
-                  <SelectTrigger className="h-9">
+                  <SelectTrigger className="h-9 col-span-3 lg:col-span-1" aria-label={translate('Item type')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -244,13 +243,14 @@ export function TransactionEditScreen() {
                   value={detail.value}
                   onChange={(value) => updateDetail(detail.tempId, 'value', value)}
                   currency={detail.units}
-                  className="h-9"
+                  className="h-9 col-span-3 lg:col-span-1"
+                  aria-label={translate('Price')}
                 />
                 <Select
                   value={detail.units}
                   onValueChange={(value) => updateDetail(detail.tempId, 'units', value)}
                 >
-                  <SelectTrigger className="h-9">
+                  <SelectTrigger className="h-9 col-span-4 lg:col-span-1" aria-label={translate('Currency')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -265,9 +265,10 @@ export function TransactionEditScreen() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9"
+                  className="h-9 w-9 col-span-2 justify-self-end lg:col-span-1"
                   onClick={() => removeDetail(detail.tempId)}
                   disabled={details.length <= 1}
+                  aria-label={translate('Remove item')}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>

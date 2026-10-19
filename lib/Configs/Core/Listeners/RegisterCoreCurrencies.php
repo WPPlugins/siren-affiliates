@@ -36,7 +36,6 @@ class RegisterCoreCurrencies implements CanHandle
         $event->addCurrency('NOK', fn() => new Currency('NOK', 'kr'));
         $event->addCurrency('KRW', fn() => new Currency('KRW', '₩'));
         $event->addCurrency('TRY', fn() => new Currency('TRY', '₺'));
-        $event->addCurrency('RUB', fn() => new Currency('RUB', '₽'));
         $event->addCurrency('PLN', fn() => new Currency('PLN', 'zł'));
     }
 }

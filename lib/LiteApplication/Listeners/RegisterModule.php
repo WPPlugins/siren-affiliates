@@ -12,7 +12,6 @@ use Siren\Module\Core\Events\ModuleRegistryInitiated;
  */
 class RegisterModule implements CanHandle
 {
-
     public function handle(Event $event): void
     {
         $event->addModule(LiteModule::class);

@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Utilities\Service\Datastores\LogEntry\LogEntriesTable;
+use Siren\Utilities\Service\Datastores\Lock\LocksTable;
 
 /**
  * Schema installer for the Utilities domain.
@@ -27,6 +28,7 @@ class Installer implements CanSetContainer, Loadable
     {
         return [
             LogEntriesTable::class,
+            LocksTable::class,
         ];
     }
 }

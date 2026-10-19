@@ -13,16 +13,15 @@ class MappingAdapter implements ModelAdapter
      * Converts a Mapping model to its array representation for storage or transmission.
      *
      * @param Mapping $model The mapping model to convert.
-     * @return array<string, int|string> Array containing mapping data with keys: localId, externalId, localType, externalType. The externalId is converted to an integer if numeric.
+     * @return array<string, int|string> Array containing mapping data with keys: localId, externalId, localType, externalType.
      *
      * @see toModel()
-     * @see convertToIntegerIfNumber()
      */
     public function toArray(DataModel $model): array
     {
         return [
             'localId'      => $model->getLocalId(),
-            'externalId'   => $this->convertToIntegerIfNumber($model->getExternalId()),
+            'externalId'   => $model->getExternalId(),
             'localType'    => $model->getLocalType(),
             'externalType' => $model->getExternalType(),
         ];
@@ -46,19 +45,4 @@ class MappingAdapter implements ModelAdapter
         );
     }
 
-    /**
-     * Convert externalId to integer if it's numeric.
-     *
-     * @param string|int $externalId
-     *
-     * @return string|int
-     */
-    public function convertToIntegerIfNumber($externalId)
-    {
-        if (is_numeric($externalId)) {
-            return (int) $externalId;
-        } else {
-            return (string) $externalId;
-        }
-    }
 }

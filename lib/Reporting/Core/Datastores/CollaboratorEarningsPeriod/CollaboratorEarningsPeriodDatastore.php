@@ -17,6 +17,7 @@ use Siren\Reporting\Core\Interfaces\CollaboratorEarningsPeriodDatastore as Colla
  */
 class CollaboratorEarningsPeriodDatastore implements CollaboratorEarningsPeriodDatastoreInterface
 {
+    use \Siren\Core\Support\WithAtomicIncrementDecorator;
     use WithDatastoreDecorator;
     use WithDatastoreWhereDecorator;
     use WithDatastoreCountDecorator;

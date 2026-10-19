@@ -7,7 +7,8 @@ use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
 use Siren\Docs\Service\Rest\GetDocumentationById;
-use Siren\Docs\Service\Strategies\TransientCacheStrategy;
+use Siren\Docs\Core\Interfaces\DocumentationCache;
+use Siren\Docs\Service\Strategies\PlatformDocumentationCache;
 
 /**
  * Service initializer for the Docs domain.
@@ -42,8 +43,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     public function getClassDefinitions(): array
     {
         return [
-            // Cache strategy for documentation
-            TransientCacheStrategy::class => TransientCacheStrategy::class,
+            // Documentation is cached in the platform's own cache unless
+            // the platform binds something else. WordPress binds transients.
+            PlatformDocumentationCache::class => DocumentationCache::class,
         ];
     }
 }

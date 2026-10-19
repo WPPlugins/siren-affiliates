@@ -137,6 +137,13 @@ export interface CatalogRecipe {
   tierLabel?: string
   /** Why the recipe needs its tier (payload features that pushed it up). */
   tierReasons?: string[]
+  /**
+   * Set by the server when this install's plan does not cover something the
+   * recipe actually uses: the tier that would clear every plan gap it hits.
+   * Authoritative for locking the recipe — unlike {@link tier}, which is the
+   * catalog's own positioning and can disagree with what the install can run.
+   */
+  requiredPlan?: TierId
   popular: boolean
   /**
    * Pays on a recurring/scheduled basis (distribution pool, loyalty credit, or

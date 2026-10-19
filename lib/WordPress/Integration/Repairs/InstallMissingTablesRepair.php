@@ -4,6 +4,7 @@ namespace Siren\WordPress\Integration\Repairs;
 
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Application\Application;
+use Siren\Core\Packages\Interfaces\Composition;
 use Siren\Utilities\Core\Interfaces\RepairAction;
 use Siren\Jobs\Core\Interfaces\JobContext;
 
@@ -13,7 +14,9 @@ use Siren\Jobs\Core\Interfaces\JobContext;
  * Uses {@see Application::install()} directly — the plugin's top-level
  * install entrypoint is self-contained (it boots its own container,
  * loads the WordPress integration, runs every domain's table creator),
- * so the repair does not need a separate strategy to call it through.
+ * so the repair does not need a separate strategy to call it through. It
+ * installs the tables of the packages this build chose, which the
+ * application bound when it booted.
  * `CREATE TABLE IF NOT EXISTS` is idempotent, so it is safe to fire
  * whenever the status tab flags a table as missing.
  */
@@ -21,6 +24,7 @@ class InstallMissingTablesRepair implements RepairAction
 {
     public function __construct(
         protected LoggerStrategy $logger,
+        protected Composition $composition,
     ) {
     }
 
@@ -48,7 +52,7 @@ class InstallMissingTablesRepair implements RepairAction
     {
         // Install is a single, fast pass — no batching or continueAs.
         try {
-            (new Application())->install();
+            (new Application($this->composition))->install();
         } catch (\Exception $e) {
             $this->logger->logException($e);
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.

@@ -2,71 +2,67 @@
 
 namespace Siren\WordPress\Extensions\NorthCommerce\Transformers;
 
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Conversions\Core\Datastores\Conversion\ConversionDatastore;
 use Siren\Engagements\Core\Datastores\Engagement\EngagementDatastore;
-use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
 use Siren\Opportunities\Core\Models\Opportunity;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Service\LocatorGroups\VisitorOpportunity;
+use Siren\Transactions\Core\Interfaces\OrderSaleHistory;
 use Siren\WordPress\Extensions\NorthCommerce\Adapters\OrderToTransactionDetailsAdapter;
+use Siren\WordPress\Extensions\NorthCommerce\Services\RenewalOrderLocator;
 
 class SaleTriggeredTransformer
 {
     protected ConversionDatastore $conversions;
     protected OrderToTransactionDetailsAdapter $detailsAdapter;
     protected EngagementDatastore $engagements;
-    protected OpportunityLocatorService $opportunityLocator;
+    protected ShopperOpportunityLocator $opportunityLocator;
     protected VisitorOpportunity $visitorLocators;
-    protected MappingDatastore $mappings;
+    protected OrderSaleHistory $sales;
     protected LoggerStrategy $logger;
+    protected RenewalOrderLocator $renewalOrders;
 
     public function __construct(
         ConversionDatastore $conversions,
         OrderToTransactionDetailsAdapter $detailsAdapter,
         EngagementDatastore $engagements,
-        OpportunityLocatorService $opportunityLocator,
+        ShopperOpportunityLocator $opportunityLocator,
         VisitorOpportunity $visitorLocators,
-        MappingDatastore $mappings,
-        LoggerStrategy $logger
+        OrderSaleHistory $sales,
+        LoggerStrategy $logger,
+        RenewalOrderLocator $renewalOrders
     ) {
+        $this->renewalOrders   = $renewalOrders;
         $this->conversions     = $conversions;
         $this->detailsAdapter  = $detailsAdapter;
         $this->engagements     = $engagements;
         $this->opportunityLocator = $opportunityLocator;
         $this->visitorLocators = $visitorLocators;
-        $this->mappings        = $mappings;
+        $this->sales           = $sales;
         $this->logger          = $logger;
     }
 
     /**
      * Locates an opportunity for the given user by delegating to the opportunity locator service.
      *
-     * @param string $userId The unique identifier of the user.
+     * @param int|null $userId The WordPress user ID, or null for a guest.
      * @return Opportunity|null Returns the located opportunity, or null if no opportunity is found.
-     * @see OpportunityLocatorService
+     * @see ShopperOpportunityLocator
      */
-    public function locateOpportunity(string $userId): ?Opportunity
+    public function locateOpportunity(?int $userId = null): ?Opportunity
     {
         return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
     }
 
-    protected function orderHasTransaction(string $orderId)
+    /**
+     * Whether the order's sale was already recorded here or sent to Siren Cloud.
+     */
+    protected function orderHasTransaction(string $orderId): bool
     {
-        try {
-            $this->mappings->getByExternalId($orderId, 'nc_order', 'transaction');
-
-            return true;
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-
-        return false;
+        return $this->sales->hasSale($orderId, 'nc_order');
     }
 
     /**
@@ -84,10 +80,38 @@ class SaleTriggeredTransformer
      */
     public function getSaleTriggeredEvent($event, $table, $old, $new, $processed): ?SaleTriggered
     {
-        $orderId    = Arr::get($processed, 'id');
-        $customerId = Arr::get($processed, 'customer_id');
+        $orderId = Arr::get($processed, 'id');
 
-        $opportunity = $this->locateOpportunity($customerId);
+        // A subscription's renewal order raises RenewalTriggered, see
+        // RenewalTriggeredTransformer, never a sale of its own.
+        if (is_string($orderId) && $orderId !== '' && $this->renewalOrders->isRenewal($orderId)) {
+            return null;
+        }
+
+        $customer = Arr::get($processed, 'customer');
+        $wpUserId = is_array($customer) ? Arr::get($customer, 'wp_user_id') : null;
+        $hasValidWpUserId = (is_int($wpUserId) && $wpUserId > 0)
+            || (is_string($wpUserId) && ctype_digit($wpUserId) && (int) $wpUserId > 0);
+
+        if (!is_array($customer)) {
+            $this->logger->warning('North Commerce order is missing expanded customer data.', [
+                'order_id' => $orderId,
+                'customer_id' => Arr::get($processed, 'customer_id'),
+            ]);
+        }
+
+        if (null !== $wpUserId && !$hasValidWpUserId) {
+            $this->logger->warning('North Commerce supplied an invalid WordPress user ID.', [
+                'order_id' => $orderId,
+                'customer_id' => Arr::get($processed, 'customer_id'),
+                'wp_user_id' => $wpUserId,
+            ]);
+            $wpUserId = null;
+        }
+
+        $opportunity = $this->locateOpportunity(
+            $hasValidWpUserId ? (int) $wpUserId : null
+        );
 
         if ( ! $opportunity) {
             return null;

@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, RotateCw } from 'lucide-react'
 import { usePlatform } from '@service/contexts/platform'
 import { useFulfillmentsStore } from '@service/stores/fulfillments'
 import type { Payout, PayoutStatus } from '@core/types/fulfillment'
 import { DataTable, BulkActionBar } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
+import { linkedRecordName } from '@service/utils/linked-record'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import {
   Button,
   Dialog,
@@ -23,14 +25,19 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 const statusColors: Record<PayoutStatus, string> = {
   paid: 'status-badge status-green',
   unpaid: 'status-badge status-yellow',
+  processing: 'status-badge status-blue',
+  failed: 'status-badge status-red',
 }
 
 export function FulfillmentDetailScreen() {
   const { translate } = useTranslation()
+  const { formatMoney } = useMoneyFormatter()
 
   const statusLabels: Record<PayoutStatus, string> = {
   paid: translate('Paid'),
   unpaid: translate('Unpaid'),
+  processing: translate('Processing'),
+  failed: translate('Failed'),
 }
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -45,6 +52,7 @@ export function FulfillmentDetailScreen() {
     clearCurrent,
     fulfillPayouts,
     bulkPayouts,
+    retryPayout,
   } = useFulfillmentsStore()
 
   const [selectedPayoutIds, setSelectedPayoutIds] = useState<Set<number>>(new Set())
@@ -69,11 +77,25 @@ export function FulfillmentDetailScreen() {
     })
   }
 
+  const formatDateTime = (dateString: string) => {
+    // The fulfillment's nested payouts carry the database's own UTC format
+    // ("2026-10-07 21:02:11"), which a browser would read as local time.
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(dateString)
+      ? dateString.replace(' ', 'T') + 'Z'
+      : dateString
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return dateString
+    return date.toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+  }
+
   const formatAmount = (value: number, currency: string) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: currency || 'USD',
-    }).format(value / 100)
+    return formatMoney(value, currency)
   }
 
   const handleFulfillPayouts = async () => {
@@ -169,7 +191,7 @@ export function FulfillmentDetailScreen() {
           to={`/collaborators/${payout.collaboratorId}/view`}
           className="text-foreground hover:underline"
         >
-          {payout.collaboratorName || `Collaborator #${payout.collaboratorId}`}
+          {linkedRecordName(payout.collaboratorName, 'collaborator', translate)}
         </Link>
       ),
     },
@@ -177,9 +199,36 @@ export function FulfillmentDetailScreen() {
       id: 'status',
       header: translate('Status'),
       cell: (payout) => (
-        <span className={statusColors[payout.status]}>
-          {statusLabels[payout.status]}
-        </span>
+        <div>
+          <span className={statusColors[payout.status]}>
+            {statusLabels[payout.status]}
+          </span>
+          {payout.heldForProperty ? (
+            <span
+              className="status-badge status-gray ml-1"
+              data-testid={`payout-held-${payout.id}`}
+              title={translate(
+                payout.heldForProperty > 0
+                  ? "A store's migration brought this store credit payout. It can't be sent, exported for payment or marked paid until an org admin approves that store's imported store credit under Connected sites."
+                  : "An org admin rejected the imported store credit of the store whose migration brought this payout, so it is never paid."
+              )}
+            >
+              {payout.heldForProperty > 0 ? translate('Held for approval') : translate('Imported, rejected')}
+            </span>
+          ) : null}
+          {import.meta.env.FEATURE_AUTOFULFILLERS && payout.status === 'failed' && (
+            <div className="mt-1 max-w-md" data-testid={`payout-failure-${payout.id}`}>
+              <p className="text-sm text-destructive break-words">
+                {payout.failureReason || translate('No reason was recorded for this failure.')}
+              </p>
+              {payout.dateFailed && (
+                <p className="text-xs text-muted-foreground">
+                  {translate('Last tried')} {formatDateTime(payout.dateFailed)}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       ),
     },
     {
@@ -202,6 +251,31 @@ export function FulfillmentDetailScreen() {
     },
   ]
 
+  // Only an automatic payout fails, and automatic payouts ship with
+  // Essentials and up. Elsewhere there is no failure to report or retry.
+  const failedCount = import.meta.env.FEATURE_AUTOFULFILLERS
+    ? payouts.filter((payout) => payout.status === 'failed').length
+    : 0
+
+  if (failedCount > 0) {
+    columns.push({
+      id: 'retry',
+      header: '',
+      cell: (payout) =>
+        payout.status === 'failed' ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isSubmitting}
+            onClick={() => retryPayout(current.id, payout.id)}
+          >
+            <RotateCw className="h-4 w-4 mr-2" />
+            {translate('Retry')}
+          </Button>
+        ) : null,
+    })
+  }
+
   const bulkActions = [
     {
       label: translate('Mark Paid'),
@@ -215,9 +289,9 @@ export function FulfillmentDetailScreen() {
 
   return (
     <div>
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
-          <Button variant="ghost" size="icon" onClick={() => navigate('/fulfillments')}>
+          <Button variant="ghost" size="icon" onClick={() => navigate('/fulfillments')} aria-label={translate('Back')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
@@ -257,6 +331,15 @@ export function FulfillmentDetailScreen() {
           <div className="text-lg font-semibold">{formatAmount(totals.unpaid, fulfillmentCurrency)}</div>
         </div>
       </div>
+
+      {failedCount > 0 && (
+        <div role="alert" className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
+          {failedCount === 1
+            ? translate('1 automatic payout failed and was not sent.')
+            : `${failedCount} ${translate('automatic payouts failed and were not sent.')}`}{' '}
+          {translate('Each failed payout below says why. Fix the cause, then retry.')}
+        </div>
+      )}
 
       <BulkActionBar
         selectedCount={selectedPayoutIds.size}

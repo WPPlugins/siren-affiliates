@@ -10,7 +10,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * Carries the conversion ID so downstream listeners can look up the entity
  * and create activity notes.
  *
- * @see \Siren\Conversions\Service\Rest\ConversionBulkAction
+ * @see \Siren\Conversions\Rest\Service\ConversionBulkAction
  */
 class ConversionPending implements Event
 {

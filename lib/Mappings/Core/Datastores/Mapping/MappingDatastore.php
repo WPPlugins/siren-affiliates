@@ -1,12 +1,19 @@
 <?php
 namespace Siren\Mappings\Core\Datastores\Mapping;
 
+use InvalidArgumentException;
+use LogicException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreCountDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreWhereDecorator;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Core\Support\DuplicateKeyError;
+use Siren\Mappings\Core\Datastores\Mapping\Interfaces\CanInsertUnique;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore as MappingDatastoreInterface;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastoreHandler;
 use Siren\Mappings\Core\Models\Mapping;
@@ -18,12 +25,46 @@ class MappingDatastore implements MappingDatastoreInterface
     use WithDatastoreCountDecorator;
 
     protected Datastore $datastoreHandler;
+    protected MappingDatastoreHandler $mappingHandler;
 
     public function __construct(
         MappingDatastoreHandler $datastoreHandler
     )
     {
         $this->datastoreHandler = $datastoreHandler;
+        $this->mappingHandler = $datastoreHandler;
+    }
+
+    /** @inheritDoc */
+    public function createUnique(array $attributes): DataModel
+    {
+        $attributes['uniqueKey'] = Mapping::uniqueKeyFor(
+            (string) ($attributes['localType'] ?? ''),
+            (string) ($attributes['externalType'] ?? ''),
+            (string) ($attributes['externalId'] ?? '')
+        );
+
+        try {
+            // A database handler sends the insert straight to the database,
+            // which is the only thing that can make a second insert wait for
+            // the first request and then answer for certain. See CanInsertUnique.
+            if ($this->datastoreHandler instanceof CanInsertUnique) {
+                return $this->datastoreHandler->insertUnique($attributes);
+            }
+
+            return $this->datastoreHandler->create($attributes);
+        } catch (DuplicateEntryException $e) {
+            // The datastore's own look before the insert found the key.
+            throw $e;
+        } catch (DatastoreErrorException $e) {
+            // Two inserts passed that look together and the database refused
+            // the second. The driver reports it as a generic failure.
+            if (DuplicateKeyError::matches($e, Mapping::UNIQUE_KEY_INDEX)) {
+                throw new DuplicateEntryException('The external record is already mapped.', 0, $e);
+            }
+
+            throw $e;
+        }
     }
 
     /** @inheritDoc */
@@ -56,6 +97,55 @@ class MappingDatastore implements MappingDatastoreInterface
         }
 
         return Arr::get($models, 0);
+    }
+
+    /** @inheritDoc */
+    public function findUniqueByExternalIdentity(string $externalId, string $externalType, string $localType): ?Mapping
+    {
+        $models = $this->mappingHandler->andWhere([
+            ['column' => 'externalId', 'operator' => '=', 'value' => $externalId],
+            ['column' => 'externalType', 'operator' => '=', 'value' => $externalType],
+            ['column' => 'localType', 'operator' => '=', 'value' => $localType],
+        ]);
+
+        if (count($models) > 1) {
+            throw new LogicException('External identity maps to multiple records.');
+        }
+
+        $mapping = $models[0] ?? null;
+        if ($mapping === null) {
+            return null;
+        }
+        if (!$mapping instanceof Mapping) {
+            throw new LogicException('External identity lookup returned an invalid mapping.');
+        }
+        $this->assertExternalIdentity($mapping, $externalId, $externalType, $localType);
+
+        return $mapping;
+    }
+
+    private function assertExternalIdentity(
+        Mapping $mapping,
+        string $externalId,
+        string $externalType,
+        string $localType
+    ): void {
+        if ((string) $mapping->getExternalId() !== $externalId
+            || $mapping->getExternalType() !== $externalType
+            || $mapping->getLocalType() !== $localType
+        ) {
+            throw new LogicException('External identity lookup matched a different mapping identity.');
+        }
+    }
+
+    /** @inheritDoc */
+    public function validateExternalIdentity(string $externalId, string $externalType): void
+    {
+        if (strlen($externalId) > Mapping::EXTERNAL_ID_MAX_LENGTH
+            || strlen($externalType) > Mapping::EXTERNAL_TYPE_MAX_LENGTH
+        ) {
+            throw new InvalidArgumentException('External identity exceeds the mapping column length.');
+        }
     }
 
     /** @inheritDoc */

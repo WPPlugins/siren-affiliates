@@ -11,6 +11,13 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
 
 final class Conversion implements DataModel, HasSingleIntIdentity
 {
+    /**
+     * The longest conversion type a conversion can store. The database
+     * storage sizes its column from this, and the REST routes validate
+     * against it, so the two cannot drift apart.
+     */
+    public const TYPE_LENGTH = 255;
+
     use WithSingleIntIdentity;
     use WithCreatedDate;
     use WithModifiedDate;
@@ -33,8 +40,13 @@ final class Conversion implements DataModel, HasSingleIntIdentity
     )
     {
         $this->id = $id;
-        $this->modifiedDate = $modifiedDate ?? new DateTime();
-        $this->createdDate = $createdDate ?? clone $this->modifiedDate;
+        // The conversions table has no dateModified column, so hydration never
+        // supplies $modifiedDate. Defaulting it to `new DateTime()` re-stamped
+        // "modified = now" on every read (two reads seconds apart disagreed).
+        // Fall back to the created date instead: with no persisted modified
+        // timestamp, "modified" equals "created" and stays stable across reads.
+        $this->createdDate = $createdDate ?? new DateTime();
+        $this->modifiedDate = $modifiedDate ?? clone $this->createdDate;
         $this->engagementId = $engagementId;
         $this->transactionId = $transactionId;
         $this->obligationId = $obligationId;

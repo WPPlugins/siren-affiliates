@@ -12,19 +12,6 @@ import type {
 // =============================================================================
 
 /**
- * Balance summary by currency for dashboard cards.
- */
-export interface CurrencyBalance {
-  currency: string
-  symbol: string
-  availableBalance: number
-  pendingBalance: number
-  lifetimeEarnings: number
-  thisMonth: number
-  lastMonth: number
-}
-
-/**
  * Chart data point for time-series charts.
  */
 export interface ChartDataPoint {
@@ -51,22 +38,6 @@ export interface ActivityCounts {
   productSales: ComparisonData
   formSubmissions: ComparisonData
   couponUses: ComparisonData
-}
-
-// =============================================================================
-// CURRENCY HELPERS
-// =============================================================================
-
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  EUR: '€',
-  GBP: '£',
-  CAD: 'CA$',
-  AUD: 'A$',
-}
-
-function getCurrencySymbol(currency: string): string {
-  return CURRENCY_SYMBOLS[currency] || ''
 }
 
 // =============================================================================
@@ -111,57 +82,6 @@ export function toComparisonDateRange(timeRange: string): DateRange {
 // =============================================================================
 // RESPONSE TRANSFORMERS
 // =============================================================================
-
-/**
- * Transform a reporting response to balance summary format.
- *
- * Expected query:
- * ```
- * {
- *   entity: 'obligations',
- *   metrics: ['sum:value'],
- *   dimensions: ['currency', 'status'],
- * }
- * ```
- */
-export function toBalanceSummary(response: ReportingResponse): CurrencyBalance[] {
-  const { results } = response
-
-  // Group results by currency
-  const byCurrency = new Map<string, Map<string, number>>()
-
-  results.forEach((row) => {
-    const currency = String(row.dimensions[0])
-    const status = String(row.dimensions[1])
-    const value = (row.metrics as number[])[0] || 0
-
-    if (!byCurrency.has(currency)) {
-      byCurrency.set(currency, new Map())
-    }
-    byCurrency.get(currency)!.set(status, value)
-  })
-
-  // Build balance objects
-  const balances: CurrencyBalance[] = []
-
-  byCurrency.forEach((statuses, currency) => {
-    const pending = statuses.get('pending') || 0
-    const approved = statuses.get('approved') || 0
-    const complete = statuses.get('complete') || 0
-
-    balances.push({
-      currency,
-      symbol: getCurrencySymbol(currency),
-      availableBalance: approved,
-      pendingBalance: pending,
-      lifetimeEarnings: pending + approved + complete,
-      thisMonth: 0, // Will be filled by separate query
-      lastMonth: 0, // Will be filled by separate query
-    })
-  })
-
-  return balances
-}
 
 /**
  * Transform a reporting response to chart data format.
@@ -320,44 +240,6 @@ export function toActivityCounts(response: ReportingResponse): ActivityCounts {
     formSubmissions: byType.get('form_submission') || emptyData,
     couponUses: byType.get('coupon_use') || emptyData,
   }
-}
-
-/**
- * Extract earnings summary from multiple reporting responses.
- *
- * Combines data from:
- * 1. Balance query (by currency and status)
- * 2. This month query (by currency)
- * 3. Last month query (by currency)
- */
-export function combineBalanceData(
-  balanceResponse: ReportingResponse,
-  thisMonthResponse: ReportingResponse,
-  lastMonthResponse: ReportingResponse
-): CurrencyBalance[] {
-  const balances = toBalanceSummary(balanceResponse)
-
-  // Add this month data
-  thisMonthResponse.results.forEach((row) => {
-    const currency = String(row.dimensions[0])
-    const value = (row.metrics as number[])[0] || 0
-    const balance = balances.find((b) => b.currency === currency)
-    if (balance) {
-      balance.thisMonth = value
-    }
-  })
-
-  // Add last month data
-  lastMonthResponse.results.forEach((row) => {
-    const currency = String(row.dimensions[0])
-    const value = (row.metrics as number[])[0] || 0
-    const balance = balances.find((b) => b.currency === currency)
-    if (balance) {
-      balance.lastMonth = value
-    }
-  })
-
-  return balances
 }
 
 /**

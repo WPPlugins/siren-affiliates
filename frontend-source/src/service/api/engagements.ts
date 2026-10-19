@@ -7,6 +7,24 @@ import { createApiListResponseSchema } from '@core/schemas/api.schema'
 const engagementResponse = EngagementSchema.passthrough()
 const engagementListResponse = createApiListResponseSchema(engagementResponse)
 
+/**
+ * Every field the engagement list and detail screens draw. The linked names
+ * and the conversion are only sent when asked for by name.
+ */
+const ENGAGEMENT_FIELDS = [
+  'id',
+  'opportunityId',
+  'programId',
+  'collaboratorId',
+  'collaboratorName',
+  'programName',
+  'conversionId',
+  'score',
+  'status',
+  'dateCreated',
+  'dateModified',
+].join(',')
+
 export interface ListEngagementsParams {
   // Offset-based pagination (preferred)
   offset?: number
@@ -33,6 +51,7 @@ export const engagementsApi = {
     const number = params?.number ?? perPage
 
     return api.get<ApiListResponse<Engagement>>('/engagements', {
+      fields: ENGAGEMENT_FIELDS,
       offset,
       number,
       status: params?.status,
@@ -46,6 +65,6 @@ export const engagementsApi = {
   /**
    * Get a single engagement by ID.
    */
-  get: (id: number) => api.get<Engagement>(`/engagements/${id}`)
+  get: (id: number) => api.get<Engagement>(`/engagements/${id}`, { fields: ENGAGEMENT_FIELDS })
     .then(response => engagementResponse.parse(response) as Engagement),
 }

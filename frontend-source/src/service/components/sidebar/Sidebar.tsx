@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import {
   ChevronLeft,
   ChevronRight,
@@ -11,6 +11,7 @@ import {
   Activity,
   Wallet,
   CreditCard,
+  UserPlus,
   Receipt,
   Layers,
   Moon,
@@ -20,6 +21,12 @@ import {
   Key,
   Webhook,
   Upload,
+  Plug,
+  Globe,
+  Download,
+  Wrench,
+  ScrollText,
+  Package,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supports } from '@core/constants/features'
@@ -34,8 +41,33 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@service/components/ui'
+import { SIDEBAR_ID } from './constants'
 import sirenLogoDark from '@/assets/siren-logo.svg'
 import sirenLogoLight from '@/assets/siren-logo-light-mode.svg'
+
+/** Below this width the sidebar is a drawer. Matches Tailwind's md breakpoint. */
+const NARROW_QUERY = '(max-width: 767px)'
+
+/** True while the viewport is narrower than the md breakpoint. */
+function useIsNarrowViewport(): boolean {
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(NARROW_QUERY).matches
+    : false
+  const [isNarrow, setIsNarrow] = useState(read)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+
+    const query = window.matchMedia(NARROW_QUERY)
+    const onChange = () => setIsNarrow(query.matches)
+    onChange()
+    query.addEventListener('change', onChange)
+
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+
+  return isNarrow
+}
 
 /**
  * An organization the current user belongs to, as shown in the org
@@ -74,6 +106,45 @@ export interface SidebarProps {
   hideAccount?: boolean
   /** Extra content rendered in the bottom section, above the theme toggle */
   footerContent?: React.ReactNode
+  /**
+   * Optional runtime gate applied on top of each item's build-time `enabled`
+   * flag, keyed by route path. Lets a platform hide items the current session
+   * isn't entitled to (SaaS entitlements) without the shared sidebar knowing
+   * anything about entitlements. Absent → every built item shows.
+   */
+  navItemFilter?: (to: string) => boolean
+  /**
+   * Show the Connected sites link in the account menu. On by default, as the
+   * demo app expects. Siren Cloud shows it to org admins only.
+   */
+  canManageConnectedSites?: boolean
+  /** Show the org member-management link in the account menu (admins only). */
+  canManageMembers?: boolean
+  /** Show the usage-billing settings link in the account menu (SaaS admins only). */
+  canManageBilling?: boolean
+  /** Show the hosted affiliate application page settings in the account menu (SaaS admins only). */
+  canManageApplications?: boolean
+  /** Show the Product owners link in the account menu (SaaS admins on a plan with product ownership). */
+  canManageProductOwners?: boolean
+  /** Show the Export, Utilities and Logs links in the account menu (admins only). */
+  canUseSiteTools?: boolean
+  /**
+   * Show the API keys link in the account menu. On by default, since most
+   * platforms have no role that lacks it. The SaaS turns it off for anyone
+   * who is not an org admin.
+   */
+  canManageApiKeys?: boolean
+  /**
+   * Whether the drawer is open. Only read below the md breakpoint, and only
+   * when `onMobileClose` is passed.
+   */
+  mobileOpen?: boolean
+  /**
+   * Called when the drawer should close: a link was followed, the overlay was
+   * pressed, or Escape was pressed. Passing it is what makes the sidebar a
+   * drawer on a narrow screen. The platform renders the button that opens it.
+   */
+  onMobileClose?: () => void
 }
 
 const navCategories: NavCategory[] = [
@@ -166,6 +237,13 @@ function OrgSwitcher({
   memberships,
   onSwitchOrg,
   onSignOut,
+  canManageMembers,
+  canManageBilling,
+  canManageApiKeys = true,
+  canManageConnectedSites = true,
+  canManageApplications,
+  canManageProductOwners,
+  canUseSiteTools,
 }: {
   isCollapsed: boolean
   currentOrgName?: string
@@ -174,6 +252,13 @@ function OrgSwitcher({
   memberships?: OrgMembership[]
   onSwitchOrg?: (orgId: number) => void
   onSignOut?: () => void
+  canManageMembers?: boolean
+  canManageBilling?: boolean
+  canManageApiKeys?: boolean
+  canManageConnectedSites?: boolean
+  canManageApplications?: boolean
+  canManageProductOwners?: boolean
+  canUseSiteTools?: boolean
 }) {
   const navigate = useNavigate()
   const { translate } = useTranslation()
@@ -234,14 +319,66 @@ function OrgSwitcher({
         <DropdownMenuLabel className="text-xs text-muted-foreground">
           {translate('Settings')}
         </DropdownMenuLabel>
-        <DropdownMenuItem onClick={() => navigate('/settings/api-keys')} className="cursor-pointer">
-          <Key className="h-4 w-4" />
-          <span className="ml-2">{translate('API Keys')}</span>
-        </DropdownMenuItem>
+        {canManageApiKeys && (
+          <DropdownMenuItem onClick={() => navigate('/settings/api-keys')} className="cursor-pointer">
+            <Key className="h-4 w-4" />
+            <span className="ml-2">{translate('API Keys')}</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={() => navigate('/settings/webhooks')} className="cursor-pointer">
           <Webhook className="h-4 w-4" />
           <span className="ml-2">{translate('Webhooks')}</span>
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer">
+          <Plug className="h-4 w-4" />
+          <span className="ml-2">{translate('Integrations')}</span>
+        </DropdownMenuItem>
+        {canManageConnectedSites && (
+          <DropdownMenuItem onClick={() => navigate('/settings/connected-sites')} className="cursor-pointer">
+            <Globe className="h-4 w-4" />
+            <span className="ml-2">{translate('Connected sites')}</span>
+          </DropdownMenuItem>
+        )}
+        {canManageMembers && (
+          <DropdownMenuItem onClick={() => navigate('/settings/members')} className="cursor-pointer">
+            <UsersRound className="h-4 w-4" />
+            <span className="ml-2">{translate('Members')}</span>
+          </DropdownMenuItem>
+        )}
+        {canManageBilling && (
+          <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer">
+            <CreditCard className="h-4 w-4" />
+            <span className="ml-2">{translate('Billing & Usage')}</span>
+          </DropdownMenuItem>
+        )}
+        {canManageApplications && (
+          <DropdownMenuItem onClick={() => navigate('/settings/applications')} className="cursor-pointer">
+            <UserPlus className="h-4 w-4" />
+            <span className="ml-2">{translate('Affiliate applications')}</span>
+          </DropdownMenuItem>
+        )}
+        {canManageProductOwners && (
+          <DropdownMenuItem onClick={() => navigate('/settings/product-owners')} className="cursor-pointer">
+            <Package className="h-4 w-4" />
+            <span className="ml-2">{translate('Product owners')}</span>
+          </DropdownMenuItem>
+        )}
+        {canUseSiteTools && (
+          <>
+            <DropdownMenuItem onClick={() => navigate('/settings/export')} className="cursor-pointer">
+              <Download className="h-4 w-4" />
+              <span className="ml-2">{translate('Export')}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => navigate('/settings/utilities')} className="cursor-pointer">
+              <Wrench className="h-4 w-4" />
+              <span className="ml-2">{translate('Utilities')}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => navigate('/settings/logs')} className="cursor-pointer">
+              <ScrollText className="h-4 w-4" />
+              <span className="ml-2">{translate('Logs')}</span>
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuItem onClick={() => navigate('/import')} className="cursor-pointer">
           <Upload className="h-4 w-4" />
           <span className="ml-2">{translate('Import recipe')}</span>
@@ -266,16 +403,77 @@ export function Sidebar({
   navBadges,
   hideAccount,
   footerContent,
+  navItemFilter,
+  canManageMembers,
+  canManageBilling,
+  canManageApiKeys,
+  canManageConnectedSites,
+  canManageApplications,
+  canManageProductOwners,
+  canUseSiteTools,
+  mobileOpen = false,
+  onMobileClose,
 }: SidebarProps) {
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const [collapsedPreference, setIsCollapsed] = useState(false)
   const { isDark, setIsDark } = useTheme()
   const { translate } = useTranslation()
+  const location = useLocation()
+
+  // A platform that passes onMobileClose gets a sidebar that turns into an
+  // off-canvas drawer below the md breakpoint. Without it the sidebar keeps
+  // its fixed width at every size, as the demo and dev apps expect.
+  const isDrawerCapable = onMobileClose !== undefined
+  const isNarrow = useIsNarrowViewport()
+  const isDrawer = isDrawerCapable && isNarrow
+
+  // The drawer always shows its labels. Collapsing to icons is a desktop choice.
+  const isCollapsed = collapsedPreference && !isDrawer
+
+  // Following a link in the drawer goes to the page, so the drawer gets out of the way.
+  const closeRef = useRef(onMobileClose)
+  closeRef.current = onMobileClose
+  useEffect(() => {
+    closeRef.current?.()
+  }, [location.pathname])
+
+  // Escape closes the drawer, as it closes any other overlay.
+  useEffect(() => {
+    if (!isDrawer || !mobileOpen) return
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRef.current?.()
+    }
+    document.addEventListener('keydown', onKeyDown)
+
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isDrawer, mobileOpen])
 
   return (
+    <>
+    {isDrawer && mobileOpen && (
+      <div
+        className="fixed inset-0 z-40 bg-black/50 md:hidden"
+        data-testid="sidebar-overlay"
+        aria-hidden="true"
+        onClick={() => onMobileClose?.()}
+      />
+    )}
     <aside
+      id={SIDEBAR_ID}
+      aria-label={translate('Main navigation')}
       className={cn(
-        'h-screen bg-card border-r flex flex-col transition-all duration-300 sticky top-0 flex-shrink-0',
-        isCollapsed ? 'w-16' : 'w-56'
+        'bg-card border-r flex flex-col flex-shrink-0',
+        isDrawerCapable
+          ? cn(
+              // Below md: a drawer that slides in over the page. A closed
+              // drawer is invisible, which also takes its links out of the
+              // tab order. From md up: the ordinary sticky sidebar.
+              'fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw] transition-[transform,visibility,width] duration-300',
+              'md:sticky md:top-0 md:z-auto md:h-screen md:max-w-none md:translate-x-0 md:visible',
+              mobileOpen ? 'translate-x-0 visible' : '-translate-x-full invisible',
+              isCollapsed ? 'md:w-16' : 'md:w-56'
+            )
+          : cn('h-screen sticky top-0 transition-all duration-300', isCollapsed ? 'w-16' : 'w-56')
       )}
     >
       {/* Logo */}
@@ -296,14 +494,16 @@ export function Sidebar({
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-2">
         {navCategories.map((category) => {
-          const enabledItems = category.items.filter((item) => item.enabled)
+          const enabledItems = category.items.filter(
+            (item) => item.enabled && (navItemFilter ? navItemFilter(item.to) : true)
+          )
           if (enabledItems.length === 0) return null
 
           return (
             <div key={category.label} className="mb-2">
               {!isCollapsed && (
                 <div className="px-4 py-1.5">
-                  <span className="text-[10px] font-normal text-muted-foreground/60 uppercase tracking-widest">
+                  <span className="text-[10px] font-normal text-muted-foreground uppercase tracking-widest">
                     {category.label}
                   </span>
                 </div>
@@ -357,6 +557,13 @@ export function Sidebar({
             memberships={memberships}
             onSwitchOrg={onSwitchOrg}
             onSignOut={onSignOut}
+            canManageMembers={canManageMembers}
+            canManageBilling={canManageBilling}
+            canManageApiKeys={canManageApiKeys}
+            canManageConnectedSites={canManageConnectedSites}
+            canManageApplications={canManageApplications}
+            canManageProductOwners={canManageProductOwners}
+            canUseSiteTools={canUseSiteTools}
           />
         )}
 
@@ -371,7 +578,12 @@ export function Sidebar({
           variant="ghost"
           size="sm"
           onClick={() => setIsCollapsed(!isCollapsed)}
-          className={cn('w-full', isCollapsed ? 'justify-center' : 'justify-start')}
+          className={cn(
+            'w-full',
+            isCollapsed ? 'justify-center' : 'justify-start',
+            // A drawer is opened and closed, not collapsed to icons.
+            isDrawerCapable && 'hidden md:inline-flex'
+          )}
           title={isCollapsed ? translate('Expand') : undefined}
         >
           {isCollapsed ? (
@@ -385,5 +597,6 @@ export function Sidebar({
         </Button>
       </div>
     </aside>
+    </>
   )
 }

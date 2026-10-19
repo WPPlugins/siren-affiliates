@@ -2,12 +2,13 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 10-July-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\Database\Factories;
 
 use Siren\Vendor\PHPNomad\Database\Interfaces\DatabaseContextProvider;
+use Siren\Vendor\PHPNomad\Database\Interfaces\DatabaseHandler;
 use Siren\Vendor\PHPNomad\Database\Providers\DatabaseServiceProvider;
 use Siren\Vendor\PHPNomad\Database\Services\TableSchemaService;
 use Siren\Vendor\PHPNomad\Database\Traits\WithDatastoreHandlerMethods;
@@ -15,7 +16,7 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasCounts;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
 
-class DatabaseDatastoreHandler implements Datastore, DatastoreHasWhere, DatastoreHasCounts
+class DatabaseDatastoreHandler implements DatabaseHandler, Datastore, DatastoreHasWhere, DatastoreHasCounts
 {
     use WithDatastoreHandlerMethods;
 

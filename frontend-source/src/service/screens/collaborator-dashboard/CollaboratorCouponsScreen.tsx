@@ -15,10 +15,19 @@ import type { CollaboratorCoupon } from '@core/types/collaborator-dashboard'
 // MAIN COMPONENT
 // =============================================================================
 
+interface CollaboratorCouponsScreenProps {
+  /**
+   * Whether the organization can credit a collaborator for a coupon at all. A platform
+   * passes false when no active integration reports coupons, and the page then says so
+   * instead of telling the collaborator to ask for a code nobody can issue.
+   */
+  couponSourceAvailable?: boolean
+}
+
 /**
  * Coupons screen showing the collaborator's coupon codes.
  */
-export function CollaboratorCouponsScreen() {
+export function CollaboratorCouponsScreen({ couponSourceAvailable = true }: CollaboratorCouponsScreenProps = {}) {
   const {
     collaboratorId,
     coupons,
@@ -70,18 +79,31 @@ export function CollaboratorCouponsScreen() {
       ) : coupons.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center">
-            <p className="text-muted-foreground">
-              {translate('You don\'t have any coupon codes yet.')}
-            </p>
-            <p className="text-sm text-muted-foreground mt-2">
-              {translate('Contact your program manager to get coupon codes assigned.')}
-            </p>
+            {couponSourceAvailable ? (
+              <>
+                <p className="text-muted-foreground">
+                  {translate('You don\'t have any coupon codes yet.')}
+                </p>
+                <p className="text-sm text-muted-foreground mt-2">
+                  {translate('Contact your program manager to get coupon codes assigned.')}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-muted-foreground">
+                  {translate('This organization does not use coupon codes.')}
+                </p>
+                <p className="text-sm text-muted-foreground mt-2">
+                  {translate('Share your referral link from the dashboard to earn credit for the people you send.')}
+                </p>
+              </>
+            )}
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {coupons.map((coupon) => (
-            <CouponCard key={coupon.id} coupon={coupon} />
+            <CouponCard key={coupon.code} coupon={coupon} />
           ))}
         </div>
       )}

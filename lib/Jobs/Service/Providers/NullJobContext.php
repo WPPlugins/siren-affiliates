@@ -30,6 +30,10 @@ final class NullJobContext implements JobContext
     {
     }
 
+    public function waitAs(array $nextPayload): void
+    {
+    }
+
     /** @return array<string, mixed> */
     public function getResult(): array
     {

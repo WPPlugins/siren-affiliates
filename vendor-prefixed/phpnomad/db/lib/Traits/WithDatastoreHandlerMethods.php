@@ -2,7 +2,7 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 10-July-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\Database\Traits;
@@ -12,6 +12,7 @@ use Siren\Vendor\PHPNomad\Datastore\Events\RecordCreated;
 use Siren\Vendor\PHPNomad\Datastore\Events\RecordDeleted;
 use Siren\Vendor\PHPNomad\Datastore\Events\RecordUpdated;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Database\Interfaces\DatabaseHandler;
 use Siren\Vendor\PHPNomad\Database\Interfaces\Table;
 use Siren\Vendor\PHPNomad\Database\Providers\DatabaseServiceProvider;
 use Siren\Vendor\PHPNomad\Database\Services\TableSchemaService;
@@ -35,6 +36,28 @@ trait WithDatastoreHandlerMethods
      */
     protected string $model;
     protected ModelAdapter $modelAdapter;
+
+    public function getDatabaseTable(): Table
+    {
+        return $this->table;
+    }
+
+    public function getDatabaseServiceProvider(): DatabaseServiceProvider
+    {
+        return $this->serviceProvider;
+    }
+
+    public function cloneForOperation(DatabaseServiceProvider $serviceProvider): DatabaseHandler
+    {
+        $clone = clone $this;
+        $clone->serviceProvider = $serviceProvider;
+
+        if (!$clone instanceof DatabaseHandler) {
+            throw new \LogicException('The datastore handler must implement DatabaseHandler.');
+        }
+
+        return $clone;
+    }
 
     /**
      * @inheritDoc

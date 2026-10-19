@@ -15,9 +15,12 @@ import type {
   ClusterId,
   EnhancementField,
   GoalId,
+  RecipeEnhancement,
   TierId,
 } from '@service/api/catalog'
+import { cloudPlanBadge, cloudPlanLabel } from '@service/lib/cloudPlans'
 import type { RecipeData } from '@service/api/recipes'
+import { incentiveConfigToMajor } from '@core/utils/money'
 import { applyEnhancementPatch, type EnhancementKey } from '@service/recipes/enhancements'
 
 /**
@@ -86,6 +89,15 @@ export const TIER_LABELS: Record<TierId, string> = {
   pro: 'Pro',
 }
 
+/**
+ * The plan's name as the catalog writes it, e.g. "Siren Plus". Beacon ships
+ * this label with an add-on's tier; a plan gap the server reports carries only
+ * the tier id, so it is built here rather than in each caller.
+ */
+export function planLabel(tier: TierId): string {
+  return `Siren ${TIER_LABELS[tier]}`
+}
+
 export const TIER_ORDER: Record<TierId, number> = {
   lite: 0,
   essentials: 1,
@@ -112,6 +124,58 @@ const TIER_BADGE_CLASS: Record<string, string> = {
 /** Class string for a tier badge — an outlined, color-coded pill. */
 export function tierBadgeClass(tier: string): string {
   return TIER_BADGE_CLASS[tier] ?? TIER_BADGE_CLASS.essentials
+}
+
+/** Which platform a plan label is for. WordPress is the default. */
+export interface PlanLabelOptions {
+  isWordPress?: boolean
+}
+
+/**
+ * The plan name a recipe's tier shows as on this platform: the WordPress tier
+ * ("Free", "Essentials") inside WordPress, and the Siren Cloud plan that
+ * covers it in Siren Cloud, where Lite has no plan of its own.
+ */
+export function tierPlanName(tier: TierId, { isWordPress = true }: PlanLabelOptions = {}): string {
+  if (isWordPress) return TIER_LABELS[tier] ?? tier
+  return cloudPlanLabel(tier) ?? tier
+}
+
+/**
+ * The plan pill on a recipe card or detail header, or null when none should
+ * show.
+ *
+ * WordPress always names the recipe's tier. Siren Cloud names a plan only when
+ * it matters to the org: the plan the server says the recipe needs, or a tier
+ * above Essentials. Every Cloud plan includes Essentials, so a pill for it, or
+ * for Lite, would say nothing.
+ */
+export function recipePlanBadge(
+  recipe: Pick<CatalogRecipe, 'tier' | 'requiredPlan'>,
+  { isWordPress = true }: PlanLabelOptions = {},
+): { tier: TierId; label: string } | null {
+  if (isWordPress) {
+    return { tier: recipe.tier, label: TIER_LABELS[recipe.tier] ?? recipe.tier }
+  }
+  if (recipe.requiredPlan) {
+    return { tier: recipe.requiredPlan, label: cloudPlanLabel(recipe.requiredPlan) ?? recipe.requiredPlan }
+  }
+  const label = cloudPlanBadge(recipe.tier)
+  return label ? { tier: recipe.tier, label } : null
+}
+
+/**
+ * The plan pill on an optional add-on, or null when none should show. Inside
+ * WordPress it is the catalog's own label ("Siren Plus"). In Siren Cloud an
+ * add-on every plan includes gets no pill.
+ */
+export function addonPlanBadge(
+  addon: Pick<RecipeEnhancement, 'tier' | 'tierLabel'>,
+  { isWordPress = true }: PlanLabelOptions = {},
+): string | null {
+  if (isWordPress) return addon.tierLabel
+  const label = cloudPlanBadge(addon.tier)
+  return label ? `Siren ${label}` : null
 }
 
 export const DIFFICULTY_LABELS: Record<string, string> = {
@@ -217,22 +281,15 @@ function deriveConversionTypes(incentiveType?: string): string[] {
   return ['sale', 'renewal']
 }
 
-/** Fixed-payout incentiveArgs stored in minor units (cents) — see each recipe's
- * customizableFields `multiplier: 100`. transactionPercent is a plain percent. */
-const CENTS_FIELDS = ['payoutPerTransaction', 'payoutPerProduct', 'payoutPerLead'] as const
-
 /**
  * Convert a program's incentiveArgs into the major-unit amounts the flow diagram
- * formats as currency. The payload stores fixed payouts in cents (a $10 payout is
- * 1000), so divide those; the percentage field is left untouched.
+ * formats as currency. The payload stores fixed payouts in minor units (a $10
+ * payout is 1000, see each recipe's customizableFields `multiplier: 100`), so
+ * those are divided. The percentage field is left untouched.
  */
 function toDisplayConfig(args?: Record<string, number>): Record<string, number> | undefined {
   if (!args) return undefined
-  const out = { ...args }
-  for (const key of CENTS_FIELDS) {
-    if (typeof out[key] === 'number') out[key] = out[key] / 100
-  }
-  return out
+  return incentiveConfigToMajor(args)
 }
 
 /** The props the program flow diagram needs, derived from a recipe program. */
@@ -400,16 +457,28 @@ export function parseRecipeConstructs(
   return out
 }
 
-/** "Worth knowing before you apply" notes — derived, accurate for any recipe. */
-export function deriveConsiderations(recipe: CatalogRecipe): string[] {
+/**
+ * "Worth knowing before you apply" notes — derived, accurate for any recipe.
+ * In Siren Cloud the plan note names a Cloud plan, and only one above
+ * Essentials, since every Cloud plan includes Essentials.
+ */
+export function deriveConsiderations(
+  recipe: CatalogRecipe,
+  { isWordPress = true }: PlanLabelOptions = {},
+): string[] {
   const notes: string[] = []
   if (recipe.recurring) {
     notes.push(
       'Pays on an ongoing, recurring basis. Partners keep earning while the customer stays active. That helps you retain customers.',
     )
   }
-  if (recipe.tier && recipe.tier !== 'lite') {
-    notes.push(`Uses features from the ${TIER_LABELS[recipe.tier]} plan.`)
+  const planName = isWordPress
+    ? recipe.tier && recipe.tier !== 'lite'
+      ? TIER_LABELS[recipe.tier]
+      : null
+    : cloudPlanBadge(recipe.tier)
+  if (planName) {
+    notes.push(`Uses features from the ${planName} plan.`)
   }
   notes.push('Every rate, reward, and rule is editable before you apply and after. Nothing is locked in.')
   return notes
@@ -442,7 +511,9 @@ export function resolveFieldValue(
     // so e.g. a 0 typed into a "min 1" percentage can't apply a 0% program.
     if (field.min !== undefined) safe = Math.max(field.min, safe)
     if (field.max !== undefined) safe = Math.min(field.max, safe)
-    return field.multiplier ? safe * field.multiplier : safe
+    // A multiplier turns a typed amount into minor units (19.99 x 100). Round it,
+    // because 19.99 * 100 is 1998.9999999999998 and the API keeps whole numbers.
+    return field.multiplier ? Math.round(safe * field.multiplier) : safe
   }
 
   // Selects round-trip their values through strings; recover the option's

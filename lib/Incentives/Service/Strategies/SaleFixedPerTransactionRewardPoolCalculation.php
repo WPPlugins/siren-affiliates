@@ -61,6 +61,8 @@ class SaleFixedPerTransactionRewardPoolCalculation
         $programId = $binding->getProgramId();
         $pool = (int) $this->incentiveConfigDatastore->getConfig($programId, 'payoutPerTransaction', 0);
 
-        return new Amount($pool, $this->currencyProvider->buildCurrency($programId));
+        $currency = $this->currencyProvider->buildCurrency($programId);
+
+        return $currency === null ? null : new Amount($pool, $currency);
     }
 }

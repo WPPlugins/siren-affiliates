@@ -146,7 +146,9 @@ export function CollaboratorsEditScreen() {
     // Seed the picker stores with a first page so opening the modal feels
     // instant. The user can search/paginate from there.
     fetchPrograms({ perPage: 10, status: 'active,inactive,pending,draft' })
-    fetchGroups({ perPage: 10 })
+    if (import.meta.env.FEATURE_COLLABORATOR_GROUPS) {
+      fetchGroups({ perPage: 10 })
+    }
     if (supportsDistributors) {
       void import('@service/api/distributors')
         .then(({ distributorsApi }) => distributorsApi.list({
@@ -233,7 +235,7 @@ export function CollaboratorsEditScreen() {
     const payload: CollaboratorInput = {
       ...formData,
       programIds: finalProgramIds,
-      groupIds: finalGroupIds,
+      ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS ? { groupIds: finalGroupIds } : {}),
     }
 
     try {
@@ -448,6 +450,13 @@ export function CollaboratorsEditScreen() {
                 </span>
               }
               htmlFor="status"
+              description={
+                formData.status === 'pending'
+                  ? translate(
+                      'A pending collaborator is not credited for visits or sales yet. Choose Active to start crediting them now, or activate them later from the Collaborators list.'
+                    )
+                  : undefined
+              }
             >
               <Select
                 value={formData.status}
@@ -505,7 +514,8 @@ export function CollaboratorsEditScreen() {
           addButtonLabel={translate('Add Programs')}
         />
 
-        {/* Collaborator Groups */}
+        {/* Collaborator Groups, which ship with Plus and up */}
+        {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
         <StagedMembershipManager<CollaboratorGroup, CollaboratorGroup>
           title={translate('Collaborator Groups')}
           description={translate('Groups this collaborator belongs to')}
@@ -534,6 +544,7 @@ export function CollaboratorsEditScreen() {
           onOpenPicker={() => fetchGroups({ page: 1, perPage: 10 })}
           addButtonLabel={translate('Add Groups')}
         />
+        )}
 
         {/* Distributors Selection (conditional) */}
         {supportsDistributors && (

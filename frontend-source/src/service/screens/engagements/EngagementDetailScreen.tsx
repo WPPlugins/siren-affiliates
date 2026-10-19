@@ -6,6 +6,7 @@ import { usePlatform } from '@service/contexts/platform'
 import { useEngagementsStore } from '@service/stores/engagements'
 import type { EngagementStatus } from '@core/types/engagement'
 import { useTranslation } from '@service/i18n'
+import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import {
   Button,
@@ -103,9 +104,9 @@ export function EngagementDetailScreen() {
 
   return (
     <div className="max-w-2xl">
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
-          <Button variant="ghost" size="icon" onClick={() => navigate('/engagements')}>
+          <Button variant="ghost" size="icon" onClick={() => navigate('/engagements')} aria-label={translate('Back')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
@@ -115,7 +116,7 @@ export function EngagementDetailScreen() {
             {formatDate(current.dateCreated)}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-3">
           <span className={statusColors[current.status]}>
             {statusLabels[current.status]}
           </span>
@@ -171,23 +172,35 @@ export function EngagementDetailScreen() {
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Collaborator')}</dt>
                 <dd className="text-sm mt-1">
-                  <Link
-                    to={`/collaborators/${current.collaboratorId}/view`}
-                    className="text-primary hover:underline"
-                  >
-                    {current.collaboratorName || `Collaborator #${current.collaboratorId}`}
-                  </Link>
+                  {hasLinkedRecord(current.collaboratorName) ? (
+                    <Link
+                      to={`/collaborators/${current.collaboratorId}/view`}
+                      className="text-primary hover:underline"
+                    >
+                      {current.collaboratorName}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
+                    </span>
+                  )}
                 </dd>
               </div>
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Program')}</dt>
                 <dd className="text-sm mt-1">
-                  <Link
-                    to={`/programs/${current.programId}/view`}
-                    className="text-primary hover:underline"
-                  >
-                    {current.programName || `Program #${current.programId}`}
-                  </Link>
+                  {hasLinkedRecord(current.programName) ? (
+                    <Link
+                      to={`/programs/${current.programId}/view`}
+                      className="text-primary hover:underline"
+                    >
+                      {current.programName}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {linkedRecordName(current.programName, 'program', translate)}
+                    </span>
+                  )}
                 </dd>
               </div>
               {current.conversionId && (

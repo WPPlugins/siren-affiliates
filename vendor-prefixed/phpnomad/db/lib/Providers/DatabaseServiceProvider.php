@@ -2,7 +2,7 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 10-July-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\Database\Providers;
@@ -39,5 +39,29 @@ class DatabaseServiceProvider
         $this->queryBuilder = $queryBuilder;
         $this->cacheableService = $cacheableService;
         $this->eventStrategy = $eventStrategy;
+    }
+
+    /**
+     * Make a provider for one operation without changing this provider.
+     * Adapters may supply builders bound to their operation-owned resource.
+     */
+    public function forOperation(
+        QueryStrategy $queryStrategy,
+        ?QueryBuilder $queryBuilder = null,
+        ?ClauseBuilder $clauseBuilder = null,
+        ?CacheableService $cacheableService = null,
+        ?EventStrategy $eventStrategy = null
+    ): self
+    {
+        $provider = clone $this;
+        $provider->queryStrategy = $queryStrategy;
+        $provider->queryBuilder = $queryBuilder === null ? clone $this->queryBuilder : $queryBuilder;
+        $provider->clauseBuilder = $clauseBuilder === null ? clone $this->clauseBuilder : $clauseBuilder;
+        $provider->queryBuilder->reset();
+        $provider->clauseBuilder->reset();
+        $provider->cacheableService = $cacheableService ?: $this->cacheableService;
+        $provider->eventStrategy = $eventStrategy ?: $this->eventStrategy;
+
+        return $provider;
     }
 }

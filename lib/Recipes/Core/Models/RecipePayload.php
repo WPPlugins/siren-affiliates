@@ -32,6 +32,10 @@ class RecipePayload
     protected array $tracking;
     /** @var array<string, mixed> */
     protected array $commerce;
+    /** @var array<string, array<mixed>> */
+    protected array $currencies;
+    /** @var array<string, array<mixed>> */
+    protected array $autofulfillers;
     protected int $version;
     protected ?string $recipeId;
 
@@ -50,6 +54,8 @@ class RecipePayload
      * @param array<int, array<mixed>> $mappings List of cross-system mapping entries.
      * @param array<string, mixed> $tracking Site-wide attribution settings.
      * @param array<string, mixed> $commerce Site-wide commerce settings.
+     * @param array<string, array<mixed>> $currencies Keyed custom-currency definitions.
+     * @param array<string, array<mixed>> $autofulfillers Keyed autofulfiller definitions.
      */
     public function __construct(
         string  $name,
@@ -63,7 +69,9 @@ class RecipePayload
         array   $collaborators = [],
         array   $mappings = [],
         array   $tracking = [],
-        array   $commerce = []
+        array   $commerce = [],
+        array   $currencies = [],
+        array   $autofulfillers = []
     ) {
         if ($version < 1) {
             throw new \InvalidArgumentException('Recipe version must be at least 1.');
@@ -74,6 +82,8 @@ class RecipePayload
         $this->programs = $programs;
         $this->programGroups = $programGroups;
         $this->distributors = $distributors;
+        $this->currencies = $currencies;
+        $this->autofulfillers = $autofulfillers;
         $this->version = $version;
         $this->recipeId = $recipeId;
         $this->collaboratorGroups = $collaboratorGroups;
@@ -120,6 +130,26 @@ class RecipePayload
     public function getDistributors(): array
     {
         return $this->distributors;
+    }
+
+    /**
+     * Returns all custom currency definitions keyed by string identifier.
+     *
+     * @return array<string, array{code: string, name: string, symbol: string, symbolPosition: string, exchangeRate: int}>
+     */
+    public function getCurrencies(): array
+    {
+        return $this->currencies;
+    }
+
+    /**
+     * Returns all autofulfiller definitions keyed by string identifier.
+     *
+     * @return array<string, array{currency: string, method: string}>
+     */
+    public function getAutofulfillers(): array
+    {
+        return $this->autofulfillers;
     }
 
     /**

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ConversionTypeSchema } from './conversion.schema'
+import { EmptyTolerantRecordSchema } from './shared.schema'
 
 /**
  * Program status values.
@@ -32,7 +33,7 @@ export const ProgramEngagementTypeSchema = z.object({
   id: z.number().nullish(),
   type: EngagementTypeEnumSchema,
   calculationType: z.string(),
-  calculationArgs: z.record(z.unknown()),
+  calculationArgs: EmptyTolerantRecordSchema,
 })
 
 /**

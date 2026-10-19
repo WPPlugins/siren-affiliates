@@ -13,6 +13,7 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
+use Siren\WordPress\Integration\Services\SirenCloudLinks;
 
 /**
  * Enqueues React admin assets for Siren admin screens.
@@ -350,6 +351,7 @@ class EnqueueReactAdminAssets implements CanHandle
      */
     protected function injectConfig(string $handle, bool $isCollaboratorScreen = false): void
     {
+        $cloudLinks = new SirenCloudLinks();
         $config = [
             // Use ?rest_route= format which works regardless of server rewrite configuration.
             // rest_url() returns pretty URLs (/wp-json/...) when permalink_structure is set,
@@ -371,6 +373,13 @@ class EnqueueReactAdminAssets implements CanHandle
                 'recipeExport' => current_user_can(
                     'siren_action__read__Siren\\Recipes\\Core\\Models\\RecipeAccess'
                 ),
+            ],
+            // Where the Siren Cloud screen links: Siren Cloud's sign-in, which
+            // leads to "Get the connector", and its sign-up. Only links: the
+            // screen sends nothing to Siren Cloud.
+            'sirenCloud' => [
+                'signInUrl' => $cloudLinks->signInUrl(),
+                'signUpUrl' => $cloudLinks->signUpUrl(),
             ],
         ];
 

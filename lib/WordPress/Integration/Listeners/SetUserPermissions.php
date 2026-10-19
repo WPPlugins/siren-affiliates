@@ -9,23 +9,13 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Integrations\WordPress\Adapters\ActionToCapabilityAdapter;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Commerce\Models\Currency;
-use Siren\Conversions\Core\Models\Conversion;
-use Siren\Utilities\Core\Models\UtilitiesAccess;
-use Siren\Distributions\Core\Models\Distribution;
-use Siren\Distributions\Core\Models\Distributor;
+use Siren\Connect\Core\Models\LocalDataAccess;
+use Siren\Extensions\Stripe\Core\Models\ConnectOnboarding;
+use Siren\Extensions\PayPal\Core\Models\PayPalReceiver;
 use Siren\Engagements\Core\Models\Engagement;
-use Siren\Fulfillments\Core\Models\Fulfillment;
 use Siren\Fulfillments\Core\Models\Payout;
-use Siren\Metrics\Core\Models\Metric;
-use Siren\Notes\Core\Models\Note;
 use Siren\Obligations\Core\Models\Obligation;
-use Siren\Opportunities\Core\Models\Opportunity;
-use Siren\Plus\Core\Groups\Models\CollaboratorGroup;
-use Siren\ProgramGroups\Core\Models\ProgramGroup;
-use Siren\Programs\Core\Models\Program;
-use Siren\Recipes\Core\Models\RecipeAccess;
-use Siren\Transactions\Core\Models\Transaction;
+use Siren\Roles\Grants\PlatformManagerGrant;
 use WP_User;
 
 class SetUserPermissions implements CanHandle
@@ -44,34 +34,10 @@ class SetUserPermissions implements CanHandle
     {
         $user = wp_get_current_user();
         $actions = ActionTypes::getValues();
-        $models = [
-            Collaborator::class,
-            CollaboratorGroup::class,
-            Program::class,
-            ProgramGroup::class,
-            Conversion::class,
-            Obligation::class,
-            Fulfillment::class,
-            Payout::class,
-            Transaction::class,
-            Engagement::class,
-            Distribution::class,
-            Distributor::class,
-            Metric::class,
-            Note::class,
-            Currency::class,
-            Opportunity::class,
-            // Utilities tab + log viewer + repair actions. Admin/platform
-            // manager only — logs and status reports can surface
-            // cross-tenant/system info that shouldn't leak to program
-            // or fulfillment managers.
-            UtilitiesAccess::class,
-            // Recipe import/export is a config-clone operation. Gated on
-            // its own marker so Program Manager's program CRUD doesn't
-            // accidentally imply the right to bulk-overwrite distributors,
-            // collaborators, tracking, and commerce settings via a recipe.
-            RecipeAccess::class,
-        ];
+        // The platform manager grant is defined once, in platform-agnostic
+        // code, and the SaaS reads the same list. Add a record type there, not
+        // here, so the two platforms stay in step.
+        $models = PlatformManagerGrant::MODELS;
         $caps = [];
 
         // Set capabilities for things that all siren members should have
@@ -88,13 +54,25 @@ class SetUserPermissions implements CanHandle
         }
 
         if ($user->has_cap('administrator') || $user->has_cap('siren_platform_manager')) {
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(new Action(ActionTypes::Update, 'route'));
+            foreach (PlatformManagerGrant::ROUTE_ACTIONS as $routeAction) {
+                $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                    new Action($routeAction, PlatformManagerGrant::ROUTE)
+                );
+            }
 
             foreach ($actions as $actionType) {
                 foreach ($models as $model) {
                     $caps[] = $this->actionToCapabilityAdapter->getCapability(new Action($actionType, $model));
                 }
             }
+        }
+
+        // Deleting the local Siren data after cutover can't be undone, so it
+        // is administrators only, not platform managers.
+        if ($user->has_cap('administrator')) {
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Delete, LocalDataAccess::class)
+            );
         }
 
         // Collaborator self-access permissions
@@ -118,6 +96,31 @@ class SetUserPermissions implements CanHandle
             // Read own engagements
             $caps[] = $this->actionToCapabilityAdapter->getCapability(
                 new Action(ActionTypes::Read, Engagement::class)
+            );
+
+            // Read own payout history (owner-filtered on GetPayouts).
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Read, Payout::class)
+            );
+
+            // Stripe payout onboarding for their own account — the connect
+            // endpoints' StripeConnectAccessGuard pins mapped users to their
+            // own collaborator id.
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Create, ConnectOnboarding::class)
+            );
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Read, ConnectOnboarding::class)
+            );
+
+            // Their own PayPal payout address, from the portal profile. The
+            // receiver endpoints' PayPalReceiverAccessGuard pins them to
+            // their own collaborator id.
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Read, PayPalReceiver::class)
+            );
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Update, PayPalReceiver::class)
             );
         }
 

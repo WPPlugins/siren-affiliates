@@ -41,4 +41,11 @@ interface JobRuntimeContext extends JobContext
      * @return array<string, mixed>|null
      */
     public function getPendingContinuation(): ?array;
+
+    /**
+     * Whether the pending continuation came from
+     * {@see JobContext::waitAs()}, so the job stays open without another
+     * run until something wakes it.
+     */
+    public function isWaiting(): bool;
 }

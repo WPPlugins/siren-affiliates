@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, Search } from 'lucide-react'
+import { ArrowLeft, Search } from 'lucide-react'
 import { Link } from '@service/components/Link'
+import { FacetFilterRow } from '@service/components/FacetFilterRow'
 import {
   useRecipeCatalogStore,
   selectCatalogView,
@@ -18,14 +19,16 @@ import {
   Input,
   LoadingSpinner,
 } from '@service/components/ui'
-import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
 import {
   GOAL_LABELS,
   CAPABILITY_LABELS,
   integrationLabel,
+  tierOrder,
 } from './catalog-taxonomy'
 import { RecipeCard } from './RecipeCard'
+import { usePlatform } from '@service/contexts/platform'
+import type { TierId } from '@service/api/catalog'
 
 /**
  * The first-run recipe browser. Loads the full catalog once, then facets it
@@ -52,13 +55,26 @@ export function RecipeBrowserScreen() {
     toggleGoal,
     toggleFeature,
     toggleIntegration,
+    setPlanOrder,
   } = store
+
+  const { tier: installTier, isWordPress } = usePlatform()
 
   useEffect(() => {
     if (status === 'idle') {
-      void load()
+      void load({ isWordPress })
     }
-  }, [status, load])
+  }, [status, load, isWordPress])
+
+  // The store defaults to the top tier (SaaS includes everything); once the
+  // platform reports an install tier (WordPress today), sync it so "Included
+  // in my plan" and the recommended sort actually reflect this store's plan
+  // instead of always treating every recipe as included.
+  useEffect(() => {
+    if (installTier) {
+      setPlanOrder(tierOrder(installTier as TierId))
+    }
+  }, [installTier, setPlanOrder])
 
   const view = useMemo(
     () => selectCatalogView(recipes, facets, currentPlanOrder),
@@ -117,7 +133,7 @@ export function RecipeBrowserScreen() {
           <p className="text-sm text-muted-foreground">
             {error ?? translate('Something went wrong. Please try again.')}
           </p>
-          <Button onClick={() => void load()}>{translate('Try again')}</Button>
+          <Button onClick={() => void load({ isWordPress })}>{translate('Try again')}</Button>
         </CardContent>
       </Card>
     )
@@ -173,7 +189,7 @@ export function RecipeBrowserScreen() {
 
           <div className="space-y-1">
             {view.quickFilters.map((qf) => (
-              <FilterRow
+              <FacetFilterRow
                 key={qf.key}
                 label={translate(
                   qf.key === 'compatibleOnly' ? 'Works with my setup' : 'Included in my plan',
@@ -192,7 +208,7 @@ export function RecipeBrowserScreen() {
               </p>
               <div className="space-y-0.5">
                 {group.options.map((option) => (
-                  <FilterRow
+                  <FacetFilterRow
                     key={option.id}
                     label={facetOptionLabel(group.key, option.id, option.label)}
                     count={option.count}
@@ -241,42 +257,5 @@ export function RecipeBrowserScreen() {
         </div>
       </div>
     </div>
-  )
-}
-
-function FilterRow({
-  label,
-  count,
-  checked,
-  onToggle,
-}: {
-  label: string
-  count: number
-  checked: boolean
-  onToggle: () => void
-}) {
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={checked}
-      onClick={onToggle}
-      className={cn(
-        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60',
-        checked && 'text-foreground',
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
-          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-input',
-        )}
-      >
-        {checked && <Check className="h-3 w-3" strokeWidth={3} />}
-      </span>
-      <span className="flex-1 truncate">{label}</span>
-      <span className="text-xs text-muted-foreground">{count}</span>
-    </button>
   )
 }

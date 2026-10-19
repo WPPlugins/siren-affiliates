@@ -7,7 +7,8 @@ import {
 } from '@service/components/ui/sheet'
 import { LoadingSpinner } from '@service/components/ui/loading-spinner'
 import { type HelpTopic } from './help-content'
-import { useDocsContent, docsSlugMap } from './use-docs-content'
+import { usePlatform } from '@service/contexts/platform'
+import { useDocsContent, docsSlugFor } from './use-docs-content'
 import { MarkdownRenderer } from './markdown-renderer'
 
 interface HelpDrawerProps {
@@ -26,7 +27,8 @@ interface HelpDrawerProps {
  * falling back to static content if unavailable.
  */
 export function HelpDrawer({ topic, open, onOpenChange }: HelpDrawerProps) {
-  const hasDocsMapping = topic ? !!docsSlugMap[topic] : false
+  const { isWordPress } = usePlatform()
+  const hasDocsMapping = topic ? docsSlugFor(topic, isWordPress) !== null : false
 
   // Only fetch if drawer is open and we have a docs mapping
   const {

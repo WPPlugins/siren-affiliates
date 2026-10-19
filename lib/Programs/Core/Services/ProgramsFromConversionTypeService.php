@@ -4,6 +4,7 @@ namespace Siren\Programs\Core\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Models\Program;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
@@ -12,25 +13,42 @@ class ProgramsFromConversionTypeService
 {
     protected IncentiveStorageService $incentiveStorageService;
     protected ProgramDatastore $programDatastore;
+    protected IncentiveConfigDatastore $incentiveConfigDatastore;
 
     public function __construct(
         IncentiveStorageService         $incentiveTypeRegistryService,
-        ProgramDatastore                $collaboratorGroupDatastore
+        ProgramDatastore                $collaboratorGroupDatastore,
+        IncentiveConfigDatastore        $incentiveConfigDatastore
     )
     {
         $this->incentiveStorageService = $incentiveTypeRegistryService;
         $this->programDatastore = $collaboratorGroupDatastore;
+        $this->incentiveConfigDatastore = $incentiveConfigDatastore;
     }
 
     /**
-     * Retrieves all programs that support the specified conversion type.
+     * Checks whether a program credits the incoming conversion type.
+     */
+    public function isConversionTypeSelected(Program $program, string $conversionType): bool
+    {
+        $configuredTypes = $this->incentiveConfigDatastore->getConfig($program->getId(), 'activeConversionTypes');
+
+        if (!is_string($configuredTypes)) {
+            return false;
+        }
+
+        $selectedTypes = json_decode($configuredTypes, true);
+
+        return is_array($selectedTypes) && in_array($conversionType, $selectedTypes, true);
+    }
+
+    /**
+     * Retrieves programs that credit the specified conversion type.
      *
-     * This method queries the incentive storage service to find incentive types that support the given conversion 
-     * type, then returns all programs that use any of those incentive types. If no matching incentive types are 
-     * found, an empty array is returned.
+     * An incentive must support the type, and the program must select it.
      *
      * @param string $conversionType The conversion type identifier to filter programs by.
-     * @return Program[] An array of Program instances that support the conversion type, or an empty array if none found.
+     * @return Program[] Programs that credit the conversion type.
      * @throws DatastoreErrorException If a datastore operation error occurs.
      */
     public function getProgramsForConversionType(string $conversionType): array
@@ -51,6 +69,9 @@ class ProgramsFromConversionTypeService
             ->programDatastore
             ->andWhere([['column' => 'incentiveType', 'operator' => 'IN', 'value' => $incentiveTypes]]);
 
-        return $programs;
+        return Arr::filter(
+            $programs,
+            fn(Program $program) => $this->isConversionTypeSelected($program, $conversionType)
+        );
     }
 }

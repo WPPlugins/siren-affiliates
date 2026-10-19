@@ -7,8 +7,13 @@ export const FulfillmentStatusSchema = z.enum(['pending', 'processing', 'complet
 
 /**
  * Payout status values.
+ *
+ * 'processing' and 'failed' come from automatic payouts: a payout is
+ * 'processing' while its provider call is in flight and 'failed' when the
+ * provider refused it. Leaving them out made the parser fall back to 'unpaid',
+ * which hid every failed automatic payout from the admin.
  */
-export const PayoutStatusSchema = z.enum(['paid', 'unpaid'])
+export const PayoutStatusSchema = z.enum(['paid', 'unpaid', 'processing', 'failed'])
 
 /**
  * A payout represents a single payment to a collaborator.
@@ -23,6 +28,11 @@ export const PayoutSchema = z.object({
   datePaid: z.string().nullish(),
   dateCreated: z.string().default(''),
   dateModified: z.string().nullish(),
+  // Why and when the last automatic attempt failed. Both are null unless the
+  // payout is 'failed'. The reason is null for a collaborator session.
+  failureReason: z.string().nullish(),
+  dateFailed: z.string().nullish(),
+  heldForProperty: z.number().nullish(),
   collaboratorName: z.string().nullish(),
   obligationCount: z.number().nullish(),
 })
@@ -39,6 +49,7 @@ export const FulfillmentSchema = z.object({
   payoutCount: z.number().nullish(),
   paidCount: z.number().nullish(),
   unpaidCount: z.number().nullish(),
+  failedCount: z.number().nullish(),
   totalValue: z.number().nullish(),
   currency: z.string().nullish(),
   payouts: z.array(PayoutSchema).nullish(),

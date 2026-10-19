@@ -5,17 +5,17 @@ namespace Siren\WordPress\Extensions\NorthCommerce\Transformers;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Events\CouponApplied;
 use Siren\Opportunities\Core\Models\Opportunity;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Service\LocatorGroups\CurrentUserOpportunity;
 
 class CouponAppliedTransformer
 {
-    protected OpportunityLocatorService $opportunityLocator;
+    protected ShopperOpportunityLocator $opportunityLocator;
     protected CurrentUserOpportunity $currentUserLocators;
     protected \North_Commerce_Db_Entity_Access $ea;
 
     public function __construct(
-        OpportunityLocatorService $locatorService,
+        ShopperOpportunityLocator $locatorService,
         CurrentUserOpportunity $currentUserLocators
     ) {
         $this->opportunityLocator = $locatorService;
@@ -29,7 +29,7 @@ class CouponAppliedTransformer
      * Locates an opportunity using the current user locator strategies.
      *
      * @return Opportunity|null The located opportunity if found, null otherwise.
-     * @see OpportunityLocatorService::locateUsing()
+     * @see ShopperOpportunityLocator::locateUsing()
      */
     public function locateOpportunity() : ?Opportunity
     {

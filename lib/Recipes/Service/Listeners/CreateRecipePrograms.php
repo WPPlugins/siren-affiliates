@@ -2,6 +2,7 @@
 
 namespace Siren\Recipes\Service\Listeners;
 
+use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
@@ -45,7 +46,7 @@ class CreateRecipePrograms implements CanHandle
 
     /**
      * Lead-based incentive type ids that carry a `leadRequalificationDays`
-     * window. Mirrors {@see \Siren\Incentives\Core\Handlers\Interceptors\SetLeadIncentiveTypeMeta}'s
+     * window. Mirrors {@see \Siren\Essentials\Core\Incentives\Handlers\Interceptors\SetLeadIncentiveTypeMeta}'s
      * own list so the recipe path and the REST path agree on which programs
      * the setting applies to.
      */
@@ -63,6 +64,7 @@ class CreateRecipePrograms implements CanHandle
         protected ProgramTransactionDetailProductSkuDatastore $skuDatastore,
         protected TransactionDetailProductCategoryDatastore $categoryDatastore,
         protected LoggerStrategy $logger,
+        protected UnitOfWork $unitOfWork,
     ) {
     }
 
@@ -86,40 +88,49 @@ class CreateRecipePrograms implements CanHandle
 
         foreach ($payload->getPrograms() as $key => $programData) {
             try {
-                $incentiveType = Arr::get($programData, 'incentiveType', '');
+                // One program and everything written with it is one unit
+                // of work. If a write fails part way, the whole record is
+                // undone and reported as not created, so a recipe never
+                // leaves half a program behind.
+                $program = $this->unitOfWork->run(function () use ($programData) {
+                    $incentiveType = Arr::get($programData, 'incentiveType', '');
 
-                $builder = new ProgramBuilder();
-                $builder->setName(Arr::get($programData, 'name', ''))
-                    ->setDescription(Arr::get($programData, 'description', ''))
-                    ->setIncentiveType($incentiveType)
-                    ->setIncentiveResolverType(Arr::get($programData, 'incentiveResolverType', ''))
-                    ->setStatus(Arr::get($programData, 'status', 'active'))
-                    ->setUnits(Arr::get($programData, 'units', 'currency'));
+                    $builder = new ProgramBuilder();
+                    $builder->setName(Arr::get($programData, 'name', ''))
+                        ->setDescription(Arr::get($programData, 'description', ''))
+                        ->setIncentiveType($incentiveType)
+                        ->setIncentiveResolverType(Arr::get($programData, 'incentiveResolverType', ''))
+                        ->setStatus(Arr::get($programData, 'status', 'active'))
+                        ->setUnits(Arr::get($programData, 'units', 'currency'));
 
-                $program = $this->programDatastore->create($builder->build());
+                    $program = $this->programDatastore->create($builder->build());
 
-                $transactionCompilers = Arr::get($programData, 'transactionCompilers', null);
-                $incentiveAmount = $this->extractIncentiveAmount($incentiveType, $programData);
+                    $transactionCompilers = Arr::get($programData, 'transactionCompilers', null);
+                    $incentiveAmount = $this->extractIncentiveAmount($incentiveType, $programData);
 
-                if ($incentiveAmount !== null) {
-                    $this->programSetupService->setupIncentiveConfig($program, $incentiveAmount);
-                }
+                    if ($incentiveAmount !== null) {
+                        $this->programSetupService->setupIncentiveConfig($program, $incentiveAmount);
+                    }
 
-                if ($transactionCompilers !== null) {
-                    $this->programSetupService->setupTransactionCompilers($program, $transactionCompilers);
-                }
+                    if ($transactionCompilers !== null) {
+                        $this->programSetupService->setupTransactionCompilers($program, $transactionCompilers);
+                    }
 
-                $this->applyEngagementTypes($program->getId(), $programData);
+                    $this->applyEngagementTypes($program->getId(), $programData);
 
-                $programId = $program->getId();
-                $this->applyPostConversionActions($programId, $programData);
-                $this->applyEngagementFilters($programId, $programData);
-                $this->applyLineItemFilters($programId, $programData);
-                $this->applyAutoApprove($programId, $programData);
-                $this->applyExpirationDays($programId, $programData);
-                $this->applyActiveConversionTypes($programId, $programData);
-                $this->applyLeadRequalificationDays($programId, $incentiveType, $programData);
+                    $programId = $program->getId();
+                    $this->applyPostConversionActions($programId, $programData);
+                    $this->applyEngagementFilters($programId, $programData);
+                    $this->applyLineItemFilters($programId, $programData);
+                    $this->applyAutoApprove($programId, $programData);
+                    $this->applyExpirationDays($programId, $programData);
+                    $this->applyActiveConversionTypes($programId, $programData);
+                    $this->applyLeadRequalificationDays($programId, $incentiveType, $programData);
 
+                    return $program;
+                });
+
+                // Report the record only once its unit of work has been saved.
                 $event->addCreatedProgram($key, $program);
                 $event->reportProgress('programs', 1);
             } catch (\Exception $e) {
@@ -203,7 +214,7 @@ class CreateRecipePrograms implements CanHandle
     }
 
     /**
-     * Mirrors {@see \Siren\Recipes\Service\Listeners\CreateRecipeDistributors::applyLineItemFilters}.
+     * Mirrors {@see \Siren\Distributions\Service\Listeners\CreateRecipeDistributors::applyLineItemFilters}.
      * Each filter axis is independent; absence/empty clears that axis so re-apply is idempotent.
      *
      * @param array<mixed> $programData
@@ -343,7 +354,7 @@ class CreateRecipePrograms implements CanHandle
      * Persist the lead requalification window for lead-based programs. Stored
      * as a plain integer day count under the `leadRequalificationDays` incentive
      * config key — the same shape the REST path's
-     * {@see \Siren\Incentives\Core\Handlers\Interceptors\SetLeadIncentiveTypeMeta}
+     * {@see \Siren\Essentials\Core\Incentives\Handlers\Interceptors\SetLeadIncentiveTypeMeta}
      * writes and {@see \Siren\Programs\Service\Listeners\RegisterExtendedProgramResolvers}
      * reads back. Independent of the scalar payout amount, so it rides alongside
      * `payoutPerLead` in `incentiveArgs` rather than through `extractIncentiveAmount`.

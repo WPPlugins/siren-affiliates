@@ -2,6 +2,8 @@
 
 namespace Siren\Utilities\Service;
 
+use Siren\Utilities\Core\Interfaces\UtilitiesExposurePolicy;
+use Siren\Utilities\Service\Policies\FullUtilitiesExposure;
 use Siren\Vendor\PHPNomad\Core\Events\ItemLogged;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
@@ -50,6 +52,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             LogEntryDatabaseDatastoreHandler::class => LogEntryDatastore::class,
+            // WordPress shows every repair and server detail, as it always
+            // has. Siren Cloud binds its own policy over this one.
+            FullUtilitiesExposure::class => UtilitiesExposurePolicy::class,
         ];
     }
 

@@ -33,6 +33,13 @@ class PayoutAdapter implements ModelAdapter
             'collaboratorId' => $model->getCollaboratorId(),
             'fulfillmentId' => $model->getFulfillmentId(),
             'datePaid' => $this->dateFormatterService->getDateStringOrNull($model->getPaidDate()),
+            'failureReason' => $model->getFailureReason(),
+            'dateFailed' => $this->dateFormatterService->getDateStringOrNull($model->getFailedDate()),
+            // Set while a store's migration brought it in store credit and an
+            // org admin has not approved the store's imported store credit.
+            // It is never sent, exported for payment or marked paid until
+            // then.
+            'heldForProperty' => $model->getHeldForProperty(),
         ];
     }
 
@@ -51,7 +58,10 @@ class PayoutAdapter implements ModelAdapter
             Arr::get($array, 'fulfillmentId'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'datePaid')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
+            Arr::get($array, 'failureReason'),
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateFailed')),
+            Arr::get($array, 'heldForProperty') !== null ? (int) Arr::get($array, 'heldForProperty') : null
         );
     }
 }

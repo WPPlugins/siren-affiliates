@@ -41,7 +41,11 @@ class RegisterOrgNoteSourceDataResolver implements CanHandle
                     'orgName' => $o->getName(),
                     'orgSlug' => $o->getSlug(),
                 ];
-            } catch (RecordNotFoundException|DatastoreErrorException $e) {
+            } catch (RecordNotFoundException $e) {
+                // The record is gone. There is nothing to add to the note, and
+                // nothing failed, so nothing is logged.
+                return [];
+            } catch (DatastoreErrorException $e) {
                 $this->logger->logException($e);
                 return [];
             }

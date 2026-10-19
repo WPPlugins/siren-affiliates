@@ -25,6 +25,7 @@
 
 import type { Program, ProgramStatus } from '@core/types/program'
 import type { Distributor, DistributorStatus } from '@core/types/distributor'
+import { REVENUE_POOL_RESOLVER } from '@core/types/distributor'
 import type { ProgramGroup, ProgramGroupSorter } from '@core/types/program-group'
 import type { Collaborator, CollaboratorStatus } from '@core/types/collaborator'
 
@@ -220,10 +221,7 @@ export function importRecipeBlueprint(
         name,
         description: (def.description as string) ?? '',
         distributionResolver: (def.distributionResolver as string) ?? 'evenlySharedPool',
-        distributionPoolResolver:
-          (def.distributionPoolResolver as string) ??
-          (def.distributionResolver as string) ??
-          'evenlySharedPool',
+        distributionPoolResolver: (def.distributionPoolResolver as string) ?? REVENUE_POOL_RESOLVER,
         status: ((def.status as string) ?? 'active') as DistributorStatus,
         units: (def.units as string) ?? 'USD',
         schedule: Array.isArray(def.schedule) ? (def.schedule as string[]) : null,
@@ -403,10 +401,7 @@ export function exportBlueprint(
       status: normalizeStatus(distributor.status),
       units: distributor.units || 'USD',
       distributionResolver: distributor.distributionResolver || 'evenlySharedPool',
-      distributionPoolResolver:
-        distributor.distributionPoolResolver ||
-        distributor.distributionResolver ||
-        'evenlySharedPool',
+      distributionPoolResolver: distributor.distributionPoolResolver || REVENUE_POOL_RESOLVER,
     }
     if (Array.isArray(distributor.schedule) && distributor.schedule.length) {
       entry.schedule = distributor.schedule

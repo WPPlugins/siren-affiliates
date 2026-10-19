@@ -3,9 +3,10 @@
 namespace Siren\Conversions\Core\Events;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Opportunities\Core\Interfaces\HasOpportunityId;
 use Siren\Transactions\Core\Models\Transaction;
 
-class ConversionInitialized implements Event
+class ConversionInitialized implements Event, HasOpportunityId
 {
 
     protected int $opportunityId;

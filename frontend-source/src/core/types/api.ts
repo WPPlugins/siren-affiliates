@@ -25,4 +25,12 @@ export interface ApiConfig {
   baseUrl: string
   nonce?: string
   token?: string
+  /**
+   * Called when a request comes back 401, with the bearer token that request
+   * carried. A platform whose sessions can be renewed sets this. It resolves
+   * true once a usable token is in the config again, and the client then
+   * sends the request once more. Unset (WordPress, demo), a 401 is an error
+   * like any other.
+   */
+  onUnauthorized?: (failedToken?: string) => Promise<boolean>
 }

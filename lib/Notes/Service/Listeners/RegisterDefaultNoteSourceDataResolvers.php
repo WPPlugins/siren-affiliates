@@ -9,8 +9,6 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
-use Siren\Distributions\Core\Datastores\Distribution\Interfaces\DistributionDatastore;
-use Siren\Distributions\Core\Datastores\Distributor\Interfaces\DistributorDatastore;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
@@ -21,8 +19,12 @@ use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
 
 /**
- * Registers source-data resolvers for every non-tenant entity type — the set
- * present in every build (WordPress Lite/Essentials and SaaS alike).
+ * Registers source-data resolvers for every non-tenant entity type every
+ * build ships (WordPress Lite and up, and SaaS alike).
+ *
+ * Distribution and distributor source data come from
+ * {@see \Siren\Distributions\Service\Listeners\RegisterDistributionNoteSourceDataResolvers},
+ * since Lite does not ship that domain.
  *
  * Org source data is SaaS-only and lives in
  * {@see \Siren\Organizations\Service\Listeners\RegisterOrgNoteSourceDataResolver}
@@ -43,8 +45,6 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
         protected ProgramDatastore $programDatastore,
         protected TransactionDatastore $transactionDatastore,
         protected OpportunityDatastore $opportunityDatastore,
-        protected DistributionDatastore $distributionDatastore,
-        protected DistributorDatastore $distributorDatastore,
         protected LoggerStrategy $logger
     ) {
     }
@@ -63,8 +63,6 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
         $event->addResolver('program', fn(int $id) => $this->safely(fn() => $this->resolveProgram($id)));
         $event->addResolver('transaction', fn(int $id) => $this->safely(fn() => $this->resolveTransaction($id)));
         $event->addResolver('opportunity', fn(int $id) => $this->safely(fn() => $this->resolveOpportunity($id)));
-        $event->addResolver('distribution', fn(int $id) => $this->safely(fn() => $this->resolveDistribution($id)));
-        $event->addResolver('distributor', fn(int $id) => $this->safely(fn() => $this->resolveDistributor($id)));
     }
 
     /**
@@ -75,8 +73,14 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
     {
         try {
             return $resolver();
-        } catch (RecordNotFoundException|DatastoreErrorException $e) {
-            $this->logger->logException($e);
+        } catch (RecordNotFoundException $e) {
+            // The record a note points at was deleted. The note is shown
+            // without its details, which is an answer and not a fault. This
+            // used to write a CRITICAL line with an empty message each time a
+            // list of notes was read.
+            return [];
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e, 'Could not read the record a note points at.');
             return [];
         }
     }
@@ -199,34 +203,6 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
         return [
             'opportunityId' => $o->getId(),
             'opportunityStatus' => $o->getStatus(),
-        ];
-    }
-
-    /**
-     * @return array{distributionId: int, distributionValue: int, distributionStatus: string}
-     */
-    protected function resolveDistribution(int $id): array
-    {
-        /** @var \Siren\Distributions\Core\Models\Distribution $d */
-        $d = $this->distributionDatastore->find($id);
-        return [
-            'distributionId' => $d->getId(),
-            'distributionValue' => $d->getValue(),
-            'distributionStatus' => $d->getStatus(),
-        ];
-    }
-
-    /**
-     * @return array{distributorId: int, distributorName: string, distributorStatus: string}
-     */
-    protected function resolveDistributor(int $id): array
-    {
-        /** @var \Siren\Distributions\Core\Models\Distributor $d */
-        $d = $this->distributorDatastore->find($id);
-        return [
-            'distributorId' => $d->getId(),
-            'distributorName' => $d->getName(),
-            'distributorStatus' => $d->getStatus(),
         ];
     }
 }

@@ -2,25 +2,20 @@
 
 namespace Siren\WordPress\Extensions\WooCommerce\Services;
 
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\RefundTriggered;
-use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
+use Siren\Transactions\Core\Interfaces\OrderTransactionLocator;
 use Siren\Transactions\Core\Models\Transaction;
 
 class TransactionLocatorService
 {
-    protected MappingDatastore $mappings;
-    protected TransactionDatastore $transactions;
+    protected OrderTransactionLocator $orderTransactions;
     protected LoggerStrategy $logger;
 
-    public function __construct(MappingDatastore $mappingDatastore, TransactionDatastore $transactions, LoggerStrategy $loggerStrategy)
+    public function __construct(OrderTransactionLocator $orderTransactions, LoggerStrategy $loggerStrategy)
     {
         $this->logger = $loggerStrategy;
-        $this->transactions = $transactions;
-        $this->mappings = $mappingDatastore;
+        $this->orderTransactions = $orderTransactions;
     }
 
     /**
@@ -38,16 +33,8 @@ class TransactionLocatorService
             return null;
         }
 
-        try {
-            $mapping = $this->mappings->getByExternalId($orderId, 'wc_order', 'transaction');
-            /** @var Transaction $transaction */
-            $transaction = $this->transactions->find($mapping->getLocalId());
-            return new RefundTriggered($transaction);
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
+        $transaction = $this->orderTransactions->findForOrder($orderId, 'wc_order');
 
-        return null;
+        return $transaction === null ? null : new RefundTriggered($transaction);
     }
 }

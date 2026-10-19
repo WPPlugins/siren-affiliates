@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, AlertTriangle, XCircle, Info, Copy, Loader2 } from 'lucide-react'
 import {
   Button,
@@ -50,11 +50,7 @@ export function UtilitiesTab() {
   const [copied, setCopied] = useState(false)
   const [repairing, setRepairing] = useState<RepairActionDefinition | null>(null)
 
-  useEffect(() => {
-    void load()
-  }, [])
-
-  async function load() {
+  const load = useCallback(async () => {
     try {
       setError(null)
       const [statusRes, infoRes, repairRes] = await Promise.all([
@@ -68,7 +64,11 @@ export function UtilitiesTab() {
     } catch (err) {
       setError(err instanceof Error ? err.message : translate('Failed to load status.'))
     }
-  }
+  }, [translate])
+
+  useEffect(() => {
+    void load()
+  }, [load])
 
   async function copyDump() {
     if (!status || !info) return
@@ -105,7 +105,7 @@ export function UtilitiesTab() {
             <CardTitle>{translate('System status')}</CardTitle>
             <CardDescription>
               {translate(
-                'Install health, database tables, registries, and environment. Rows with a Repair button fire a recovery action.'
+                'Health checks, registries and environment details for this Siren setup. A row with a Repair button can run a fix.'
               )}
             </CardDescription>
           </div>
@@ -313,6 +313,7 @@ function RepairDialog({
   const [jobId, setJobId] = useState<string | null>(null)
 
   const { snapshot, isPolling } = useJobPolling(jobId)
+  const snapshotStatus = snapshot?.status
 
   useEffect(() => {
     if (action) {
@@ -338,11 +339,11 @@ function RepairDialog({
   // Once the job terminates, run onComplete after a brief beat so the
   // user sees the final state before the dialog tears down.
   useEffect(() => {
-    if (snapshot && (snapshot.status === 'complete' || snapshot.status === 'failed')) {
+    if (snapshotStatus === 'complete' || snapshotStatus === 'failed') {
       const timer = setTimeout(onComplete, 1200)
       return () => clearTimeout(timer)
     }
-  }, [snapshot?.status, onComplete])
+  }, [snapshotStatus, onComplete])
 
   async function submit() {
     if (!action) return

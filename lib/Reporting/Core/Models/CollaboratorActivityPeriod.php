@@ -24,6 +24,7 @@ final class CollaboratorActivityPeriod implements DataModel, HasSingleIntIdentit
     protected string $periodType;
     protected string $periodValue;
     protected int $count;
+    protected int $propertyId;
 
     public function __construct(
         int       $id,
@@ -32,9 +33,11 @@ final class CollaboratorActivityPeriod implements DataModel, HasSingleIntIdentit
         string    $periodType,
         string    $periodValue,
         int       $count,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        int       $propertyId = 0
     )
     {
+        $this->propertyId = $propertyId;
         $this->id = $id;
         $this->collaboratorId = $collaboratorId;
         $this->activityType = $activityType;
@@ -42,6 +45,16 @@ final class CollaboratorActivityPeriod implements DataModel, HasSingleIntIdentit
         $this->periodValue = $periodValue;
         $this->count = $count;
         $this->modifiedDate = $modifiedDate ?? new DateTime();
+    }
+
+    /**
+     * The Property of the store whose activity the row counts, on Siren
+     * Cloud, which keeps rows per store. Zero for no store, and on a
+     * platform that keeps no store.
+     */
+    public function getPropertyId(): int
+    {
+        return $this->propertyId;
     }
 
     /**

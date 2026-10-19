@@ -52,7 +52,9 @@ class StandardRewardPoolCalculation implements RewardPoolCalculationStrategy
 
         $pool = $poolCalculator($binding->getProgramId(), $conversion, $transaction);
 
-        return new Amount($pool, $this->currencyProvider->buildCurrency($binding->getProgramId()));
+        $currency = $this->currencyProvider->buildCurrency($binding->getProgramId());
+
+        return $currency === null ? null : new Amount($pool, $currency);
     }
 
     public function getRewardPool(Conversion $conversion, ?Transaction $transaction): ?Amount

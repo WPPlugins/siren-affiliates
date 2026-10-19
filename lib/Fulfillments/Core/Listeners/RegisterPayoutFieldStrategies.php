@@ -22,5 +22,6 @@ class RegisterPayoutFieldStrategies implements CanHandle
         $event->add('dateCreated', TemporalStrategy::class);
         $event->add('dateModified', TemporalStrategy::class);
         $event->add('datePaid', TemporalStrategy::class);
+        $event->add('dateFailed', TemporalStrategy::class);
     }
 }

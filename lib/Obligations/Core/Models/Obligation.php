@@ -9,8 +9,15 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
 
-final class Obligation implements DataModel, HasSingleIntIdentity
+final class Obligation implements DataModel, HasSingleIntIdentity, \Siren\Core\Interfaces\OwnedByCollaborator
 {
+    /**
+     * The longest values these fields can store. The database storage sizes
+     * its columns from these, and the REST routes validate against them, so
+     * the two cannot drift apart.
+     */
+    public const AWARD_TYPE_LENGTH = 255;
+
     use WithSingleIntIdentity;
     use WithCreatedDate;
     use WithModifiedDate;
@@ -30,7 +37,8 @@ final class Obligation implements DataModel, HasSingleIntIdentity
         int       $value,
         ?int      $payoutId = null,
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        protected ?int $heldForProperty = null
     )
     {
         $this->id = $id;
@@ -76,5 +84,17 @@ final class Obligation implements DataModel, HasSingleIntIdentity
     public function getPayoutId(): ?int
     {
         return $this->payoutId;
+    }
+
+    /**
+     * The Property whose migration brought this reward, in a currency that is
+     * or could become store credit, while an org admin has not approved that
+     * store's imported store credit. The negative of it once the admin
+     * rejected it, or null. A migrated reward in a built-in currency the org
+     * pays as money is never held.
+     */
+    public function getHeldForProperty(): ?int
+    {
+        return $this->heldForProperty;
     }
 }

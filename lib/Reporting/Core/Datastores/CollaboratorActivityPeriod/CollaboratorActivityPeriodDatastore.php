@@ -17,6 +17,7 @@ use Siren\Reporting\Core\Interfaces\CollaboratorActivityPeriodDatastore as Colla
  */
 class CollaboratorActivityPeriodDatastore implements CollaboratorActivityPeriodDatastoreInterface
 {
+    use \Siren\Core\Support\WithAtomicIncrementDecorator;
     use WithDatastoreDecorator;
     use WithDatastoreWhereDecorator;
     use WithDatastoreCountDecorator;

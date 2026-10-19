@@ -3,22 +3,23 @@
 namespace Siren\WordPress\Extensions\EDD\Transformers;
 
 use Siren\Commerce\Events\SaleTriggered;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
-use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Service\LocatorGroups\VisitorOpportunity;
 use Siren\Opportunities\Core\Models\Opportunity;
+use Siren\Transactions\Core\Interfaces\OrderSaleHistory;
 use Siren\WordPress\Extensions\EDD\Adapters\OrderToTransactionDetailsAdapter;
 
 class SaleTriggeredTransformer
 {
-    protected OpportunityLocatorService        $opportunityLocator;
+    /** The status Easy Digital Downloads Recurring gives a renewal payment. */
+    public const RENEWAL_STATUS = 'edd_subscription';
+
+    protected ShopperOpportunityLocator        $opportunityLocator;
     protected VisitorOpportunity $visitorLocators;
-    protected MappingDatastore                 $mappings;
+    protected OrderSaleHistory                 $sales;
     protected LoggerStrategy                   $logger;
     protected EngagementDatastore              $engagements;
     protected ConversionDatastore              $conversions;
@@ -28,16 +29,16 @@ class SaleTriggeredTransformer
       ConversionDatastore $conversions,
       OrderToTransactionDetailsAdapter $adapter,
       EngagementDatastore $engagements,
-      OpportunityLocatorService $opportunityLocator,
+      ShopperOpportunityLocator $opportunityLocator,
       VisitorOpportunity $visitorLocators,
-      MappingDatastore $mappings,
+      OrderSaleHistory $sales,
       LoggerStrategy $loggerStrategy
     ) {
         $this->detailsAdapter = $adapter;
         $this->engagements = $engagements;
         $this->conversions = $conversions;
         $this->logger = $loggerStrategy;
-        $this->mappings = $mappings;
+        $this->sales = $sales;
         $this->opportunityLocator = $opportunityLocator;
         $this->visitorLocators = $visitorLocators;
     }
@@ -58,23 +59,35 @@ class SaleTriggeredTransformer
     }
 
     /**
-     * Check whether order has transaction or not.
+     * Whether the payment is a renewal Easy Digital Downloads Recurring
+     * recorded, which it does with the `edd_subscription` status.
+     *
+     * @param int $orderId
+     * @param mixed $orderData What EDD handed the hook, when it is the payment's data.
+     *
+     * @return bool
+     */
+    protected function isRenewalPayment(int $orderId, mixed $orderData): bool
+    {
+        if (is_array($orderData) && ($orderData['status'] ?? null) === self::RENEWAL_STATUS) {
+            return true;
+        }
+
+        $payment = function_exists('edd_get_payment') ? edd_get_payment($orderId) : null;
+
+        return is_object($payment) && ($payment->status ?? null) === self::RENEWAL_STATUS;
+    }
+
+    /**
+     * Whether the order's sale was already recorded here or sent to Siren Cloud.
      *
      * @param int $orderId
      *
      * @return bool
      */
-    protected function orderHasTransaction(int $orderId)
+    protected function orderHasTransaction(int $orderId): bool
     {
-        try {
-            $this->mappings->getByExternalId($orderId, 'edd_order', 'transaction');
-            return true;
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-
-        return false;
+        return $this->sales->hasSale($orderId, 'edd_order');
     }
 
     /**
@@ -88,6 +101,13 @@ class SaleTriggeredTransformer
     public function getSaleTriggeredEvent($orderId, $orderData) : ?SaleTriggered
     {
         if (! is_int($orderId)) {
+            return null;
+        }
+
+        // An Easy Digital Downloads Recurring renewal payment raises
+        // RenewalTriggered, see RenewalTriggeredTransformer, never a sale of
+        // its own.
+        if ($this->isRenewalPayment($orderId, $orderData)) {
             return null;
         }
 

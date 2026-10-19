@@ -6,22 +6,32 @@ use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
 use Siren\Utilities\Core\Events\UtilitiesInfoRequested;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore as MappingDatastoreInterface;
-use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastoreHandler;
 use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
-use Siren\Mappings\Service\Datastores\Mapping\MappingDatabaseDatastoreHandler;
 use Siren\Mappings\Service\Listeners\AddMappingsToRecipeExport;
 use Siren\Mappings\Service\Listeners\RegisterMappingsUtilitiesCounts;
-use Siren\Mappings\Service\UpgradeRoutines\UpdateMappingTableSchema;
-use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
+use Siren\Mappings\Service\Rest\CreateMapping;
+use Siren\Mappings\Service\Rest\DeleteMappings;
+use Siren\Mappings\Service\Rest\GetMappings;
 use Siren\Recipes\Core\Events\RecipeExportRequested;
-use Siren\Utilities\Core\Events\ExpectedTablesRequested;
-use Siren\Mappings\Service\Listeners\RegisterMappingsExpectedTables;
 
-final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners, HasUpdates
+final class Initializer implements CanSetContainer, HasClassDefinitions, HasControllers, HasListeners
 {
     use HasSettableContainer;
+
+    /**
+     * @inheritDoc
+     */
+    public function getControllers(): array
+    {
+        return [
+            GetMappings::class,
+            CreateMapping::class,
+            DeleteMappings::class,
+        ];
+    }
 
     /**
      * @inheritDoc
@@ -29,16 +39,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
     public function getClassDefinitions(): array
     {
         return [
-            // Mappings
-            MappingDatabaseDatastoreHandler::class => MappingDatastoreHandler::class,
             MappingDatastore::class => MappingDatastoreInterface::class,
-        ];
-    }
-
-    public function getRoutines(): array
-    {
-        return [
-            UpdateMappingTableSchema::class
+            // Siren Cloud reserves the account link type over this default.
+            \Siren\Mappings\Service\Services\NoReservedMappingTypes::class => \Siren\Mappings\Core\Interfaces\ReservedMappingTypes::class,
         ];
     }
 
@@ -47,9 +50,6 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
         return [
             UtilitiesInfoRequested::class => [
                 RegisterMappingsUtilitiesCounts::class,
-            ],
-            ExpectedTablesRequested::class => [
-                RegisterMappingsExpectedTables::class,
             ],
             RecipeExportRequested::class => [
                 AddMappingsToRecipeExport::class,

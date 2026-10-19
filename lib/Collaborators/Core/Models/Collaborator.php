@@ -11,6 +11,16 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
 
 final class Collaborator implements DataModel, HasSingleIntIdentity
 {
+    /**
+     * The longest values these fields can store. The database storage sizes
+     * its columns from these, and the REST routes validate against them, so
+     * the two cannot drift apart.
+     */
+    public const FULL_NAME_LENGTH = 255;
+    public const NICKNAME_LENGTH = 255;
+    public const EMAIL_LENGTH = 255;
+    public const STATUS_LENGTH = 255;
+
     use WithSingleIntIdentity;
     use WithCreatedDate;
     use WithModifiedDate;

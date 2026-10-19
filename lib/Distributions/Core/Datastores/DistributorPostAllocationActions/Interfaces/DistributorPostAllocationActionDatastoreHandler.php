@@ -1,7 +1,0 @@
-<?php
-
-namespace Siren\Distributions\Core\Datastores\DistributorPostAllocationActions\Interfaces;
-
-interface DistributorPostAllocationActionDatastoreHandler extends DistributorPostAllocationActionDatastore
-{
-}

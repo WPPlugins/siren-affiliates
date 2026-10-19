@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { docsApi, type DocumentationContent } from '@service/api/docs'
+import { usePlatform } from '@service/contexts/platform'
 
 interface DocsContent {
   slug: string | null
@@ -122,6 +123,41 @@ export const docsSlugMap: Record<string, string> = {
 }
 
 /**
+ * Pages that walk through the WordPress plugin, and what every other platform
+ * shows instead. A slug swaps in a neutral page on the same subject. Null means
+ * no neutral page exists, so the topic offers no documentation there.
+ */
+const NON_WORDPRESS_DOCS: Record<string, string | null> = {
+  // Opens with "hover over Siren in the WordPress sidebar".
+  'getting-started/create-a-program-in-siren': 'general/what-are-programs',
+  // Walks through WordPress user registration settings.
+  'getting-started/managing-collaborators-affiliates': 'general/what-is-a-collaborator',
+  // Owners are set on the product edit screen of a commerce plugin.
+  'general/collaborator-product-sold': 'general/what-is-an-engagement',
+  // Attribution comes from the WordPress post author field.
+  'general/blog-post-visited': null,
+}
+
+/**
+ * The documentation slug for a help topic on the current platform, or null
+ * when the platform has none.
+ */
+export function docsSlugFor(topic: string, isWordPress: boolean): string | null {
+  const slug = docsSlugMap[topic]
+  if (!slug) return null
+  if (isWordPress || !(slug in NON_WORDPRESS_DOCS)) return slug
+  return NON_WORDPRESS_DOCS[slug]
+}
+
+/**
+ * True when a topic has documentation, but only for WordPress. Its "Learn more"
+ * link is hidden elsewhere instead of opening plugin instructions.
+ */
+export function isDocsHiddenOnPlatform(topic: string, isWordPress: boolean): boolean {
+  return Boolean(docsSlugMap[topic]) && docsSlugFor(topic, isWordPress) === null
+}
+
+/**
  * Hook to fetch documentation content.
  * Server-side caching handles performance - no client-side cache needed.
  *
@@ -129,6 +165,7 @@ export const docsSlugMap: Record<string, string> = {
  * @param enabled - Whether to fetch (allows lazy loading)
  */
 export function useDocsContent(topic: string | null, enabled = true): DocsContent {
+  const { isWordPress } = usePlatform()
   const [state, setState] = useState<DocsContent>({
     slug: null,
     title: '',
@@ -143,7 +180,7 @@ export function useDocsContent(topic: string | null, enabled = true): DocsConten
       return
     }
 
-    const slug = docsSlugMap[topic]
+    const slug = docsSlugFor(topic, isWordPress)
     if (!slug) {
       // No documentation mapping for this topic
       setState({ slug: null, title: '', markdown: '', isLoading: false, error: null })
@@ -170,7 +207,7 @@ export function useDocsContent(topic: string | null, enabled = true): DocsConten
           error: err.message,
         })
       })
-  }, [topic, enabled])
+  }, [topic, enabled, isWordPress])
 
   return state
 }

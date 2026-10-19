@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Fetch\Interfaces\FetchStrategy;
 use Siren\Vendor\PHPNomad\Fetch\Models\FetchPayload;
 use Siren\Recipes\Core\Exceptions\RecipeFetchException;
 use Siren\Recipes\Core\Interfaces\RecipeSourceConfigProvider;
+use Siren\Recipes\Core\Traits\CanDescribeFetchFailure;
 
 /**
  * Reads the published recipe catalog from Beacon's public catalog endpoint.
@@ -31,6 +32,8 @@ use Siren\Recipes\Core\Interfaces\RecipeSourceConfigProvider;
  */
 class BeaconRecipeCatalogStrategy
 {
+    use CanDescribeFetchFailure;
+
     /** Filters Beacon understands; plural facets are comma-joined. */
     private const FILTER_KEYS = ['type', 'goal', 'requiredFeatures', 'integrations', 'tier', 'q', 'limit'];
 
@@ -66,14 +69,17 @@ class BeaconRecipeCatalogStrategy
             }
         }
 
-        $url = $this->configProvider->getBeaconBaseUrl() . '/recipes/catalog';
-
-        $query = $this->buildQuery($filters);
-        if ($query !== '') {
-            $url .= '?' . $query;
-        }
-
+        // The base URL is resolved inside the try: a missing BEACON_URL throws,
+        // and that has to surface as a fetch failure the controller can answer,
+        // not as an uncaught error.
         try {
+            $url = $this->configProvider->getBeaconBaseUrl() . '/recipes/catalog';
+
+            $query = $this->buildQuery($filters);
+            if ($query !== '') {
+                $url .= '?' . $query;
+            }
+
             $response = $this->fetchStrategy->fetch(
                 new FetchPayload($url, null, 'GET', ['Accept' => 'application/json'])
             );
@@ -88,7 +94,13 @@ class BeaconRecipeCatalogStrategy
 
         $status = $response->getStatus();
         if ($status < 200 || $status >= 300) {
-            throw new RecipeFetchException(\esc_html("Beacon returned HTTP {$status} for the recipe catalog."));
+            $reason = $this->describeFetchFailure($response);
+
+            throw new RecipeFetchException(
+                \esc_html($reason !== null
+                    ? "Beacon recipe catalog request failed: {$reason}"
+                    : "Beacon returned HTTP {$status} for the recipe catalog."
+            ));
         }
 
         try {

@@ -76,6 +76,28 @@ class LifterProductToTransactionDetailFactory
         return $this->toArrayFromEntities($order, $product, $accessPlan);
     }
 
+    /**
+     * The lines of one payment on an order, valued at what that payment took.
+     *
+     * A recurring order takes several payments, and a later one can differ
+     * from the first, such as when a coupon or a trial priced only the first.
+     *
+     * @return array{description: string, name: string, value: int}[]
+     */
+    public function toArrayForTransaction(LLMS_Transaction $transaction): array
+    {
+        $order = $transaction->get_order();
+        $details = $this->toArrayFromEntities(
+            $order,
+            new LLMS_Product($order->product_id),
+            new LLMS_Access_Plan($order->plan_id)
+        );
+
+        $details[0]['value'] = $this->priceAdapter->toInt((float) $transaction->get('amount'));
+
+        return $details;
+    }
+
     public function toArrayFromEntities(LLMS_Order $order, LLMS_Product $product, LLMS_Access_Plan $accessPlan): array
     {
         $taxonomy = $product->type === 'llms_membership' ? 'membership_cat' : 'course_cat';
@@ -88,7 +110,10 @@ class LifterProductToTransactionDetailFactory
                 'description' => 'Paid access to the specified course',
                 'externalId' => $product->id,
                 'type' => $type,
-                'value' => $this->priceAdapter->toInt($order->total),
+                // What the order's first payment takes: the trial price when
+                // the plan has a trial, so a free trial's sale is worth
+                // nothing and its first full charge is a renewal.
+                'value' => $this->priceAdapter->toInt((float) $order->get_initial_price([], 'float')),
                 'quantity' => 1,
                 'units' => strtoupper(get_lifterlms_currency()),
                 'attributes' => [

@@ -2,6 +2,7 @@
 
 namespace Siren\Incentives\Service\Strategies;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Programs\Core\Datastores\ProgramTransactionCompilers\Interfaces\ProgramTransactionCompilerDatastore;
@@ -9,7 +10,7 @@ use Siren\Commerce\Models\Amount;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
-use Siren\Distributions\Core\Services\TransactionCompilerService;
+use Siren\Incentives\Core\Services\TransactionCompilerService;
 use Siren\Incentives\Service\Datastore\IncentiveConfigDatastore;
 use Siren\Incentives\Service\Services\CurrencyFromGroupIncentiveService;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
@@ -49,6 +50,7 @@ class SaleFixedPerProductRewardPoolCalculation
 
     /**
      * Calculates the reward pool amount for a fixed amount per product sold in a transaction.
+     * The amount is paid once per unit, so the quantity of every qualifying line counts.
      *
      * @param Conversion $conversion The conversion associated with this reward calculation.
      * @param Transaction|null $transaction The transaction containing product details, or null if unavailable.
@@ -78,9 +80,18 @@ class SaleFixedPerProductRewardPoolCalculation
             ['column' => 'type', 'operator' => 'IN', 'value' => ['product', 'subscription']]
         ]);
 
-        $pool = count($details) * $rate;
+        // Pay for each unit sold. A line of three units is three products, not one.
+        $units = array_reduce(
+            $details,
+            fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, max(0, $detail->getQuantity())),
+            0
+        );
 
-        return new Amount($pool, $this->currencyProvider->buildCurrency($programId));
+        $pool = MoneyMath::multiply($units, (int) $rate);
+
+        $currency = $this->currencyProvider->buildCurrency($programId);
+
+        return $currency === null ? null : new Amount($pool, $currency);
     }
 
     protected function getTransactionDetails(Transaction $transaction, array $args = []): array

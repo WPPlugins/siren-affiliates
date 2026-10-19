@@ -18,14 +18,11 @@ use Siren\Incentives\Core\Handlers\Interceptors\SaveExpirationTime;
 use Siren\Incentives\Core\Handlers\Interceptors\SaveLineItemFilters;
 use Siren\Incentives\Core\Handlers\Interceptors\SaveTransactionCompilers;
 use Siren\Incentives\Core\Handlers\Interceptors\SetAutoApproveConfig;
-use Siren\Incentives\Core\Handlers\Interceptors\SetFixedPerProductIncentiveTypeMeta;
 use Siren\Incentives\Core\Handlers\Interceptors\SetFixedPerTransactionIncentiveTypeMeta;
-use Siren\Incentives\Core\Handlers\Interceptors\SetLeadIncentiveTypeMeta;
 use Siren\Incentives\Core\Handlers\Interceptors\SetPercentageIncentiveTypeMeta;
 use Siren\Incentives\Core\Handlers\RegisterCoreIncentiveResolvers;
 use Siren\Incentives\Core\Handlers\RegisterCoreIncentives;
 use Siren\Incentives\Core\Handlers\RegisterCoreTransactionDetailFilters;
-use Siren\Incentives\Core\Handlers\Validations\RegisterSaleFixedPerProductValidations;
 use Siren\Incentives\Core\Handlers\Validations\RegisterSaleFixedPerTransactionValidations;
 use Siren\Incentives\Core\Handlers\Validations\RegisterSaleTransactionPercentageValidations;
 
@@ -40,17 +37,18 @@ class Initializer implements HasListeners
 
             // Validations
             IncentiveValidationsInitiated::class => [
-                RegisterSaleFixedPerProductValidations::class,
                 RegisterSaleFixedPerTransactionValidations::class,
                 RegisterSaleTransactionPercentageValidations::class,
             ],
 
             // Interceptors
             ProgramActionEvent::class => [
-                SetFixedPerProductIncentiveTypeMeta::class,
+                // The incentive types an edition adds save their settings
+                // here, before AttachSecondaryEngagementData reads them.
+                // @phpstan-ignore phpnomad.stackElevator.coreDependsOnService
+                \Siren\Incentives\Service\Listeners\PassIncentiveTypeArgsOn::class,
                 SetFixedPerTransactionIncentiveTypeMeta::class,
                 SetPercentageIncentiveTypeMeta::class,
-                SetLeadIncentiveTypeMeta::class,
                 SetAutoApproveConfig::class,
                 SaveEngagementTypes::class,
                 SaveExpirationTime::class,

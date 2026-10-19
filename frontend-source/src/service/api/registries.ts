@@ -1,5 +1,13 @@
 import type { CurrencyOption, RegistryResponse } from '@core/types/registry'
 import { api } from './client'
+import { unshipped } from './unshipped'
+
+/**
+ * A registry route only some editions ship. Elsewhere the call rejects without
+ * a request, and the route path stays out of the bundle. See {@link unshipped}.
+ */
+const notShipped = (feature: string): (() => Promise<RegistryResponse>) =>
+  unshipped<{ get: () => Promise<RegistryResponse> }>(feature).get
 
 export const registriesApi = {
   /** Fetch available currencies */
@@ -7,6 +15,11 @@ export const registriesApi = {
 
   /** Fetch available engagement types */
   engagementTypes: () => api.get<RegistryResponse>('/engagements/types'),
+
+  /** Fetch available metric trigger types for distributors */
+  metricTypes: import.meta.env.FEATURE_DISTRIBUTORS
+    ? () => api.get<RegistryResponse>('/distributors/metric-types')
+    : notShipped('Distributors'),
 
   /** Fetch available incentive types */
   incentiveTypes: () => api.get<RegistryResponse>('/incentives/types'),
@@ -25,20 +38,25 @@ export const registriesApi = {
     api.get<RegistryResponse>('/programs/post-conversion-action-types'),
 
   /** Fetch available engagement (customer) filters. Plus-only route (absent → no filters). */
-  engagementFilterTypes: () =>
-    api.get<RegistryResponse>('/engagements/filters/types'),
+  engagementFilterTypes: import.meta.env.FEATURE_CUSTOMER_FILTERS
+    ? () => api.get<RegistryResponse>('/engagements/filters/types')
+    : notShipped('Customer filters'),
 
   /** Fetch available metric (customer) filters for distributors. Plus-only route. */
-  metricFilterTypes: () =>
-    api.get<RegistryResponse>('/distributors/metric-filters/types'),
+  metricFilterTypes: import.meta.env.FEATURE_CUSTOMER_FILTERS && import.meta.env.FEATURE_DISTRIBUTORS
+    ? () => api.get<RegistryResponse>('/distributors/metric-filters/types')
+    : notShipped('Customer filters'),
 
   /** Fetch available distributor post-allocation action types */
-  postAllocationActionTypes: () =>
-    api.get<RegistryResponse>('/distributors/post-allocation-action-types'),
+  postAllocationActionTypes: import.meta.env.FEATURE_DISTRIBUTORS
+    ? () => api.get<RegistryResponse>('/distributors/post-allocation-action-types')
+    : notShipped('Distributors'),
 
   /** Fetch available transaction sources */
   transactionSources: () => api.get<RegistryResponse>('/transactions/sources'),
 
   /** Fetch available program group sorters */
-  programGroupSorters: () => api.get<RegistryResponse>('/collaborators/group-sorters'),
+  programGroupSorters: import.meta.env.FEATURE_PROGRAM_GROUPS
+    ? () => api.get<RegistryResponse>('/collaborators/group-sorters')
+    : notShipped('Program groups'),
 }

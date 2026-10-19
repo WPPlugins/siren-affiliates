@@ -2,7 +2,7 @@
 
 namespace Siren\Collaborators\Core\Datastores\Junction;
 
-use Siren\Vendor\PHPNomad\Database\Traits\WithDatabaseJunctionHandler;
+use Siren\Core\Core\Traits\WithExistenceCheckedJunctionHandler;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\JunctionHandler;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorJunctionContextProvider;
 use Siren\Collaborators\Core\Datastores\CollaboratorsPrograms\Interfaces\CollaboratorsProgramsJunctionContextProvider;
@@ -10,7 +10,7 @@ use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramJunctionContextProv
 
 class CollaboratorsProgramsJunctionDataHandler implements JunctionHandler
 {
-    use WithDatabaseJunctionHandler;
+    use WithExistenceCheckedJunctionHandler;
 
     public function __construct(
         CollaboratorJunctionContextProvider $leftProvider,

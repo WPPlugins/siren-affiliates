@@ -30,8 +30,8 @@ class FilterRepairArgsMiddleware implements Middleware
     public function process(Request $request): void
     {
         $id = (string) $request->getParam('id');
-        // The RepairActionExists validation has already confirmed the action
-        // resolves; this is defence against test setups that skip validation.
+        // RequireKnownRepairMiddleware has already confirmed the action
+        // resolves. This is defence against setups that skip it.
         $action = $this->repairs->find($id);
         if ($action === null) {
             $request->setParam(self::ARGS_PARAM, []);

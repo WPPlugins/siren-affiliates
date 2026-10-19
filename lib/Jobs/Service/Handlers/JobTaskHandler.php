@@ -18,6 +18,7 @@ use Siren\Jobs\Service\Services\JobService;
  * the terminal transition based on how execute() exited:
  *
  *  - returned + continueAs called → persist new payload, dispatch another JobTask, stay running.
+ *  - returned + waitAs called      → persist new payload, back to queued, dispatch nothing. Whatever the job waits on dispatches its next JobTask.
  *  - returned + no continueAs      → markComplete, unconditional final flush first.
  *  - threw \Throwable              → markFailed with the exception message; any partial progress + result accumulated on the context is flushed first so the frontend can show what landed before the failure.
  *
@@ -73,7 +74,9 @@ class JobTaskHandler implements CanHandleTask
             if ($continuation !== null) {
                 $current = $context->finalFlush();
                 $this->jobs->reenqueue($current, $continuation);
-                $this->tasks->dispatch(new JobTask($current->getJobId()));
+                if (!$context->isWaiting()) {
+                    $this->tasks->dispatch(new JobTask($current->getJobId()));
+                }
                 return;
             }
 

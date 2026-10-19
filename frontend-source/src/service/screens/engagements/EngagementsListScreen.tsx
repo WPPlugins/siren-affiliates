@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { Search } from 'lucide-react'
 import { useEngagementsStore } from '@service/stores/engagements'
 import type { Engagement, EngagementStatus } from '@core/types/engagement'
 // Note: Engagement type is not tracked on the engagement record itself.
@@ -10,7 +9,6 @@ import { DataTable, FilterLink, FilterContextBanner } from '@service/components/
 import type { ColumnDef } from '@service/components/data-table'
 import {
   Button,
-  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -20,6 +18,8 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { linkedRecordName } from '@service/utils/linked-record'
+import { useListRequest } from '@service/hooks/useListRequest'
 
 type SortField = 'dateCreated' | 'status' | 'score'
 type SortOrder = 'asc' | 'desc'
@@ -57,7 +57,6 @@ export function EngagementsListScreen() {
   const initialCollaboratorId = searchParams.get('collaboratorId') || ''
   const initialProgramId = searchParams.get('programId') || ''
 
-  const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [collaboratorIdFilter, setCollaboratorIdFilter] = useState<string>(initialCollaboratorId)
   const [programIdFilter, setProgramIdFilter] = useState<string>(initialProgramId)
@@ -72,43 +71,27 @@ export function EngagementsListScreen() {
     if (status && status !== statusFilter) setStatusFilter(status)
     if (collaboratorId && collaboratorId !== collaboratorIdFilter) setCollaboratorIdFilter(collaboratorId)
     if (programId && programId !== programIdFilter) setProgramIdFilter(programId)
-  }, [searchParams])
+  }, [searchParams, statusFilter, collaboratorIdFilter, programIdFilter])
 
-  useEffect(() => {
-    fetchList({
-      page: 1,
-      perPage: localPerPage,
-      orderBy: sortField,
-      order: sortOrder,
-      status: statusFilter !== 'all' ? statusFilter : undefined,
-      collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
-      programId: programIdFilter ? parseInt(programIdFilter) : undefined,
-    })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, collaboratorIdFilter, programIdFilter])
-
-  const buildParams = (overrides: Partial<{
-    page: number
-    perPage: number
-    search: string
-    status: string
-    collaboratorId: string
-    programId: string
-    orderBy: string
-    order: 'asc' | 'desc'
-  }> = {}) => ({
-    page: overrides.page ?? 1,
-    perPage: overrides.perPage ?? localPerPage,
-    search: overrides.search ?? search,
-    status: (overrides.status ?? statusFilter) !== 'all' ? (overrides.status ?? statusFilter) : undefined,
-    collaboratorId: (overrides.collaboratorId ?? collaboratorIdFilter) ? parseInt(overrides.collaboratorId ?? collaboratorIdFilter) : undefined,
-    programId: (overrides.programId ?? programIdFilter) ? parseInt(overrides.programId ?? programIdFilter) : undefined,
-    orderBy: overrides.orderBy ?? sortField,
-    order: overrides.order ?? sortOrder,
+  // The whole list request as one object. The hook fetches when it changes,
+  // so a sort or a page size change always carries the filters. There is no
+  // text search here: the API has no searchable column for this list, and a
+  // box that filtered nothing was removed.
+  const list = useListRequest(fetchList, {
+    perPage: localPerPage,
+    orderBy: sortField,
+    order: sortOrder,
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
+    programId: programIdFilter ? parseInt(programIdFilter) : undefined,
   })
 
-  const handleSearch = () => {
-    fetchList(buildParams())
-  }
+
+
+  const handlePageChange = (newPage: number) => list.setPage(newPage)
+
+  const handlePerPageChange = (value: string) => setLocalPerPage(parseInt(value))
+
 
   const handleStatusChange = (value: string) => {
     setStatusFilter(value)
@@ -120,15 +103,7 @@ export function EngagementsListScreen() {
     setSearchParams(searchParams)
   }
 
-  const handlePageChange = (newPage: number) => {
-    fetchList(buildParams({ page: newPage }))
-  }
 
-  const handlePerPageChange = (value: string) => {
-    const newPerPage = parseInt(value)
-    setLocalPerPage(newPerPage)
-    fetchList(buildParams({ perPage: newPerPage }))
-  }
 
   const handleSort = (field: string) => {
     const newOrder = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc'
@@ -159,7 +134,7 @@ export function EngagementsListScreen() {
       header: translate('Collaborator'),
       cell: (engagement) => (
         <FilterLink filterKey="collaboratorId" filterValue={engagement.collaboratorId.toString()}>
-          {engagement.collaboratorName || `Collaborator #${engagement.collaboratorId}`}
+          {linkedRecordName(engagement.collaboratorName, 'collaborator', translate)}
         </FilterLink>
       ),
     },
@@ -168,7 +143,7 @@ export function EngagementsListScreen() {
       header: translate('Program'),
       cell: (engagement) => (
         <FilterLink filterKey="programId" filterValue={engagement.programId.toString()}>
-          {engagement.programName || `Program #${engagement.programId}`}
+          {linkedRecordName(engagement.programName, 'program', translate)}
         </FilterLink>
       ),
     },
@@ -262,7 +237,7 @@ export function EngagementsListScreen() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Engagements')}
           <HelpTooltip topic="what-is-engagement" side="right" />
@@ -279,18 +254,8 @@ export function EngagementsListScreen() {
       )}
 
       <div className="flex gap-2 mb-4 flex-wrap">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder={translate('Search engagements...')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            className="pl-9"
-          />
-        </div>
         <Select value={statusFilter} onValueChange={handleStatusChange}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger aria-label={translate('Filter by status')} className="w-[140px]">
             <SelectValue placeholder={translate('Status')} />
           </SelectTrigger>
           <SelectContent>
@@ -300,9 +265,6 @@ export function EngagementsListScreen() {
             <SelectItem value="expired">{translate('Expired')}</SelectItem>
           </SelectContent>
         </Select>
-        <Button variant="secondary" onClick={handleSearch}>
-          {translate('Search')}
-        </Button>
       </div>
 
       <DataTable
@@ -316,8 +278,8 @@ export function EngagementsListScreen() {
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -325,7 +287,7 @@ export function EngagementsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

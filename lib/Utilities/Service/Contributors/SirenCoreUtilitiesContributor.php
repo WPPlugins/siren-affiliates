@@ -2,6 +2,7 @@
 
 namespace Siren\Utilities\Service\Contributors;
 
+use Siren\Utilities\Core\Interfaces\UtilitiesExposurePolicy;
 use Siren\Core\Interfaces\VersionProvider;
 use Siren\Utilities\Core\Interfaces\UtilitiesInfoContributor;
 
@@ -16,6 +17,7 @@ class SirenCoreUtilitiesContributor implements UtilitiesInfoContributor
 {
     public function __construct(
         protected VersionProvider $versions,
+        protected UtilitiesExposurePolicy $exposure,
     ) {
     }
 
@@ -34,6 +36,12 @@ class SirenCoreUtilitiesContributor implements UtilitiesInfoContributor
      */
     public function getRows(): array
     {
+        // Where the server is shared (Siren Cloud), how it is set up is not
+        // the org's to see.
+        if (!$this->exposure->showsServerDetails()) {
+            return ['version' => $this->versions->getVersion()];
+        }
+
         return [
             'version' => $this->versions->getVersion(),
             'phpVersion' => PHP_VERSION,

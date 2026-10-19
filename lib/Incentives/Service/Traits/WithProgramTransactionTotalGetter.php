@@ -2,11 +2,12 @@
 
 namespace Siren\Incentives\Service\Traits;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Programs\Core\Datastores\ProgramTransactionCompilers\Interfaces\ProgramTransactionCompilerDatastore;
 use Siren\Conversions\Core\Models\Conversion;
-use Siren\Distributions\Core\Services\TransactionCompilerService;
+use Siren\Incentives\Core\Services\TransactionCompilerService;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
 use Siren\Transactions\Core\Models\Transaction;
 use Siren\Transactions\Core\Models\TransactionDetail;
@@ -51,8 +52,7 @@ trait WithProgramTransactionTotalGetter
     protected function getTransactionTotalForProgram(int $programId, Transaction $transaction, Conversion $conversion, array $args = []): int
     {
         return Arr::reduce($this->compileTransactionDetails($programId, $transaction, $conversion, $args), function (int $acc, TransactionDetail $detail) {
-            $acc += $detail->getValue()->getValue() * $detail->getQuantity();
-            return $acc;
+            return MoneyMath::add($acc, MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity()));
         }, 0);
     }
 }

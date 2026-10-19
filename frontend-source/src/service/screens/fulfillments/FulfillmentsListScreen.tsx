@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { AlertTriangle, Settings2, Sparkles } from 'lucide-react'
 import { Link } from '@service/components/Link'
 import { useFulfillmentsStore } from '@service/stores/fulfillments'
 import type { Fulfillment } from '@core/types/fulfillment'
@@ -15,9 +17,22 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { AutofulfillersModal } from './AutofulfillersModal'
 
 type SortField = 'dateCreated'
 type SortOrder = 'asc' | 'desc'
+
+/**
+ * The list filter. 'attention' is not a fulfillment status: a fulfillment with
+ * a refused payout keeps its own status, so that choice filters on the payouts.
+ */
+type StatusFilter = 'all' | 'attention' | 'pending' | 'processing' | 'complete' | 'failed'
+
+function filterParams(filter: StatusFilter): { status?: string; payoutStatus?: string } {
+  if (filter === 'all') return {}
+  if (filter === 'attention') return { payoutStatus: 'failed' }
+  return { status: filter }
+}
 
 export function FulfillmentsListScreen() {
   const { translate } = useTranslation()
@@ -35,6 +50,11 @@ export function FulfillmentsListScreen() {
   const [localPerPage, setLocalPerPage] = useState(10)
   const [sortField, setSortField] = useState<SortField>('dateCreated')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
+  // The dashboard's "Set up payouts" step links here with ?setup=payouts,
+  // which opens the payout methods straight away.
+  const [searchParams] = useSearchParams()
+  const [showAutofulfillers, setShowAutofulfillers] = useState(() => searchParams.get('setup') === 'payouts')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
 
   useEffect(() => {
     fetchList({
@@ -42,8 +62,9 @@ export function FulfillmentsListScreen() {
       perPage: localPerPage,
       orderBy: sortField,
       order: sortOrder,
+      ...filterParams(statusFilter),
     })
-  }, [fetchList, localPerPage, sortField, sortOrder])
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter])
 
   const buildParams = (overrides: Partial<{
     page: number
@@ -55,6 +76,7 @@ export function FulfillmentsListScreen() {
     perPage: overrides.perPage ?? localPerPage,
     orderBy: overrides.orderBy ?? sortField,
     order: overrides.order ?? sortOrder,
+    ...filterParams(statusFilter),
   })
 
   const handlePageChange = (newPage: number) => {
@@ -86,12 +108,23 @@ export function FulfillmentsListScreen() {
       id: 'id',
       header: translate('Fulfillment ID'),
       cell: (fulfillment) => (
-        <Link
-          to={`/fulfillments/${fulfillment.id}`}
-          className="text-primary hover:underline font-mono"
-        >
-          #{fulfillment.id}
-        </Link>
+        <span className="inline-flex items-center gap-2">
+          <Link
+            to={`/fulfillments/${fulfillment.id}`}
+            className="text-primary hover:underline font-mono"
+          >
+            #{fulfillment.id}
+          </Link>
+          {(fulfillment.failedCount ?? 0) > 0 && (
+            <span
+              className="status-badge status-red inline-flex items-center gap-1"
+              data-testid={`fulfillment-attention-${fulfillment.id}`}
+            >
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              {translate('Needs attention')}
+            </span>
+          )}
+        </span>
       ),
     },
     {
@@ -106,11 +139,28 @@ export function FulfillmentsListScreen() {
     {
       id: 'unpaidCount',
       header: translate('Unpaid'),
+      // The API's unpaidCount is every payout that is not paid. The failed
+      // ones have their own column, so they are taken out of this one.
       cell: (fulfillment) => (
         <span className="text-yellow-600 dark:text-yellow-400 font-medium">
-          {fulfillment.unpaidCount ?? 0}
+          {Math.max(0, (fulfillment.unpaidCount ?? 0) - (fulfillment.failedCount ?? 0))}
         </span>
       ),
+    },
+    {
+      id: 'failedCount',
+      header: translate('Failed'),
+      cell: (fulfillment) => {
+        const failed = fulfillment.failedCount ?? 0
+        return (
+          <span
+            className={failed > 0 ? 'text-destructive font-medium' : 'text-muted-foreground'}
+            data-testid={`fulfillment-failed-count-${fulfillment.id}`}
+          >
+            {failed}
+          </span>
+        )
+      },
     },
     {
       id: 'dateCreated',
@@ -126,13 +176,33 @@ export function FulfillmentsListScreen() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Fulfillments')}
           <HelpTooltip topic="what-is-fulfillment" side="right" />
         </h1>
+        <div className="flex flex-wrap items-center gap-2">
         <ActivityDrawer sourceType="fulfillment" contextLabel="all fulfillments" />
+        {import.meta.env.FEATURE_AUTOFULFILLERS ? (
+          <Button variant="outline" onClick={() => setShowAutofulfillers(true)}>
+            <Settings2 className="h-4 w-4 mr-2" />
+            {translate('Manage Autofulfillers')}
+          </Button>
+        ) : (
+          <Button variant="ghost" disabled className="opacity-60">
+            <Sparkles className="h-4 w-4 mr-2" />
+            {translate('Manage Autofulfillers')}
+            <span className="ml-1.5 text-[10px] font-normal px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+              Essentials
+            </span>
+          </Button>
+        )}
+        </div>
       </div>
+
+      {import.meta.env.FEATURE_AUTOFULFILLERS && (
+        <AutofulfillersModal open={showAutofulfillers} onOpenChange={setShowAutofulfillers} />
+      )}
 
       {error && (
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
@@ -140,20 +210,38 @@ export function FulfillmentsListScreen() {
         </div>
       )}
 
+      <div className="flex gap-2 mb-4 flex-wrap">
+        <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
+          <SelectTrigger className="w-[190px]" aria-label={translate('Filter fulfillments')}>
+            <SelectValue placeholder={translate('Status')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{translate('All Statuses')}</SelectItem>
+            <SelectItem value="attention">{translate('Needs attention')}</SelectItem>
+            <SelectItem value="pending">{translate('Pending')}</SelectItem>
+            <SelectItem value="processing">{translate('Processing')}</SelectItem>
+            <SelectItem value="complete">{translate('Complete')}</SelectItem>
+            <SelectItem value="failed">{translate('Failed')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
       <DataTable
         columns={columns}
         data={items}
         isLoading={isLoading}
-        emptyMessage={translate('No fulfillments found.')}
-        getRowHref={(fulfillment) => `/fulfillments/${fulfillment.id}`}
+        emptyMessage={
+          statusFilter === 'attention'
+            ? translate('No fulfillments need attention.')
+            : translate('No fulfillments found.')
+        }
         sortField={sortField}
         sortOrder={sortOrder}
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -161,7 +249,7 @@ export function FulfillmentsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

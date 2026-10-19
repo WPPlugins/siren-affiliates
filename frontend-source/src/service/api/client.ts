@@ -21,6 +21,26 @@ export function getApiConfig(): ApiConfig {
   return apiConfig
 }
 
+type ForbiddenListener = () => void
+
+const forbiddenListeners = new Set<ForbiddenListener>()
+
+/**
+ * Subscribes to the API refusing a request with 403. Returns the unsubscribe
+ * function.
+ *
+ * A 403 on a screen the app chose to draw can mean the person's role changed
+ * since the session was last checked. A platform that can ask the server
+ * again listens here and does so. Nothing is retried: the failed request is
+ * still reported to its caller as it stands.
+ */
+export function onForbidden(listener: ForbiddenListener): () => void {
+  forbiddenListeners.add(listener)
+  return () => {
+    forbiddenListeners.delete(listener)
+  }
+}
+
 /**
  * Custom error class for API errors.
  */
@@ -91,21 +111,13 @@ async function request<T>(
   options?: {
     body?: unknown
     params?: Record<string, string | number | undefined>
+    /** Called with the headers of a successful response, before its body is read. */
+    onHeaders?: (headers: Headers) => void
   }
 ): Promise<T> {
   const url = buildUrl(apiConfig.baseUrl, endpoint, options?.params)
 
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-  }
-
-  if (apiConfig.nonce) {
-    headers['X-WP-Nonce'] = apiConfig.nonce
-  }
-
-  if (apiConfig.token) {
-    headers['Authorization'] = `Bearer ${apiConfig.token}`
-  }
+  const body = options?.body ? JSON.stringify(options.body) : undefined
 
   // WordPress REST API: nginx without rewrite rules blocks PUT/PATCH/DELETE on
   // ?rest_route= fallback URLs (HTTP 405). WordPress natively supports
@@ -113,17 +125,50 @@ async function request<T>(
   // the non-pretty permalink URL format.
   const isNonPretty = apiConfig.baseUrl.includes('?rest_route=')
   const upperMethod = method.toUpperCase()
-  let effectiveMethod = method
-  if (isNonPretty && (upperMethod === 'PUT' || upperMethod === 'PATCH' || upperMethod === 'DELETE')) {
-    headers['X-HTTP-Method-Override'] = upperMethod
-    effectiveMethod = 'POST'
+  const tunnelled = isNonPretty && (upperMethod === 'PUT' || upperMethod === 'PATCH' || upperMethod === 'DELETE')
+
+  // Headers are built per attempt, so a retry carries the renewed token.
+  const send = (token: string | undefined) => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    }
+
+    if (apiConfig.nonce) {
+      headers['X-WP-Nonce'] = apiConfig.nonce
+    }
+
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
+
+    if (tunnelled) {
+      headers['X-HTTP-Method-Override'] = upperMethod
+    }
+
+    return fetch(url, {
+      method: tunnelled ? 'POST' : method,
+      headers,
+      body,
+    })
   }
 
-  const response = await fetch(url, {
-    method: effectiveMethod,
-    headers,
-    body: options?.body ? JSON.stringify(options.body) : undefined,
-  })
+  const sentToken = apiConfig.token
+  let response = await send(sentToken)
+
+  // A 401 means the session, not the permission, is the problem. Where the
+  // platform can renew a session it gets one chance to, and the request goes
+  // out once more. One retry only: a second 401 is reported as it stands.
+  if (response.status === 401 && apiConfig.onUnauthorized) {
+    const renewed = await apiConfig.onUnauthorized(sentToken)
+
+    if (renewed) {
+      response = await send(apiConfig.token)
+    }
+  }
+
+  if (response.status === 403) {
+    forbiddenListeners.forEach((listener) => listener())
+  }
 
   if (!response.ok) {
     let errorCode = 'unknown_error'
@@ -133,8 +178,12 @@ async function request<T>(
     try {
       const json = await response.json()
 
+      // Handle PHPNomad setError() format: { error: "<message>" }
+      if (typeof json.error === 'string' && json.error !== '') {
+        errorMessage = json.error
+      }
       // Handle PHPNomad error format: { error: { message, context } }
-      if (json.error) {
+      else if (json.error) {
         errorMessage = json.error.message || errorMessage
         errorCode = json.error.context?.type || errorCode
         errorData = json.error.context
@@ -175,12 +224,47 @@ async function request<T>(
     return undefined as T
   }
 
+  options?.onHeaders?.(response.headers)
+
   return response.json()
+}
+
+/** The response header a list sets to say how many rows it has in all. */
+const LIST_TOTAL_HEADER = 'x-siren-estimated-count'
+
+/** One page of a list whose body is a bare array, with the size of the whole list. */
+export interface ListPage<T> {
+  items: T[]
+  total: number
+}
+
+/**
+ * Reads one page of a list that answers with a bare array and reports its
+ * total in a response header. `page` starts at 1. A server that sends no
+ * total is taken to have returned everything it has.
+ */
+async function getPage<T>(endpoint: string, page: number, perPage: number): Promise<ListPage<T>> {
+  let total: number | null = null
+
+  const items = await request<T[]>('GET', endpoint, {
+    params: { number: perPage, offset: (page - 1) * perPage },
+    onHeaders: (headers) => {
+      const raw = headers?.get?.(LIST_TOTAL_HEADER)
+      const value = raw == null || raw === '' ? NaN : Number(raw)
+      total = Number.isFinite(value) ? value : null
+    },
+  })
+
+  const list = Array.isArray(items) ? items : []
+
+  return { items: list, total: total ?? (page - 1) * perPage + list.length }
 }
 
 export const api = {
   get: <T>(endpoint: string, params?: Record<string, string | number | undefined>) =>
     request<T>('GET', endpoint, { params }),
+
+  getPage,
 
   post: <T>(endpoint: string, body?: unknown) =>
     request<T>('POST', endpoint, { body }),
@@ -188,5 +272,6 @@ export const api = {
   put: <T>(endpoint: string, body?: unknown) =>
     request<T>('PUT', endpoint, { body }),
 
-  delete: <T>(endpoint: string) => request<T>('DELETE', endpoint),
+  delete: <T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) =>
+    request<T>('DELETE', endpoint, { params: params as Record<string, string | number | undefined> }),
 }

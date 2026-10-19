@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
 import { useRecipeCatalogStore } from '@service/stores/recipeCatalog'
+import { usePlatform } from '@service/contexts/platform'
 
 /**
  * The "how do you want to create this?" chooser. Two paths: build from a blank
@@ -24,11 +25,12 @@ export function CreateProgramChooser({
 }) {
   const { translate } = useTranslation()
   const { status, recipes, load } = useRecipeCatalogStore()
+  const { isWordPress } = usePlatform()
 
   // Pull the catalog so we can show how many recipes are on offer; cheap + cached.
   useEffect(() => {
-    if (status === 'idle') void load()
-  }, [status, load])
+    if (status === 'idle') void load({ isWordPress })
+  }, [status, load, isWordPress])
 
   const noun = kind === 'distributors' ? translate('distributor') : translate('program')
   const recipeCount = recipes.length

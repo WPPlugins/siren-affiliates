@@ -1,4 +1,6 @@
 import type { Config } from 'tailwindcss'
+import fs from 'fs'
+import path from 'path'
 
 // The Lite (wp.org) build scopes the content scan to the files disclosed in
 // the wp.org source package (frontend-source/), so the shipped CSS is
@@ -13,6 +15,12 @@ import type { Config } from 'tailwindcss'
 // utility used exclusively by those screens — the 3.4 collaborator-portal
 // layout collapse (content clipped behind the sidebar) was exactly that.
 const isLiteWordPressBuild = (process.env.SIREN_VITE_MODE ?? '') === 'wordpress-lite'
+
+// The paid source lite-paid-sources.json lists, which bin/build.php strips
+// from the source package the same way.
+const litePaidSources: { dropped: string[], stubbed: string[], replaced: Record<string, string> } = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'lite-paid-sources.json'), 'utf8')
+)
 
 const liteWordPressContent = [
   './index.html',
@@ -36,6 +44,9 @@ const liteWordPressContent = [
   '!./src/test-setup.ts',
   '!./src/**/*.test.ts',
   '!./src/**/*.test.tsx',
+  ...[...litePaidSources.dropped, ...litePaidSources.stubbed, ...Object.keys(litePaidSources.replaced)].map((file) =>
+    /\.[a-z]+$/.test(file) ? `!./${file}` : `!./${file}/**`
+  ),
 ]
 
 const config: Config = {

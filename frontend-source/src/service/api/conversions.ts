@@ -7,6 +7,36 @@ import { createApiListResponseSchema } from '@core/schemas/api.schema'
 const conversionResponse = ConversionSchema.passthrough()
 const conversionListResponse = createApiListResponseSchema(conversionResponse)
 
+/**
+ * Every field the conversion detail screen draws. The API only sends what is
+ * asked for by name, so a field missing here renders as a dash.
+ */
+const DETAIL_FIELDS = [
+  'id',
+  'engagementId',
+  'transactionId',
+  'obligationId',
+  'status',
+  'type',
+  'dateCreated',
+  'dateModified',
+  'amount',
+  'collaboratorId',
+  'collaboratorName',
+  'programId',
+  'programName',
+  'engagementScore',
+  'engagementStatus',
+  'transactionStatus',
+  'transactionTotal',
+  'transactionSource',
+  'transactionSourceId',
+  'obligationValue',
+  'obligationStatus',
+  'draftObligationId',
+  'obligationAwardType',
+].join(',')
+
 export interface ListConversionsParams {
   // Offset-based pagination (preferred)
   offset?: number
@@ -52,7 +82,7 @@ export const conversionsApi = {
   /**
    * Get a single conversion by ID with extended fields.
    */
-  get: (id: number) => api.get<Conversion>(`/conversions/${id}`, { include: 'extended' })
+  get: (id: number) => api.get<Conversion>(`/conversions/${id}`, { fields: DETAIL_FIELDS })
     .then(response => conversionResponse.parse(response) as Conversion),
 
   /**

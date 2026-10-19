@@ -121,7 +121,7 @@ class RecipeImportJobExecutor implements JobExecutor
     ): void {
         $processed = $this->perStanzaProcessed($job);
 
-        foreach (['programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce'] as $stanza) {
+        foreach (['currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce'] as $stanza) {
             $this->runBatch($job, $context, $recipePayload, $stanza, 0, PHP_INT_MAX, $processed, $totals);
         }
 
@@ -351,6 +351,8 @@ class RecipeImportJobExecutor implements JobExecutor
             'distributors' => $event->getCreatedDistributors(),
             'collaboratorGroups' => $event->getCreatedCollaboratorGroups(),
             'collaborators' => $event->getCreatedCollaborators(),
+            'currencies' => $event->getCreatedCurrencies(),
+            'autofulfillers' => $event->getCreatedAutofulfillers(),
         ]);
         $merged = [
             'programs' => array_merge($existing['programs'] ?? [], $batchCreated['programs']),
@@ -358,6 +360,8 @@ class RecipeImportJobExecutor implements JobExecutor
             'distributors' => array_merge($existing['distributors'] ?? [], $batchCreated['distributors']),
             'collaboratorGroups' => array_merge($existing['collaboratorGroups'] ?? [], $batchCreated['collaboratorGroups']),
             'collaborators' => array_merge($existing['collaborators'] ?? [], $batchCreated['collaborators']),
+            'currencies' => array_merge($existing['currencies'] ?? [], $batchCreated['currencies']),
+            'autofulfillers' => array_merge($existing['autofulfillers'] ?? [], $batchCreated['autofulfillers']),
         ];
         $context->mergeResult(['createdEntities' => $merged]);
 

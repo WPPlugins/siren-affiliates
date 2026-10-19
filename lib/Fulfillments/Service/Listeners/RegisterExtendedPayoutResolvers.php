@@ -2,20 +2,29 @@
 
 namespace Siren\Fulfillments\Service\Listeners;
 
+use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentUserResolverStrategy;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Core\Service\Services\OwnerScopeService;
 use Siren\Fulfillments\Core\Events\PayoutResolverRegistryInitiated;
 use Siren\Fulfillments\Core\Models\Payout;
 
 class RegisterExtendedPayoutResolvers implements CanHandle
 {
     protected CollaboratorDatastore $collaboratorDatastore;
+    protected CurrentUserResolverStrategy $currentUser;
+    protected OwnerScopeService $ownerScope;
 
-    public function __construct(CollaboratorDatastore $collaboratorDatastore)
-    {
+    public function __construct(
+        CollaboratorDatastore $collaboratorDatastore,
+        CurrentUserResolverStrategy $currentUser,
+        OwnerScopeService $ownerScope
+    ) {
         $this->collaboratorDatastore = $collaboratorDatastore;
+        $this->currentUser = $currentUser;
+        $this->ownerScope = $ownerScope;
     }
 
     public function handle(Event $event): void
@@ -40,6 +49,21 @@ class RegisterExtendedPayoutResolvers implements CanHandle
 
         $event->addResolver('collaboratorEmail', function (Payout $p) use ($getCollaborator) {
             return $getCollaborator($p)?->getEmail();
+        });
+
+        // The provider's reason names the org's own payout account ("invalid
+        // API key", "insufficient funds"), so only a session that sees the
+        // whole org reads it. A collaborator reading their own payout gets
+        // the 'failed' status and the date, and null here.
+        $canReadReason = null;
+        /** @var PayoutResolverRegistryInitiated $event */
+        $event->addResolver('failureReason', function (Payout $p) use (&$canReadReason) {
+            if ($canReadReason === null) {
+                $user = $this->currentUser->getCurrentUser();
+                $canReadReason = $user !== null && $this->ownerScope->isOrgWide($user);
+            }
+
+            return $canReadReason ? $p->getFailureReason() : null;
         });
     }
 }

@@ -11,7 +11,6 @@ use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastoreHandler;
 use Siren\Organizations\Core\Datastores\Org\OrgDatastore;
 use Siren\Organizations\Service\Datastores\Org\OrgDatabaseDatastoreHandler;
 use Siren\Organizations\Service\Listeners\RegisterOrgNoteSourceDataResolver;
-use Siren\Organizations\Service\Rest\CreateOrg;
 use Siren\Organizations\Service\Rest\GetOrgById;
 use Siren\Organizations\Service\Rest\GetOrgs;
 use Siren\Organizations\Service\Rest\LookupOrg;
@@ -29,9 +28,13 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
 
     public function getControllers(): array
     {
+        // There is no "create org" route, on purpose. An org comes to exist
+        // with its first admin, through signup (POST /auth/register-org) or
+        // provisioning (POST /provisioning/orgs, behind the provisioning
+        // secret). A bare POST /orgs let any org admin claim any free slug
+        // and left an org with no member to own it.
         return [
             GetOrgs::class,
-            CreateOrg::class,
             UpdateOrg::class,
             LookupOrg::class,    // Must come before GetOrgById: /orgs/lookup vs /orgs/{id}
             GetOrgById::class,

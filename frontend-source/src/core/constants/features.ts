@@ -26,10 +26,27 @@ export const supports = {
   programGroups: import.meta.env.FEATURE_PROGRAM_GROUPS as boolean,
   distributors: import.meta.env.FEATURE_DISTRIBUTORS as boolean,
 
+  /** Currency & fulfillment automation (Essentials tier) */
+  customCurrencies: import.meta.env.FEATURE_CUSTOM_CURRENCIES as boolean,
+  autofulfillers: import.meta.env.FEATURE_AUTOFULFILLERS as boolean,
+  /** Store credit balances and adjustments (Essentials tier) */
+  storeCredit: import.meta.env.FEATURE_STORE_CREDIT as boolean,
+
   /** Plus tier */
   collaboratorGroups: import.meta.env.FEATURE_COLLABORATOR_GROUPS as boolean,
   /** Collaborator-owned customers / lifetime attribution (Plus tier) */
   customerOwnership: import.meta.env.FEATURE_CUSTOMER_OWNERSHIP as boolean,
+  /** Stripe Connect Express payouts (Plus tier) */
+  stripeConnect: import.meta.env.FEATURE_STRIPE_CONNECT as boolean,
+  /** PayPal payouts (Plus tier) */
+  paypalPayouts: import.meta.env.FEATURE_PAYPAL_PAYOUTS as boolean,
+  /** Customer filters on programs and distributors (Plus tier) */
+  customerFilters: import.meta.env.FEATURE_CUSTOMER_FILTERS as boolean,
+  /** The Plus upgrade prompt where customer filters would be (every edition but Lite) */
+  customerFiltersPrompt: import.meta.env.FEATURE_CUSTOMER_FILTERS_PROMPT as boolean,
+
+  /** The Siren Cloud connector's move to Siren Cloud, run as one job (connector only) */
+  moveToCloud: import.meta.env.FEATURE_MOVE_TO_CLOUD as boolean,
 } as const
 
 export type Feature = keyof typeof supports

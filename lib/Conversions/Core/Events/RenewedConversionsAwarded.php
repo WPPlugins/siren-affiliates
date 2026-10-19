@@ -79,7 +79,7 @@ class RenewedConversionsAwarded implements Event, HasTransaction
         return $this->program;
     }
 
-    public function getConversionType() : int
+    public function getConversionType() : string
     {
         return $this->conversionType;
     }

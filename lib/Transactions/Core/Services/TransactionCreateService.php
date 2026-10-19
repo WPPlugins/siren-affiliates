@@ -4,15 +4,21 @@ namespace Siren\Transactions\Core\Services;
 use DateTime;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Commerce\Helpers\MoneyMath;
+use Siren\Core\Interfaces\UnitOfWork;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
 use Siren\Transactions\Core\Datastores\TransactionDetailAttribute\Interfaces\TransactionDetailAttributeDatastore;
 use Siren\Transactions\Core\Events\TransactionCreated;
 use Siren\Transactions\Core\Events\TransactionCreateRequested;
+use Siren\Transactions\Core\Exceptions\TransactionAlreadyRecorded;
 use Siren\Transactions\Core\Models\Transaction;
 use Siren\Transactions\Core\Models\TransactionDetail;
 
@@ -24,8 +30,10 @@ class TransactionCreateService
     protected DateFormatterService $dateFormatterService;
     protected TransactionDetailAttributeDatastore $transactionDetailAttributes;
     protected MappingDatastore $mappingDatastore;
+    protected ?OccurredAtContext $occurredAt;
     protected LoggerStrategy $logger;
     protected EventStrategy $eventStrategy;
+    protected UnitOfWork $unitOfWork;
 
     public function __construct(
         TransactionDatastore              $transactionDatastore,
@@ -34,9 +42,12 @@ class TransactionCreateService
         MappingDatastore                  $mappingDatastore,
         LoggerStrategy                    $logger,
         EventStrategy                     $eventStrategy,
-        DateFormatterService              $dateFormatterService
+        DateFormatterService              $dateFormatterService,
+        UnitOfWork                        $unitOfWork,
+        ?OccurredAtContext                $occurredAt = null
     )
     {
+        $this->occurredAt = $occurredAt;
         $this->transactionDatastore = $transactionDatastore;
         $this->transactionDetailDatastore = $transactionDetailDatastore;
         $this->dateFormatterService = $dateFormatterService;
@@ -44,6 +55,7 @@ class TransactionCreateService
         $this->mappingDatastore = $mappingDatastore;
         $this->logger = $logger;
         $this->eventStrategy = $eventStrategy;
+        $this->unitOfWork = $unitOfWork;
     }
 
     /**
@@ -57,6 +69,7 @@ class TransactionCreateService
      * @param int|string|null $bindingId Optional external identifier to create a mapping relationship.
      * @param string|null $bindingDataType Optional external type for the binding relationship.
      * @return Transaction|null The created Transaction instance, or null if creation failed or was prevented.
+     * @throws TransactionAlreadyRecorded When the binding already has a transaction. Nothing was recorded by this call.
      * @see TransactionCreateRequested
      * @see TransactionCreated
      */
@@ -74,12 +87,141 @@ class TransactionCreateService
             return null;
         }
 
-        /** @var Transaction $transaction */
+        // Every path that records a sale ends here, so this is where a line
+        // too large for integer math is refused. REST callers get a 400 from
+        // their own validation before reaching this point.
+        foreach ($transactionDetails as $detail) {
+            if (!MoneyMath::lineFitsIntegerMath($detail['value'] ?? 0, $detail['quantity'] ?? 0)) {
+                $this->logger->warning('Refused a transaction with a line value or quantity outside the supported range.', [
+                    'bindingId' => $bindingId,
+                    'bindingDataType' => $bindingDataType,
+                ]);
+
+                return null;
+            }
+        }
+
+        $hasBinding = $bindingId && $bindingDataType;
+
+        // An order recorded before the unique key existed has a mapping with
+        // no key, which the claim below cannot see. Look for it first.
+        if ($hasBinding && $this->bindingIsRecorded($bindingId, $bindingDataType)) {
+            throw new TransactionAlreadyRecorded(\esc_html($bindingId), $bindingDataType);
+        }
+
         try {
-            $transaction = $this->transactionDatastore->create([
-                'dateCreated' => $this->dateFormatterService->getDateStringOrNull(new DateTime()),
-                'status' => 'complete'
-            ]);
+            // The transaction, its order claim, its line items and their
+            // attributes are one unit of work. Where the platform has a
+            // database transaction to give, a failure part way undoes all of
+            // them. Where it has none, writeTransaction() takes its own rows
+            // back.
+            /** @var Transaction $transaction */
+            $transaction = $this->unitOfWork->run(function () use ($transactionDetails, $bindingId, $bindingDataType) {
+                return $this->writeTransaction($transactionDetails, $bindingId, $bindingDataType);
+            });
+        } catch (TransactionAlreadyRecorded $e) {
+            // Another request holds the order. Nothing of this one is left,
+            // and nothing failed: the caller reads the transaction that won.
+            throw $e;
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+
+            // This method reports failure by returning null, and some callers
+            // carry on without a transaction. Tell the unit of work they run
+            // in, if any, so the rest of what they write is undone too.
+            $this->unitOfWork->fail($e);
+
+            return null;
+        }
+
+        $this->eventStrategy->broadcast(new TransactionCreated($transaction));
+
+        return $transaction;
+    }
+
+    /**
+     * Whether an external order already has a transaction mapped to it.
+     */
+    protected function bindingIsRecorded(int|string $bindingId, string $bindingDataType): bool
+    {
+        try {
+            $this->mappingDatastore->getByExternalId((string) $bindingId, $bindingDataType, 'transaction');
+
+            return true;
+        } catch (RecordNotFoundException $e) {
+            return false;
+        } catch (DatastoreErrorException $e) {
+            // Unknown, not recorded. The unique key still guards the insert.
+            $this->logger->logException($e);
+
+            return false;
+        }
+    }
+
+    /**
+     * Takes back a transaction that did not finish saving. Nothing has been
+     * announced for it yet, so removing the rows is the whole undo.
+     *
+     * @param bool $withMapping Also remove this transaction's own order
+     *                          mapping. False when the mapping was never
+     *                          written, as when another request holds the order.
+     */
+    protected function discard(Transaction $transaction, bool $withMapping): void
+    {
+        try {
+            if ($withMapping) {
+                $this->mappingDatastore->deleteMappingsForLocalId($transaction->getId(), 'transaction');
+            }
+
+            $this->transactionDatastore->delete($transaction->getId());
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Writes the transaction, its order claim, its line items and their
+     * attributes.
+     *
+     * The order is claimed before anything else is written. The mapping
+     * carries a unique key, so of two requests recording one order at the
+     * same moment exactly one gets past the claim. The other records nothing.
+     *
+     * @param array<int, array<string, mixed>> $transactionDetails
+     * @throws TransactionAlreadyRecorded When another request holds the order.
+     * @throws DatastoreErrorException
+     */
+    protected function writeTransaction(array $transactionDetails, int|string|null $bindingId, ?string $bindingDataType): Transaction
+    {
+        /** @var Transaction $transaction */
+        $transaction = $this->transactionDatastore->create([
+            // When the sale happened, if a forwarded event said so, otherwise now.
+            'dateCreated' => $this->dateFormatterService->getDateStringOrNull($this->occurredAt?->now() ?? new DateTime()),
+            'status' => 'complete'
+        ]);
+
+        $hasBinding = false;
+
+        if ($bindingId && $bindingDataType) {
+            $hasBinding = true;
+
+            try {
+                $this->mappingDatastore->createUnique([
+                    'localId' => $transaction->getId(),
+                    'localType' => 'transaction',
+                    'externalId' => $bindingId,
+                    'externalType' => $bindingDataType
+                ]);
+            } catch (DuplicateEntryException $e) {
+                // A unit of work undoes the bare row on its own. Removing it
+                // here covers the platforms that have none.
+                $this->discard($transaction, false);
+
+                throw new TransactionAlreadyRecorded(\esc_html($bindingId), $bindingDataType, $e);
+            }
+        }
+
+        try {
             foreach ($transactionDetails as $detail) {
                 /** @var TransactionDetail $transactionDetail */
                 $transactionDetail = $this->transactionDetailDatastore->create([
@@ -93,13 +235,12 @@ class TransactionCreateService
                 ]);
 
                 // Store transaction detail attributes.
-                foreach(Arr::whereNotNull(Arr::wrap(Arr::get($detail, 'attributes',[]))) as $key => $attribute) {
-
+                foreach (Arr::whereNotNull(Arr::wrap(Arr::get($detail, 'attributes', []))) as $key => $attribute) {
                     if (empty($attribute)) {
                         continue;
                     }
 
-                    if(is_array($attribute) || is_object($attribute)){
+                    if (is_array($attribute) || is_object($attribute)) {
                         $attribute = json_encode($attribute);
                     }
 
@@ -110,24 +251,17 @@ class TransactionCreateService
                     ]);
                 }
             }
-
-            // Maybe create a binding, if one was provided.
-            if ($bindingId && $bindingDataType) {
-                $this->mappingDatastore->create([
-                    'localId' => $transaction->getId(),
-                    'localType' => 'transaction',
-                    'externalId' => $bindingId,
-                    'externalType' => $bindingDataType
-                ]);
-            }
         } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-            return null;
-        }
+            // The order is claimed as soon as its mapping exists. Leaving the
+            // claim behind a transaction that failed to save would answer
+            // every retry of this order with "already recorded". A unit of
+            // work undoes both rows on its own. Removing them here covers
+            // the platforms that have none.
+            $this->discard($transaction, $hasBinding);
 
-        $this->eventStrategy->broadcast(new TransactionCreated($transaction));
+            throw $e;
+        }
 
         return $transaction;
     }
-
 }

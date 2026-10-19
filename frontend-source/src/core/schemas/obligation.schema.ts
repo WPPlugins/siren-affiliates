@@ -3,7 +3,7 @@ import { z } from 'zod'
 /**
  * Obligation status values.
  */
-export const ObligationStatusSchema = z.enum(['pending', 'approved', 'complete', 'rejected', 'deleted'])
+export const ObligationStatusSchema = z.enum(['draft', 'pending', 'approved', 'complete', 'rejected', 'deleted'])
 
 /**
  * An obligation represents a payment commitment to a collaborator.
@@ -15,6 +15,7 @@ export const ObligationSchema = z.object({
   awardType: z.string().default(''),
   value: z.number().default(0),
   payoutId: z.number().nullish(),
+  heldForProperty: z.number().nullish(),
   dateCreated: z.string().default(''),
   dateModified: z.string().nullish(),
   collaboratorName: z.string().nullish(),
@@ -26,6 +27,8 @@ export const ObligationSchema = z.object({
   conversionAmount: z.number().nullish(),
   conversionDate: z.string().nullish(),
   payoutDate: z.string().nullish(),
+  payoutStatus: z.string().nullish(),
+  fulfillmentId: z.number().nullish(),
   payoutMethod: z.string().nullish(),
 })
 

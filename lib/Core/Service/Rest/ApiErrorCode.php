@@ -1,0 +1,120 @@
+<?php
+
+namespace Siren\Core\Service\Rest;
+
+use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
+
+/**
+ * The machine-readable `error.code` values a refusal carries beside its
+ * message, as in `{"error": {"message": "...", "code": "hold_no_credit"}}`.
+ *
+ * Connected sites, through the Siren PHP SDK, decide what a refusal means
+ * from the code, so the message can be reworded for people without breaking
+ * them. Each value is a contract: rename one only together with the SDK's
+ * own list, `Siren\Sdk\Exception\ErrorCode`.
+ *
+ * The codes cover the refusals a connected site meets on its connector
+ * routes: a revoked site (401), a missing scope or a policy refusal (403),
+ * and a held code, an existing link or a store credit hold conflict (409).
+ *
+ * `hold_limit` is retired. Cloud once answered 429 with it when a
+ * collaborator held credit for ten other checkouts on one site, and no
+ * longer caps holds. Siren PHP SDK 0.2.0 still maps the code to its
+ * `HoldLimitException`, so never give the name to another refusal.
+ */
+final class ApiErrorCode
+{
+    /** 401: the organization revoked or deleted the site's connection. */
+    public const SITE_DISCONNECTED = 'site_disconnected';
+
+    /** 403: the token lacks the scope the route needs. `context.scope` names it. */
+    public const MISSING_SCOPE = 'missing_scope';
+
+    /** 403: a site may not send this field here. `context.param` names it. */
+    public const FIELD_NOT_ALLOWED = 'field_not_allowed';
+
+    /** 403: a site creates collaborators as pending. */
+    public const PENDING_STATUS_REQUIRED = 'pending_status_required';
+
+    /** 403: a site may not use the `user` mapping type, which names a Cloud account. */
+    public const USER_TYPE_NOT_ALLOWED = 'user_type_not_allowed';
+
+    /** 403: the program does not run on the site's Property. */
+    public const PROGRAM_NOT_ON_SITE = 'program_not_on_site';
+
+    /**
+     * 403: the collaborator does not belong to the site's Property. A site
+     * reads and changes only collaborators enrolled in a program that runs on
+     * it, or that it signed up or migrated.
+     */
+    public const COLLABORATOR_NOT_ON_SITE = 'collaborator_not_on_site';
+
+    /**
+     * 503: Siren Cloud could not read the organization's plan because the
+     * entitlement service did not answer. A connected store keeps the plan
+     * it last read.
+     */
+    public const PLAN_UNAVAILABLE = 'plan_unavailable';
+
+    /**
+     * 403: a site reads these records only through a filter that ties them to
+     * its own store, such as one collaborator, one obligation or one order.
+     * `context.anyOf` names the filters that do.
+     */
+    public const SITE_FILTER_REQUIRED = 'site_filter_required';
+
+    /**
+     * 403: a site reads only the reports its collaborator portal shows: a
+     * collaborator's activity and their standing. `context.param` names the
+     * part of the query that asked for another.
+     */
+    public const REPORT_NOT_ALLOWED = 'report_not_allowed';
+
+    /**
+     * 403: the site's migration into Cloud is closed. An organization admin
+     * reopens it by approving the site's connection again.
+     */
+    public const MIGRATION_CLOSED = 'migration_closed';
+
+    /**
+     * 403: the route's own authorization refused the caller, and no plan or
+     * role change would lift it. A refusal with no code of its own gets this.
+     */
+    public const NOT_PERMITTED = 'not_permitted';
+
+    /** 403: the organization's plan does not include the feature. `context.capability` names it. */
+    public const PLAN_REQUIRED = 'plan_required';
+
+    /** 403: only an organization admin may do this. */
+    public const ADMIN_REQUIRED = 'admin_required';
+
+    /** 409: someone already holds the code under that type. */
+    public const CODE_HELD = 'code_held';
+
+    /** 409: the mapping already exists. */
+    public const MAPPING_EXISTS = 'mapping_exists';
+
+    /** 409: the collaborator has no credit available in that currency. */
+    public const HOLD_NO_CREDIT = 'hold_no_credit';
+
+    /** 409: another checkout already holds credit under that token. */
+    public const HOLD_TOKEN_IN_USE = 'hold_token_in_use';
+
+    /**
+     * 422: the address is one Siren Cloud keeps for its own records, such as
+     * a store's record that waits for a person to confirm it, so no sign-up
+     * may use it.
+     */
+    public const RESERVED_ADDRESS = 'reserved_address';
+
+    /**
+     * Answers with an error that carries a code beside its message:
+     * `{"error": {"message", "code"}}`. Clients that read `error` as a plain
+     * string read `error.message` instead, as they already do for the
+     * structured sign-in errors.
+     */
+    public static function respond(Response $response, string $message, int $status, string $code): Response
+    {
+        return $response->setStatus($status)->setJson(['error' => ['message' => $message, 'code' => $code]]);
+    }
+}

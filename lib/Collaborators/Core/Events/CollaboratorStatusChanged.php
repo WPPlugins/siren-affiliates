@@ -10,7 +10,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * Carries the collaborator ID and the new status so downstream listeners
  * can look up the entity and create activity notes.
  *
- * @see \Siren\Collaborators\Service\Rest\CollaboratorBulkAction
+ * @see \Siren\Collaborators\Rest\Service\CollaboratorBulkAction
  */
 class CollaboratorStatusChanged implements Event
 {

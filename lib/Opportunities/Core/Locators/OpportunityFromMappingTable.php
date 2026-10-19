@@ -2,6 +2,8 @@
 
 namespace Siren\Opportunities\Core\Locators;
 
+use InvalidArgumentException;
+use LogicException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -32,20 +34,28 @@ class OpportunityFromMappingTable implements OpportunityLocator
      */
     public function getOpportunityId(): ?int
     {
-        if (!$this->externalId || !$this->externalType) {
+        if ($this->externalId === null || $this->externalId === '' || $this->externalType === null || $this->externalType === '') {
             return null;
         }
 
+        $assumedOpportunityId = null;
         try {
-            $assumedOpportunityId = $this->mappingDatastore
-                ->getByExternalId($this->externalId, $this->externalType, 'opportunity')
-                ->getLocalId();
+            $this->mappingDatastore->validateExternalIdentity((string) $this->externalId, $this->externalType);
+            $mapping = $this->mappingDatastore
+                ->findUniqueByExternalIdentity((string) $this->externalId, $this->externalType, 'opportunity');
+            $assumedOpportunityId = $mapping?->getLocalId();
         } catch (RecordNotFoundException $e) {
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
+        } catch (LogicException | InvalidArgumentException $e) {
+            $this->logger->logException($e);
         }
 
-        $opportunity = $this->opportunityService->getOpportunity($assumedOpportunityId ?? null);
+        if (!$assumedOpportunityId) {
+            return null;
+        }
+
+        $opportunity = $this->opportunityService->getOpportunity($assumedOpportunityId);
 
         return $opportunity ? $opportunity->getId() : null;
     }

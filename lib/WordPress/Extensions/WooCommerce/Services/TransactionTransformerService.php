@@ -2,25 +2,23 @@
 
 namespace Siren\WordPress\Extensions\WooCommerce\Services;
 
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
-use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Opportunities\Service\LocatorGroups\VisitorOpportunity;
+use Siren\Transactions\Core\Interfaces\OrderSaleHistory;
 use Siren\WordPress\Extensions\WooCommerce\Adapters\OrderToTransactionDetailsAdapter;
 use WC_Order;
 
 class TransactionTransformerService
 {
-    protected OpportunityLocatorService $opportunityLocator;
+    protected ShopperOpportunityLocator $opportunityLocator;
     protected VisitorOpportunity $visitorLocators;
-    protected MappingDatastore $mappings;
+    protected OrderSaleHistory $sales;
     protected LoggerStrategy $logger;
     protected EngagementDatastore $engagements;
     protected ConversionDatastore $conversions;
@@ -30,9 +28,9 @@ class TransactionTransformerService
         ConversionDatastore              $conversions,
         OrderToTransactionDetailsAdapter $adapter,
         EngagementDatastore              $engagements,
-        OpportunityLocatorService        $opportunityLocator,
+        ShopperOpportunityLocator        $opportunityLocator,
         VisitorOpportunity $visitorLocators,
-        MappingDatastore                 $mappings,
+        OrderSaleHistory                 $sales,
         LoggerStrategy                   $loggerStrategy
     )
     {
@@ -40,7 +38,7 @@ class TransactionTransformerService
         $this->engagements = $engagements;
         $this->conversions = $conversions;
         $this->logger = $loggerStrategy;
-        $this->mappings = $mappings;
+        $this->sales = $sales;
         $this->opportunityLocator = $opportunityLocator;
         $this->visitorLocators = $visitorLocators;
     }
@@ -60,17 +58,22 @@ class TransactionTransformerService
         return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
     }
 
-    protected function orderHasTransaction(int $orderId)
+    /**
+     * Whether the order renews a WooCommerce Subscriptions subscription.
+     */
+    protected function isRenewalOrder(int $orderId): bool
     {
-        try {
-            $this->mappings->getByExternalId($orderId, 'wc_order', 'transaction');
-            return true;
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
+        return function_exists('wcs_order_contains_renewal') && wcs_order_contains_renewal($orderId);
+    }
 
-        return false;
+    /**
+     * Whether the order's sale was already recorded here or sent to Siren
+     * Cloud. WooCommerce raises the sale on a new order, on processing and
+     * on completed, and only the first that gets through counts.
+     */
+    protected function orderHasTransaction(int $orderId): bool
+    {
+        return $this->sales->hasSale($orderId, 'wc_order');
     }
 
     /**
@@ -91,6 +94,12 @@ class TransactionTransformerService
             return null;
         }
 
+        // A WooCommerce Subscriptions renewal order raises RenewalTriggered,
+        // see RenewalTransformerService, never a sale of its own.
+        if ($this->isRenewalOrder($orderId)) {
+            return null;
+        }
+
         $opportunity = $this->locateOpportunity($orderId);
 
         if (!$opportunity) {
@@ -107,6 +116,17 @@ class TransactionTransformerService
         // Don't trigger a sale if the order has no transaction details yet
         // This can happen when woocommerce_new_order fires before line items are persisted
         if (empty($transactionDetails)) {
+            return null;
+        }
+
+        // Don't trigger a sale if the order contains only non-product details
+        // (shipping, tax, fees, discounts) without any actual products.
+        // This prevents committing incomplete transactions during woocommerce_new_order hook.
+        $hasProductDetails = array_filter($transactionDetails, function ($detail) {
+            return isset($detail['type']) && ($detail['type'] === 'product' || $detail['type'] === 'subscription');
+        });
+
+        if (empty($hasProductDetails)) {
             return null;
         }
 

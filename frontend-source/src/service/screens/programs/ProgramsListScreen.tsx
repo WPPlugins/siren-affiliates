@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { Plus, Search, Sparkles } from 'lucide-react'
+import { Plus, Search, Coins, Sparkles } from 'lucide-react'
 import { useProgramsStore } from '@service/stores/programs'
 import type { ProgramGroup } from '@core/types/program-group'
 import type { Program, ProgramStatus } from '@core/types/program'
@@ -25,9 +25,12 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { supports } from '@core/constants/features'
+import { CustomCurrenciesModal } from './CustomCurrenciesModal'
 import { CreateProgramChooser, CreateProgramSplash } from '@service/screens/recipes'
 
-type SortField = 'name' | 'status' | 'collaboratorCount' | 'engagementsCount'
+// The columns GET /programs can order by. Keep in step with GetPrograms::SORTABLE_COLUMNS.
+type SortField = 'name' | 'status'
 type SortOrder = 'asc' | 'desc'
 
 const statusColors: Record<ProgramStatus, string> = {
@@ -98,6 +101,9 @@ export function ProgramsListScreen() {
   const initialProgramGroupId = searchParams.get('programGroupId') || ''
 
   const [search, setSearch] = useState('')
+  // The text the list is filtered by. It trails the search box until the user
+  // submits, and every fetch sends it so a sort or filter change keeps it.
+  const [appliedSearch, setAppliedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [incentiveTypeFilter, setIncentiveTypeFilter] = useState<string>(initialIncentiveType)
   const [resolverTypeFilter, setResolverTypeFilter] = useState<string>(initialResolverType)
@@ -107,6 +113,7 @@ export function ProgramsListScreen() {
   const [sortField, setSortField] = useState<SortField>('name')
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc')
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [showCurrencies, setShowCurrencies] = useState(false)
   const [showSplash, setShowSplash] = useState(false)
   const isDeletedView = statusFilter === 'deleted'
 
@@ -128,7 +135,7 @@ export function ProgramsListScreen() {
     if (programGroupId !== null && programGroupId !== programGroupIdFilter) {
       setProgramGroupIdFilter(programGroupId)
     }
-  }, [searchParams])
+  }, [searchParams, statusFilter, incentiveTypeFilter, resolverTypeFilter, programGroupIdFilter])
 
   // Clear selection when filters change
   useEffect(() => {
@@ -145,14 +152,15 @@ export function ProgramsListScreen() {
     fetchList({
       page: 1,
       perPage: localPerPage,
+      search: appliedSearch || undefined,
       orderBy: sortField,
       order: sortOrder,
-      status: getStatusParam(),
+      status: statusFilter === 'all' ? 'active,inactive,draft' : statusFilter,
       incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
       resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
       programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
     })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, incentiveTypeFilter, resolverTypeFilter, programGroupIdFilter])
+  }, [fetchList, localPerPage, appliedSearch, sortField, sortOrder, statusFilter, incentiveTypeFilter, resolverTypeFilter, programGroupIdFilter])
 
   // Fetch program groups for the Group column (if supported, excluding deleted)
   useEffect(() => {
@@ -183,6 +191,11 @@ export function ProgramsListScreen() {
   }, [supportsProgramGroups])
 
   const handleSearch = () => {
+    if (search !== appliedSearch) {
+      // The list effect refetches when the applied search changes.
+      setAppliedSearch(search)
+      return
+    }
     fetchList({
       page: 1,
       perPage: localPerPage,
@@ -230,7 +243,7 @@ export function ProgramsListScreen() {
     fetchList({
       page: newPage,
       perPage: localPerPage,
-      search,
+      search: appliedSearch || undefined,
       status: getStatusParam(),
       incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
       resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
@@ -246,7 +259,7 @@ export function ProgramsListScreen() {
     fetchList({
       page: 1,
       perPage: newPerPage,
-      search,
+      search: appliedSearch || undefined,
       status: getStatusParam(),
       incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
       resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
@@ -390,9 +403,19 @@ export function ProgramsListScreen() {
         ),
     },
     {
+      id: 'units',
+      header: translate('Currency'),
+      cell: (program) => (
+        <span className="font-mono text-sm text-muted-foreground">
+          {program.units}
+        </span>
+      ),
+    },
+    {
       id: 'collaboratorCount',
       header: translate('Collaborators'),
-      sortable: true,
+      // Not sortable: the count is worked out per row after the list is
+      // fetched, so the API cannot order by it.
       cell: (program) => (
         <Link
           to={`/collaborators?programId=${program.id}`}
@@ -405,7 +428,8 @@ export function ProgramsListScreen() {
     {
       id: 'engagementsCount',
       header: translate('Engagements'),
-      sortable: true,
+      // Not sortable: the count is worked out per row after the list is
+      // fetched, so the API cannot order by it.
       cell: (program) => (
         <span className="text-muted-foreground">
           {program.engagementsCount ?? 0}
@@ -533,6 +557,7 @@ export function ProgramsListScreen() {
   // First-run cold start: no programs at all and nothing is filtering the list.
   const hasActiveListFilters =
     search.trim() !== '' ||
+    appliedSearch.trim() !== '' ||
     statusFilter !== 'all' ||
     incentiveTypeFilter !== 'all' ||
     resolverTypeFilter !== 'all' ||
@@ -548,13 +573,27 @@ export function ProgramsListScreen() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Programs')}
           <HelpTooltip topic="what-is-program" side="right" />
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="program" contextLabel="all programs" />
+          {supports.customCurrencies ? (
+            <Button variant="outline" onClick={() => setShowCurrencies(true)}>
+              <Coins className="h-4 w-4 mr-2" />
+              {translate('Manage Currencies')}
+            </Button>
+          ) : (
+            <Button variant="ghost" disabled className="opacity-60">
+              <Sparkles className="h-4 w-4 mr-2" />
+              {translate('Manage Currencies')}
+              <span className="ml-1.5 text-[10px] font-normal px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                Essentials
+              </span>
+            </Button>
+          )}
           <Button onClick={() => setShowSplash(true)}>
             <Plus className="h-4 w-4" />
             {translate('Add Program')}
@@ -611,7 +650,7 @@ export function ProgramsListScreen() {
           />
         </div>
         <Select value={statusFilter} onValueChange={handleStatusChange}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger aria-label={translate('Filter by status')} className="w-[140px]">
             <SelectValue placeholder={translate('Status')} />
           </SelectTrigger>
           <SelectContent>
@@ -623,7 +662,7 @@ export function ProgramsListScreen() {
           </SelectContent>
         </Select>
         <Select value={incentiveTypeFilter} onValueChange={handleIncentiveTypeChange}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger aria-label={translate('Filter by incentive Type')} className="w-[180px]">
             <SelectValue placeholder={translate('Incentive Type')} />
           </SelectTrigger>
           <SelectContent>
@@ -635,7 +674,7 @@ export function ProgramsListScreen() {
           </SelectContent>
         </Select>
         <Select value={resolverTypeFilter} onValueChange={handleResolverTypeChange}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger aria-label={translate('Filter by resolver Type')} className="w-[180px]">
             <SelectValue placeholder={translate('Resolver Type')} />
           </SelectTrigger>
           <SelectContent>
@@ -676,8 +715,8 @@ export function ProgramsListScreen() {
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -685,7 +724,7 @@ export function ProgramsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -726,6 +765,25 @@ export function ProgramsListScreen() {
         </Button>
       </div>
       </>
+      )}
+
+      {import.meta.env.FEATURE_CUSTOM_CURRENCIES && (
+        <CustomCurrenciesModal open={showCurrencies} onOpenChange={(open) => {
+          setShowCurrencies(open)
+          if (!open) {
+            fetchList({
+              page: 1,
+              perPage: localPerPage,
+              search: appliedSearch || undefined,
+              orderBy: sortField,
+              order: sortOrder,
+              status: getStatusParam(),
+              incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
+              resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
+              programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
+            })
+          }
+        }} />
       )}
 
       <Dialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>

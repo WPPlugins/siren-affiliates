@@ -20,7 +20,7 @@ class Initializer implements HasFacades, HasListeners
     public function getListeners(): array
     {
         return [
-            CurrencyRegistryInitiated::class => RegisterCoreCurrencies::class
+            CurrencyRegistryInitiated::class => RegisterCoreCurrencies::class,
         ];
     }
 }

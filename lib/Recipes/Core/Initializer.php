@@ -3,6 +3,8 @@
 namespace Siren\Recipes\Core;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Fields\Core\Events\FieldStrategyRegistryInitiated;
+use Siren\Recipes\Core\Listeners\RegisterRecipeFieldStrategies;
 
 /**
  * Core initializer for the Recipes domain.
@@ -22,6 +24,8 @@ class Initializer implements HasListeners
      */
     public function getListeners(): array
     {
-        return [];
+        return [
+            FieldStrategyRegistryInitiated::class => RegisterRecipeFieldStrategies::class,
+        ];
     }
 }

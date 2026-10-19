@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
+use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
@@ -33,6 +34,9 @@ class ListRecipeImports implements Controller, HasMiddleware, HasInterceptors
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
 
+    /** The most import jobs one request may list. */
+    private const MAX_LIMIT = 100;
+
     public function __construct(
         protected Response                              $response,
         protected RecipesServiceConfigurationProvider   $config,
@@ -49,7 +53,19 @@ class ListRecipeImports implements Controller, HasMiddleware, HasInterceptors
 
     public function getResponse(Request $request): Response
     {
-        $limit = (int) ($request->getParam('limit') ?? 25);
+        $rawLimit = $request->getParam('limit') ?? 25;
+
+        // A limit of 0 means "no limit" to the job service, so an out-of-range
+        // value is refused here and never reaches the query.
+        if (!is_numeric($rawLimit) || (int) $rawLimit != $rawLimit || (int) $rawLimit < 1 || (int) $rawLimit > self::MAX_LIMIT) {
+            throw new RestException(
+                \esc_html('limit must be a whole number from 1 to ' . self::MAX_LIMIT . '.'),
+                ['param' => 'limit', 'min' => 1, 'max' => self::MAX_LIMIT],
+                400
+            );
+        }
+
+        $limit = (int) $rawLimit;
         $jobs = $this->jobs->listRecent(RecipeImportJobExecutor::TYPE, [], $limit);
 
         return $this->response->setJson([

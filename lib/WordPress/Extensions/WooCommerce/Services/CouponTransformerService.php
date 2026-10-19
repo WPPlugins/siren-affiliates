@@ -3,17 +3,17 @@
 namespace Siren\WordPress\Extensions\WooCommerce\Services;
 
 use Siren\Commerce\Events\CouponApplied;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Opportunities\Service\LocatorGroups\CurrentUserOpportunity;
 
 class CouponTransformerService
 {
-    protected OpportunityLocatorService $opportunityLocator;
+    protected ShopperOpportunityLocator $opportunityLocator;
     protected CurrentUserOpportunity $currentUserLocators;
 
     public function __construct(
-        OpportunityLocatorService $locatorService,
+        ShopperOpportunityLocator $locatorService,
         CurrentUserOpportunity $currentUserLocators
     ) {
         $this->opportunityLocator = $locatorService;
@@ -24,7 +24,7 @@ class CouponTransformerService
      * Locates an opportunity using the current user locator strategies.
      *
      * @return Opportunity|null The located opportunity if found, null otherwise.
-     * @see OpportunityLocatorService::locateUsing()
+     * @see ShopperOpportunityLocator::locateUsing()
      */
     public function locateOpportunity(): ?Opportunity
     {

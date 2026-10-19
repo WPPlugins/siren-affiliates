@@ -7,7 +7,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 /**
  * Fired when a collaborator is removed from a program.
  *
- * @see \Siren\Collaborators\Service\Rest\CollaboratorBulkAction
+ * @see \Siren\Collaborators\Rest\Service\CollaboratorBulkAction
  */
 final class CollaboratorRemovedFromProgram implements Event
 {

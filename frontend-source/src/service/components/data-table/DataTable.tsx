@@ -18,6 +18,13 @@ export interface ColumnDef<T> {
   id: string
   header: string | (() => React.ReactNode)
   sortable?: boolean
+  /**
+   * Optional non-sortable adornment (e.g. a HelpTooltip) rendered as a sibling
+   * of the sort control inside the header cell. Sortable headers wrap their
+   * label in a <button>, so an interactive element placed in `header` itself
+   * would nest a <button> inside a <button>; use this slot for those instead.
+   */
+  headerAdornment?: React.ReactNode
   cell: (item: T) => React.ReactNode
   filterKey?: string
   getFilterValue?: (item: T) => string
@@ -34,6 +41,16 @@ export interface DataTableProps<T extends { id: number }> {
   selectable?: boolean
   selectedIds?: Set<number>
   onSelectionChange?: (ids: Set<number>) => void
+  /**
+   * Rows this returns false for get no checkbox, and "select all" leaves them
+   * out. For a record no bulk action applies to yet.
+   */
+  isRowSelectable?: (item: T) => boolean
+  /**
+   * What a screen reader calls a row, for its checkbox: "Select Alice Smith".
+   * Defaults to the record's name, or its id when it has no name.
+   */
+  getRowLabel?: (item: T) => string
 
   // Hover actions
   getRowHref?: (item: T) => string
@@ -54,6 +71,8 @@ export function DataTable<T extends { id: number }>({
   selectable = false,
   selectedIds = new Set(),
   onSelectionChange,
+  isRowSelectable,
+  getRowLabel = defaultRowLabel,
   getRowHref,
   onEdit,
   onDelete,
@@ -62,18 +81,19 @@ export function DataTable<T extends { id: number }>({
   onSort,
 }: DataTableProps<T>) {
   const hasHoverActions = !!(onEdit || onDelete)
-  const allSelected = data.length > 0 && data.every((item) => selectedIds.has(item.id))
-  const someSelected = data.some((item) => selectedIds.has(item.id)) && !allSelected
+  const selectableRows = isRowSelectable ? data.filter(isRowSelectable) : data
+  const allSelected = selectableRows.length > 0 && selectableRows.every((item) => selectedIds.has(item.id))
+  const someSelected = selectableRows.some((item) => selectedIds.has(item.id)) && !allSelected
 
   const handleSelectAll = (checked: boolean) => {
     if (!onSelectionChange) return
     if (checked) {
       const newIds = new Set(selectedIds)
-      data.forEach((item) => newIds.add(item.id))
+      selectableRows.forEach((item) => newIds.add(item.id))
       onSelectionChange(newIds)
     } else {
       const newIds = new Set(selectedIds)
-      data.forEach((item) => newIds.delete(item.id))
+      selectableRows.forEach((item) => newIds.delete(item.id))
       onSelectionChange(newIds)
     }
   }
@@ -116,6 +136,8 @@ export function DataTable<T extends { id: number }>({
               <TableHead className="w-[40px]">
                 <Checkbox
                   checked={allSelected}
+                  disabled={selectableRows.length === 0}
+                  aria-label="Select all rows"
                   ref={(el) => {
                     if (el) {
                       // Handle indeterminate state
@@ -136,15 +158,21 @@ export function DataTable<T extends { id: number }>({
             {columns.map((column) => (
               <TableHead key={column.id} className={column.className}>
                 {column.sortable && onSort ? (
-                  <button
-                    onClick={() => onSort(column.id)}
-                    className="flex items-center hover:text-foreground"
-                  >
-                    {renderHeader(column.header)}
-                    <SortIcon field={column.id} />
-                  </button>
+                  <span className="inline-flex items-center">
+                    <button
+                      onClick={() => onSort(column.id)}
+                      className="flex items-center hover:text-foreground"
+                    >
+                      {renderHeader(column.header)}
+                      <SortIcon field={column.id} />
+                    </button>
+                    {column.headerAdornment}
+                  </span>
                 ) : (
-                  renderHeader(column.header)
+                  <>
+                    {renderHeader(column.header)}
+                    {column.headerAdornment}
+                  </>
                 )}
               </TableHead>
             ))}
@@ -174,8 +202,10 @@ export function DataTable<T extends { id: number }>({
                 item={item}
                 columns={columns}
                 selectable={selectable}
+                canSelect={isRowSelectable ? isRowSelectable(item) : true}
                 isSelected={selectedIds.has(item.id)}
                 onSelect={(checked) => handleSelectRow(item.id, checked)}
+                rowLabel={getRowLabel(item)}
                 getRowHref={getRowHref}
                 onEdit={onEdit}
                 onDelete={onDelete}
@@ -193,20 +223,39 @@ interface DataTableRowProps<T extends { id: number }> {
   item: T
   columns: ColumnDef<T>[]
   selectable: boolean
+  /** False for a row the table shows but will not let anyone select. */
+  canSelect: boolean
   isSelected: boolean
   onSelect: (checked: boolean) => void
+  /** The name the row's checkbox is announced with. */
+  rowLabel: string
   getRowHref?: (item: T) => string
   onEdit?: (item: T) => void
   onDelete?: (item: T) => void
   hasHoverActions?: boolean
 }
 
+/**
+ * Names a row for its checkbox from the fields most records carry. A checkbox
+ * with no name is announced as just "checkbox", once per row.
+ */
+function defaultRowLabel(item: { id: number }): string {
+  const record = item as { id: number; name?: unknown; fullName?: unknown; email?: unknown }
+  const name = [record.name, record.fullName, record.email].find(
+    (value): value is string => typeof value === 'string' && value.trim() !== ''
+  )
+
+  return name ?? `#${record.id}`
+}
+
 function DataTableRow<T extends { id: number }>({
   item,
   columns,
   selectable,
+  canSelect,
   isSelected,
   onSelect,
+  rowLabel,
   getRowHref,
   onEdit,
   onDelete,
@@ -223,10 +272,13 @@ function DataTableRow<T extends { id: number }>({
     >
       {selectable && (
         <TableCell>
-          <Checkbox
-            checked={isSelected}
-            onCheckedChange={(checked) => onSelect(checked === true)}
-          />
+          {canSelect && (
+            <Checkbox
+              checked={isSelected}
+              aria-label={`Select ${rowLabel}`}
+              onCheckedChange={(checked) => onSelect(checked === true)}
+            />
+          )}
         </TableCell>
       )}
       {columns.map((column, index) => (
@@ -258,6 +310,7 @@ function DataTableRow<T extends { id: number }>({
                 size="icon"
                 onClick={() => onEdit(item)}
                 className="h-8 w-8"
+                aria-label="Edit"
               >
                 <Pencil className="h-4 w-4" />
               </Button>
@@ -269,6 +322,7 @@ function DataTableRow<T extends { id: number }>({
                 size="icon"
                 onClick={() => onDelete(item)}
                 className="h-8 w-8 text-destructive hover:text-destructive"
+                aria-label="Delete"
               >
                 <Trash2 className="h-4 w-4" />
               </Button>

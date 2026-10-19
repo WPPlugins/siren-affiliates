@@ -34,6 +34,10 @@ export const ConversionSchema = z.object({
   engagementStatus: z.string().nullish(),
   obligationValue: z.number().nullish(),
   obligationStatus: z.string().nullish(),
+  draftObligationId: z.number().nullish(),
+  obligationAwardType: z.string().nullish(),
+  programId: z.number().nullish(),
+  programName: z.string().nullish(),
 })
 
 /**

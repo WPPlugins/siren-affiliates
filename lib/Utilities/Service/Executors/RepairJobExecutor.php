@@ -57,6 +57,12 @@ class RepairJobExecutor implements JobExecutor
             throw new \RuntimeException(\esc_html(sprintf('Unknown repair action "%s".', $repairId)));
         }
 
+        // The API refuses these before queueing. A job that reached the queue
+        // another way is refused here too, so it never runs.
+        if (!$this->repairs->isAllowed($repairId)) {
+            throw new \RuntimeException(\esc_html(sprintf('Repair "%s" cannot be run on this platform.', $repairId)));
+        }
+
         $payload = $job->getPayload();
         /** @var array<string, mixed> $args */
         $args = is_array($payload['args'] ?? null) ? $payload['args'] : [];

@@ -1,0 +1,63 @@
+<?php
+
+namespace Siren\Programs\Database\Service;
+
+use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
+use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
+use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastoreHandler as ProgramEngagementTypeDatastoreHandlerInterface;
+use Siren\Programs\Core\Datastores\ProgramPostConversionActions\Interfaces\ProgramPostConversionActionDatastoreHandler as ProgramPostConversionActionDatastoreHandlerInterface;
+use Siren\Programs\Core\Datastores\ProgramTransactionCompilers\Interfaces\ProgramTransactionCompilerDatastoreHandler as ProgramTransactionCompilerDatastoreHandlerInterface;
+use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastoreHandler;
+use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramJunctionContextProvider;
+use Siren\Programs\Database\Service\Datastores\ProgramEngagementType\ProgramEngagementTypeDatastoreHandler;
+use Siren\Programs\Database\Service\Datastores\ProgramPostConversionAction\ProgramPostConversionActionDatastoreHandler;
+use Siren\Programs\Database\Service\Datastores\ProgramTransactionCompiler\ProgramTransactionCompilerDatastoreHandler;
+use Siren\Programs\Database\Service\Datastores\Program\ProgramDatabaseDatastoreHandler;
+use Siren\Programs\Database\Service\Datastores\Program\ProgramDatabaseJunctionContextProvider;
+use Siren\Programs\Database\Service\Listeners\RegisterProgramsExpectedTables;
+use Siren\Programs\Database\Service\UpgradeRoutines\InstallProgramTransactionCompilerSupport;
+use Siren\Programs\Database\Service\UpgradeRoutines\MigrateEngagementValueToCalculation;
+use Siren\Utilities\Core\Events\ExpectedTablesRequested;
+
+/**
+ * Programs stored in its own tables: the Service half of its database
+ * storage.
+ */
+final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
+{
+    public function getClassDefinitions(): array
+    {
+        return [
+            // Programs
+            ProgramDatabaseDatastoreHandler::class => ProgramDatastoreHandler::class,
+            ProgramDatabaseJunctionContextProvider::class => ProgramJunctionContextProvider::class,
+            // Program Engagement Types
+            ProgramEngagementTypeDatastoreHandler::class => ProgramEngagementTypeDatastoreHandlerInterface::class,
+            // Program Transaction Compilers
+            ProgramTransactionCompilerDatastoreHandler::class => ProgramTransactionCompilerDatastoreHandlerInterface::class,
+            // Program Post-Conversion Actions
+            ProgramPostConversionActionDatastoreHandler::class => ProgramPostConversionActionDatastoreHandlerInterface::class,
+        ];
+    }
+
+    /**
+     * @return array<class-string<\PHPNomad\Events\Interfaces\Event>, class-string<\PHPNomad\Events\Interfaces\CanHandle<covariant \PHPNomad\Events\Interfaces\Event>>|list<class-string<\PHPNomad\Events\Interfaces\CanHandle<covariant \PHPNomad\Events\Interfaces\Event>>>>
+     */
+    public function getListeners(): array
+    {
+        return [
+            ExpectedTablesRequested::class => [
+                RegisterProgramsExpectedTables::class,
+            ],
+        ];
+    }
+
+    public function getRoutines(): array
+    {
+        return [
+            InstallProgramTransactionCompilerSupport::class,
+            MigrateEngagementValueToCalculation::class,
+        ];
+    }
+}

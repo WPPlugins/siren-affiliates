@@ -1,6 +1,55 @@
 {
     "packages": [
         {
+            "name": "colshrapnel/safemysql",
+            "version": "v1.2.0",
+            "version_normalized": "1.2.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/colshrapnel/safemysql.git",
+                "reference": "2995a6e3c4ede56cc83f4311f46841ac963fbddd"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/colshrapnel/safemysql/zipball/2995a6e3c4ede56cc83f4311f46841ac963fbddd",
+                "reference": "2995a6e3c4ede56cc83f4311f46841ac963fbddd",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=5.0.0"
+            },
+            "time": "2025-03-22T15:35:43+00:00",
+            "type": "library",
+            "installation-source": "dist",
+            "autoload": {
+                "files": [
+                    "safemysql.class.php"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "Apache-2.0"
+            ],
+            "authors": [
+                {
+                    "name": "Colonel Shrapnel",
+                    "email": "col.shrapnel@gmail.com",
+                    "role": "lead"
+                }
+            ],
+            "description": "A real safe and convenient way to handle MySQL queries.",
+            "homepage": "https://github.com/colshrapnel/safemysql",
+            "keywords": [
+                "db",
+                "mysql"
+            ],
+            "support": {
+                "issues": "https://github.com/colshrapnel/safemysql/issues",
+                "source": "https://github.com/colshrapnel/safemysql/tree/v1.2.0"
+            },
+            "install-path": "../colshrapnel/safemysql"
+        },
+        {
             "name": "novatorius/blueprint",
             "version": "1.0.1",
             "version_normalized": "1.0.1.0",
@@ -85,6 +134,205 @@
             ],
             "description": "Handles iteration of objects where an unknown number of records exists",
             "install-path": "../novatorius/iterator"
+        },
+        {
+            "name": "novatorius/service-kernel",
+            "version": "v0.1.3",
+            "version_normalized": "0.1.3.0",
+            "source": {
+                "type": "git",
+                "url": "git@github.com:Novatorius/service-kernel.git",
+                "reference": "bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/Novatorius/service-kernel/zipball/bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae",
+                "reference": "bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2",
+                "phpnomad/core": "^3.0",
+                "phpnomad/datastore": "^2.0",
+                "phpnomad/db": "^2.1",
+                "phpnomad/di": "^2.0",
+                "phpnomad/di-container": "^1.0",
+                "phpnomad/loader": "^2.0",
+                "phpnomad/mysql-integration": "^1.0",
+                "phpnomad/safemysql-integration": "^1.0",
+                "phpnomad/utils": "^1.0"
+            },
+            "require-dev": {
+                "mockery/mockery": "^1.5",
+                "phpnomad/tests": "^0.3.0",
+                "phpunit/phpunit": "^9.6"
+            },
+            "time": "2026-09-28T19:28:26+00:00",
+            "type": "library",
+            "installation-source": "source",
+            "autoload": {
+                "psr-4": {
+                    "Novatorius\\Kernel\\": "lib/",
+                    "PHPNomad\\Console\\": "phpnomad-console/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Novatorius\\Kernel\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit --testdox"
+                ]
+            },
+            "license": [
+                "proprietary"
+            ],
+            "authors": [
+                {
+                    "name": "Alex Standiford",
+                    "email": "alex@novatori.us"
+                }
+            ],
+            "description": "Shared SaaS runtime kernel for Novatorius PHPNomad services — HTTP request/response, REST/event/cache/console strategies, database install + where-decorator utilities, and the Application boot skeleton.",
+            "support": {
+                "source": "https://github.com/Novatorius/service-kernel/tree/v0.1.3",
+                "issues": "https://github.com/Novatorius/service-kernel/issues"
+            },
+            "install-path": "../novatorius/service-kernel"
+        },
+        {
+            "name": "novatorius/tasks-mysql",
+            "version": "dev-main",
+            "version_normalized": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "git@github.com:Novatorius/tasks-mysql.git",
+                "reference": "05a1128f7950d6dbc8e7e92577d99306247c08c4"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/Novatorius/tasks-mysql/zipball/05a1128f7950d6dbc8e7e92577d99306247c08c4",
+                "reference": "05a1128f7950d6dbc8e7e92577d99306247c08c4",
+                "shasum": ""
+            },
+            "require": {
+                "novatorius/service-kernel": "@dev",
+                "php": ">=8.2",
+                "phpnomad/core": "^3.0",
+                "phpnomad/datastore": "^2.0",
+                "phpnomad/db": "^2.2.4",
+                "phpnomad/mysql-integration": "^1.3",
+                "phpnomad/tasks": "^2.1",
+                "phpnomad/utils": "^1.0"
+            },
+            "require-dev": {
+                "mockery/mockery": "^1.5",
+                "phpnomad/tests": "^0.3.0",
+                "phpunit/phpunit": "^9.6"
+            },
+            "time": "2026-09-28T19:28:29+00:00",
+            "default-branch": true,
+            "type": "library",
+            "installation-source": "source",
+            "autoload": {
+                "psr-4": {
+                    "Novatorius\\Tasks\\MySql\\": "lib/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Novatorius\\Tasks\\MySql\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit --testdox"
+                ]
+            },
+            "license": [
+                "proprietary"
+            ],
+            "authors": [
+                {
+                    "name": "Alex Standiford",
+                    "email": "alex@novatori.us"
+                }
+            ],
+            "description": "MySQL-backed TaskStrategy + IdempotencyStore for phpnomad/tasks — durable lane-partitioned queue with atomic claims (FOR UPDATE SKIP LOCKED), lease recovery, priorities, retry backoff, and queue-depth stats.",
+            "support": {
+                "source": "https://github.com/Novatorius/tasks-mysql/tree/v0.4.0",
+                "issues": "https://github.com/Novatorius/tasks-mysql/issues"
+            },
+            "install-path": "../novatorius/tasks-mysql"
+        },
+        {
+            "name": "novatorius/worker",
+            "version": "dev-main",
+            "version_normalized": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "git@github.com:Novatorius/worker.git",
+                "reference": "e53c7e04f98a104379fe7864bfb92d077b973ca1"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/Novatorius/worker/zipball/e53c7e04f98a104379fe7864bfb92d077b973ca1",
+                "reference": "e53c7e04f98a104379fe7864bfb92d077b973ca1",
+                "shasum": ""
+            },
+            "require": {
+                "novatorius/tasks-mysql": "@dev",
+                "php": ">=8.2",
+                "phpnomad/console": "^1.0",
+                "phpnomad/loader": "^2.0",
+                "phpnomad/logger": "^1.2"
+            },
+            "require-dev": {
+                "mockery/mockery": "^1.5",
+                "phpunit/phpunit": "^9.6"
+            },
+            "suggest": {
+                "ext-pcntl": "Enables SIGTERM/SIGINT graceful draining and multi-lane supervision; without it the worker still runs but recycles only on the lifetime bounds."
+            },
+            "time": "2026-07-18T12:33:35+00:00",
+            "default-branch": true,
+            "bin": [
+                "bin/worker"
+            ],
+            "type": "library",
+            "installation-source": "source",
+            "autoload": {
+                "psr-4": {
+                    "Novatorius\\Worker\\": "lib/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Novatorius\\Worker\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit --testdox"
+                ]
+            },
+            "license": [
+                "proprietary"
+            ],
+            "authors": [
+                {
+                    "name": "Alex Standiford",
+                    "email": "alex@novatori.us"
+                }
+            ],
+            "description": "Supervised worker runtime for novatorius/tasks-mysql — a production loop over the durable queue with graceful SIGTERM draining, bounded lifetime (recycle on cycles/runtime/memory), multi-lane supervision, and a ready-made console command.",
+            "support": {
+                "source": "https://github.com/Novatorius/worker/tree/main",
+                "issues": "https://github.com/Novatorius/worker/issues"
+            },
+            "install-path": "../novatorius/worker"
         },
         {
             "name": "opis/json-schema",
@@ -624,17 +872,17 @@
         },
         {
             "name": "phpnomad/db",
-            "version": "2.2.2",
-            "version_normalized": "2.2.2.0",
+            "version": "2.2.4",
+            "version_normalized": "2.2.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpnomad/db.git",
-                "reference": "633eb43c8a2cca1658ff71e908c012ad451017fd"
+                "reference": "7f0f6e0dc75fd9ec8156daa47ece6a1bf6e1a7e6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpnomad/db/zipball/633eb43c8a2cca1658ff71e908c012ad451017fd",
-                "reference": "633eb43c8a2cca1658ff71e908c012ad451017fd",
+                "url": "https://api.github.com/repos/phpnomad/db/zipball/7f0f6e0dc75fd9ec8156daa47ece6a1bf6e1a7e6",
+                "reference": "7f0f6e0dc75fd9ec8156daa47ece6a1bf6e1a7e6",
                 "shasum": ""
             },
             "require": {
@@ -645,9 +893,10 @@
                 "phpnomad/utils": "^1.0"
             },
             "require-dev": {
+                "phpnomad/event": "^1.0",
                 "phpnomad/tests": "^0.1.0 || ^0.3.0"
             },
-            "time": "2026-06-12T10:59:30+00:00",
+            "time": "2026-09-28T17:59:19+00:00",
             "type": "library",
             "installation-source": "source",
             "autoload": {
@@ -668,7 +917,7 @@
             "homepage": "https://github.com/phpnomad/core",
             "support": {
                 "issues": "https://github.com/phpnomad/db/issues",
-                "source": "https://github.com/phpnomad/db/tree/2.2.2"
+                "source": "https://github.com/phpnomad/db/tree/2.2.4"
             },
             "install-path": "../phpnomad/db"
         },
@@ -717,17 +966,17 @@
         },
         {
             "name": "phpnomad/di-container",
-            "version": "1.0.0",
-            "version_normalized": "1.0.0.0",
+            "version": "1.1.0",
+            "version_normalized": "1.1.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpnomad/di-container.git",
-                "reference": "eda885dc0c8bd32f36ebfa39af4f3f79a56c6ce2"
+                "reference": "42be402b3a5e747c6e55b5aa9c042e787251ba28"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpnomad/di-container/zipball/eda885dc0c8bd32f36ebfa39af4f3f79a56c6ce2",
-                "reference": "eda885dc0c8bd32f36ebfa39af4f3f79a56c6ce2",
+                "url": "https://api.github.com/repos/phpnomad/di-container/zipball/42be402b3a5e747c6e55b5aa9c042e787251ba28",
+                "reference": "42be402b3a5e747c6e55b5aa9c042e787251ba28",
                 "shasum": ""
             },
             "require": {
@@ -735,9 +984,9 @@
                 "phpnomad/utils": "^1.0"
             },
             "require-dev": {
-                "phpnomad/tests": "^0.1.0"
+                "phpnomad/tests": "^0.1.0 || ^0.3.0"
             },
-            "time": "2026-03-31T12:36:48+00:00",
+            "time": "2026-08-23T22:17:11+00:00",
             "type": "library",
             "installation-source": "source",
             "autoload": {
@@ -758,7 +1007,7 @@
             "description": "Lightweight dependency injection container for PHPNomad",
             "support": {
                 "issues": "https://github.com/phpnomad/di-container/issues",
-                "source": "https://github.com/phpnomad/di-container/tree/1.0.0"
+                "source": "https://github.com/phpnomad/di-container/tree/1.1.0"
             },
             "install-path": "../phpnomad/di-container"
         },
@@ -1321,6 +1570,55 @@
             "install-path": "../phpnomad/mutator"
         },
         {
+            "name": "phpnomad/mysql-integration",
+            "version": "1.3.0",
+            "version_normalized": "1.3.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/phpnomad/mysql-db-integration.git",
+                "reference": "ee5a38094245310f22afb12c3e1e33b384916fbb"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/phpnomad/mysql-db-integration/zipball/ee5a38094245310f22afb12c3e1e33b384916fbb",
+                "reference": "ee5a38094245310f22afb12c3e1e33b384916fbb",
+                "shasum": ""
+            },
+            "require": {
+                "ext-pdo": "*",
+                "phpnomad/db": "^2.2.4",
+                "phpnomad/loader": "^1.0 || ^2.0",
+                "phpnomad/logger": "^1.0"
+            },
+            "require-dev": {
+                "phpnomad/tests": "^0.1.0 || ^0.3.0"
+            },
+            "time": "2026-09-28T18:03:39+00:00",
+            "type": "library",
+            "installation-source": "source",
+            "autoload": {
+                "psr-4": {
+                    "PHPNomad\\MySql\\Integration\\": "lib/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Alex Standiford",
+                    "email": "alex@standiford.us"
+                }
+            ],
+            "homepage": "https://github.com/phoenix/core",
+            "support": {
+                "issues": "https://github.com/phpnomad/mysql-db-integration/issues",
+                "source": "https://github.com/phpnomad/mysql-db-integration/tree/1.3.0"
+            },
+            "install-path": "../phpnomad/mysql-integration"
+        },
+        {
             "name": "phpnomad/opis-json-schema-integration",
             "version": "1.0.3",
             "version_normalized": "1.0.3.0",
@@ -1516,6 +1814,57 @@
                 "source": "https://github.com/phpnomad/rest/tree/2.0.5"
             },
             "install-path": "../phpnomad/rest"
+        },
+        {
+            "name": "phpnomad/safemysql-integration",
+            "version": "1.1.0",
+            "version_normalized": "1.1.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/phpnomad/safemysql-integration.git",
+                "reference": "afdcbe29a25712b97ed5ad3c969c991df8d0245e"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/phpnomad/safemysql-integration/zipball/afdcbe29a25712b97ed5ad3c969c991df8d0245e",
+                "reference": "afdcbe29a25712b97ed5ad3c969c991df8d0245e",
+                "shasum": ""
+            },
+            "require": {
+                "colshrapnel/safemysql": "^1.0",
+                "php": ">=8.2",
+                "phpnomad/datastore": "^2.0",
+                "phpnomad/db": "^2.2.4",
+                "phpnomad/mysql-integration": "^1.3"
+            },
+            "require-dev": {
+                "mockery/mockery": "^1.5",
+                "phpunit/phpunit": "^9.6"
+            },
+            "time": "2026-09-28T19:27:44+00:00",
+            "type": "library",
+            "installation-source": "source",
+            "autoload": {
+                "psr-4": {
+                    "PHPNomad\\SafeMySql\\Integration\\": "lib/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Alex Standiford",
+                    "email": "alex@standiford.us"
+                }
+            ],
+            "description": "SafeMySQL integration for PHPNomad database layer",
+            "support": {
+                "issues": "https://github.com/phpnomad/safemysql-integration/issues",
+                "source": "https://github.com/phpnomad/safemysql-integration/tree/1.1.0"
+            },
+            "install-path": "../phpnomad/safemysql-integration"
         },
         {
             "name": "phpnomad/singleton",
@@ -1903,6 +2252,68 @@
                 "source": "https://github.com/php-fig/clock/tree/1.0.0"
             },
             "install-path": "../psr/clock"
+        },
+        {
+            "name": "stripe/stripe-php",
+            "version": "v16.6.0",
+            "version_normalized": "16.6.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/stripe/stripe-php.git",
+                "reference": "d6de0a536f00b5c5c74f36b8f4d0d93b035499ff"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/stripe/stripe-php/zipball/d6de0a536f00b5c5c74f36b8f4d0d93b035499ff",
+                "reference": "d6de0a536f00b5c5c74f36b8f4d0d93b035499ff",
+                "shasum": ""
+            },
+            "require": {
+                "ext-curl": "*",
+                "ext-json": "*",
+                "ext-mbstring": "*",
+                "php": ">=5.6.0"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "3.5.0",
+                "phpstan/phpstan": "^1.2",
+                "phpunit/phpunit": "^5.7 || ^9.0"
+            },
+            "time": "2025-02-24T22:35:29+00:00",
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "2.0-dev"
+                }
+            },
+            "installation-source": "dist",
+            "autoload": {
+                "psr-4": {
+                    "Stripe\\": "lib/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Stripe and contributors",
+                    "homepage": "https://github.com/stripe/stripe-php/contributors"
+                }
+            ],
+            "description": "Stripe PHP Library",
+            "homepage": "https://stripe.com/",
+            "keywords": [
+                "api",
+                "payment processing",
+                "stripe"
+            ],
+            "support": {
+                "issues": "https://github.com/stripe/stripe-php/issues",
+                "source": "https://github.com/stripe/stripe-php/tree/v16.6.0"
+            },
+            "install-path": "../stripe/stripe-php"
         },
         {
             "name": "woocommerce/action-scheduler",

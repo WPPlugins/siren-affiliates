@@ -12,7 +12,7 @@ use Siren\Conversions\Core\Models\Conversion;
 
 /**
  * Mirror of {@see ConversionApproveService}: marks conversions as `rejected` and broadcasts
- * the {@see ConversionRejected} event so listeners (notably {@see \Siren\Incentives\Core\Handlers\RejectObligations})
+ * the {@see ConversionRejected} event so listeners (notably {@see \Siren\Incentives\Engine\Core\Handlers\RejectObligations})
  * can transition the obligation chain. Centralizing this keeps every reject-path —
  * `POST /conversions/bulk action=reject`, the unbind-cascade interceptor, refund handling —
  * going through one code path instead of duplicating the update + broadcast pair across

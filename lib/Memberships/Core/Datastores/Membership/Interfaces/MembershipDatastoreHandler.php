@@ -29,4 +29,13 @@ interface MembershipDatastoreHandler extends Datastore, DatastoreHasWhere, Datas
      * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException
      */
     public function getByUser(int $userId): array;
+
+    /**
+     * Gets all memberships belonging to a given organization.
+     *
+     * @param int $orgId
+     * @return Membership[]
+     * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException
+     */
+    public function getByOrg(int $orgId): array;
 }

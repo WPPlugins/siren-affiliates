@@ -2,6 +2,7 @@
 
 namespace Siren\Transactions\Service\Listeners;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -13,7 +14,7 @@ use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionD
 use Siren\Transactions\Core\Events\TransactionResolverRegistryInitiated;
 use Siren\Transactions\Core\Models\Adapters\TransactionDetailAdapter;
 use Siren\Transactions\Core\Models\Transaction;
-use Siren\Transactions\Core\Models\TransactionDetail;
+use Siren\Transactions\Core\Models\TransactionDetail;use Siren\EventForwarding\Core\Services\ForwardedBinding;
 
 class RegisterExtendedTransactionResolvers implements CanHandle
 {
@@ -66,11 +67,14 @@ class RegisterExtendedTransactionResolvers implements CanHandle
             return count($getDetails($transaction));
         });
 
+        // A detail's value is its unit price, so a line is worth value x quantity.
+        // Commission math uses the same product, see
+        // SaleTransactionPercentageRewardPoolCalculation and TransactionTotalService.
         $event->addResolver('totalValue', function (Transaction $transaction) use ($getDetails) {
             $details = $getDetails($transaction);
             return array_reduce(
                 $details,
-                fn(int $total, TransactionDetail $detail) => $total + $detail->getValue()->getValue(),
+                fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())),
                 0
             );
         });
@@ -79,7 +83,7 @@ class RegisterExtendedTransactionResolvers implements CanHandle
             $details = $getDetails($transaction);
             return array_reduce(
                 $details,
-                fn(int $total, TransactionDetail $detail) => $total + $detail->getQuantity(),
+                fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, $detail->getQuantity()),
                 0
             );
         });
@@ -108,6 +112,10 @@ class RegisterExtendedTransactionResolvers implements CanHandle
                     $results = $this->mappingDatastore->andWhere([
                         ['column' => 'localId', 'operator' => '=', 'value' => $id],
                         ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
+                        // A migrated transaction also has the migration's own
+                        // mapping (externalType "wpmig:property:{id}"). That row
+                        // records where it came from, not the order it is for.
+                        ['column' => 'externalType', 'operator' => 'NOT LIKE', 'value' => 'wpmig:%'],
                     ], 1);
                     $mappingCache[$id] = Arr::get($results, 0);
                 } catch (DatastoreErrorException $e) {
@@ -118,7 +126,10 @@ class RegisterExtendedTransactionResolvers implements CanHandle
         };
 
         $event->addResolver('source', function (Transaction $transaction) use ($getMapping) {
-            return $getMapping($transaction)?->getExternalType();
+            $type = $getMapping($transaction)?->getExternalType();
+
+            // A connected site's order is recorded as wc_order@property:5. Show wc_order.
+            return $type === null ? null : ForwardedBinding::unqualify($type);
         });
 
         $event->addResolver('sourceId', function (Transaction $transaction) use ($getMapping) {

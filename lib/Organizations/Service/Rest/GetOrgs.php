@@ -15,6 +15,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Traits\WithEndpointBase;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore;
+use Siren\Organizations\Core\Interfaces\TenantContextProvider;
 use Siren\Organizations\Core\Models\Adapters\OrgAdapter;
 use Siren\Organizations\Core\Models\Org;
 use Siren\Organizations\Service\Providers\OrgsServiceConfigurationProvider;
@@ -28,8 +29,9 @@ class GetOrgs implements Controller, HasMiddleware, HasInterceptors
     use CanCreateAuthMiddlewareFromCurrentContext;
 
     protected Response $response;
-    protected OrgDatastore $sites;
+    protected OrgDatastore $orgs;
     protected OrgAdapter $adapter;
+    protected TenantContextProvider $tenantContext;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
 
@@ -40,6 +42,7 @@ class GetOrgs implements Controller, HasMiddleware, HasInterceptors
         OrgAdapter                       $adapter,
         AuthPolicyEvaluatorService        $authPolicyEvaluatorService,
         CurrentContextResolverStrategy    $currentContextResolverStrategy,
+        TenantContextProvider             $tenantContext,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
     ) {
@@ -49,6 +52,7 @@ class GetOrgs implements Controller, HasMiddleware, HasInterceptors
         $this->adapter = $adapter;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolverStrategy;
+        $this->tenantContext = $tenantContext;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
     }
@@ -64,9 +68,12 @@ class GetOrgs implements Controller, HasMiddleware, HasInterceptors
     public function getResponse(Request $request): Response
     {
         try {
-            $sites = $this->orgs->andWhere([], 100, 0, 'id', 'ASC');
-            $result = array_map(fn($org) => $this->adapter->toArray($org), $sites);
-            $this->response->setJson($result)->setStatus(200);
+            // The list is the caller's own org and nothing else. The orgs
+            // table is not tenant-scoped, so an open query here would hand
+            // every org on the platform to any org's admin. The auth
+            // middleware runs first and sets the session's org.
+            $org = $this->orgs->find($this->tenantContext->getOrgId());
+            $this->response->setJson([$this->adapter->toArray($org)])->setStatus(200);
         } catch (RecordNotFoundException $e) {
             $this->response->setJson([])->setStatus(200);
         } catch (DatastoreErrorException $e) {

@@ -11,6 +11,10 @@ use Siren\Vendor\PHPNomad\Database\Factories\Index;
 
 class OrgsTable extends Table
 {
+    public const SLUG_LENGTH = 255;
+    /** Length of a text column. Request validations read it from here. */
+    public const NAME_LENGTH = 255;
+
     public function getUnprefixedName(): string
     {
         return 'orgs';
@@ -35,8 +39,8 @@ class OrgsTable extends Table
     {
         return [
             (new PrimaryKeyFactory())->toColumn(),
-            new Column('name', 'VARCHAR', [255], 'NOT NULL'),
-            new Column('slug', 'VARCHAR', [255], 'NOT NULL'),
+            new Column('name', 'VARCHAR', [self::NAME_LENGTH], 'NOT NULL'),
+            new Column('slug', 'VARCHAR', [self::SLUG_LENGTH], 'NOT NULL'),
             new Column('status', 'VARCHAR', [50], 'NOT NULL DEFAULT \'active\''),
             new Column('apiKey', 'VARCHAR', [255], 'NOT NULL'),
             new Column('apiSecret', 'VARCHAR', [255], 'NOT NULL'),

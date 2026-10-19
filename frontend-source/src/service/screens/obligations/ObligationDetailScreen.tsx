@@ -6,6 +6,8 @@ import { usePlatform } from '@service/contexts/platform'
 import { useObligationsStore } from '@service/stores/obligations'
 import type { ObligationStatus } from '@core/types/obligation'
 import { useTranslation } from '@service/i18n'
+import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import {
   Button,
   Card,
@@ -18,6 +20,7 @@ import {
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 
 const statusColors: Record<ObligationStatus, string> = {
+  draft: 'status-badge status-gray',
   pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
   complete: 'status-badge status-green',
@@ -43,6 +46,7 @@ export function ObligationDetailScreen() {
   const { translate } = useTranslation()
 
   const statusLabels: Record<ObligationStatus, string> = {
+  draft: translate('Awaiting conversion approval'),
   pending: translate('Pending'),
   approved: translate('Approved'),
   complete: translate('Complete'),
@@ -52,6 +56,7 @@ export function ObligationDetailScreen() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { isWordPress } = usePlatform()
+  const { formatMoney, currencyName } = useMoneyFormatter()
 
   const {
     current,
@@ -80,13 +85,7 @@ export function ObligationDetailScreen() {
     })
   }
 
-  const formatAmount = (amount?: number, units?: string) => {
-    if (amount === undefined) return '—'
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: units || 'USD',
-    }).format(amount / 100)
-  }
+  const formatAmount = (amount?: number, units?: string) => formatMoney(amount, units)
 
   if (isLoading) {
     return (
@@ -114,14 +113,15 @@ export function ObligationDetailScreen() {
     )
   }
 
-  // Determine if this obligation has been fulfilled
-  const isFulfilled = current.status === 'complete' && current.payoutId
+  // The obligation is paid once the payout it sits in is paid. Being put in a
+  // payout is not the same thing.
+  const isPaid = current.payoutStatus === 'paid'
 
   return (
     <div className="max-w-2xl">
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
-          <Button variant="ghost" size="icon" onClick={() => navigate('/obligations')}>
+          <Button variant="ghost" size="icon" onClick={() => navigate('/obligations')} aria-label={translate('Back')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
@@ -131,7 +131,7 @@ export function ObligationDetailScreen() {
             Created {formatShortDate(current.dateCreated)}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-3">
           <span className={statusColors[current.status]}>
             {statusLabels[current.status]}
           </span>
@@ -168,7 +168,7 @@ export function ObligationDetailScreen() {
               </div>
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Currency')}</dt>
-                <dd className="text-sm mt-1">{current.awardType}</dd>
+                <dd className="text-sm mt-1">{currencyName(current.awardType)}</dd>
               </div>
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Created')}</dt>
@@ -187,16 +187,20 @@ export function ObligationDetailScreen() {
           <CardContent>
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium">{current.collaboratorName || 'Unknown'}</p>
+                <p className="font-medium">
+                  {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
+                </p>
                 {current.collaboratorEmail && (
                   <p className="text-sm text-muted-foreground">{current.collaboratorEmail}</p>
                 )}
               </div>
-              <Button variant="outline" size="sm" asChild>
-                <Link to={`/collaborators/${current.collaboratorId}/view`}>
-                  {translate('View Profile')}
-                </Link>
-              </Button>
+              {hasLinkedRecord(current.collaboratorName) && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to={`/collaborators/${current.collaboratorId}/view`}>
+                    {translate('View Profile')}
+                  </Link>
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -250,12 +254,14 @@ export function ObligationDetailScreen() {
           </CardHeader>
           <CardContent>
             <div className="flex items-center justify-between">
-              <p className="font-medium">{current.programName || `Program #${current.programId}`}</p>
-              <Button variant="outline" size="sm" asChild>
-                <Link to={`/programs/${current.programId}/view`}>
-                  {translate('View Program')}
-                </Link>
-              </Button>
+              <p className="font-medium">{linkedRecordName(current.programName, 'program', translate)}</p>
+              {hasLinkedRecord(current.programName) && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to={`/programs/${current.programId}/view`}>
+                    {translate('View Program')}
+                  </Link>
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -266,22 +272,37 @@ export function ObligationDetailScreen() {
             <CardHeader>
               <CardTitle>{translate('Fulfillment')}</CardTitle>
               <CardDescription>
-                {isFulfilled ? 'This obligation has been paid' : 'Payment information'}
+                {isPaid
+                  ? translate('This obligation has been paid')
+                  : translate('This obligation is in a payout that has not been paid yet')}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <dl className="space-y-3">
                 <div className="flex items-center justify-between">
                   <dt className="text-sm text-muted-foreground">{translate('Payout ID')}</dt>
-                  <dd>
-                    <Link
-                      to={`/fulfillments/${current.payoutId}`}
-                      className="text-primary hover:underline font-mono"
-                    >
-                      #{current.payoutId}
-                    </Link>
-                  </dd>
+                  <dd className="font-mono">#{current.payoutId}</dd>
                 </div>
+                {current.fulfillmentId && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Fulfillment')}</dt>
+                    <dd>
+                      {/* A payout id is not a fulfillment id. Link to the fulfillment that holds the payout. */}
+                      <Link
+                        to={`/fulfillments/${current.fulfillmentId}`}
+                        className="text-primary hover:underline font-mono"
+                      >
+                        #{current.fulfillmentId}
+                      </Link>
+                    </dd>
+                  </div>
+                )}
+                {current.payoutStatus && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Payout Status')}</dt>
+                    <dd>{isPaid ? translate('Paid') : translate('Unpaid')}</dd>
+                  </div>
+                )}
                 {current.payoutMethod && (
                   <div className="flex items-center justify-between">
                     <dt className="text-sm text-muted-foreground">{translate('Payment Method')}</dt>

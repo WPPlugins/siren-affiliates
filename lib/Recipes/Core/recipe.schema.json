@@ -97,9 +97,72 @@
       "items": {
         "$ref": "#/$defs/mapping"
       }
+    },
+    "currencies": {
+      "type": "object",
+      "description": "Custom (internal) currencies keyed by recipe-local identifier. Programs and autofulfillers reference these by currency code.",
+      "additionalProperties": {
+        "$ref": "#/$defs/currency"
+      }
+    },
+    "autofulfillers": {
+      "type": "object",
+      "description": "Autofulfiller mappings keyed by recipe-local identifier. Each binds a currency to a fulfillment method.",
+      "additionalProperties": {
+        "$ref": "#/$defs/autofulfiller"
+      }
     }
   },
   "$defs": {
+    "currency": {
+      "type": "object",
+      "required": [
+        "name",
+        "symbol"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Currency code. Defaults to the recipe-local key when omitted."
+        },
+        "name": {
+          "type": "string"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "symbolPosition": {
+          "type": "string",
+          "enum": [
+            "before",
+            "after"
+          ]
+        },
+        "exchangeRate": {
+          "type": "integer",
+          "description": "Internal currency units per $1."
+        }
+      }
+    },
+    "autofulfiller": {
+      "type": "object",
+      "required": [
+        "currency",
+        "method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "type": "string",
+          "description": "Currency code this autofulfiller handles."
+        },
+        "method": {
+          "type": "string",
+          "description": "Registered fulfillment method key."
+        }
+      }
+    },
     "program": {
       "type": "object",
       "required": [

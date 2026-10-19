@@ -9,7 +9,7 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
 
-final class Engagement implements DataModel, HasSingleIntIdentity
+final class Engagement implements DataModel, HasSingleIntIdentity, \Siren\Core\Interfaces\OwnedByCollaborator
 {
     use WithSingleIntIdentity;
     use WithCreatedDate;

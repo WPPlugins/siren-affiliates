@@ -54,7 +54,7 @@ class AddCollaboratorsToRecipeExport implements CanHandle
             $request = $this->currentRequest->getCurrentRequest();
             $aliases = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::ALIASES_PARAM);
             $programBindings = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::PROGRAM_BINDINGS_PARAM);
-            $distributorBindings = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::DISTRIBUTOR_BINDINGS_PARAM);
+            $otherBindings = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::OTHER_BINDINGS_PARAM);
 
             /** @var list<Collaborator> $records */
             $records = $this->collaborators->where([]);
@@ -74,7 +74,7 @@ class AddCollaboratorsToRecipeExport implements CanHandle
 
                 $entryBindings = array_merge(
                     $programBindings[$id] ?? [],
-                    $distributorBindings[$id] ?? [],
+                    $otherBindings[$id] ?? [],
                 );
                 if ($entryBindings !== []) {
                     $entry['bindings'] = $entryBindings;

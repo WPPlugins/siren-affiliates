@@ -18,11 +18,11 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * ObligationActionEvent.
  *
  * @see \Siren\Obligations\Service\Rest\Events\ObligationActionEvent
- * @see \Siren\Obligations\Service\Rest\UpdateObligation
- * @see \Siren\Obligations\Service\Rest\ObligationBulkAction
- * @see \Siren\Conversions\Core\Listeners\MarkObligationsAsPending
- * @see \Siren\Incentives\Core\Handlers\RejectObligations
- * @see \Siren\Distributions\Core\Handlers\MarkAllocationObligationAsPending
+ * @see \Siren\Obligations\Rest\Service\UpdateObligation
+ * @see \Siren\Obligations\Rest\Service\ObligationBulkAction
+ * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsPending
+ * @see \Siren\Incentives\Engine\Core\Handlers\RejectObligations
+ * @see \Siren\Distributions\Engine\Core\Handlers\MarkAllocationObligationAsPending
  */
 class ObligationStatusChanged implements Event
 {

@@ -38,6 +38,7 @@ const DEFAULT_LIST_FIELDS = [
   'distributors',
   'unfulfilledObligationCount',
   'fulfilledObligationCount',
+  'engagementsCount',
   'dateCreated',
 ]
 
@@ -56,10 +57,13 @@ const DEFAULT_DETAIL_FIELDS = [
   'programs',
   'programIds',
   'groupIds',
+  // The groups as id and name pairs, for the detail screen.
+  'groups',
   'distributors',
   'aliases',
   'unfulfilledObligationCount',
   'fulfilledObligationCount',
+  'engagementsCount',
   'dateCreated',
   'dateModified',
 ]
@@ -75,6 +79,8 @@ export interface ListCollaboratorsParams {
   search?: string
   status?: string
   programId?: number
+  /** Only collaborators this distributor covers, picked directly or through its bound group. */
+  distributorId?: number
   orderBy?: string
   order?: 'asc' | 'desc'
   fields?: string[]
@@ -96,6 +102,7 @@ export const collaboratorsApi = {
       s: params?.search,
       status: params?.status,
       programId: params?.programId,
+      distributorId: params?.distributorId,
       orderBy: params?.orderBy,
       order: params?.order,
       fields: (params?.fields ?? DEFAULT_LIST_FIELDS).join(','),
@@ -104,9 +111,10 @@ export const collaboratorsApi = {
 
   /**
    * Get a single collaborator by ID.
+   * Includes creditBalances for the detail view.
    */
   get: (id: number) => api.get<Collaborator>(`/collaborators/${id}`, {
-    fields: DEFAULT_DETAIL_FIELDS.join(','),
+    fields: [...DEFAULT_DETAIL_FIELDS, 'creditBalances'].join(','),
   }).then(response => collaboratorResponse.parse(response) as Collaborator),
 
   /**

@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { Search } from 'lucide-react'
 import { useConversionsStore } from '@service/stores/conversions'
 import type { Conversion, ConversionStatus, ConversionType } from '@core/types/conversion'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import {
   Button,
-  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -18,6 +16,7 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { useListRequest } from '@service/hooks/useListRequest'
 
 type SortField = 'dateCreated' | 'status' | 'type'
 type SortOrder = 'asc' | 'desc'
@@ -70,8 +69,11 @@ export function ConversionsListScreen() {
   const initialStatus = searchParams.get('status') || 'all'
   const initialType = searchParams.get('type') || 'all'
   const initialTransactionId = searchParams.get('transactionId') || ''
+  // Carried in the URL by the "View All" links on the collaborator and program pages.
+  // Read straight from the URL so the list and the link can never disagree.
+  const collaboratorIdFilter = searchParams.get('collaboratorId') || ''
+  const programIdFilter = searchParams.get('programId') || ''
 
-  const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [typeFilter, setTypeFilter] = useState<string>(initialType)
   const [transactionIdFilter, setTransactionIdFilter] = useState<string>(initialTransactionId)
@@ -82,13 +84,6 @@ export function ConversionsListScreen() {
   const [lastDeletedIds, setLastDeletedIds] = useState<number[] | null>(null)
 
   const isDeletedView = statusFilter === 'deleted'
-
-  // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
-  const getStatusParam = (status?: string) => {
-    const s = status ?? statusFilter
-    if (s === 'all') return 'pending,approved,complete,rejected'
-    return s
-  }
 
   useEffect(() => {
     const status = searchParams.get('status')
@@ -103,48 +98,34 @@ export function ConversionsListScreen() {
     if (transactionId && transactionId !== transactionIdFilter) {
       setTransactionIdFilter(transactionId)
     }
-  }, [searchParams])
+  }, [searchParams, statusFilter, typeFilter, transactionIdFilter])
 
   // Clear selection when filters change
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [statusFilter, typeFilter, transactionIdFilter])
+  }, [statusFilter, typeFilter, transactionIdFilter, collaboratorIdFilter, programIdFilter])
 
-  useEffect(() => {
-    fetchList({
-      page: 1,
-      perPage: localPerPage,
-      orderBy: sortField,
-      order: sortOrder,
-      status: getStatusParam(),
-      type: typeFilter !== 'all' ? typeFilter : undefined,
-      transactionId: transactionIdFilter ? parseInt(transactionIdFilter) : undefined,
-    })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, typeFilter, transactionIdFilter])
-
-  const buildParams = (overrides: Partial<{
-    page: number
-    perPage: number
-    search: string
-    status: string
-    type: string
-    transactionId: string
-    orderBy: string
-    order: 'asc' | 'desc'
-  }> = {}) => ({
-    page: overrides.page ?? 1,
-    perPage: overrides.perPage ?? localPerPage,
-    search: overrides.search ?? search,
-    status: getStatusParam(overrides.status ?? statusFilter),
-    type: (overrides.type ?? typeFilter) !== 'all' ? (overrides.type ?? typeFilter) : undefined,
-    transactionId: (overrides.transactionId ?? transactionIdFilter) ? parseInt(overrides.transactionId ?? transactionIdFilter) : undefined,
-    orderBy: overrides.orderBy ?? sortField,
-    order: overrides.order ?? sortOrder,
+  // The whole list request as one object. The hook fetches when it changes,
+  // so a sort or a page size change always carries the filters. There is no
+  // text search here: the API has no searchable column for this list, and a
+  // box that filtered nothing was removed.
+  const list = useListRequest(fetchList, {
+    perPage: localPerPage,
+    orderBy: sortField,
+    order: sortOrder,
+    status: statusFilter === 'all' ? 'pending,approved,complete,rejected' : statusFilter,
+    type: typeFilter !== 'all' ? typeFilter : undefined,
+    transactionId: transactionIdFilter ? parseInt(transactionIdFilter) : undefined,
+    collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
+    programId: programIdFilter ? parseInt(programIdFilter) : undefined,
   })
 
-  const handleSearch = () => {
-    fetchList(buildParams())
-  }
+
+
+  const handlePageChange = (newPage: number) => list.setPage(newPage)
+
+  const handlePerPageChange = (value: string) => setLocalPerPage(parseInt(value))
+
 
   const handleStatusChange = (value: string) => {
     setStatusFilter(value)
@@ -166,15 +147,7 @@ export function ConversionsListScreen() {
     setSearchParams(searchParams)
   }
 
-  const handlePageChange = (newPage: number) => {
-    fetchList(buildParams({ page: newPage }))
-  }
 
-  const handlePerPageChange = (value: string) => {
-    const newPerPage = parseInt(value)
-    setLocalPerPage(newPerPage)
-    fetchList(buildParams({ perPage: newPerPage }))
-  }
 
   const handleSort = (field: string) => {
     const newOrder = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc'
@@ -380,6 +353,26 @@ export function ConversionsListScreen() {
         setSearchParams(searchParams)
       },
     }] : []),
+    ...(collaboratorIdFilter ? [{
+      key: 'collaboratorId',
+      label: 'Collaborator',
+      value: collaboratorIdFilter,
+      displayValue: `#${collaboratorIdFilter}`,
+      onRemove: () => {
+        searchParams.delete('collaboratorId')
+        setSearchParams(searchParams)
+      },
+    }] : []),
+    ...(programIdFilter ? [{
+      key: 'programId',
+      label: 'Program',
+      value: programIdFilter,
+      displayValue: `#${programIdFilter}`,
+      onRemove: () => {
+        searchParams.delete('programId')
+        setSearchParams(searchParams)
+      },
+    }] : []),
   ]
 
   const handleClearAllFilters = () => {
@@ -387,12 +380,14 @@ export function ConversionsListScreen() {
     handleTypeChange('all')
     setTransactionIdFilter('')
     searchParams.delete('transactionId')
+    searchParams.delete('collaboratorId')
+    searchParams.delete('programId')
     setSearchParams(searchParams)
   }
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Conversions')}
           <HelpTooltip topic="what-is-conversion" side="right" />
@@ -409,18 +404,8 @@ export function ConversionsListScreen() {
       )}
 
       <div className="flex gap-2 mb-4 flex-wrap">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder={translate('Search conversions...')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            className="pl-9"
-          />
-        </div>
         <Select value={statusFilter} onValueChange={handleStatusChange}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger aria-label={translate('Filter by status')} className="w-[140px]">
             <SelectValue placeholder={translate('Status')} />
           </SelectTrigger>
           <SelectContent>
@@ -433,7 +418,7 @@ export function ConversionsListScreen() {
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={handleTypeChange}>
-          <SelectTrigger className="w-[120px]">
+          <SelectTrigger aria-label={translate('Filter by type')} className="w-[120px]">
             <SelectValue placeholder={translate('Type')} />
           </SelectTrigger>
           <SelectContent>
@@ -443,9 +428,6 @@ export function ConversionsListScreen() {
             <SelectItem value="renewal">{translate('Renewal')}</SelectItem>
           </SelectContent>
         </Select>
-        <Button variant="secondary" onClick={handleSearch}>
-          {translate('Search')}
-        </Button>
       </div>
 
       <BulkActionBar
@@ -487,8 +469,8 @@ export function ConversionsListScreen() {
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -496,7 +478,7 @@ export function ConversionsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

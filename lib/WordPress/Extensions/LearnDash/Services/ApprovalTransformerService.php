@@ -2,12 +2,9 @@
 
 namespace Siren\WordPress\Extensions\LearnDash\Services;
 
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\TransactionCompleted;
-use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
+use Siren\Transactions\Core\Interfaces\OrderTransactionLocator;
 use Siren\Transactions\Core\Models\Transaction;
 
 /**
@@ -20,18 +17,15 @@ use Siren\Transactions\Core\Models\Transaction;
  */
 class ApprovalTransformerService
 {
-    protected MappingDatastore $mappings;
+    protected OrderTransactionLocator $orderTransactions;
     protected LoggerStrategy $logger;
-    protected TransactionDatastore $transactions;
 
     public function __construct(
-        MappingDatastore   $mappingDatastore,
-        LoggerStrategy     $loggerStrategy,
-        TransactionDatastore $transactions
+        OrderTransactionLocator $orderTransactions,
+        LoggerStrategy     $loggerStrategy
     ) {
-        $this->mappings = $mappingDatastore;
+        $this->orderTransactions = $orderTransactions;
         $this->logger = $loggerStrategy;
-        $this->transactions = $transactions;
     }
 
     /**
@@ -42,16 +36,7 @@ class ApprovalTransformerService
      */
     protected function getTransactionForId(int $transactionId): ?Transaction
     {
-        try {
-            $mapping = $this->mappings->getByExternalId($transactionId, 'ld_transaction', 'transaction');
-            /** @var Transaction $transaction */
-            return $this->transactions->find($mapping->getLocalId());
-        } catch (RecordNotFoundException $e) {
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-
-        return null;
+        return $this->orderTransactions->findForOrder($transactionId, 'ld_transaction');
     }
 
     /**

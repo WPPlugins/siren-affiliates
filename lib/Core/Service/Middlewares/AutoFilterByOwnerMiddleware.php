@@ -11,6 +11,7 @@ use Siren\Vendor\PHPNomad\Rest\Exceptions\AuthorizationException;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Organizations\Core\Models\OrgWideRecords;
 
 /**
  * Middleware that auto-filters list endpoints by the current user's collaborator ID.
@@ -31,7 +32,7 @@ use Siren\Collaborators\Core\Models\Collaborator;
  * )
  * ```
  *
- * @see \Siren\Obligations\Service\Rest\GetObligations Example usage
+ * @see \Siren\Obligations\Rest\Service\GetObligations Example usage
  */
 class AutoFilterByOwnerMiddleware implements Middleware
 {
@@ -77,9 +78,12 @@ class AutoFilterByOwnerMiddleware implements Middleware
             throw new AuthorizationException("Authentication required.");
         }
 
-        // Check if user has admin-level read access
-        // If so, don't auto-filter - they can see all records
-        if ($user->canDoAction(new Action(ActionTypes::Read, $this->modelClass))) {
+        // Only holders of the org-wide marker see unfiltered lists. A Read
+        // grant on the model itself is NOT enough — collaborators hold Read
+        // on their portal models by design, so checking the model here would
+        // silently disable the owner filter for exactly the audience it
+        // exists to scope.
+        if ($user->canDoAction(new Action(ActionTypes::Read, OrgWideRecords::class))) {
             return;
         }
 

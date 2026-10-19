@@ -12,7 +12,7 @@ use Siren\Vendor\PHPNomad\Database\Providers\DatabaseServiceProvider;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Obligations\Service\Datastores\Obligation\ObligationsTable;
+use Siren\Obligations\Database\Service\Datastores\Obligation\ObligationsTable;
 
 //TODO: MOVE THIS INTO A CONTROLLER WITH A REST ENDPOINT.
 // THESE REPORTS SHOULD BE FETCHED HEADLESS BECAUSE OF PERFORMANCE BUT ALSO BECAUSE IT USES THE QUERY BUILDER DIRECTLY.

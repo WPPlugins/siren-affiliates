@@ -3,6 +3,7 @@
 namespace Siren\Utilities\Service\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Utilities\Core\Services\LogContextRenderer;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Utilities\Core\Adapters\LogLevelAdapter;
 use Siren\Utilities\Core\Datastores\LogEntry\Interfaces\LogEntryDatastore;
@@ -36,10 +37,19 @@ class UtilitiesLogService
      */
     public function record(int $severity, string $message, array $context = []): void
     {
+        // An exception object encodes to an empty JSON value, so the row used
+        // to hold {"exception":[]} and nothing about what failed. The
+        // renderer turns it into its class, message, location and trace, and
+        // names the entry when the caller logged the exception with no label.
+        $renderer = new LogContextRenderer();
+
         $this->entries->create([
             'severity' => $severity,
-            'message' => $message,
-            'context' => json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}',
+            'message' => $renderer->headline($message, $context),
+            'context' => json_encode(
+                $renderer->render($context),
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR
+            ) ?: '{}',
         ]);
     }
 

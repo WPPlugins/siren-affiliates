@@ -8,7 +8,7 @@ import { useConversionsStore } from '@service/stores/conversions'
 import { useEngagementsStore } from '@service/stores/engagements'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
 import { useRegistryStore } from '@service/stores/registries'
-import { formatCurrency } from '@core/utils/format'
+import { incentiveConfigToMajor } from '@core/utils/money'
 import type { ProgramStatus, ProgramEngagementType } from '@core/types/program'
 
 /**
@@ -43,6 +43,8 @@ import {
 import { ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { linkedRecordName } from '@service/utils/linked-record'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 
 const statusColors: Record<ProgramStatus, string> = {
   active: 'status-badge status-green',
@@ -89,6 +91,7 @@ const collaboratorStatusColors: Record<string, string> = {
 
 export function ProgramViewScreen() {
   const { translate } = useTranslation()
+  const { formatMoney, currencyName, currencySymbol: symbolFor } = useMoneyFormatter()
 
   const statusLabels: Record<ProgramStatus, string> = {
   active: translate('Active'),
@@ -126,7 +129,8 @@ export function ProgramViewScreen() {
       const programId = parseInt(id)
       fetchOne(programId)
       fetchConversions({ programId, perPage: 10, status: 'pending,approved,complete,rejected' })
-      fetchEngagements({ programId, perPage: 10, status: 'active,expired,converted' })
+      // An engagement is active, complete or expired. A completed one led to a conversion.
+      fetchEngagements({ programId, perPage: 10, status: 'active,complete,expired' })
       fetchCollaborators({ programId, perPage: 10, status: 'active,pending,inactive,rejected' })
     }
     // Fetch currencies for symbol lookup
@@ -140,8 +144,8 @@ export function ProgramViewScreen() {
   const currencySymbol = useMemo(() => {
     if (!current?.units) return '$'
     const currency = currencies.find((c) => c.code === current.units)
-    return currency?.symbol || currency?.code || '$'
-  }, [current?.units, currencies])
+    return currency?.symbol || symbolFor(current.units)
+  }, [current?.units, currencies, symbolFor])
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return '—'
@@ -152,9 +156,7 @@ export function ProgramViewScreen() {
     })
   }
 
-  const formatAmount = (amount?: number, units?: string) => {
-    return formatCurrency(amount, units)
-  }
+  const formatAmount = (amount?: number, units?: string) => formatMoney(amount, units)
 
   const conversionColumns: ColumnDef<Conversion>[] = [
     {
@@ -169,7 +171,7 @@ export function ProgramViewScreen() {
     {
       id: 'collaborator',
       header: translate('Collaborator'),
-      cell: (conversion) => conversion.collaboratorName || '—',
+      cell: (conversion) => linkedRecordName(conversion.collaboratorName, 'collaborator', translate),
     },
     {
       id: 'type',
@@ -179,7 +181,7 @@ export function ProgramViewScreen() {
     {
       id: 'amount',
       header: translate('Amount'),
-      cell: (conversion) => formatAmount(conversion.amount),
+      cell: (conversion) => formatAmount(conversion.amount, conversion.obligationAwardType || current?.units),
     },
     {
       id: 'status',
@@ -210,7 +212,7 @@ export function ProgramViewScreen() {
     {
       id: 'collaborator',
       header: translate('Collaborator'),
-      cell: (engagement) => engagement.collaboratorName || '—',
+      cell: (engagement) => linkedRecordName(engagement.collaboratorName, 'collaborator', translate),
     },
     {
       id: 'score',
@@ -285,14 +287,14 @@ export function ProgramViewScreen() {
 
   return (
     <div>
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
-          <Button variant="ghost" size="icon" onClick={() => navigate('/programs')}>
+          <Button variant="ghost" size="icon" onClick={() => navigate('/programs')} aria-label={translate('Back')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
-        <div className="flex-1">
-          <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-[min(100%,14rem)]">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold">{current.name}</h1>
             <span className={statusColors[current.status]}>
               {statusLabels[current.status]}
@@ -331,7 +333,10 @@ export function ProgramViewScreen() {
                 }
               : undefined
           }
-          commissionConfig={current.incentiveCalculation || current.incentiveConfig}
+          commissionConfig={
+            // The diagram prints major units. The API holds fixed payouts in minor units.
+            incentiveConfigToMajor(current.incentiveCalculation || current.incentiveConfig || {})
+          }
           currency={current.units}
           currencySymbol={currencySymbol}
           conversionTypes={current.incentiveCalculation?.activeConversionTypes || current.incentiveConfig?.activeConversionTypes}
@@ -346,40 +351,40 @@ export function ProgramViewScreen() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <div>
+              <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Incentive Type')}</dt>
                 <dd className="font-medium">
                   {incentiveTypeLabels[current.incentiveType] || current.incentiveType}
                 </dd>
-              </div>
-              <div>
+              </dl>
+              <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Credit Split')}</dt>
                 <dd className="font-medium">
                   {resolverTypeLabels[current.incentiveResolverType] || current.incentiveResolverType}
                 </dd>
-              </div>
-              <div>
+              </dl>
+              <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Currency')}</dt>
-                <dd className="font-medium">{current.units}</dd>
-              </div>
-              {current.expirationDays !== undefined && (
-                <div>
+                <dd className="font-medium">{currencyName(current.units)}</dd>
+              </dl>
+              {typeof current.expirationDays === 'number' && current.expirationDays > 0 && (
+                <dl>
                   <dt className="text-sm text-muted-foreground">{translate('Engagement Expiration')}</dt>
                   <dd className="font-medium">{current.expirationDays} days</dd>
-                </div>
+                </dl>
               )}
             </div>
             {(current.incentiveCalculation || current.incentiveConfig) && (() => {
               const config = current.incentiveCalculation || current.incentiveConfig
               return (
               <div className="pt-4 border-t space-y-2">
-                {config?.transactionPercent !== undefined && (
+                {config?.transactionPercent != null && (
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">{translate('Commission Rate')}</span>
                     <span className="font-medium">{config.transactionPercent}%</span>
                   </div>
                 )}
-                {config?.payoutPerTransaction !== undefined && (
+                {config?.payoutPerTransaction != null && (
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">{translate('Payout per Transaction')}</span>
                     <span className="font-medium">
@@ -387,7 +392,7 @@ export function ProgramViewScreen() {
                     </span>
                   </div>
                 )}
-                {config?.payoutPerProduct !== undefined && (
+                {config?.payoutPerProduct != null && (
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">{translate('Payout per Product')}</span>
                     <span className="font-medium">
@@ -395,7 +400,7 @@ export function ProgramViewScreen() {
                     </span>
                   </div>
                 )}
-                {config?.payoutPerLead !== undefined && (
+                {config?.payoutPerLead != null && (
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">{translate('Payout per Lead')}</span>
                     <span className="font-medium">
@@ -421,7 +426,7 @@ export function ProgramViewScreen() {
             <CardDescription>{translate('Program performance metrics')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div>
+            <dl>
               <dt className="text-sm text-muted-foreground">{translate('Collaborators')}</dt>
               <dd className="font-medium">
                 <Link
@@ -431,15 +436,15 @@ export function ProgramViewScreen() {
                   {current.collaboratorCount ?? 0} enrolled
                 </Link>
               </dd>
-            </div>
-            <div>
+            </dl>
+            <dl>
               <dt className="text-sm text-muted-foreground">{translate('Engagements')}</dt>
               <dd className="font-medium">
                 {current.engagementsCount ?? 0} total
               </dd>
-            </div>
-            {current.programGroupId && (
-              <div>
+            </dl>
+            {import.meta.env.FEATURE_PROGRAM_GROUPS && current.programGroupId && (
+              <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Program Group')}</dt>
                 <dd className="font-medium">
                   <Link
@@ -449,21 +454,21 @@ export function ProgramViewScreen() {
                     {translate('View Group')}
                   </Link>
                 </dd>
-              </div>
+              </dl>
             )}
             {current.engagementTypes && current.engagementTypes.length > 0 && (
-              <div>
+              <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Tracked Engagement Types')}</dt>
                 <dd className="font-medium text-sm">
                   {current.engagementTypes.map((et) => et.type.replace(/([A-Z])/g, ' $1').trim()).join(', ')}
                 </dd>
-              </div>
+              </dl>
             )}
             {current.createdDate && (
-              <div>
+              <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Created')}</dt>
                 <dd className="font-medium">{formatDate(current.createdDate)}</dd>
-              </div>
+              </dl>
             )}
           </CardContent>
         </Card>
@@ -487,7 +492,6 @@ export function ProgramViewScreen() {
               data={conversions}
               isLoading={conversionsLoading}
               emptyMessage={translate('No conversions yet for this program.')}
-              getRowHref={(conversion) => `/conversions/${conversion.id}`}
             />
           </CardContent>
         </Card>
@@ -511,7 +515,6 @@ export function ProgramViewScreen() {
               data={engagements}
               isLoading={engagementsLoading}
               emptyMessage={translate('No engagements yet for this program.')}
-              getRowHref={(engagement) => `/engagements/${engagement.id}`}
             />
           </CardContent>
         </Card>
@@ -535,7 +538,6 @@ export function ProgramViewScreen() {
               data={collaborators}
               isLoading={collaboratorsLoading}
               emptyMessage={translate('No collaborators enrolled yet.')}
-              getRowHref={(collaborator) => `/collaborators/${collaborator.id}/view`}
             />
           </CardContent>
         </Card>

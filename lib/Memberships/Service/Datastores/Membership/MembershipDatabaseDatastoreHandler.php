@@ -93,4 +93,32 @@ class MembershipDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHa
             ]
         );
     }
+
+    /**
+     * Gets all memberships belonging to a given organization.
+     *
+     * Queries by an explicit orgId via unscopedWhere() so the result does not
+     * depend on the ambient tenant context — the caller names the org.
+     *
+     * @param int $orgId
+     * @return \Siren\Memberships\Core\Models\Membership[]
+     * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException
+     *
+     * @see \Siren\Organizations\Service\Datastores\TenantScopedDatabaseDatastoreHandler::unscopedWhere
+     */
+    public function getByOrg(int $orgId): array
+    {
+        $results = $this->unscopedWhere(
+            [
+                [
+                    'type' => 'AND',
+                    'clauses' => [
+                        ['column' => 'orgId', 'operator' => '=', 'value' => $orgId],
+                    ]
+                ]
+            ]
+        );
+
+        return array_values(array_filter($results, fn($membership) => $membership instanceof Membership));
+    }
 }

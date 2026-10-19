@@ -1,3 +1,5 @@
+import { createRequestSequence } from './request-sequence'
+import { ApiRequestError } from '@service/api/client'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import type { Collaborator, CollaboratorInput } from '@core/types/collaborator'
@@ -45,6 +47,9 @@ interface CollaboratorsState {
   clearError: () => void
 }
 
+/** Orders this store's list requests, so a slow answer cannot overwrite a newer one. */
+const listRequests = createRequestSequence()
+
 export const useCollaboratorsStore = create<CollaboratorsState>((set, get) => ({
   // Initial state
   items: [],
@@ -59,9 +64,12 @@ export const useCollaboratorsStore = create<CollaboratorsState>((set, get) => ({
   lastListParams: null,
 
   fetchList: async (params) => {
+    const request = listRequests.begin()
     set({ isLoading: true, error: null, lastListParams: params || null })
     try {
       const response = await collaboratorsApi.list(params)
+      // A newer list request went out while this one was in flight. Its answer is the one to show.
+      if (!listRequests.isCurrent(request)) return
       set({
         items: response.items,
         total: response.total,
@@ -71,6 +79,7 @@ export const useCollaboratorsStore = create<CollaboratorsState>((set, get) => ({
         isLoading: false,
       })
     } catch (err) {
+      if (!listRequests.isCurrent(request)) return
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch collaborators',
         isLoading: false,
@@ -315,17 +324,53 @@ export const useCollaboratorsStore = create<CollaboratorsState>((set, get) => ({
     }
   },
 
+  // `affected` is the number of invites that actually reached the mail
+  // transport, so the message only claims what was sent. A send that failed,
+  // or a platform with no sender wired up, comes back as an error status and
+  // lands in the catch below — it is never dressed up as a success toast.
   bulkSendSignupEmail: async (ids) => {
     set({ isSubmitting: true, error: null })
     try {
       const result = await collaboratorsApi.bulk('sendSignupEmail', ids)
       set({ isSubmitting: false })
+
+      if (result.affected === 0) {
+        // Nothing failed, but nothing went out either: everyone selected
+        // already has an account, or signups are closed.
+        toast.info('No signup emails were needed for the selected collaborator(s)')
+        return
+      }
+
       toast.success(`Signup email sent to ${result.affected} collaborator(s)`)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to send signup emails'
+      const message = signupEmailFailureMessage(err)
       set({ error: message, isSubmitting: false })
       toast.error(message)
       throw err
     }
   },
 }))
+
+/** What a person reads when a signup email could not be sent. */
+export const SIGNUP_EMAIL_FAILED_MESSAGE = 'Email could not be sent. Please try again or contact support.'
+
+/** The stable code the API answers with when a signup email could not be sent. */
+const SIGNUP_EMAIL_FAILED_CODE = 'signup_email_failed'
+
+/**
+ * Picks the message for a failed signup email.
+ *
+ * The API answers with a plain sentence under a stable code, and that sentence
+ * is shown as it is. Any other failure may carry a technical cause, such as
+ * the names of server settings, that a customer cannot act on. It is replaced
+ * with the plain sentence and left in the console for whoever is debugging.
+ */
+export function signupEmailFailureMessage(err: unknown): string {
+  if (err instanceof ApiRequestError && err.code === SIGNUP_EMAIL_FAILED_CODE && err.message) {
+    return err.message
+  }
+
+  console.error('[Siren] Signup email could not be sent.', err)
+
+  return SIGNUP_EMAIL_FAILED_MESSAGE
+}

@@ -6,7 +6,11 @@ import { useTransactionsStore } from '@service/stores/transactions'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
 import { useRegistryStore } from '@service/stores/registries'
 import type { Transaction, TransactionStatus } from '@core/types/transaction'
-import { formatCurrency } from '@core/utils/format'
+import {
+  TRANSACTION_FILTER_STATUSES,
+  transactionStatusColors,
+  transactionStatusLabels,
+} from './transaction-status'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import {
@@ -26,24 +30,18 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 
 type SortField = 'dateCreated' | 'status'
 type SortOrder = 'asc' | 'desc'
 
-const statusColors: Record<TransactionStatus, string> = {
-  pending: 'status-badge status-yellow',
-  complete: 'status-badge status-green',
-  failed: 'status-badge status-red',
-}
-
 export function TransactionsListScreen() {
   const { translate } = useTranslation()
+  const { formatMoney } = useMoneyFormatter()
 
-  const statusLabels: Record<TransactionStatus, string> = {
-  pending: translate('Pending'),
-  complete: translate('Complete'),
-  failed: translate('Failed'),
-}
+  const statusLabels = Object.fromEntries(
+    Object.entries(transactionStatusLabels).map(([status, label]) => [status, translate(label)])
+  ) as Record<TransactionStatus, string>
   const { transactionSources, fetchTransactionSources } = useRegistryStore()
   const sourceLabels = useMemo(
     () => Object.fromEntries(transactionSources.map((s) => [s.id, s.name])),
@@ -90,7 +88,7 @@ export function TransactionsListScreen() {
     if (status && status !== statusFilter) {
       setStatusFilter(status)
     }
-  }, [searchParams])
+  }, [searchParams, statusFilter])
 
   // Clear selection when filters change
   useEffect(() => {
@@ -181,14 +179,9 @@ export function TransactionsListScreen() {
     })
   }
 
-  // The legacy 'currency' marker (predates ISO-code currency tracking) means
-  // "default currency" — treat as USD. Real ISO codes pass through to the
-  // shared formatter, which validates and falls back to "CODE 12.34" for
-  // anything Intl.NumberFormat doesn't recognize.
-  const formatValue = (value: number | undefined, units: string | undefined) => {
-    const code = units === 'currency' ? 'USD' : units
-    return formatCurrency(value, code)
-  }
+  // The shared formatter reads the legacy 'currency' marker (it predates
+  // real currency codes) as the default currency.
+  const formatValue = (value: number | undefined, units: string | undefined) => formatMoney(value, units)
 
   const columns: ColumnDef<Transaction>[] = [
     {
@@ -256,7 +249,7 @@ export function TransactionsListScreen() {
       sortable: true,
       cell: (transaction) => (
         <FilterLink filterKey="status" filterValue={transaction.status}>
-          <span className={statusColors[transaction.status]}>
+          <span className={transactionStatusColors[transaction.status]}>
             {statusLabels[transaction.status]}
           </span>
         </FilterLink>
@@ -287,12 +280,12 @@ export function TransactionsListScreen() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-2xl font-semibold flex items-center">
           {translate('Transactions')}
           <HelpTooltip topic="what-is-transaction" side="right" />
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="transaction" contextLabel="all transactions" />
           <Button asChild>
             <Link to="/transactions/new">
@@ -313,14 +306,14 @@ export function TransactionsListScreen() {
 
       <div className="flex gap-2 mb-4 flex-wrap">
         <Select value={statusFilter} onValueChange={handleStatusChange}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger aria-label={translate('Filter by status')} className="w-[140px]">
             <SelectValue placeholder={translate('Status')} />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
-            <SelectItem value="pending">{translate('Pending')}</SelectItem>
-            <SelectItem value="complete">{translate('Complete')}</SelectItem>
-            <SelectItem value="failed">{translate('Failed')}</SelectItem>
+            {TRANSACTION_FILTER_STATUSES.map((status) => (
+              <SelectItem key={status} value={status}>{statusLabels[status]}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -346,8 +339,8 @@ export function TransactionsListScreen() {
         onSort={handleSort}
       />
 
-      <div className="flex items-center justify-between mt-4">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-sm text-muted-foreground">
             Showing {total === 0 ? 0 : (page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of{' '}
             {total} results
@@ -355,7 +348,7 @@ export function TransactionsListScreen() {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{translate('Per page:')}</span>
             <Select value={localPerPage.toString()} onValueChange={handlePerPageChange}>
-              <SelectTrigger className="w-[80px] h-8">
+              <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -402,7 +395,7 @@ export function TransactionsListScreen() {
             <div className="space-y-2">
               <label className="text-sm font-medium">Collaborator</label>
               <Select value={selectedCollaboratorId} onValueChange={setSelectedCollaboratorId}>
-                <SelectTrigger>
+                <SelectTrigger aria-label={translate('Select a collaborator')}>
                   <SelectValue placeholder={translate('Select a collaborator')} />
                 </SelectTrigger>
                 <SelectContent>

@@ -47,6 +47,9 @@ const CHART_COLORS = [
   '#a855f7',  // Purple
 ]
 
+/** How many of the most recent engagements the Recent Activity table loads. */
+const RECENT_ACTIVITY_LIMIT = 100
+
 const TIME_RANGE_OPTIONS = [
   { value: 'this-month', label: 'This month' },
   { value: 'last-month', label: 'Last month' },
@@ -300,10 +303,12 @@ function EngagementHistoryTable({ data, isLoading, onLearnMore }: EngagementHist
               Recent Activity
               <HelpTooltip topic="collab-performance-activity" onLearnMore={onLearnMore} />
             </CardTitle>
-            <CardDescription>Individual engagement events attributed to you</CardDescription>
+            <CardDescription>
+              Your {RECENT_ACTIVITY_LIMIT} most recent engagements. A visitor counts once for each program you are enrolled in.
+            </CardDescription>
           </div>
           <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v); setPage(1) }}>
-            <SelectTrigger className="w-[180px]">
+            <SelectTrigger aria-label={translate('Filter by activity type')} className="w-[180px]">
               <SelectValue placeholder={translate('Activity type')} />
             </SelectTrigger>
             <SelectContent>
@@ -369,8 +374,8 @@ function EngagementHistoryTable({ data, isLoading, onLearnMore }: EngagementHist
         </div>
 
         {/* Pagination */}
-        <div className="flex items-center justify-between mt-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">
               Showing {processedData.length === 0 ? 0 : (page - 1) * perPage + 1} to{' '}
               {Math.min(page * perPage, processedData.length)} of {processedData.length} results
@@ -378,7 +383,7 @@ function EngagementHistoryTable({ data, isLoading, onLearnMore }: EngagementHist
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">{'Per page:'}</span>
               <Select value={perPage.toString()} onValueChange={handlePerPageChange}>
-                <SelectTrigger className="w-[80px] h-8">
+                <SelectTrigger aria-label={translate('Rows per page')} className="w-[80px] h-8">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -447,7 +452,9 @@ export function CollaboratorPerformanceScreen() {
     if (collaboratorId) {
       fetchActivityData(timeRange)
       fetchStandingData()
-      fetchEngagements()
+      // The table below sorts and pages in the browser, so it needs more than the
+      // default page of ten. It shows the most recent engagements.
+      fetchEngagements({ perPage: RECENT_ACTIVITY_LIMIT })
     }
   }, [collaboratorId, timeRange, fetchActivityData, fetchStandingData, fetchEngagements])
 
@@ -478,7 +485,10 @@ export function CollaboratorPerformanceScreen() {
       </div>
 
       {/* Summary Stats */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <p className="text-sm text-muted-foreground">
+        The counts below are for the current calendar month.
+      </p>
+      <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${standingPercentile !== null ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}>
         <StatCard
           label="Site Visits"
           data={activityCounts?.siteVisits || emptyData}
@@ -504,10 +514,12 @@ export function CollaboratorPerformanceScreen() {
           data={activityCounts?.couponUses || emptyData}
           icon={Tag}
         />
-        <CompetitivePositionCard
-          percentile={standingPercentile}
-          onLearnMore={handleLearnMore}
-        />
+        {standingPercentile !== null && (
+          <CompetitivePositionCard
+            percentile={standingPercentile}
+            onLearnMore={handleLearnMore}
+          />
+        )}
       </div>
 
       {/* Activity Trends Chart */}
@@ -519,7 +531,7 @@ export function CollaboratorPerformanceScreen() {
               <CardDescription>Your engagement activity over time</CardDescription>
             </div>
             <Select value={timeRange} onValueChange={setTimeRange}>
-              <SelectTrigger className="w-[160px]">
+              <SelectTrigger className="w-[160px]" aria-label="Time range">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

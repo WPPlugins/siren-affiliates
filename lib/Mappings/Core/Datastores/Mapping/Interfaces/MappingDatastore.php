@@ -25,6 +25,27 @@ interface MappingDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCou
     public function create(array $attributes): DataModel;
 
     /**
+     * Creates a mapping that must be the only one of its local type for the
+     * external record, and refuses a second one even when two requests insert
+     * at the same moment.
+     *
+     * The plain create() cannot promise that: several local records may share
+     * an external id, so nothing stops two concurrent inserts for the same
+     * external record. This stores {@see Mapping::uniqueKeyFor()} with the
+     * row, under a UNIQUE index, and reports the database's own duplicate-key
+     * error as a {@see DuplicateEntryException} as well.
+     *
+     * A mapping created before the key existed has no key, so this does not
+     * see it. A caller that must respect those looks the mapping up first.
+     *
+     * @param array<string, mixed> $attributes localId, localType, externalId, externalType.
+     * @return DataModel
+     * @throws DuplicateEntryException When the external record is already mapped.
+     * @throws DatastoreErrorException
+     */
+    public function createUnique(array $attributes): DataModel;
+
+    /**
      * Finds a single mapping based on the provided details.
      *
      * @param int $localId
@@ -64,14 +85,27 @@ interface MappingDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCou
     /**
      * Gets the mapping based on the remote ID.
      *
+     * External IDs are stored as strings (CHAR column), so both numeric IDs
+     * (WooCommerce order numbers) and string IDs (Stripe payment intents)
+     * are supported.
+     *
      * @param string $externalType
      * @param string $localType
-     * @param int $externalId
+     * @param int|string $externalId
      * @return Mapping The remote ID
      * @throws RecordNotFoundException
      * @throws DatastoreErrorException
      */
-    public function getByExternalId(int $externalId, string $externalType, string $localType): Mapping;
+    public function getByExternalId($externalId, string $externalType, string $localType): Mapping;
+
+    /**
+     * Returns the only mapping for an external identity, or null when absent.
+     * Rejects ambiguous and case-insensitive matches that differ from the requested identity.
+     */
+    public function findUniqueByExternalIdentity(string $externalId, string $externalType, string $localType): ?Mapping;
+
+    /** Rejects an external identity that cannot be stored without truncation. */
+    public function validateExternalIdentity(string $externalId, string $externalType): void;
 
     /**
      * Deletes all mappings for the given local ID.

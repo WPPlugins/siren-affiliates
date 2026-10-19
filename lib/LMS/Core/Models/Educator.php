@@ -13,7 +13,13 @@ class Educator implements DataModel, HasSingleIntIdentity
 
     protected ?Collaborator $collaborator;
 
-    public function __construct(int $id, ?Collaborator $collaboratorId = null)
+    /**
+     * @param int $id The educator's user id on the platform.
+     * @param Collaborator|null $collaboratorId The collaborator the educator is, when known.
+     * @param string $userType The mapping type the id is linked under, as for
+     *        {@see Student::getUserType()}.
+     */
+    public function __construct(int $id, ?Collaborator $collaboratorId = null, protected string $userType = 'user')
     {
         $this->id = $id;
         $this->collaborator = $collaboratorId;
@@ -22,5 +28,13 @@ class Educator implements DataModel, HasSingleIntIdentity
     public function getCollaborator(): ?Collaborator
     {
         return $this->collaborator;
+    }
+
+    /**
+     * The mapping type the educator's id is linked under.
+     */
+    public function getUserType(): string
+    {
+        return $this->userType;
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Siren\Opportunities\Service\Rest;
 
+use Siren\Validations\Core\IsOneOf;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
@@ -9,7 +10,7 @@ use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Framework\Middlewares\FieldResolverMiddleware;
-use Siren\Vendor\PHPNomad\Framework\Middlewares\PaginationMiddleware;
+use Siren\Core\Service\Middlewares\PageSizeMiddleware;
 use Siren\Vendor\PHPNomad\Framework\Traits\CanGetResolvedFields;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
@@ -29,6 +30,7 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsGreaterThan;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
+use Siren\Core\Service\Middlewares\DefaultFieldsMiddleware;
 use Siren\Core\Service\Middlewares\FilterMiddleware;
 use Siren\Fields\Service\Interceptors\JsonFieldRenderInterceptor;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
@@ -47,7 +49,7 @@ use Siren\Opportunities\Service\Rest\Events\OpportunityActionEvent;
  * Endpoint: GET /opportunities
  *
  * Query parameters:
- * - fields: (required) Comma-separated list of fields to include
+ * - fields: Comma-separated list of fields to include. Defaults to id, status, lastTriggered, createdDate, modifiedDate
  * - status: Filter by status — values defined by the Opportunity model (`active`, `inactive`,
  *   `invalid`; extended statuses may be introduced by future domain rules)
  * - number: Page size (default 10)
@@ -57,12 +59,23 @@ use Siren\Opportunities\Service\Rest\Events\OpportunityActionEvent;
  */
 class GetOpportunities implements Controller, HasMiddleware, HasValidations, HasInterceptors
 {
+    /**
+     * Columns the list can be sorted by: the stored columns of the table.
+     */
+    public const SORTABLE_COLUMNS = ['id', 'status', 'lastTriggered', 'dateCreated', 'dateModified'];
+
     use WithEndpointBase;
     use CanCreateAuthMiddlewareFromCurrentContext;
     use CanGetResolvedFields;
 
     protected const FILTERABLE_COLUMNS = ['status'];
     protected const SEARCHABLE_COLUMNS = [];
+
+    /**
+     * Fields returned when the request sends no ?fields= parameter. They are
+     * read straight off the record, so the default list costs no extra lookups.
+     */
+    protected const DEFAULT_FIELDS = ['id', 'status', 'lastTriggered', 'createdDate', 'modifiedDate'];
 
     /**
      * Mapping externalType written by the customer-ownership binding
@@ -142,7 +155,7 @@ class GetOpportunities implements Controller, HasMiddleware, HasValidations, Has
             $fields = $request->getParam('fields');
             $result = $this->getResolvedFields($fields, $opportunities);
 
-            $this->response->setHeader('x-siren-estimated-count', (string) $this->datastore->getEstimatedCount());
+            $this->response->setHeader('x-siren-estimated-count', (string) ($filters === [] ? $this->datastore->getEstimatedCount() : $this->datastore->countWhere($filters)));
             $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
 
             $this->response->setJson($result)->setStatus(200);
@@ -160,20 +173,26 @@ class GetOpportunities implements Controller, HasMiddleware, HasValidations, Has
 
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, Opportunity::class),
+            // A request with no ?fields= gets the default set, not a 400.
+            new DefaultFieldsMiddleware(self::DEFAULT_FIELDS),
             new ValidationMiddleware($this),
             new FilterMiddleware(self::FILTERABLE_COLUMNS, self::SEARCHABLE_COLUMNS),
             new FieldResolverMiddleware($this->fieldResolverRegistry),
-            new PaginationMiddleware(),
+            new PageSizeMiddleware(),
         ];
     }
 
     public function getValidations(): array
     {
         return [
-            'fields' => (new ValidationSet())->setRequired()
+            'fields' => (new ValidationSet())
                 ->addValidation(fn() => new IsType(BasicTypes::String)),
+            // Only stored columns can be sorted on. A count shown beside a
+            // record, such as pending obligations, is worked out per row after
+            // the query, so asking to sort by it used to reach the database as
+            // an unknown column and return 500.
             'orderBy' => (new ValidationSet())
-                ->addValidation(fn() => new IsType(BasicTypes::String)),
+                ->addValidation(fn() => new IsOneOf(self::SORTABLE_COLUMNS)),
             'offset' => (new ValidationSet())
                 ->addValidation(fn() => new IsType(BasicTypes::Integer))
                 ->addValidation(fn() => new IsGreaterThan(-1)),

@@ -27,12 +27,37 @@ export interface Collaborator {
   distributors?: Array<{ id: number; name?: string }>
   aliases?: Array<{ id: number; code: string; type: string; description?: string; dateCreated?: string }>
   engagementsCount?: number
+
+  // Credit balances - resolved via field resolver when requested
+  creditBalances?: CreditBalance[]
+
   // Bare-id projections (returned when fields=programIds,groupIds are requested)
   programIds?: number[]
   groupIds?: number[]
+  /** The groups as id and name pairs. Sent when fields=groups is requested. */
+  groups?: Array<{ id: number; name?: string }>
   // Legacy single distributor fields (deprecated, use distributors array)
   distributorId?: number
   distributorName?: string
+}
+
+/**
+ * A collaborator's balance in an internal currency.
+ *
+ * @see RegisterCreditBalanceResolver for the backend field resolver
+ */
+export interface CreditBalance {
+  currency: string
+  /** Gross ledger balance, with no active holds subtracted. */
+  balance: number
+  /** Units reserved by active in-flight holds. */
+  onHold?: number
+  /** Spendable balance: gross minus all active holds. */
+  available?: number
+  name: string
+  symbol: string
+  symbolPosition: 'before' | 'after'
+  exchangeRate: number
 }
 
 /**

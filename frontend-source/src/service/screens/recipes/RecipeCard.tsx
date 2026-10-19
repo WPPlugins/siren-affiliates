@@ -1,13 +1,15 @@
-import { Check } from 'lucide-react'
+import { Check, Lock } from 'lucide-react'
 import type { CatalogRecipe } from '@service/api/catalog'
 import { Card } from '@service/components/ui'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
+import { usePlatform } from '@service/contexts/platform'
 import { recipeCluster } from '@service/stores/recipeCatalog'
 import {
-  TIER_LABELS,
   DIFFICULTY_LABELS,
   CAPABILITY_LABELS,
+  recipePlanBadge,
+  tierBadgeClass,
 } from './catalog-taxonomy'
 
 const difficultyDotColor: Record<string, string> = {
@@ -29,12 +31,18 @@ export function RecipeCard({
   onClick: () => void
 }) {
   const { translate } = useTranslation()
+  const { isWordPress } = usePlatform()
   const cluster = recipeCluster(recipe)
   const Icon = cluster.icon
   const excerpt = recipe.cardDescription || recipe.description
-  const tierLabel = TIER_LABELS[recipe.tier] ?? recipe.tier
+  // WordPress names the recipe's tier. Siren Cloud names a plan only when it
+  // is above Essentials, the plan every Cloud org has.
+  const planBadge = recipePlanBadge(recipe, { isWordPress })
   const difficultyLabel = DIFFICULTY_LABELS[recipe.difficulty] ?? recipe.difficulty
   const missingFeature = recipe.requiredFeatures[0]
+  // The server already decided this, from what the recipe uses rather than
+  // from the tier the catalog markets it as.
+  const exceedsPlan = recipe.requiredPlan !== undefined
 
   return (
     <Card
@@ -54,9 +62,20 @@ export function RecipeCard({
         <span className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10 text-primary">
           <Icon className="h-5 w-5" aria-hidden="true" />
         </span>
-        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-          {translate(tierLabel)}
-        </span>
+        {planBadge && (
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+              exceedsPlan
+                ? tierBadgeClass(planBadge.tier)
+                : 'bg-muted text-muted-foreground',
+            )}
+            data-testid="recipe-plan-badge"
+          >
+            {exceedsPlan && <Lock className="h-3 w-3" aria-hidden="true" />}
+            {translate(planBadge.label)}
+          </span>
+        )}
       </div>
 
       <div className="space-y-1">
@@ -74,7 +93,7 @@ export function RecipeCard({
         </span>
 
         {recipe.fits ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
             <Check className="h-3 w-3" aria-hidden="true" />
             {translate('Works with your setup')}
           </span>

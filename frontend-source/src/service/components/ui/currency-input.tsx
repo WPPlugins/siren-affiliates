@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '@service/components/lib/utils'
+import { isIsoCurrency } from '@core/utils/currency'
 
 export interface CurrencyInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> {
@@ -38,12 +39,22 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
 
     // Format value for display
     const formatForDisplay = React.useCallback((val: number, currency: string) => {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(val)
+      // The field always edits two decimal places. A code Intl does not know,
+      // such as an org's own currency, is shown beside the plain number.
+      if (!isIsoCurrency(currency)) {
+        return `${Number(val || 0).toFixed(2)} ${currency}`
+      }
+
+      try {
+        return new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(val)
+      } catch {
+        return `${Number(val || 0).toFixed(2)} ${currency}`
+      }
     }, [])
 
     // Update display when value changes externally

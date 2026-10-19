@@ -88,6 +88,58 @@ export const pattern = (regex: RegExp, message: string) => {
   }
 }
 
+/**
+ * Limits the API enforces on the fields these forms send. The forms check
+ * them first so a person sees the problem beside the field instead of an
+ * error from the server after saving. Keep them in step with
+ * docs/api/validation-limits.md.
+ */
+export const API_LIMITS = {
+  /** Length of name and description columns. */
+  TEXT_LENGTH: 255,
+  /** Largest money amount, in major units. */
+  MAX_MONEY_MAJOR: 999999999.99,
+  /** Smallest commission rate a program may have, in percent. */
+  MIN_PERCENT: 0.01,
+  /** Largest percentage. Above it a program pays more than the sale brought in. */
+  MAX_PERCENT: 100,
+  /** Longest period, in days: ten years. */
+  MAX_DAYS: 3650,
+} as const
+
+/** A number from min to max. A missing value passes: pair it with required() when it must be set. */
+export const numberInRange = (minVal: number, maxVal: number, message: string) => {
+  return (value: unknown): string | null => {
+    if (value === undefined || value === null || value === '') {
+      return null
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < minVal || value > maxVal) {
+      return message
+    }
+    return null
+  }
+}
+
+/** A whole number from min to max. A missing value passes. */
+export const wholeNumberInRange = (minVal: number, maxVal: number, message: string) => {
+  return (value: unknown): string | null => {
+    if (value === undefined || value === null || value === '') {
+      return null
+    }
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < minVal || value > maxVal) {
+      return message
+    }
+    return null
+  }
+}
+
+/** Whether a number has no more than the given count of decimal places. */
+export function hasAtMostDecimals(value: number, decimals: number): boolean {
+  const scaled = value * 10 ** decimals
+
+  return Math.abs(scaled - Math.round(scaled)) < 1e-6
+}
+
 // Helper to get error message for a specific field
 export function getFieldError(
   errors: ValidationError[],

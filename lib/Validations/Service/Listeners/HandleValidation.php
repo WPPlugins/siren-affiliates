@@ -11,12 +11,18 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Framework\Events\SiteVisited;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Vendor\PHPNomad\Template\Exceptions\TemplateNotFound;
-use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
 use Siren\Http\Core\Interfaces\HttpRequestContext;
 use Siren\Validations\Core\Events\TokenActionSubmitted;
+use Siren\Validations\Core\Interfaces\TokenResultPage;
 
 /**
+ * Acts on an action token carried by a site visit, and shows its result.
+ *
+ * Decoding the token and announcing its action is shared work. Showing the
+ * result is the platform's, through {@see TokenResultPage}. On a platform
+ * that has no such page the token is left alone: nothing is decoded and
+ * nothing is announced.
+ *
  * @extends CanHandle<SiteVisited>
  */
 class HandleValidation implements CanHandle
@@ -24,53 +30,35 @@ class HandleValidation implements CanHandle
     protected EventStrategy $event;
     protected LoggerStrategy $logger;
     protected JwtService $jwt;
-    protected CanResolvePaths $pathResolver;
+    protected TokenResultPage $page;
     protected HttpRequestContext $request;
 
     public function __construct(
         EventStrategy       $event,
         LoggerStrategy      $loggerStrategy,
         JwtService          $jwt,
-        CanResolvePaths     $pathResolver,
+        TokenResultPage     $page,
         HttpRequestContext  $request
     )
     {
         $this->jwt = $jwt;
         $this->logger = $loggerStrategy;
         $this->event = $event;
-        $this->pathResolver = $pathResolver;
+        $this->page = $page;
         $this->request = $request;
     }
 
     public function handle(Event $event): void
     {
         $token = $this->request->getParam('siren-token');
-        if ($token) {
-            $props = $this->resolveProps($token);
 
-            status_header($props['status']);
-            nocache_headers();
-
-            // Include the template directly instead of echoing a rendered
-            // string: every dynamic value is escaped at the point of output
-            // inside the template (esc_html / esc_url), so nothing here is
-            // echoed from a variable.
-            $templateFile = $this->pathResolver->getPath('wpl::public/templates/jwt/index') . '.php';
-
-            if (is_file($templateFile)) {
-                $status = $props['status'];
-                $payload = $props['payload'] ?? [];
-                include $templateFile;
-            } else {
-                $this->logger->logException(
-                    new TemplateNotFound('The JWT validation template could not be found.'),
-                    '',
-                    ['template' => $templateFile]
-                );
-            }
-
-            exit();
+        if (!$token || !$this->page->canRespond()) {
+            return;
         }
+
+        $props = $this->resolveProps($token);
+
+        $this->page->respond($props['status'], $props['payload'] ?? []);
     }
 
     /**

@@ -20,5 +20,8 @@ class RegisterCorePayoutResolvers implements CanHandle
         $event->addResolver('datePaid', fn(Payout $p) => $p->getPaidDate());
         $event->addResolver('dateCreated', fn(Payout $p) => $p->getCreatedDate());
         $event->addResolver('dateModified', fn(Payout $p) => $p->getModifiedDate());
+
+        /** @var PayoutResolverRegistryInitiated $event */
+        $event->addResolver('dateFailed', fn(Payout $p) => $p->getFailedDate());
     }
 }

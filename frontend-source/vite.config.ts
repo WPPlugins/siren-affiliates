@@ -1,6 +1,9 @@
 import { defineConfig, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import tailwindcss from 'tailwindcss'
+import autoprefixer from 'autoprefixer'
+import fs from 'fs'
 
 /**
  * Feature definitions per tier.
@@ -9,6 +12,19 @@ import path from 'path'
  * Based on backend bootstrapping:
  * - Lite: lib/LiteApplication/Initializer.php
  * - Essentials: lib/EssentialsApplication/Initializer.php
+ *
+ * A flag that is false compiles its API client to a stand-in
+ * (src/service/api/unshipped.ts), so an edition never ships the route paths
+ * of a domain its plugin does not ship. Store credit, custom currencies and
+ * automatic payouts are Essentials. Collaborator groups, customer filters,
+ * Stripe and PayPal payouts are Plus.
+ *
+ * customerFiltersPrompt shows the Plus upgrade prompt in place of the
+ * customer filters card. The free plugin shows no paid prompts there.
+ *
+ * moveToCloud is the Siren Cloud connector's move to Siren Cloud, which runs
+ * as one job and replaces the manual migrate-and-switch steps in Connection
+ * settings.
  */
 const tierFeatures: Record<string, Record<string, boolean>> = {
   lite: {
@@ -23,8 +39,16 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: false,
     distributors: false,
     collaboratorGroups: false,
+    customCurrencies: false,
+    autofulfillers: false,
     customerOwnership: false,
+    stripeConnect: false,
+    paypalPayouts: false,
+    storeCredit: false,
+    customerFilters: false,
+    customerFiltersPrompt: false,
     licensing: false,
+    moveToCloud: false,
   },
   essentials: {
     programs: true,
@@ -38,8 +62,16 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: false,
+    customCurrencies: true,
+    autofulfillers: true,
     customerOwnership: false,
+    stripeConnect: false,
+    paypalPayouts: false,
+    storeCredit: true,
+    customerFilters: false,
+    customerFiltersPrompt: true,
     licensing: true,
+    moveToCloud: false,
   },
   plus: {
     programs: true,
@@ -53,8 +85,16 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: true,
+    customCurrencies: true,
+    autofulfillers: true,
     customerOwnership: true,
+    stripeConnect: true,
+    paypalPayouts: true,
+    storeCredit: true,
+    customerFilters: true,
+    customerFiltersPrompt: true,
     licensing: false,
+    moveToCloud: false,
   },
   // Pro extends Plus — same surface area today; bumped via tier defines as
   // Pro-only features land.
@@ -70,8 +110,41 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: true,
+    customCurrencies: true,
+    autofulfillers: true,
     customerOwnership: true,
+    stripeConnect: true,
+    paypalPayouts: true,
+    storeCredit: true,
+    customerFilters: true,
+    customerFiltersPrompt: true,
     licensing: true,
+    moveToCloud: false,
+  },
+  // The Siren Cloud connector knows every edition's concepts, as Cloud
+  // serves them, and has no license: it updates with its Cloud connection.
+  connector: {
+    programs: true,
+    collaborators: true,
+    conversions: true,
+    engagements: true,
+    opportunities: true,
+    obligations: true,
+    fulfillments: true,
+    transactions: true,
+    programGroups: true,
+    distributors: true,
+    collaboratorGroups: true,
+    customCurrencies: true,
+    autofulfillers: true,
+    customerOwnership: true,
+    stripeConnect: true,
+    paypalPayouts: true,
+    storeCredit: true,
+    customerFilters: true,
+    customerFiltersPrompt: true,
+    licensing: false,
+    moveToCloud: true,
   },
   // SaaS is the hosted offering — gets every feature.
   saas: {
@@ -86,8 +159,16 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     programGroups: true,
     distributors: true,
     collaboratorGroups: true,
+    customCurrencies: true,
+    autofulfillers: true,
     customerOwnership: true,
+    stripeConnect: true,
+    paypalPayouts: true,
+    storeCredit: true,
+    customerFilters: true,
+    customerFiltersPrompt: true,
     licensing: false,
+    moveToCloud: false,
   },
 }
 
@@ -141,11 +222,77 @@ function spaFallbackPlugin(htmlFile: string): Plugin {
   }
 }
 
+/**
+ * Paid source the free plugin's source package leaves out. See
+ * lite-paid-sources.json.
+ */
+const litePaidSources: { dropped: string[], stubbed: string[], replaced: Record<string, string> } = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'lite-paid-sources.json'), 'utf8')
+)
+
+/**
+ * Compiles each listed module to a stand-in for the wordpress-lite build.
+ *
+ * Lite code imports these paid modules only on paths its feature flags turn
+ * off, so none of their code reaches the bundle. The stand-in lets the
+ * free plugin's source package leave the real files out and still rebuild
+ * the shipped JavaScript byte for byte. Each stand-in is an
+ * {@link unshipped} object whose properties answer every named import, and
+ * a call to one fails as loudly as a missing route.
+ *
+ * A replaced module is a paid store whose hook Lite screens do call. It
+ * compiles to the inert store file named for it instead, which holds and
+ * loads nothing.
+ */
+function unshippedModules(files: string[], replacements: Record<string, string>): Plugin {
+  const src = path.resolve(__dirname, 'src')
+  const aliases: Array<[string, string]> = [
+    ['@core/', path.join(src, 'core/')],
+    ['@service/', path.join(src, 'service/')],
+    ['@platform/', path.join(src, 'platform/')],
+    ['@/', `${src}/`],
+  ]
+  const stubbed = new Map(files.map((file) => [path.resolve(__dirname, file).replace(/\.tsx?$/, ''), file]))
+  const replaced = new Map(Object.entries(replacements).map(([file, standIn]) => [
+    path.resolve(__dirname, file).replace(/\.tsx?$/, ''),
+    path.resolve(__dirname, standIn),
+  ]))
+  const prefix = '\0unshipped:'
+
+  return {
+    name: 'siren-unshipped-modules',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      // Vite's own alias step runs first and may already have made an
+      // aliased path absolute.
+      const alias = aliases.find(([from]) => source.startsWith(from))
+      const target = alias
+        ? alias[1] + source.slice(alias[0].length)
+        : path.isAbsolute(source) ? source
+        : source.startsWith('.') && importer ? path.resolve(path.dirname(importer), source) : null
+      const module = target?.replace(/\.tsx?$/, '')
+      const file = module ? stubbed.get(module) : undefined
+
+      return file ? prefix + file : (module && replaced.get(module)) || null
+    },
+    load(id) {
+      if (!id.startsWith(prefix)) return null
+
+      return {
+        code: `import { unshipped } from ${JSON.stringify(path.join(src, 'service/api/unshipped.ts'))}\n`
+          + `export default /* @__PURE__ */ unshipped(${JSON.stringify(id.slice(prefix.length))})\n`,
+        syntheticNamedExports: true,
+      }
+    },
+  }
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const isWordPress = mode === 'wordpress' || mode.startsWith('wordpress-')
   const isSaaS = mode === 'saas'
   const isDemo = mode === 'demo'
+  const isBuild = command === 'build'
 
   // Expose the build mode to tailwind.config.ts (loaded by PostCSS in this
   // same process). WordPress builds scope Tailwind's content scan to the
@@ -212,6 +359,9 @@ export default defineConfig(({ mode }) => {
   }
 
   const plugins = [react()]
+  if (mode === 'wordpress-lite') {
+    plugins.unshift(unshippedModules(litePaidSources.stubbed, litePaidSources.replaced))
+  }
   if (isSaaS) {
     plugins.push(saasHtmlPlugin())
   }
@@ -251,9 +401,21 @@ export default defineConfig(({ mode }) => {
         { find: '@platform', replacement: path.resolve(__dirname, './src/platform') },
       ],
     },
-    // For WordPress builds, use relative base so assets resolve correctly
-    // from wherever the plugin is installed
-    base: isWordPress ? './' : '/',
+    // Explicit PostCSS plugins rather than postcss.config.js discovery: the
+    // Docker/node-20 image build silently failed to load the config file and
+    // shipped raw @tailwind directives to production (a 3.6 kB stylesheet
+    // instead of ~54 kB — the whole app unstyled). Configured here, the CSS
+    // pipeline is part of the build definition and cannot be lost in transit.
+    css: {
+      postcss: {
+        plugins: [tailwindcss(), autoprefixer()],
+      },
+    },
+    // WordPress: relative base so assets resolve from the plugin install path.
+    // SaaS production: /app/ matches the Dockerfile deploy path
+    //   (dist/saas/ → /var/www/html/saas/public/app/).
+    // SaaS dev / everything else: root-relative base for the Vite dev server.
+    base: isWordPress ? './' : (isSaaS && isBuild ? '/app/' : '/'),
     build: isWordPress ? {
       // Output to tier-specific directory (e.g., dist/wordpress-lite, dist/wordpress-essentials)
       outDir: `dist/wordpress-${tier}`,
@@ -281,9 +443,45 @@ export default defineConfig(({ mode }) => {
       },
     } : isSaaS ? {
       outDir: 'dist/saas',
+      // Vendor code changes far less often than app code, so splitting it into
+      // its own long-cached chunks (with React kept whole to preserve a single
+      // React instance) trims the app bundle and improves repeat-load caching.
+      // The consolidated `vendor` chunk is expected to be the largest; the limit
+      // sits just above it so genuine growth still surfaces a warning.
+      chunkSizeWarningLimit: 1100,
       rollupOptions: {
         input: {
           'index': path.resolve(__dirname, 'saas.html'),
+        },
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) {
+              return undefined
+            }
+            // Keep the whole React runtime (incl. router + scheduler) together
+            // so there is never more than one React instance across chunks.
+            if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
+              return 'react-vendor'
+            }
+            // recharts + its d3 dependencies: large and used on a few screens.
+            if (id.includes('recharts') || id.includes('/d3-') || id.includes('/d3/')) {
+              return 'charts'
+            }
+            if (id.includes('@radix-ui')) {
+              return 'radix'
+            }
+            // Leaf libraries that are self-contained and safe to isolate.
+            if (id.includes('lucide-react')) {
+              return 'icons'
+            }
+            if (id.includes('@uiw') || id.includes('codemirror')) {
+              return 'editor'
+            }
+            if (id.includes('@dnd-kit')) {
+              return 'dnd'
+            }
+            return 'vendor'
+          },
         },
       },
     } : {

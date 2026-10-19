@@ -6,16 +6,41 @@ use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
+use Siren\Users\Core\Datastores\RevokedSession\Interfaces\RevokedSessionDatastore as RevokedSessionDatastoreInterface;
+use Siren\Users\Core\Datastores\RevokedSession\Interfaces\RevokedSessionDatastoreHandler;
+use Siren\Users\Core\Datastores\RevokedSession\RevokedSessionDatastore;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastore as UserDatastoreInterface;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastoreHandler;
 use Siren\Users\Core\Datastores\User\UserDatastore;
+use Siren\Users\Core\Interfaces\EntitlementProvider;
+use Siren\Users\Core\Interfaces\ExternalSignInProvider;
+use Siren\Users\Core\Interfaces\SignInReturnUrlProvider;
+use Siren\Users\Core\Interfaces\IdentityProvider;
+use Siren\Users\Core\Interfaces\IdentityProvisioner;
 use Siren\Users\Core\Interfaces\PasswordHasher as PasswordHasherInterface;
+use Siren\Users\Service\Datastores\RevokedSession\RevokedSessionDatabaseDatastoreHandler;
 use Siren\Users\Service\Datastores\User\UserDatabaseDatastoreHandler;
+use Siren\Users\Core\Interfaces\EntitlementTokenProvider;
+use Siren\Users\Core\Interfaces\PlanGate;
+use Siren\Users\Service\Services\PlanGateService;
+use Siren\Users\Core\Interfaces\CollaboratorAddressLinkSender;
+use Siren\Users\Service\Senders\UnavailableCollaboratorAddressLinkSender;
+use Siren\Users\Service\Providers\NullEntitlementProvider;
+use Siren\Users\Service\Providers\SessionEntitlementTokenProvider;
+use Siren\Users\Service\Providers\NullIdentityProvider;
+use Siren\Users\Service\Providers\NullIdentityProvisioner;
+use Siren\Users\Service\Providers\NullExternalSignInProvider;
+use Siren\Users\Service\Providers\NullSignInReturnUrlProvider;
+use Siren\Users\Service\Rest\CompleteExternalSignIn;
+use Siren\Users\Service\Rest\CollaboratorLinks;
+use Siren\Users\Service\Rest\ListExternalSignInProviders;
+use Siren\Users\Service\Rest\StartExternalSignIn;
 use Siren\Users\Service\Rest\GetCurrentUser;
 use Siren\Users\Service\Rest\ListMemberships;
 use Siren\Users\Service\Rest\Login;
 use Siren\Users\Service\Rest\RefreshToken;
 use Siren\Users\Service\Rest\Register;
+use Siren\Users\Service\Rest\RegisterOrg;
 use Siren\Users\Service\Rest\SelectOrg;
 use Siren\Users\Service\Rest\Logout;
 use Siren\Users\Service\Rest\SwitchOrg;
@@ -30,7 +55,17 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
         return [
             UserDatabaseDatastoreHandler::class => UserDatastoreHandler::class,
             UserDatastore::class => UserDatastoreInterface::class,
+            RevokedSessionDatabaseDatastoreHandler::class => RevokedSessionDatastoreHandler::class,
+            RevokedSessionDatastore::class => RevokedSessionDatastoreInterface::class,
             PasswordHasher::class => PasswordHasherInterface::class,
+            NullIdentityProvider::class => IdentityProvider::class,
+            NullIdentityProvisioner::class => IdentityProvisioner::class,
+            NullExternalSignInProvider::class => ExternalSignInProvider::class,
+            NullSignInReturnUrlProvider::class => SignInReturnUrlProvider::class,
+            NullEntitlementProvider::class => EntitlementProvider::class,
+            SessionEntitlementTokenProvider::class => EntitlementTokenProvider::class,
+            PlanGateService::class => PlanGate::class,
+            UnavailableCollaboratorAddressLinkSender::class => CollaboratorAddressLinkSender::class,
         ];
     }
 
@@ -39,12 +74,24 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
         return [
             Login::class,
             Register::class,
+            RegisterOrg::class,
             RefreshToken::class,
             GetCurrentUser::class,
             SelectOrg::class,
             ListMemberships::class,
             SwitchOrg::class,
             Logout::class,
+            ListExternalSignInProviders::class,
+            StartExternalSignIn::class,
+            CompleteExternalSignIn::class,
+            // A signed-in person links collaborators to their account through
+            // an invite or a single-use link to another address, and unlinks them.
+            CollaboratorLinks\DescribeCollaboratorInvite::class,
+            CollaboratorLinks\ClaimCollaboratorInvite::class,
+            CollaboratorLinks\ListCollaboratorLinks::class,
+            CollaboratorLinks\RequestCollaboratorEmailLink::class,
+            CollaboratorLinks\ConfirmCollaboratorEmailLink::class,
+            CollaboratorLinks\UnlinkCollaborator::class,
         ];
     }
 }

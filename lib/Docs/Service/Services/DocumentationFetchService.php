@@ -8,7 +8,7 @@ use Siren\Docs\Core\Models\Documentation;
 use Siren\Docs\Service\Factories\GetDocumentationFetchPayloadFactory;
 use Siren\Docs\Service\Exceptions\DocumentationNotFoundException;
 use Siren\Docs\Service\Exceptions\DocumentationFetchException;
-use Siren\Docs\Service\Strategies\TransientCacheStrategy;
+use Siren\Docs\Core\Interfaces\DocumentationCache;
 
 /**
  * Service for fetching documentation from the external Astro content API.
@@ -23,13 +23,13 @@ class DocumentationFetchService
 {
     private const CACHE_TTL_SECONDS = 86400; // 24 hours
 
-    protected TransientCacheStrategy $cacheStrategy;
+    protected DocumentationCache $cacheStrategy;
     protected DocumentationTransformer $transformer;
     protected DocumentationHttpClient $httpClient;
     protected GetDocumentationFetchPayloadFactory $fetchPayloadFactory;
 
     public function __construct(
-        TransientCacheStrategy $cacheStrategy,
+        DocumentationCache $cacheStrategy,
         DocumentationTransformer $transformer,
         DocumentationHttpClient $httpClient,
         GetDocumentationFetchPayloadFactory $fetchPayloadFactory

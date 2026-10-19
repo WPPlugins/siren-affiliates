@@ -4,7 +4,7 @@ namespace Siren\Opportunities\Service\Repairs;
 
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Utilities\Core\Interfaces\RepairAction;
+use Siren\Utilities\Core\Interfaces\TenantScopedRepair;
 use Siren\Jobs\Core\Interfaces\JobContext;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
 use Siren\Opportunities\Core\Models\Opportunity;
@@ -28,7 +28,7 @@ use Siren\Opportunities\Core\Models\Opportunity;
  * continuation lands hours after the initial dispatch. Eligible rows
  * stay eligible; the filter shrinks monotonically until drained.
  */
-class PurgeStaleOpportunitiesRepair implements RepairAction
+class PurgeStaleOpportunitiesRepair implements TenantScopedRepair
 {
     /**
      * Rows deleted per continuation pass. Chosen against the default

@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\Configs\Core\Services\ConfigListDecoder;
+use Siren\Engagements\Core\Services\EngagementExpiryService;
 use Siren\Incentives\Core\Handlers\Interceptors\SaveExpirationTime;
 use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
 use Siren\Incentives\Core\Interfaces\ProgramTransactionDetailProductSkuDatastore;
@@ -42,7 +43,6 @@ use Siren\Recipes\Core\Events\RecipeExportRequested;
  */
 class AddProgramsToRecipeExport implements CanHandle
 {
-
     /**
      * Programs key their line-item filters on this type id, mirroring the
      * REST PUT path's {@see \Siren\Incentives\Core\Handlers\Interceptors\SaveLineItemFilters}.
@@ -77,6 +77,7 @@ class AddProgramsToRecipeExport implements CanHandle
         protected TransactionDetailProductCategoryDatastore $categories,
         protected LoggerStrategy $logger,
         protected ConfigListDecoder $configListDecoder,
+        protected EngagementExpiryService $engagementExpiry,
     ) {
     }
 
@@ -270,7 +271,7 @@ class AddProgramsToRecipeExport implements CanHandle
     /**
      * Lead-based incentive type ids that carry a `leadRequalificationDays`
      * window alongside the scalar payout. Mirrors
-     * {@see \Siren\Incentives\Core\Handlers\Interceptors\SetLeadIncentiveTypeMeta}
+     * {@see \Siren\Essentials\Core\Incentives\Handlers\Interceptors\SetLeadIncentiveTypeMeta}
      * and {@see \Siren\Recipes\Service\Listeners\CreateRecipePrograms::LEAD_INCENTIVE_TYPES}.
      */
     protected const LEAD_INCENTIVE_TYPES = ['leadFixed', 'leadFixedPerConversion', 'leadPercentageOfValue'];
@@ -341,21 +342,26 @@ class AddProgramsToRecipeExport implements CanHandle
         return (bool) $raw;
     }
 
+    /**
+     * Reads the expiry the engine enforces, so the export matches it. That is
+     * the incentive config `expirationTime`, or the legacy `program` row when
+     * only that exists. See {@see EngagementExpiryService::getExpirationSeconds}.
+     */
     protected function readExpirationDays(int $programId): ?int
     {
         try {
-            $raw = $this->incentiveConfigs->getConfig($programId, 'expirationTime');
+            $seconds = $this->engagementExpiry->getExpirationSeconds($programId);
         } catch (\Throwable $e) {
             $this->logger->logException($e instanceof \Exception ? $e : new \Exception($e->getMessage(), 0, $e));
             return null;
         }
 
-        if ($raw === null || !is_numeric($raw)) {
+        if ($seconds === null) {
             return null;
         }
 
-        // Stored in seconds; recipe schema expresses it in days.
-        return (int) ((int) $raw / SaveExpirationTime::DAY_IN_SECONDS);
+        // Stored in seconds. The recipe schema expresses it in days.
+        return intdiv($seconds, SaveExpirationTime::DAY_IN_SECONDS);
     }
 
     /**

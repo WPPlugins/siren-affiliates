@@ -11,6 +11,12 @@ final class TransactionDetail implements DataModel, HasSingleIntIdentity
 {
     use WithSingleIntIdentity;
 
+    /**
+     * Length of the name, description, type and units columns. The table
+     * definition and the request validations both read it, so they agree.
+     */
+    public const TEXT_MAX_LENGTH = 255;
+
     protected int $transactionId;
     protected string $description;
     protected string $name;
