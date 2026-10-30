@@ -29,6 +29,8 @@ final class Initializer implements HasControllers
             GetProgramCurrencyTypes::class,
             GetProgramStatusTypes::class,
             GetPostConversionActionTypes::class,
+            // Before the by-id route, which would otherwise take the longer path.
+            GetProgramDeletionBlockers::class,
             GetProgramById::class,
             UpdateProgram::class,
             DeleteProgram::class,

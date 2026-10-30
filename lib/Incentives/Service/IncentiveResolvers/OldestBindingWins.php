@@ -21,7 +21,7 @@ class OldestBindingWins implements IncentiveResolver, CanRenew
     }
 
     /** @inheritDoc */
-    public function getRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction): Amount
+    public function getRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction): ?Amount
     {
         /** @var Engagement $currentBinding */
         $currentBinding = $this->engagements->find($conversion->getEngagementId());
@@ -29,26 +29,26 @@ class OldestBindingWins implements IncentiveResolver, CanRenew
         $oldestBinding = $this->engagements->getOldestEngagement($currentBinding->getOpportunityId(),$currentBinding->getProgramId());
 
         if($currentBinding->getId() !== $oldestBinding->getId()){
-            return new Amount(0, $rewardPool->getCurrency());
+            return null;
         }
 
         return $rewardPool;
     }
     /** @inheritDoc */
-    public function getRenewalRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction, array $engagements): Amount
+    public function getRenewalRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction, array $engagements): ?Amount
     {
         /** @var Engagement $currentEngagement */
         $currentEngagement = Arr::find($engagements, fn(Engagement $engagement) => $engagement->getId() === $conversion->getEngagementId());
         $engagements = Arr::filter($engagements, fn(Engagement $engagement) => $engagement->getId() !== $conversion->getEngagementId());
 
         if(!$currentEngagement){
-            return new Amount(0, $rewardPool->getCurrency());
+            return null;
         }
 
         /** @var Engagement $engagement */
         foreach ($engagements as $engagement) {
             if ($currentEngagement->getCreatedDate() > $engagement->getCreatedDate()) {
-                return new Amount(0, $rewardPool->getCurrency());
+                return null;
             }
         }
 

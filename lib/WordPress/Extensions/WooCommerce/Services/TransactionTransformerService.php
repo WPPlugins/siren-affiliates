@@ -130,6 +130,19 @@ class TransactionTransformerService
             return null;
         }
 
-        return new SaleTriggered($opportunity->getId(), $transactionDetails, 'wc', $orderId, 'wc_order');
+        return new SaleTriggered($opportunity->getId(), $transactionDetails, 'wc', $orderId, 'wc_order', $this->couponCodesOf($orderId));
+    }
+
+    /**
+     * The coupon codes the order used, so Siren links the sale to their uses.
+     *
+     * @param mixed $orderId
+     * @return list<string>
+     */
+    protected function couponCodesOf($orderId): array
+    {
+        $order = function_exists('wc_get_order') ? wc_get_order($orderId) : null;
+
+        return $order instanceof \WC_Order ? array_values(array_map('strval', $order->get_coupon_codes())) : [];
     }
 }

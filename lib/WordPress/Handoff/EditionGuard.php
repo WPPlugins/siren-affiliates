@@ -7,14 +7,12 @@ namespace Siren\WordPress\Handoff;
  * the Siren Cloud connector.
  *
  * Two copies of Siren can't run in the same request: they share their code's
- * names. So an edition never runs while the connector is active, apart from
- * one case. When the connector is activated on a store that runs an edition,
- * it records that edition in the handoff record, the option
- * {@see OPTION}, and waits. The edition keeps running until the engine work
- * it queued has finished ({@see FINISHING}), then hands the store over
- * ({@see HANDED_OVER}) and stands down on every request after. The connector
- * then moves the store to Siren Cloud, and deactivates the edition at the
- * end ({@see MOVED}).
+ * names. So an edition never runs while the connector is active. When the
+ * connector is activated on a store that runs an edition, it records that
+ * edition in the handoff record, the option {@see OPTION}, and the edition
+ * stands down ({@see HANDED_OVER}) on every request after. The edition stays
+ * installed, quietly, until the connector has moved the store to Siren Cloud
+ * and deactivates it ({@see MOVED}).
  *
  * Any other edition that runs while the connector is active, before or after
  * the move, deactivates itself and says why. So does the moved edition if
@@ -31,28 +29,11 @@ final class EditionGuard
     /** The option that holds the handoff record. The connector writes it. */
     public const OPTION = 'siren_cloud_connector_handoff';
 
-    /** The edition runs until it has finished its queued engine work. */
-    public const FINISHING = 'finishing';
-
     /** The edition stood down, and the connector runs the store. */
     public const HANDED_OVER = 'handed_over';
 
     /** The connector moved the store to Siren Cloud and deactivated the edition. */
     public const MOVED = 'moved';
-
-    /**
-     * How long an edition's queue must stay empty, across two looks, before
-     * it hands the store over. Longer than a request can run, so a request
-     * that booted as the edition and could still queue work has ended.
-     */
-    public const QUIET_SECONDS = 120;
-
-    /**
-     * The option that holds when a request that ran as the edition last
-     * ended, while a connector waits on it. Kept apart from the handoff
-     * record and not autoloaded, since every such request writes it.
-     */
-    public const ACTIVITY_OPTION = 'siren_cloud_connector_edition_activity';
 
     /** The transient that carries a refusal to the next admin screen. */
     public const REFUSAL_NOTICE = 'siren_edition_refused';
@@ -68,18 +49,26 @@ final class EditionGuard
     {
         $record = self::record();
 
-        if ($record === null || !self::isActive($record['connector'])) {
+        if ($record === null) {
             return true;
         }
 
         $edition = plugin_basename($pluginFile);
 
-        if ($record['edition'] === $edition && $record['state'] === self::FINISHING) {
+        // A completed move is permanent. The connector may be inactive after
+        // cutover, but the store still runs its programs in Siren Cloud.
+        if ($record['state'] === self::MOVED) {
+            self::refuse($edition, $pluginName, true);
+
+            return false;
+        }
+
+        if (!self::isActive($record['connector'])) {
             return true;
         }
 
-        // It handed the store over. It stays installed, quietly, until the
-        // move deactivates it.
+        // It stood down when the connector was activated. It stays installed,
+        // quietly, until the move deactivates it.
         if ($record['edition'] === $edition && $record['state'] === self::HANDED_OVER) {
             return false;
         }
@@ -92,7 +81,7 @@ final class EditionGuard
     /**
      * The handoff record, or null when no connector ever wrote one.
      *
-     * @return array{connector: string, edition: string, tier: string, version: string|null, state: string, handedOverAt: int|null, activatedAt: int|null, connectorVersion: string|null, quietSince: int|null}|null
+     * @return array{connector: string, edition: string, tier: string, version: string|null, state: string, activatedAt: int|null}|null
      */
     public static function record(): ?array
     {
@@ -105,47 +94,21 @@ final class EditionGuard
         $state = $record['state'] ?? null;
         $version = $record['version'] ?? null;
         $int = fn(string $key): ?int => is_int($record[$key] ?? null) ? $record[$key] : null;
-        $connectorVersion = $record['connectorVersion'] ?? null;
 
         return [
             'connector' => $record['connector'],
             'edition' => is_string($record['edition'] ?? null) ? $record['edition'] : '',
             'tier' => is_string($record['tier'] ?? null) ? $record['tier'] : '',
             'version' => is_string($version) && $version !== '' ? $version : null,
-            'state' => in_array($state, [self::FINISHING, self::HANDED_OVER, self::MOVED], true) ? $state : self::FINISHING,
-            'handedOverAt' => $int('handedOverAt'),
+            'state' => in_array($state, [self::HANDED_OVER, self::MOVED], true) ? $state : self::HANDED_OVER,
             'activatedAt' => $int('activatedAt'),
-            'connectorVersion' => is_string($connectorVersion) && $connectorVersion !== '' ? $connectorVersion : null,
-            'quietSince' => $int('quietSince'),
         ];
-    }
-
-    /**
-     * Notes that a request that ran as the edition ended at this time. An
-     * earlier time never replaces a later one.
-     */
-    public static function stampActivity(int $at): void
-    {
-        if ($at > (self::lastActivityAt() ?? 0)) {
-            update_option(self::ACTIVITY_OPTION, $at, false);
-        }
-    }
-
-    /**
-     * When a request that ran as the edition last ended, while a connector
-     * waited on it, or null.
-     */
-    public static function lastActivityAt(): ?int
-    {
-        $at = get_option(self::ACTIVITY_OPTION);
-
-        return is_numeric($at) ? (int) $at : null;
     }
 
     /**
      * Stores the handoff record.
      *
-     * @param array{connector: string, edition: string, tier: string, version: string|null, state: string, handedOverAt: int|null, activatedAt: int|null, connectorVersion: string|null, quietSince: int|null} $record
+     * @param array{connector: string, edition: string, tier: string, version: string|null, state: string, activatedAt: int|null} $record
      */
     public static function save(array $record): void
     {
@@ -182,7 +145,7 @@ final class EditionGuard
      * Deactivates an edition the connector doesn't admit, and leaves word for
      * the admin.
      */
-    public static function refuse(string $edition, string $pluginName): void
+    public static function refuse(string $edition, string $pluginName, bool $moved = false): void
     {
         if (!function_exists('deactivate_plugins') && defined('ABSPATH')) {
             require_once constant('ABSPATH') . 'wp-admin/includes/plugin.php';
@@ -190,7 +153,10 @@ final class EditionGuard
 
         $network = is_multisite() && isset(((array) get_site_option('active_sitewide_plugins', []))[$edition]);
         deactivate_plugins($edition, true, $network);
-        set_transient(self::REFUSAL_NOTICE, $pluginName, DAY_IN_SECONDS);
+        set_transient(self::REFUSAL_NOTICE, [
+            'pluginName' => $pluginName,
+            'moved' => $moved,
+        ], DAY_IN_SECONDS);
 
         // WordPress would say the plugin was activated. It was not.
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -204,8 +170,15 @@ final class EditionGuard
     /**
      * What the admin reads after an edition deactivated itself.
      */
-    public static function refusalMessage(string $pluginName): string
+    public static function refusalMessage(string $pluginName, bool $moved = false): string
     {
+        if ($moved) {
+            return sprintf(
+                '%s was deactivated. This store has moved to Siren Cloud, so a Siren plugin can no longer run locally.',
+                $pluginName
+            );
+        }
+
         return sprintf(
             '%s was deactivated. This store runs on Siren Cloud through the Siren Cloud Connector, and a Siren plugin can\'t run beside it. Siren\'s Connection settings show the store\'s connection to Siren Cloud.',
             $pluginName
@@ -217,7 +190,12 @@ final class EditionGuard
      */
     public static function showRefusal(): void
     {
-        $pluginName = get_transient(self::REFUSAL_NOTICE);
+        $refusal = get_transient(self::REFUSAL_NOTICE);
+
+        // Earlier versions stored only the name. Keep those pending notices
+        // readable while carrying the reason for newly stored refusals.
+        $pluginName = is_array($refusal) ? ($refusal['pluginName'] ?? null) : $refusal;
+        $moved = is_array($refusal) && ($refusal['moved'] ?? false) === true;
 
         if (!is_string($pluginName) || $pluginName === '' || !current_user_can('activate_plugins')) {
             return;
@@ -225,6 +203,6 @@ final class EditionGuard
 
         delete_transient(self::REFUSAL_NOTICE);
 
-        echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html(self::refusalMessage($pluginName)) . '</p></div>';
+        echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html(self::refusalMessage($pluginName, $moved)) . '</p></div>';
     }
 }

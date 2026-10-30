@@ -60,38 +60,6 @@ class WordPressCollaboratorService
     }
 
     /**
-     * Sends the account-setup email for multiple collaborators.
-     *
-     * @param mixed ...$ids The IDs of the collaborators to email.
-     * @return void
-     */
-    public function sendRegistration(...$ids)
-    {
-        if (!$this->registrationIsOpen()) {
-            $this->logger->notice('Signup email skipped: ' . self::REGISTRATION_CLOSED);
-            return;
-        }
-
-        try {
-            /** @var Collaborator[] $collaborators */
-            $collaborators = $this->collaborators->findMultiple($ids);
-            foreach ($collaborators as $collaborator) {
-                $user = $this->getWpUserForCollaborator($collaborator);
-
-                if (!$user) {
-                    try {
-                        $this->sendAccountSetup($collaborator);
-                    } catch (EmailSendFailedException | TemplateNotFound $e) {
-                        $this->logger->logException($e);
-                    }
-                }
-            }
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-    }
-
-    /**
      * Sends one collaborator's account-setup email and says what happened.
      *
      * Two skips are ordinary and neither is a failure: WordPress registration
@@ -120,6 +88,23 @@ class WordPressCollaboratorService
 
             return InviteOutcome::failed($e->getMessage());
         }
+    }
+
+    /**
+     * The link that sets up the collaborator's WordPress account, with a
+     * token that works for a day from now. Null while the site does not let
+     * people register, or when the collaborator already has an account.
+     */
+    public function accountSetupUrl(Collaborator $collaborator): ?string
+    {
+        if (!$this->registrationIsOpen() || $this->getWpUserForCollaborator($collaborator)) {
+            return null;
+        }
+
+        return add_query_arg(
+            ['siren_collaborator_token' => $this->createRegistrationToken($collaborator)],
+            $this->loginUrlProvider->getRegistrationUrl()
+        );
     }
 
     protected function registrationIsOpen(): bool

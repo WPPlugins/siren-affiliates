@@ -16,8 +16,9 @@ namespace Siren\Properties\Core\Interfaces;
  *    of property-anchored tables are constrained to {@see getReadScope()}.
  *
  * Only property-anchored tables (those carrying a `propertyId` column) are
- * affected; org-only tables are untouched. WordPress never binds this (it is
- * single-property), so the property scope is a SaaS-only concern.
+ * affected; org-only tables are untouched. WordPress is single-property, so
+ * it binds the default provider and never sets it: nothing is stamped and
+ * every read is unrestricted there.
  */
 interface PropertyContextProvider
 {
@@ -36,6 +37,15 @@ interface PropertyContextProvider
      * @param int[]|null $propertyIds
      */
     public function setAccessiblePropertyIds(?array $propertyIds): void;
+
+    /**
+     * The properties this member may access, whatever property they selected.
+     * null means unrestricted. The Properties list and a Property's page use
+     * it, so a member limited to some Properties sees only those.
+     *
+     * @return int[]|null
+     */
+    public function getAccessiblePropertyIds(): ?array;
 
     /**
      * The single property the dashboard is currently viewing, or null for the

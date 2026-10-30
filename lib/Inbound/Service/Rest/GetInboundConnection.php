@@ -16,6 +16,10 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Inbound\Core\Enums\InboundMode;
+use Siren\Inbound\Core\Interfaces\StorefrontTrackerLinks;
+use Siren\Inbound\Core\Exceptions\PropertyRequiredException;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
+use Siren\Inbound\Service\Services\InboundPropertyResolver;
 use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Inbound\Service\Formatters\InboundConnectionFormatter;
 use Siren\Inbound\Service\Services\InboundConnectionService;
@@ -26,13 +30,14 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 /**
  * GET /inbound/{sourceSlug} — gets the org's connection status for an inbound source.
  *
- * Returns whether the source is configured, the org's webhook URL (to paste
- * into the external platform's dashboard), and a masked preview of the
- * stored signing secret. The raw secret is never returned.
+ * Returns whether the source is configured, whether setup has started, the
+ * org's webhook URL (to paste into the external platform's dashboard), and a
+ * masked preview of the stored signing secret. The raw secret is never
+ * returned.
  *
- * The endpoint token is minted on first access so the webhook URL exists
- * before the signing secret: platforms like Stripe only reveal a secret
- * after the URL has been registered with them.
+ * Reading changes nothing. The webhook URL exists once the merchant starts
+ * setup ({@see StartInboundSetup}), so until then it is null. A merchant who
+ * only opens a setup screen leaves no connection behind.
  *
  * Query: ?mode=test reads the separate test-mode connection, for sources
  * that support it. Without it, the live connection is read.
@@ -41,6 +46,7 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
     use ResolvesInboundMode;
+    use ResolvesInboundProperty;
     use DescribesStorefront;
 
     protected Response $response;
@@ -54,6 +60,9 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
     /** How many days the storefront script keeps a visit token. The container always supplies it. */
     protected ?StorefrontAttributionWindow $attributionWindow;
 
+    /** The hosted tracker's one-line install. Null where the platform serves none. */
+    protected ?StorefrontTrackerLinks $trackerLinks;
+
     public function __construct(
         Response                         $response,
         InboundSourceProviderService     $sources,
@@ -63,9 +72,13 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
         CurrentContextResolverStrategy   $currentContextResolverStrategy,
         ResponseNormalizerInterceptor    $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        ?StorefrontAttributionWindow     $attributionWindow = null
+        ?StorefrontAttributionWindow     $attributionWindow = null,
+        ?StorefrontTrackerLinks          $trackerLinks = null,
+        protected ?InboundPropertyContext $propertyContext = null,
+        protected ?InboundPropertyResolver $propertyResolver = null
     ) {
         $this->attributionWindow = $attributionWindow;
+        $this->trackerLinks = $trackerLinks;
         $this->response = $response;
         $this->sources = $sources;
         $this->connections = $connections;
@@ -87,11 +100,12 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
         }
 
         $mode = $this->resolveMode($request, $strategy);
+        $this->useRequestedProperty($request);
 
         try {
-            $connection = $mode === InboundMode::LIVE
-                ? $this->connections->getOrCreateConnection($slug)
-                : $this->connections->getOrCreateConnection($slug, $mode);
+            $connection = $this->connections->viewConnection($slug, $mode);
+        } catch (PropertyRequiredException $e) {
+            throw $this->propertyChoiceRequired($e);
         } catch (DatastoreErrorException $e) {
             throw new RestException('Failed to load the inbound connection.', [], 500);
         }
@@ -99,7 +113,9 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
         $status = $this->formatter->toStatusArray($slug, $connection, $this->sourceSupportsTestMode($strategy), $mode);
 
         try {
-            $status = $this->describeStorefront($status, $slug, $strategy, $mode);
+            $status = $connection === null ? $status : $this->describeStorefront($status, $slug, $strategy, $mode, false);
+        } catch (PropertyRequiredException $e) {
+            throw $this->propertyChoiceRequired($e);
         } catch (DatastoreErrorException $e) {
             throw new RestException('Failed to load the inbound connection.', [], 500);
         }

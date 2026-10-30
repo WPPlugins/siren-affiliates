@@ -12,13 +12,15 @@ use Siren\Notes\Core\Events\NoteResolverRegistryInitiated;
 use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
 use Siren\Notes\Core\Models\Note;
 use Siren\Notes\Core\Registries\NoteSourceDataResolverRegistry;
+use Siren\Notes\Core\Support\NoteDetails;
 
 /**
  * Registers extended field resolvers that fetch related entities and render blueprint content.
  *
  * Provides three extended fields:
  * - renderedContent: Server-rendered note text via NoteBlueprintProvider
- * - sourceData: The raw key-value data used for blueprint interpolation
+ * - sourceData: The raw key-value data used for blueprint interpolation,
+ *   including any details stored with the note ({@see NoteDetails})
  * - sources: The raw note source associations (type + ID)
  *
  * The per-sourceType entity lookups live in {@see NoteSourceDataResolverRegistry}.
@@ -86,6 +88,9 @@ class RegisterExtendedNoteResolvers implements CanHandle
 
                 $data = array_merge($data, $entityCache[$cacheKey]);
             }
+
+            // Details stored with the note fill what no linked record did.
+            $data += NoteDetails::detailsOf($note->getContent());
 
             $sourceDataCache[$noteId] = $data;
 

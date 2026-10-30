@@ -32,7 +32,10 @@ export const PayoutSchema = z.object({
   // payout is 'failed'. The reason is null for a collaborator session.
   failureReason: z.string().nullish(),
   dateFailed: z.string().nullish(),
-  heldForProperty: z.number().nullish(),
+  // Why an unpaid payout waits on its collaborator's payout setup, and since
+  // when. Null for a payout that does not wait on them.
+  waitingReason: z.string().nullish(),
+  dateWaiting: z.string().nullish(),
   collaboratorName: z.string().nullish(),
   obligationCount: z.number().nullish(),
 })
@@ -50,6 +53,7 @@ export const FulfillmentSchema = z.object({
   paidCount: z.number().nullish(),
   unpaidCount: z.number().nullish(),
   failedCount: z.number().nullish(),
+  waitingCount: z.number().nullish(),
   totalValue: z.number().nullish(),
   currency: z.string().nullish(),
   payouts: z.array(PayoutSchema).nullish(),

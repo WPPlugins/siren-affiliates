@@ -35,6 +35,7 @@ const DETAIL_FIELDS = [
   'obligationStatus',
   'draftObligationId',
   'obligationAwardType',
+  'isTest',
 ].join(',')
 
 export interface ListConversionsParams {

@@ -11,7 +11,7 @@ namespace Siren\Vendor\Stripe\EventData;
  * @property int $validation_start The start of the window that is encapsulated by this summary.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class V1BillingMeterNoMeterFoundEventData extends \Siren\Vendor\Stripe\StripeObject
 {

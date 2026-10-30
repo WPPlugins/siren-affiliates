@@ -2,6 +2,8 @@
 
 namespace Siren\Conversions\Rest\Service;
 
+use Siren\Core\Core\Services\DeletionGuardService;
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
@@ -56,6 +58,7 @@ class DeleteConversion implements Controller, HasMiddleware, HasValidations, Has
     protected LoggerStrategy $logger;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected DeletionGuardService $deletionGuard;
 
     public function __construct(
         Response                                $response,
@@ -67,8 +70,10 @@ class DeleteConversion implements Controller, HasMiddleware, HasValidations, Has
         AuthPolicyEvaluatorService              $authPolicyEvaluatorService,
         CurrentContextResolverStrategy          $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        DeletionGuardService $deletionGuard
     ) {
+        $this->deletionGuard = $deletionGuard;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
         $this->response = $response;
@@ -102,7 +107,10 @@ class DeleteConversion implements Controller, HasMiddleware, HasValidations, Has
             $conversion = $this->datastore->find($id);
 
             if ($conversion->getStatus() === 'deleted') {
-                // Already soft-deleted, perform permanent delete
+                // Already soft-deleted, perform permanent delete. A conversion
+                // whose reward still exists stays, because it is the reward's
+                // only link to its program and its sale.
+                $this->deletionGuard->assertDeletable(Conversion::class, $id, 'conversion');
                 $this->datastore->delete($id);
                 $this->response->setStatus(204);
             } else {
@@ -113,6 +121,8 @@ class DeleteConversion implements Controller, HasMiddleware, HasValidations, Has
             }
         } catch (RecordNotFoundException $e) {
             $this->response->setError('No record found with that ID.', 404);
+        } catch (DeletionBlockedException $e) {
+            $this->response->setError($e->getMessage(), 409);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             $this->response->setError('Something went wrong when trying to delete the conversion.', 500);

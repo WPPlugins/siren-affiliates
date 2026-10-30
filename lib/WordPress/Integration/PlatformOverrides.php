@@ -32,6 +32,11 @@ final class PlatformOverrides implements HasClassDefinitions
             // Email" bulk action into a 502.
             WordPressCollaboratorInviteSender::class => CollaboratorInviteSender::class,
 
+            // Core's Collaborators initializer gives the approved email no
+            // links. On WordPress it links the account setup screen, or the
+            // sign-in page for a collaborator who has an account.
+            \Siren\WordPress\Core\Services\WordPressCollaboratorAccountLinks::class => \Siren\Collaborators\Core\Interfaces\CollaboratorAccountLinks::class,
+
             // Core's Collaborators initializer binds a lookup that finds
             // nobody. On WordPress a collaborator's user is a WordPress user,
             // and the mapping upgrade routine finds it by email.

@@ -23,5 +23,10 @@ class RegisterCorePayoutResolvers implements CanHandle
 
         /** @var PayoutResolverRegistryInitiated $event */
         $event->addResolver('dateFailed', fn(Payout $p) => $p->getFailedDate());
+        // Why the payout waits on its collaborator's payout setup. Unlike the
+        // failure reason it names nothing about the org's own account, so the
+        // collaborator reads it too, and their portal says what to set up.
+        $event->addResolver('waitingReason', fn(Payout $p) => $p->isWaitingOnCollaborator() ? $p->getWaitingReason() : null);
+        $event->addResolver('dateWaiting', fn(Payout $p) => $p->isWaitingOnCollaborator() ? $p->getWaitingDate() : null);
     }
 }

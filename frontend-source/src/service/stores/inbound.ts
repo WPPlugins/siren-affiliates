@@ -15,6 +15,7 @@ interface InboundState {
   error: string | null
 
   fetchStatus: (sourceSlug: string, mode?: InboundMode) => Promise<void>
+  startSetup: (sourceSlug: string, mode?: InboundMode) => Promise<void>
   configure: (sourceSlug: string, signingSecret: string, mode?: InboundMode) => Promise<InboundConnectionStatus>
   disable: (sourceSlug: string, mode?: InboundMode) => Promise<void>
   fetchTestDeliveries: (sourceSlug: string) => Promise<void>
@@ -57,6 +58,18 @@ export const useInboundStore = create<InboundState>((set) => ({
     }
   },
 
+  startSetup: async (sourceSlug, mode = 'live') => {
+    set({ isSubmitting: true, error: null })
+    try {
+      const status = mode === 'test' ? await inboundApi.start(sourceSlug, 'test') : await inboundApi.start(sourceSlug)
+      set((state) => ({ ...storeStatus(state, sourceSlug, mode, status), isSubmitting: false }))
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to start setting up the integration'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+    }
+  },
+
   configure: async (sourceSlug, signingSecret, mode = 'live') => {
     set({ isSubmitting: true, error: null })
     try {
@@ -87,6 +100,8 @@ export const useInboundStore = create<InboundState>((set) => ({
         ...storeStatus(state, sourceSlug, mode, {
           sourceSlug,
           configured: false,
+          // Disconnecting removes the connection, so setup starts over.
+          started: false,
           webhookUrl: null,
           secretPreview: null,
           ...(mode === 'test' ? { mode } : {}),

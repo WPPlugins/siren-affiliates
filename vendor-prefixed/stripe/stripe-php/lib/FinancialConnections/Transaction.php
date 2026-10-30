@@ -21,7 +21,7 @@ namespace Siren\Vendor\Stripe\FinancialConnections;
  * @property int $updated Time at which the object was last updated. Measured in seconds since the Unix epoch.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Transaction extends \Siren\Vendor\Stripe\ApiResource
 {

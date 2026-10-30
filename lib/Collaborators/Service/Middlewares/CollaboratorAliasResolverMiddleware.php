@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 
 /**
  * Middleware that resolves collaborator alias references to numeric IDs.
@@ -22,6 +23,10 @@ use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\Collabora
  *
  * If the alias cannot be resolved, the original value is left unchanged
  * and validation will fail with an invalid ID error.
+ *
+ * A `coupon:` reference reads Siren's coupon records where a route passes
+ * {@see CouponCodeHolder}: it resolves only when every coupon with that code
+ * the caller can reach credits the same collaborator.
  */
 class CollaboratorAliasResolverMiddleware implements Middleware
 {
@@ -29,17 +34,21 @@ class CollaboratorAliasResolverMiddleware implements Middleware
 
     protected CollaboratorAliasesDatastore $aliasDatastore;
     protected string $paramName;
+    protected ?CouponCodeHolder $couponHolders;
 
     /**
      * @param CollaboratorAliasesDatastore $aliasDatastore Datastore for alias lookups.
      * @param string $paramName The request parameter name to check (default: "collaboratorId").
+     * @param CouponCodeHolder|null $couponHolders Who a coupon code credits. Without it, coupon codes resolve through aliases.
      */
     public function __construct(
         CollaboratorAliasesDatastore $aliasDatastore,
-        string $paramName = 'collaboratorId'
+        string $paramName = 'collaboratorId',
+        ?CouponCodeHolder $couponHolders = null
     ) {
         $this->aliasDatastore = $aliasDatastore;
         $this->paramName = $paramName;
+        $this->couponHolders = $couponHolders;
     }
 
     /**
@@ -87,6 +96,10 @@ class CollaboratorAliasResolverMiddleware implements Middleware
 
         $type = $matches[1];
         $code = $matches[2];
+
+        if ($type === 'coupon' && $this->couponHolders !== null) {
+            return $this->couponHolders->soleHolderOf($code);
+        }
 
         try {
             $alias = $this->aliasDatastore->getAliasByCode($code, $type);

@@ -16,7 +16,7 @@ namespace Siren\Vendor\Stripe\Billing;
  * @property int $timestamp The timestamp passed in when creating the event. Measured in seconds since the Unix epoch.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class MeterEvent extends \Siren\Vendor\Stripe\ApiResource
 {

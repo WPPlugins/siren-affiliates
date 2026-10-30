@@ -11,6 +11,7 @@ use Siren\EngineActivity\Core\Interfaces\EngineGate;
 use Siren\EngineActivity\Core\Interfaces\PausedIngestQueue;
 use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Inbound\Core\Models\InboundHeldOrder;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
 use Siren\Validations\Core\SaleLineLimits;
 use Throwable;
 
@@ -37,6 +38,11 @@ use Throwable;
  *   credited to the opportunity that customer is mapped to, the way WordPress
  *   finds a returning buyer from their account when no cookie names a newer
  *   referral. The engine decides what the repeat sale earns.
+ * - When one of its coupon codes is an active collaborator's coupon, it is
+ *   recorded on a fresh opportunity with those codes raised on it, exactly
+ *   as an unreferred order that used one is recorded straight away
+ *   ({@see \Siren\Inbound\Service\Sources\GenericCommerceSource::couponSale()}).
+ *   Its product owners are engaged on it too.
  * - Otherwise it is dropped, as an expired hold always was. An order held
  *   before held orders kept their lines has none to record, so it is dropped.
  *
@@ -69,6 +75,9 @@ class HeldOrderExpiryService
     /** Credited to the opportunity a claim that already stood names. */
     public const OUTCOME_CLAIM = 'claim';
 
+    /** Recorded on a fresh opportunity for a collaborator's coupon it used. */
+    public const OUTCOME_COUPON = 'coupon';
+
     /** Credited to the opportunity the returning customer is mapped to. */
     public const OUTCOME_CUSTOMER = 'customer';
 
@@ -93,6 +102,8 @@ class HeldOrderExpiryService
     /** No program took the sale, so nothing was recorded. Undo this one's writes. */
     private const NOT_RECORDED = 'not_recorded';
 
+    protected InboundBindingTypes $types;
+
     public function __construct(
         protected StorefrontAttributionService $storefront,
         protected ProductOwnershipService $owners,
@@ -101,14 +112,19 @@ class HeldOrderExpiryService
         protected UnitOfWork $unitOfWork,
         protected EngineGate $engineGate,
         protected PausedIngestQueue $pausedEvents,
-        protected LoggerStrategy $logger
+        protected LoggerStrategy $logger,
+        protected ?OrderCouponService $coupons = null,
+        protected ?InboundPropertyScope $scope = null,
+        ?InboundBindingTypes $types = null
     ) {
+        // Without the shared types, records are kept under the plain type, as before Properties.
+        $this->types = $types ?? new InboundBindingTypes(new InboundPropertyContext());
     }
 
     /**
      * Settles the current org's held orders whose hold has ended.
      *
-     * @return array<string, string> The outcome for each order settled, keyed by `{source}:{order id}`. Empty while the engine is paused or paused events still wait to replay.
+     * @return array<string, string> The outcome for each order settled, keyed by `{source}:{order id}`, and by `{source}:{order id}@property:{id}` for a second order of the same number. Empty while the engine is paused or paused events still wait to replay.
      */
     public function settleExpired(): array
     {
@@ -130,7 +146,15 @@ class HeldOrderExpiryService
 
             foreach ($batch as $held) {
                 $afterId = max($afterId, $held->getId());
-                $outcomes[$held->getSourceSlug() . ':' . $held->getExternalId()] = $this->settle($held);
+                $key = $held->getSourceSlug() . ':' . $held->getExternalId();
+
+                // Two Properties can hold the same order number. The second
+                // is told apart by its Property.
+                if (isset($outcomes[$key])) {
+                    $key .= '@property:' . ($held->getPropertyId() ?? 0);
+                }
+
+                $outcomes[$key] = $this->settle($held);
             }
 
             if (count($batch) < self::BATCH_SIZE) {
@@ -161,6 +185,20 @@ class HeldOrderExpiryService
      * @return string One of the OUTCOME_ constants.
      */
     protected function settle(InboundHeldOrder $held): string
+    {
+        // The order is settled as the Property's activity, whichever Property
+        // the sweep is at, so what it writes carries that Property.
+        if ($this->scope !== null) {
+            return $this->scope->run($held->getPropertyId(), fn(): string => $this->settleInScope($held));
+        }
+
+        return $this->settleInScope($held);
+    }
+
+    /**
+     * @return string One of the OUTCOME_ constants.
+     */
+    protected function settleInScope(InboundHeldOrder $held): string
     {
         try {
             $outcome = $this->unitOfWork->run(
@@ -208,7 +246,7 @@ class HeldOrderExpiryService
 
         $slug = $held->getSourceSlug();
 
-        if ($this->commerce->orderMappingExists($held->getExternalId(), $slug . '_order')) {
+        if ($this->commerce->orderMappingExists($held->getExternalId(), $this->types->order($slug))) {
             return self::OUTCOME_SETTLED_ELSEWHERE;
         }
 
@@ -236,7 +274,7 @@ class HeldOrderExpiryService
             return null;
         }
 
-        return $this->commerce->findOpportunityForCustomer($held->getCustomerId(), $held->getSourceSlug() . '_customer');
+        return $this->commerce->findOpportunityForCustomer($held->getCustomerId(), $this->types->customer($held->getSourceSlug()));
     }
 
     /**
@@ -246,13 +284,13 @@ class HeldOrderExpiryService
      */
     protected function creditCustomer(InboundHeldOrder $held, int $opportunityId): string
     {
-        $lines = $this->owners->withOwners($held->getSourceSlug(), $this->heldLines($held));
+        $lines = $this->owners->withOwners($this->types->source($held->getSourceSlug()), $this->heldLines($held));
 
         if (SaleLineLimits::problemWith($lines) !== null) {
             return self::OUTCOME_DROPPED;
         }
 
-        $result = $this->sales->ingest($this->saleOf($held, $opportunityId, $lines));
+        $result = $this->ingest($this->saleOf($held, $opportunityId, $lines), $held->getCouponCodes());
 
         switch ($result['status']) {
             case SaleIngestion::STATUS_DUPLICATE:
@@ -300,37 +338,47 @@ class HeldOrderExpiryService
     protected function creditClaim(InboundHeldOrder $held, int $opportunityId): string
     {
         $slug = $held->getSourceSlug();
-        $lines = $this->owners->withOwners($slug, $this->heldLines($held));
+        $lines = $this->owners->withOwners($this->types->source($slug), $this->heldLines($held));
 
         if (SaleLineLimits::problemWith($lines) !== null) {
             return self::OUTCOME_DROPPED;
         }
 
         if ($held->getCustomerId() !== null) {
-            $this->commerce->rememberCustomerOpportunity($held->getCustomerId(), $opportunityId, $slug . '_customer');
+            $this->commerce->rememberCustomerOpportunity($held->getCustomerId(), $opportunityId, $this->types->customer($slug));
         }
 
-        $result = $this->sales->ingest($this->saleOf($held, $opportunityId, $lines));
+        $result = $this->ingest($this->saleOf($held, $opportunityId, $lines), $held->getCouponCodes());
 
         return $result['status'] === SaleIngestion::STATUS_DUPLICATE ? self::LOST_RACE : self::OUTCOME_CLAIM;
     }
 
     /**
-     * Records the order for its product owners, when it would pay one.
+     * Records the order for a collaborator's coupon it used, or for its product owners, when it would pay one.
      */
     protected function recordForOwners(InboundHeldOrder $held): string
     {
+        $coupons = $this->coupons;
+        $codes = $coupons === null ? [] : $coupons->collaboratorCodes($held->getCouponCodes(), $held->getSourceSlug());
         $lines = $held->getOrderLines();
 
         // Held before held orders kept their lines. There is no product to
-        // find an owner for.
-        if ($lines === null) {
+        // find an owner for, and only a coupon can still credit it.
+        if ($lines === null && $codes === []) {
             return self::OUTCOME_DROPPED;
         }
 
-        $lines = $this->owners->withOwners($held->getSourceSlug(), $lines);
+        $lines = $this->owners->withOwners($this->types->source($held->getSourceSlug()), $lines ?? $this->heldLines($held));
 
-        if (SaleLineLimits::problemWith($lines) !== null || !$this->owners->paysAnOwner($lines)) {
+        if (SaleLineLimits::problemWith($lines) !== null) {
+            return self::OUTCOME_DROPPED;
+        }
+
+        if ($coupons !== null && $codes !== []) {
+            return $this->recordForCoupon($held, $lines, $codes, $coupons);
+        }
+
+        if (!$this->owners->paysAnOwner($lines)) {
             return self::OUTCOME_DROPPED;
         }
 
@@ -348,12 +396,55 @@ class HeldOrderExpiryService
     }
 
     /**
+     * Records the order on a fresh opportunity, with the collaborators' coupon codes raised on it.
+     *
+     * The customer is remembered on it, as the webhook remembers a customer
+     * whose order a coupon credited straight away.
+     *
+     * @param array<int, array<string, mixed>> $lines
+     * @param string[] $codes Codes that are an active collaborator's coupon.
+     */
+    protected function recordForCoupon(InboundHeldOrder $held, array $lines, array $codes, OrderCouponService $coupons): string
+    {
+        $opportunityId = $coupons->openOpportunity()->getId();
+
+        if ($held->getCustomerId() !== null) {
+            $this->commerce->rememberCustomerOpportunity($held->getCustomerId(), $opportunityId, $this->types->customer($held->getSourceSlug()));
+        }
+
+        $result = $coupons->ingest($this->saleOf($held, $opportunityId, $lines), $codes, $held->getSourceSlug(), true);
+
+        switch ($result['status']) {
+            case SaleIngestion::STATUS_CREATED:
+            case SaleIngestion::STATUS_RECORDED:
+                return self::OUTCOME_COUPON;
+            case SaleIngestion::STATUS_DUPLICATE:
+                return self::LOST_RACE;
+            default:
+                return self::NOT_RECORDED;
+        }
+    }
+
+    /**
+     * Records a sale, raising the held order's coupon codes on its opportunity first.
+     *
+     * @param string[] $codes
+     * @return array<string, mixed> The sale ingestion answer.
+     */
+    protected function ingest(SaleTriggered $sale, array $codes): array
+    {
+        return $this->coupons === null || $codes === []
+            ? $this->sales->ingest($sale)
+            : $this->coupons->ingest($sale, $codes, $sale->getSource());
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $lines
      */
     protected function saleOf(InboundHeldOrder $held, int $opportunityId, array $lines): SaleTriggered
     {
         $slug = $held->getSourceSlug();
 
-        return new SaleTriggered($opportunityId, $lines, $slug, $held->getExternalId(), $slug . '_order');
+        return new SaleTriggered($opportunityId, $lines, $slug, $held->getExternalId(), $this->types->order($slug));
     }
 }

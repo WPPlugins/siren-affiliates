@@ -6,6 +6,9 @@ use Siren\Programs\Core\Models\Program;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Incentives\Core\Interfaces\Incentive as IncentiveInterface;
 use Siren\Incentives\Core\Interfaces\IncentiveResolver;
+use Siren\Incentives\Core\Interfaces\CanRecalculateReward;
+use Siren\Incentives\Service\Traits\WithRewardRecalculation;
+use Siren\Commerce\Models\Amount;
 use Siren\Incentives\Service\Services\ConversionFromBindingsService;
 use Siren\Incentives\Service\Services\ObligationFromTransactionService;
 use Siren\Incentives\Service\Services\StandardConversionEligibilityService;
@@ -13,8 +16,10 @@ use Siren\Incentives\Service\Strategies\SaleTransactionPercentageRewardPoolCalcu
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Transactions\Core\Models\Transaction;
 
-class SaleTransactionPercentage implements IncentiveInterface
+class SaleTransactionPercentage implements IncentiveInterface, CanRecalculateReward
 {
+    use WithRewardRecalculation;
+
     protected SaleTransactionPercentageRewardPoolCalculation $poolStrategy;
     protected StandardConversionEligibilityService $eligibilityService;
     protected ConversionFromBindingsService $conversionService;
@@ -76,6 +81,12 @@ class SaleTransactionPercentage implements IncentiveInterface
         $amount = $incentiveResolver->getRewardAmount($pool, $conversion, $transaction);
 
         return $this->obligationService->maybeCreateObligation($conversion->getId(), $amount, false);
+    }
+
+    /** @inheritDoc */
+    public function recalculateRewardAmount(Conversion $conversion, ?Transaction $transaction, IncentiveResolver $resolver, array $saleEngagements): ?Amount
+    {
+        return $this->resolveRecalculatedReward($this->poolStrategy->getRewardPool($conversion, $transaction), $conversion, $transaction, $resolver, $saleEngagements);
     }
 
     public function maybeRenewObligation(Conversion $conversion, ?Transaction $transaction, IncentiveResolver $incentiveResolver, array $engagements): ?Obligation

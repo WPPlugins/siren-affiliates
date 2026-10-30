@@ -33,7 +33,8 @@ class SaleTriggeredTransformer
         VisitorOpportunity $visitorLocators,
         OrderSaleHistory $sales,
         LoggerStrategy $logger,
-        RenewalOrderLocator $renewalOrders
+        RenewalOrderLocator $renewalOrders,
+        protected ?\Siren\WordPress\Extensions\NorthCommerce\Services\NorthCommerceRecords $records = null
     ) {
         $this->renewalOrders   = $renewalOrders;
         $this->conversions     = $conversions;
@@ -127,7 +128,9 @@ class SaleTriggeredTransformer
             $this->detailsAdapter->toArray($orderId),
             'nc',
             $orderId,
-            'nc_order'
+            'nc_order',
+            // The order's coupons, so Siren links the sale to their uses.
+            array_values($this->records?->couponCodesOf((string) $orderId) ?? [])
         );
     }
 }

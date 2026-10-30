@@ -54,7 +54,9 @@ class HandleCollaboratorSubmission implements CanHandle
             try {
                 $this->createJwtPayload(
                     $event->submissionBuilder->approveOnSignup,
-                    $event->submissionBuilder->programIds
+                    $event->submissionBuilder->programIds,
+                    $event->submissionBuilder->distributorIds,
+                    $event->submissionBuilder->groupIds
                 );
 
                 try {
@@ -83,19 +85,35 @@ class HandleCollaboratorSubmission implements CanHandle
 
     /**
      * Initializes the JWT payload to use in confirmation emails.
+     *
+     * A signup from a Siren Cloud application form may also name distributors
+     * and collaborator groups. The link carries them on to the approval, so
+     * the approval email can list them and approving adds them. A signup that
+     * names none carries no claim for them.
+     *
      * @param $approveOnSignup
      * @param $programs
+     * @param int[] $distributors
+     * @param int[] $groups
      */
-    private function createJwtPayload($approveOnSignup, $programs): void
+    private function createJwtPayload($approveOnSignup, $programs, array $distributors = [], array $groups = []): void
     {
         $now = new DateTime();
-        $this->jwtProvider->getBuilder()
+        $this->jwtProvider->startOver()
             ->setExpirationTime((new DateTime())->modify('+1 day'))
             ->setIssuer('siren-wordpress-plugin')
             ->setNotBefore($now)
             ->setIssuedAt($now)
             ->set('approveOnSignup', $approveOnSignup)
             ->set('programs', $programs);
+
+        if ($distributors !== []) {
+            $this->jwtProvider->getBuilder()->set('distributors', array_values($distributors));
+        }
+
+        if ($groups !== []) {
+            $this->jwtProvider->getBuilder()->set('groups', array_values($groups));
+        }
 
         // On a multi-org platform the confirmation link must name the org the
         // applicant applied to. A single-org platform adds nothing.

@@ -38,7 +38,7 @@ class RegisterExtendedCollaboratorResolvers implements CanHandle
      * Registers extended field resolvers for collaborators.
      *
      * Adds resolvers for:
-     * - unfulfilledObligationCount: Count of pending obligations
+     * - unfulfilledObligationCount: Count of approved obligations, owed and not yet paid
      * - fulfilledObligationCount: Count of completed obligations
      * - engagementsCount: Count of every engagement credited to the collaborator
      * - aliases: All alias codes for the collaborator
@@ -52,7 +52,7 @@ class RegisterExtendedCollaboratorResolvers implements CanHandle
         $event->addResolver('unfulfilledObligationCount', function (Collaborator $collaborator) {
             return $this->obligations->countAndWhere([
                 ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaborator->getId()],
-                ['column' => 'status', 'operator' => '=', 'value' => 'pending']
+                ['column' => 'status', 'operator' => '=', 'value' => 'approved']
             ]);
         });
 

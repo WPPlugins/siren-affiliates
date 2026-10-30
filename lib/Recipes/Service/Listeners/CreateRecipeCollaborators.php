@@ -2,6 +2,7 @@
 
 namespace Siren\Recipes\Service\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorJoins;
 use Siren\Validations\Core\IsEmailAddress;
 use Siren\Core\Interfaces\UnitOfWork;
 use DateTime;
@@ -18,6 +19,7 @@ use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\Collabora
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Recipes\Core\Events\RecipeCollaboratorBindingRequested;
+use Siren\Recipes\Core\Events\RecipeCollaboratorCouponsRequested;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
 
 /**
@@ -28,7 +30,8 @@ use Siren\Recipes\Core\Events\RecipeApplyRequested;
  *
  * Upsert is by email: a collaborator with the same email as the recipe
  * entry is found and reused rather than duplicated, matching the find-or-
- * create pattern CollaboratorSubmissionService uses. Aliases are created
+ * create pattern CollaboratorSubmissionService uses. What a recipe adds a
+ * collaborator it found to is announced through {@see CollaboratorJoins}. Aliases are created
  * per-entry; duplicate-entry exceptions (same code+type) are swallowed so
  * re-application is idempotent. Bindings with an unknown targetKey or
  * targetType are skipped with a log entry.
@@ -48,6 +51,7 @@ class CreateRecipeCollaborators implements CanHandle
         protected DateFormatterService $dateFormatter,
         protected LoggerStrategy $logger,
         protected UnitOfWork $unitOfWork,
+        protected CollaboratorJoins $joins,
     ) {
     }
 
@@ -71,13 +75,20 @@ class CreateRecipeCollaborators implements CanHandle
                 // undone and reported as not created, so a recipe never
                 // leaves half a collaborator behind.
                 $collaborator = $this->unitOfWork->run(function () use ($event, $data) {
-                    $collaborator = $this->upsertCollaborator($data);
+                    [$collaborator, $created] = $this->upsertCollaborator($data);
                     if ($collaborator === null) {
                         return null;
                     }
 
+                    // A collaborator the recipe found already, whose new
+                    // programs and distributors are announced once bound.
+                    $before = $created ? null : $this->joins->snapshot($collaborator->getId());
+
                     $this->writeAliases($collaborator, $data);
+                    $this->writeCoupons($collaborator, $data);
                     $this->writeBindings($collaborator, $data, $event);
+
+                    $this->joins->announceSince($before);
 
                     return $collaborator;
                 });
@@ -96,15 +107,17 @@ class CreateRecipeCollaborators implements CanHandle
     }
 
     /**
-     * Find by email or create. Returns null when the entry lacks a valid email.
+     * Find by email or create. The collaborator is null when the entry lacks
+     * a valid email.
      *
      * @param array<mixed> $data
+     * @return array{0: ?Collaborator, 1: bool} The collaborator, and whether the recipe created them.
      */
-    protected function upsertCollaborator(array $data): ?Collaborator
+    protected function upsertCollaborator(array $data): array
     {
         $email = Arr::get($data, 'email');
         if (!is_string($email) || $email === '') {
-            return null;
+            return [null, false];
         }
 
         // Checked before the lookup: the column's collation treats accented
@@ -112,11 +125,11 @@ class CreateRecipeCollaborators implements CanHandle
         // land on, or later link to, someone else's collaborator.
         $email = trim($email);
         if (!IsEmailAddress::check($email)) {
-            return null;
+            return [null, false];
         }
 
         try {
-            return $this->collaboratorDatastore->getByEmail($email);
+            return [$this->collaboratorDatastore->getByEmail($email), false];
         } catch (RecordNotFoundException $e) {
             // fall through to create
         }
@@ -130,13 +143,13 @@ class CreateRecipeCollaborators implements CanHandle
                 'status' => (string) ($data['status'] ?? 'active'),
             ]);
 
-            return $collaborator;
+            return [$collaborator, true];
         } catch (DuplicateEntryException $e) {
             // Race: another writer inserted the email between our find and create.
             try {
-                return $this->collaboratorDatastore->getByEmail($email);
+                return [$this->collaboratorDatastore->getByEmail($email), false];
             } catch (RecordNotFoundException $e2) {
-                return null;
+                return [null, false];
             }
         }
     }
@@ -176,6 +189,46 @@ class CreateRecipeCollaborators implements CanHandle
             } catch (DatastoreErrorException $e) {
                 $this->logger->logException($e);
             }
+        }
+    }
+
+    /**
+     * Hands the entry's `coupons` list to the domain that keeps coupon
+     * records. Coupon codes in `aliases`, the older shape, are written as
+     * aliases above, and the alias mirror records them.
+     *
+     * @param array<mixed> $data
+     */
+    protected function writeCoupons(Collaborator $collaborator, array $data): void
+    {
+        $coupons = Arr::get($data, 'coupons');
+        if (!is_array($coupons)) {
+            return;
+        }
+
+        $entries = [];
+        foreach ($coupons as $coupon) {
+            if (!is_array($coupon)) {
+                continue;
+            }
+
+            $code = Arr::get($coupon, 'code');
+            if (!is_string($code) || trim($code) === '') {
+                continue;
+            }
+
+            $integration = Arr::get($coupon, 'integration');
+            $propertyId = Arr::get($coupon, 'propertyId');
+
+            $entries[] = [
+                'code' => trim($code),
+                'integration' => is_string($integration) && trim($integration) !== '' ? strtolower(trim($integration)) : null,
+                'propertyId' => is_int($propertyId) && $propertyId > 0 ? $propertyId : null,
+            ];
+        }
+
+        if ($entries !== []) {
+            $this->events->broadcast(new RecipeCollaboratorCouponsRequested($collaborator, $entries));
         }
     }
 

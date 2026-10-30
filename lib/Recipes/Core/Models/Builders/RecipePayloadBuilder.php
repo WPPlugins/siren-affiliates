@@ -39,6 +39,8 @@ class RecipePayloadBuilder
     private array $currencies = [];
     /** @var array<string, array<mixed>> */
     private array $autofulfillers = [];
+    /** @var array<string, array<mixed>> */
+    private array $notifications = [];
 
     /**
      * Sets the recipe name.
@@ -230,6 +232,20 @@ class RecipePayloadBuilder
     }
 
     /**
+     * Adds a notification rule definition to the recipe under the given key.
+     *
+     * @param string $key The recipe-local notification identifier.
+     * @param array<mixed> $definition The rule (event, audience, subject, body, enabled, customAddress).
+     * @return $this
+     */
+    public function addNotification(string $key, array $definition): self
+    {
+        $this->notifications[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
      * Builds and returns the RecipePayload from the accumulated configuration.
      *
      * Validates builder state before constructing the payload.
@@ -255,7 +271,8 @@ class RecipePayloadBuilder
             $this->tracking,
             $this->commerce,
             $this->currencies,
-            $this->autofulfillers
+            $this->autofulfillers,
+            $this->notifications
         );
     }
 

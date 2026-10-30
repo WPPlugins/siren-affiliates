@@ -40,6 +40,9 @@ class JobAdapter implements ModelAdapter
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
             'dateModified' => $this->dateFormatterService->getDateStringOrNull($model->getModifiedDate()),
             'completedDate' => $this->dateFormatterService->getDateStringOrNull($model->getCompletedDate()),
+            'attempts' => $model->getAttempts(),
+            'nextAttemptDate' => $this->dateFormatterService->getDateStringOrNull($model->getNextAttemptDate()),
+            'idempotencyKey' => $model->getIdempotencyKey(),
         ];
     }
 
@@ -62,7 +65,10 @@ class JobAdapter implements ModelAdapter
             $this->nullableString(Arr::get($array, 'errorMessage')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'completedDate'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'completedDate')),
+            (int) Arr::get($array, 'attempts'),
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'nextAttemptDate')),
+            $this->nullableString(Arr::get($array, 'idempotencyKey'))
         );
     }
 

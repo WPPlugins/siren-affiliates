@@ -119,6 +119,18 @@ class RecipeSchemaValidator
         'autofulfillers' => ['automatic payouts', 'essentials'],
     ];
 
+    /**
+     * Recipe stanzas that only Siren Cloud applies, with the noun a merchant
+     * reads. No WordPress plan includes them, so the refusal names Siren
+     * Cloud rather than a plan to upgrade to. Cloud's domain says it handles
+     * the stanza through {@see RecipeValidationRequested::handles()}.
+     *
+     * @var array<string, string>
+     */
+    public const CLOUD_STANZAS = [
+        'notifications' => 'notifications',
+    ];
+
     /** Plain nouns for the message a merchant reads, one per gated capability. */
     private const CAPABILITY_NOUNS = [
         Capabilities::ProgramGroups => 'program groups',
@@ -129,6 +141,7 @@ class RecipeSchemaValidator
         Capabilities::CustomerSuppressionFilters => 'customer filters',
         Capabilities::StripePayouts => 'Stripe payouts',
         Capabilities::PayPalPayouts => 'PayPal payouts',
+        Capabilities::CustomerLinking => 'lifetime customer links',
     ];
 
     /**
@@ -257,6 +270,26 @@ class RecipeSchemaValidator
                 'plan' => $plan,
             ];
         }
+
+        foreach (self::CLOUD_STANZAS as $stanza => $noun) {
+            if ($this->entriesOf($recipe, $stanza) === [] || $extended->isHandled($stanza)) {
+                continue;
+            }
+
+            $errors[] = [
+                'path' => $stanza,
+                'message' => "Recipe uses '{$stanza}', which only Siren Cloud applies.",
+                'code' => 'PLAN_UPGRADE_REQUIRED',
+                'humanMessage' => sprintf(
+                    'This recipe includes %s, which only Siren Cloud sends. Remove the %s section to apply it on this site.',
+                    $noun,
+                    $noun
+                ),
+                'kind' => self::KIND_PLAN,
+                'capability' => $stanza,
+                'plan' => null,
+            ];
+        }
     }
 
     /**
@@ -335,6 +368,39 @@ class RecipeSchemaValidator
                         $capability
                     );
                 }
+            }
+        }
+
+        // A post-conversion action from a higher tier (Plus's binding of the
+        // winning collaborator to the customer for life) needs that tier's
+        // capability. An id no registry holds is reported by the registry
+        // checks, not here.
+        foreach ($this->entriesOf($recipe, 'programs') as $key => $program) {
+            if (!isset($program['postConversionActions']) || !is_array($program['postConversionActions'])) {
+                continue;
+            }
+
+            foreach ($program['postConversionActions'] as $i => $action) {
+                $type = is_array($action) ? ($action['type'] ?? null) : null;
+                if (!is_string($type) || $type === '') {
+                    continue;
+                }
+
+                $strategy = $this->postConversionActionProvider->get($type);
+                if (!$strategy instanceof RequiresCapability) {
+                    continue;
+                }
+
+                $capability = $strategy->getRequiredCapability();
+                if ($this->capabilities->grants($tokens, $capability)) {
+                    continue;
+                }
+
+                $errors[] = $this->planUpgradeError(
+                    "programs.{$key}.postConversionActions.{$i}.type",
+                    "Recipe uses the '{$type}' action, which this site's plan does not include.",
+                    $capability
+                );
             }
         }
 
@@ -528,6 +594,13 @@ class RecipeSchemaValidator
      * The currencies a recipe may name in `units`: the site's own, and the
      * ones the recipe defines itself.
      *
+     * A currency the recipe defines is created under its `code`, or under its
+     * key when it gives none ({@see \Siren\Recipes\Service\Listeners\CreateRecipeCurrencies}),
+     * and a program's `units` is stored as written. So the code is what a
+     * program names. The key stays accepted, as it always was. The catalog's
+     * Customer Rewards Program names its `STORE_CREDIT` code, which this
+     * refused before.
+     *
      * @param array<mixed> $recipe
      * @return array<string>
      */
@@ -536,10 +609,16 @@ class RecipeSchemaValidator
         $validUnits = $this->currencyProvider->getCurrencyIdentifiers();
 
         if (isset($recipe['currencies']) && is_array($recipe['currencies'])) {
-            $validUnits = array_merge($validUnits, array_keys($recipe['currencies']));
+            foreach ($recipe['currencies'] as $key => $currency) {
+                $validUnits[] = (string) $key;
+
+                if (is_array($currency) && isset($currency['code']) && is_string($currency['code']) && $currency['code'] !== '') {
+                    $validUnits[] = $currency['code'];
+                }
+            }
         }
 
-        return $validUnits;
+        return array_values(array_unique($validUnits));
     }
 
     /**

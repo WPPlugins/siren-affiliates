@@ -13,9 +13,9 @@
                 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid #c3c4c7;border-radius:4px;">
                     <tr>
                         <td style="padding:40px;">
-                            <h1 style="margin:0 0 24px;font-size:24px;color:#1d2327;"><?php echo esc_html__('Confirm Your Program Update', 'siren-affiliates'); ?></h1>
+                            <h1 style="margin:0 0 24px;font-size:24px;color:#1d2327;"><?php echo esc_html__('Confirm Your Account Update', 'siren-affiliates'); ?></h1>
                             <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#50575e;">
-                                <?php echo esc_html__('Someone used your email address to request changes to your collaborator programs. Confirm the request if this was you.', 'siren-affiliates'); ?>
+                                <?php echo esc_html__('Someone used your email address to request changes to your collaborator account, such as the programs you belong to. Confirm the request if this was you.', 'siren-affiliates'); ?>
                             </p>
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0;">
                                 <tr>

@@ -29,6 +29,7 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 
@@ -181,14 +182,17 @@ export function TransactionsListScreen() {
 
   // The shared formatter reads the legacy 'currency' marker (it predates
   // real currency codes) as the default currency.
-  const formatValue = (value: number | undefined, units: string | undefined) => formatMoney(value, units)
+  const formatValue = (value: number | null | undefined, units: string | null | undefined) => formatMoney(value, units)
 
   const columns: ColumnDef<Transaction>[] = [
     {
       id: 'id',
       header: translate('ID'),
       cell: (transaction) => (
-        <span className="font-mono text-sm">#{transaction.id}</span>
+        <span className="inline-flex items-center gap-2">
+          <span className="font-mono text-sm">#{transaction.id}</span>
+          {transaction.isTest && <TestSaleBadge />}
+        </span>
       ),
     },
     {
@@ -205,19 +209,21 @@ export function TransactionsListScreen() {
       id: 'details',
       header: translate('Details'),
       cell: (transaction) => {
-        if (!transaction.details || transaction.details.length === 0) {
+        // Refund lines say what was given back, not what was bought.
+        const details = (transaction.details ?? []).filter((detail) => detail.type !== 'refund')
+        if (details.length === 0) {
           return <span className="text-muted-foreground">—</span>
         }
         return (
           <div className="max-w-xs">
-            {transaction.details.slice(0, 2).map((detail, i) => (
+            {details.slice(0, 2).map((detail, i) => (
               <div key={i} className="text-sm truncate">
                 {detail.name}
               </div>
             ))}
-            {transaction.details.length > 2 && (
+            {details.length > 2 && (
               <div className="text-xs text-muted-foreground">
-                +{transaction.details.length - 2} more
+                +{details.length - 2} more
               </div>
             )}
           </div>
@@ -229,7 +235,11 @@ export function TransactionsListScreen() {
       header: translate('Total'),
       cell: (transaction) => (
         <span className="font-medium">
-          {formatValue(transaction.totalValue, transaction.currency)}
+          {transaction.totalsByCurrency
+            ? Object.entries(transaction.totalsByCurrency).map(([currency, value]) => (
+              <span key={currency} className="block">{formatValue(value, currency)}</span>
+            ))
+            : formatValue(transaction.totalValue, transaction.currency)}
         </span>
       ),
     },
@@ -414,12 +424,17 @@ export function TransactionsListScreen() {
               </p>
               <div className="text-sm text-muted-foreground">
                 Total value:{' '}
-                <span className="font-medium text-foreground">
-                  {formatValue(
-                    selectedTransactions.reduce((sum, t) => sum + (t.totalValue || 0), 0),
-                    'USD'
-                  )}
-                </span>
+                {Array.from(selectedTransactions.reduce((totals, transaction) => {
+                  const grouped = transaction.totalsByCurrency ?? (transaction.currency
+                    ? { [transaction.currency]: transaction.totalValue ?? 0 }
+                    : {})
+                  Object.entries(grouped).forEach(([currency, value]) => totals.set(currency, (totals.get(currency) ?? 0) + value))
+                  return totals
+                }, new Map<string, number>())).map(([currency, value]) => (
+                  <span key={currency} className="ml-2 font-medium text-foreground">
+                    {formatValue(value, currency)}
+                  </span>
+                ))}
               </div>
             </div>
           </div>

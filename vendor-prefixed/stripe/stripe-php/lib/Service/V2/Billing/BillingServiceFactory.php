@@ -13,7 +13,7 @@ namespace Siren\Vendor\Stripe\Service\V2\Billing;
  * @property MeterEventStreamService $meterEventStream
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class BillingServiceFactory extends \Siren\Vendor\Stripe\Service\AbstractServiceFactory
 {

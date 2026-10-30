@@ -16,7 +16,7 @@ namespace Siren\Vendor\Stripe\Issuing;
  * @property string $type Whether this physical bundle is a standard Stripe offering or custom-made for you.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class PhysicalBundle extends \Siren\Vendor\Stripe\ApiResource
 {

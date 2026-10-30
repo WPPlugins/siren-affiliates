@@ -24,6 +24,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Core\Service\Middlewares\AutoFilterByOwnerMiddleware;
 use Siren\Core\Service\Middlewares\FilterMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
@@ -66,7 +67,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * Examples:
  * - GET /obligations
- * - GET /obligations?collaboratorId=1&status=pending
+ * - GET /obligations?collaboratorId=1&status=approved
  * - GET /obligations?fields=id,status,collaboratorName,collaboratorEmail
  */
 class GetObligations implements Controller, HasMiddleware, HasValidations, HasInterceptors
@@ -96,6 +97,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
     protected ObligationDatastore $datastore;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected EventStrategy $event;
     protected Response $response;
     protected ObligationLookupService $lookupService;
@@ -114,7 +116,8 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         CollaboratorAliasesDatastore             $aliasDatastore,
         ObligationLookupService                  $lookupService,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        ?CouponCodeHolder $couponHolders = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -125,6 +128,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->lookupService = $lookupService;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
@@ -241,7 +245,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
             // Admin users bypass this filter and can see all records.
             new AutoFilterByOwnerMiddleware($this->collaboratorDatastore, 'collaboratorId', Obligation::class),
             // Resolve collaborator aliases before filtering
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new FilterMiddleware(static::FILTERABLE_COLUMNS, static::SEARCHABLE_COLUMNS),
             new ValidationMiddleware($this),
             new FieldResolverMiddleware($this->fieldResolverRegistry),

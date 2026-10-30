@@ -2,12 +2,17 @@
 
 namespace Siren\WordPress\Extensions\LearnDash;
 
+use Siren\Products\Core\Interfaces\HasProductRecords;
+use Siren\WordPress\Extensions\Core\Products\PostTypeProducts;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasEventBindings;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
+use Siren\Commerce\Events\CustomerIdentified;
 use Siren\Commerce\Events\SaleTriggered;
+use Siren\WordPress\Extensions\LearnDash\Factories\LearnDashCourseToTransactionDetailFactory;
+use Siren\WordPress\Integration\Customers\AccountCustomerTransformers;
 use Siren\Commerce\Events\TransactionCompleted;
 use Siren\Extensions\Core\Enums\Features;
 use Siren\Extensions\Core\Enums\StoreFeature;
@@ -21,7 +26,7 @@ use Siren\WordPress\Extensions\LearnDash\Services\CourseCompleteTransformerServi
 use Siren\WordPress\Extensions\LearnDash\Services\LessonCompleteTransformerService;
 use Siren\WordPress\Extensions\LearnDash\Services\TransactionTransformerService;
 
-class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable
+class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable, HasProductRecords
 {
     use HasSettableContainer;
     use ShowsStoreFeatures;
@@ -38,6 +43,7 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
         $transactionCompletedTransformer = fn(int $transactionId) => $this->container->get(ApprovalTransformerService::class)->getTransactionCompletedEvent($transactionId);
 
         return [
+            ...$this->productRecords()->bindings(),
             // LearnDash transactions are created after successful payment, so SaleTriggered and TransactionCompleted
             // both fire on the same hook. SaleTriggered must be listed first so the mapping exists when
             // TransactionCompleted runs.
@@ -46,6 +52,12 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
             ],
             TransactionCompleted::class => [
                 ['action' => 'learndash_transaction_created', 'transformer' => $transactionCompletedTransformer],
+            ],
+            // The buyer is always a WordPress account.
+            CustomerIdentified::class => [
+                ['action' => 'learndash_transaction_created', 'transformer' => fn(int $transactionId) => $this->container->get(AccountCustomerTransformers::class)->purchased(
+                    $this->container->get(LearnDashCourseToTransactionDetailFactory::class)->getUserId($transactionId)
+                )],
             ],
             StudentCompletedLesson::class => [
                 ['action' => 'learndash_lesson_completed', 'transformer' => fn(array $data) => $this->container->get(LessonCompleteTransformerService::class)->getArgs($data)],
@@ -87,6 +99,9 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
         return [
             Features::Courses,
             Features::Lessons,
+            // Each purchase names its buyer's account.
+            Features::Customers,
+            Features::Products,
         ];
     }
 
@@ -103,5 +118,29 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     public function getRootPath(): string
     {
         return SIREN_LEARNDASH_ROOT;
+    }
+
+    /**
+     * The store's courses and groups. LearnDash keeps no SKU.
+     */
+    protected function productRecords(): PostTypeProducts
+    {
+        return new PostTypeProducts('ld', ['sfwd-courses', 'groups']);
+    }
+
+    public function getProductIntegration(): string
+    {
+        return 'ld';
+    }
+
+    public function countProductRecords(): int
+    {
+        return $this->productRecords()->count();
+    }
+
+    /** @inheritDoc */
+    public function getProductRecords(int $offset, int $limit): array
+    {
+        return $this->productRecords()->page($offset, $limit);
     }
 }

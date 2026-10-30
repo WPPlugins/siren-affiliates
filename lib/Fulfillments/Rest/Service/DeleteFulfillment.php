@@ -2,6 +2,8 @@
 
 namespace Siren\Fulfillments\Rest\Service;
 
+use Siren\Fulfillments\Core\Services\FulfillmentDeletionService;
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
@@ -54,6 +56,7 @@ class DeleteFulfillment implements Controller, HasMiddleware, HasValidations, Ha
     protected LoggerStrategy $logger;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected FulfillmentDeletionService $deletionService;
 
     public function __construct(
         Response                                 $response,
@@ -65,8 +68,10 @@ class DeleteFulfillment implements Controller, HasMiddleware, HasValidations, Ha
         AuthPolicyEvaluatorService               $authPolicyEvaluatorService,
         CurrentContextResolverStrategy           $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        FulfillmentDeletionService $deletionService
     ) {
+        $this->deletionService = $deletionService;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
         $this->response = $response;
@@ -92,9 +97,11 @@ class DeleteFulfillment implements Controller, HasMiddleware, HasValidations, Ha
             /** @var Fulfillment $fulfillment */
             $fulfillment = $this->datastore->find($id);
 
-            if ($fulfillment->getStatus() === 'failed') {
-                // Already soft-deleted, perform permanent delete
-                $this->datastore->delete($id);
+            if ($fulfillment->getStatus() === FulfillmentDeletionService::TRASHED) {
+                // Already soft-deleted, perform permanent delete. The service
+                // refuses when a payout in the batch was paid, and undoes the
+                // unpaid ones so their rewards can be generated again.
+                $this->deletionService->delete($id);
                 $this->response->setStatus(204);
             } else {
                 // Soft delete - set status to failed
@@ -105,6 +112,8 @@ class DeleteFulfillment implements Controller, HasMiddleware, HasValidations, Ha
             }
         } catch (RecordNotFoundException $e) {
             $this->response->setError('No record found with that ID.', 404);
+        } catch (DeletionBlockedException $e) {
+            $this->response->setError($e->getMessage(), 409);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             $this->response->setError('Something went wrong when trying to delete the fulfillment.', 500);

@@ -4,6 +4,7 @@ namespace Siren\Fulfillments\Service\Services;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Fulfillments\Core\Events\FulfillmentCreated;
@@ -12,6 +13,7 @@ use Siren\Fulfillments\Core\Interfaces\FulfillmentGenerationService as Fulfillme
 use Siren\Fulfillments\Core\Models\Fulfillment;
 use Siren\Fulfillments\Core\Models\Payout;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
+use Siren\Obligations\Core\Enums\ObligationStatuses;
 use Siren\Obligations\Core\Events\ObligationCompleted;
 use Siren\Obligations\Core\Models\Obligation;
 
@@ -21,7 +23,8 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
         protected ObligationDatastore $obligations,
         protected FulfillmentDatastore $fulfillments,
         protected PayoutDatastore $payouts,
-        protected EventStrategy $event
+        protected EventStrategy $event,
+        protected CollaboratorAvailabilityService $collaboratorAvailability
     ) {
     }
 
@@ -30,13 +33,10 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
      */
     public function generate(?array $obligationIds = null): array
     {
+        // `approved` is the one payable status: the obligation's conversion was
+        // approved, or a merchant approved the obligation by hand.
         $args = [
-            ['column' => 'status', 'operator' => '=', 'value' => 'pending'],
-            // A store credit reward a store's migration brought waits for an
-            // org admin to approve the store's imported store credit, so no
-            // payout pays it before. A migrated reward in a built-in currency is
-            // never held, and is paid here as it would be on WordPress.
-            ['column' => 'heldForProperty', 'operator' => 'IS NULL', 'value' => []],
+            ['column' => 'status', 'operator' => '=', 'value' => ObligationStatuses::Approved],
         ];
 
         if (!empty($obligationIds)) {
@@ -45,8 +45,12 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
 
         $obligations = $this->obligations->andWhere($args);
 
+        // A test sale's reward shows what a sale would earn. It is never
+        // paid, even when an admin approves it.
+        $obligations = Arr::filter($obligations, fn(Obligation $obligation) => !$obligation->isFromTestSale());
+
         // An obligation already tied to a live payout must NOT get another
-        // one: re-marking obligations pending after a failed disbursement
+        // one: re-approving obligations after a failed disbursement
         // used to mint a duplicate payout per regenerate. Failed payouts are
         // retried in place (see AutofulfillmentService), so regeneration
         // only covers obligations with no surviving payout at all.
@@ -63,6 +67,18 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
                 return true; // Dangling reference — the payout is gone.
             }
         });
+
+        // A collaborator in the trash is not paid. Their approved obligations
+        // stay approved, so restoring the collaborator puts them straight back
+        // into the next generation. An obligation whose collaborator no
+        // longer exists has nobody to pay at all and is left alone too.
+        $gone = $this->collaboratorAvailability->filterGone(
+            array_map(fn(Obligation $obligation) => $obligation->getCollaboratorId(), $obligations)
+        );
+        $obligations = Arr::filter(
+            $obligations,
+            fn(Obligation $obligation) => !in_array($obligation->getCollaboratorId(), $gone, true)
+        );
 
         if (empty($obligations)) {
             return [];

@@ -29,6 +29,9 @@ const PROFILE_FIELDS = [
   'referralCode',
   'aliases',
   'creditBalances',
+  // How many customers credit them for life. A number only: the portal never
+  // names or identifies a customer.
+  'linkedCustomerCount',
   'dateCreated',
   'dateModified',
 ]
@@ -55,7 +58,7 @@ const OBLIGATIONS_FIELDS = [
  * commissions table can show a reward that was turned down. The list is explicit
  * because the admin lists leave draft out by default.
  */
-const REWARD_STATUSES = 'draft,pending,approved,complete,rejected'
+const REWARD_STATUSES = 'draft,approved,complete,rejected'
 
 /** Rows fetched per request when reading a whole list. */
 const FULL_LIST_PAGE_SIZE = 100
@@ -112,7 +115,6 @@ const ENGAGEMENTS_FIELDS = [
   'type',
   'status',
   'score',
-  'customerIdentifier',
   'dateCreated',
 ]
 

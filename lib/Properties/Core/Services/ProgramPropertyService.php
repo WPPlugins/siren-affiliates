@@ -3,7 +3,10 @@
 namespace Siren\Properties\Core\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Properties\Core\Datastores\ProgramProperty\Interfaces\ProgramPropertyDatastore;
+use Siren\Properties\Core\Events\ProgramAddedToProperty;
+use Siren\Properties\Core\Events\ProgramRemovedFromProperty;
 use Siren\Properties\Core\Models\ProgramProperty;
 
 /**
@@ -28,9 +31,12 @@ class ProgramPropertyService
 {
     protected ProgramPropertyDatastore $eligibility;
 
-    public function __construct(ProgramPropertyDatastore $eligibility)
+    protected ?EventStrategy $events;
+
+    public function __construct(ProgramPropertyDatastore $eligibility, ?EventStrategy $events = null)
     {
         $this->eligibility = $eligibility;
+        $this->events = $events;
     }
 
     /**
@@ -51,6 +57,32 @@ class ProgramPropertyService
             static fn(ProgramProperty $row): int => $row->getPropertyId(),
             $rows
         )));
+    }
+
+    /**
+     * Every program in the current org that is limited to some properties,
+     * with the property ids it runs on. A program missing here runs on every
+     * property.
+     *
+     * @return array<int, int[]> Property ids, keyed by program id.
+     * @throws DatastoreErrorException
+     */
+    public function limitedPrograms(): array
+    {
+        $limited = [];
+
+        /** @var array<int, mixed> $rows */
+        $rows = $this->eligibility->andWhere([]);
+
+        foreach ($rows as $row) {
+            if (!$row instanceof ProgramProperty) {
+                continue;
+            }
+
+            $limited[$row->getProgramId()][] = $row->getPropertyId();
+        }
+
+        return array_map(static fn(array $ids): array => array_values(array_unique($ids)), $limited);
     }
 
     /**
@@ -80,6 +112,9 @@ class ProgramPropertyService
      * An empty list clears all rows — restoring unscoped (runs-everywhere).
      * Idempotent: rows already present are left untouched.
      *
+     * Each Property the program leaves or joins is announced after its row is
+     * written ({@see ProgramRemovedFromProperty}, {@see ProgramAddedToProperty}).
+     *
      * @param int[] $propertyIds
      * @throws DatastoreErrorException
      */
@@ -95,6 +130,7 @@ class ProgramPropertyService
         foreach ($existing as $propertyId => $rowId) {
             if (!in_array($propertyId, $desired, true)) {
                 $this->eligibility->delete($rowId);
+                $this->events?->broadcast(new ProgramRemovedFromProperty($programId, $propertyId));
             }
         }
 
@@ -104,6 +140,7 @@ class ProgramPropertyService
                     'programId' => $programId,
                     'propertyId' => $propertyId,
                 ]);
+                $this->events?->broadcast(new ProgramAddedToProperty($programId, $propertyId));
             }
         }
     }

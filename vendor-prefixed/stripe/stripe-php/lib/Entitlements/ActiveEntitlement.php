@@ -14,7 +14,7 @@ namespace Siren\Vendor\Stripe\Entitlements;
  * @property string $lookup_key A unique key you provide as your own system identifier. This may be up to 80 characters.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class ActiveEntitlement extends \Siren\Vendor\Stripe\ApiResource
 {

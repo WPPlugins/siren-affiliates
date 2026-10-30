@@ -2,13 +2,12 @@
 
 namespace Siren\Mappings\Service\Rest;
 
-use Siren\Mappings\Core\Interfaces\ReservedMappingTypes;
-use Siren\Mappings\Core\Services\ReservedTypeMatch;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
 use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
@@ -18,7 +17,11 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Events\CollaboratorLinksRemoved;
+use Siren\Mappings\Core\Interfaces\ReservedMappingTypes;
 use Siren\Mappings\Core\Models\Mapping;
+use Siren\Mappings\Core\Services\ReservedTypeMatch;
+use Siren\Products\Service\Services\ProductMappingUse;
 use Siren\Validations\Core\IsOneOf;
 use Siren\Validations\Core\IsText;
 use Siren\Validations\Core\IsWholeNumber;
@@ -44,12 +47,17 @@ class DeleteMappings implements Controller, HasMiddleware, HasValidations
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
 
+    /** The most removed links one delete announces. */
+    protected const MOST_ANNOUNCED = 1000;
+
     public function __construct(
         protected Response $response,
         protected MappingDatastore $mappings,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
         CurrentContextResolverStrategy $currentContextResolver,
-        protected ?ReservedMappingTypes $reserved = null
+        protected ?ReservedMappingTypes $reserved = null,
+        protected ?EventStrategy $events = null,
+        protected ?ProductMappingUse $productUse = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolver;
@@ -57,6 +65,8 @@ class DeleteMappings implements Controller, HasMiddleware, HasValidations
 
     public function getResponse(Request $request): Response
     {
+        $this->productUse?->note($request, $this->response, 'DELETE /mappings');
+
         $clauses = [
             ['column' => 'localType', 'operator' => '=', 'value' => (string) $request->getParam('localType')],
         ];
@@ -97,13 +107,49 @@ class DeleteMappings implements Controller, HasMiddleware, HasValidations
         }
 
         try {
+            // The collaborators' links it removes, read only when someone listens for the change.
+            $removed = $this->events !== null && $request->getParam('localType') === 'collaborator' ? $this->links($clauses) : [];
+
             /** @phpstan-ignore argument.type (deleteWhere's vendor docblock types the conditions as array{string, string}; it takes a list of clauses, which it wraps in one AND group) */
             $this->mappings->deleteWhere($clauses);
         } catch (DatastoreErrorException $e) {
             return $this->response->setError('Something went wrong while removing the links.', 500);
         }
 
+        // The links are removed. Siren Cloud writes a product owner taken off
+        // to the activity of the collaborator and the Property.
+        if ($this->events !== null && $removed !== []) {
+            $this->events->broadcast(new CollaboratorLinksRemoved($removed));
+        }
+
         return $this->response->setJson(['deleted' => true])->setStatus(200);
+    }
+
+    /**
+     * The collaborators' links a delete removes.
+     *
+     * @param array<int, array{column: string, operator: string, value: mixed}> $clauses
+     * @return list<array{collaboratorId: int, externalId: string, externalType: string}>
+     * @throws DatastoreErrorException
+     */
+    protected function links(array $clauses): array
+    {
+        $links = [];
+
+        /** @var array<int, mixed> $found */
+        $found = $this->mappings->andWhere($clauses, self::MOST_ANNOUNCED);
+
+        foreach ($found as $mapping) {
+            if ($mapping instanceof Mapping) {
+                $links[] = [
+                    'collaboratorId' => $mapping->getLocalId(),
+                    'externalId' => (string) $mapping->getExternalId(),
+                    'externalType' => $mapping->getExternalType(),
+                ];
+            }
+        }
+
+        return $links;
     }
 
     public function getEndpoint(): string

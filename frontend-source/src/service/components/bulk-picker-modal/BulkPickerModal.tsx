@@ -35,6 +35,11 @@ export interface BulkPickerModalProps<T extends { id: number }> {
   onAdd: (selectedIds: number[]) => Promise<void> | void
   addButtonLabel?: string
   isSubmitting?: boolean
+  /**
+   * The most rows the admin may add at once, such as the owners a product
+   * still has room for. Over it, Add is off and the modal says so.
+   */
+  maxSelected?: number
 }
 
 /**
@@ -63,6 +68,7 @@ export function BulkPickerModal<T extends { id: number }>({
   onAdd,
   addButtonLabel,
   isSubmitting,
+  maxSelected,
 }: BulkPickerModalProps<T>) {
   const { translate } = useTranslation()
   const [search, setSearch] = useState('')
@@ -100,8 +106,10 @@ export function BulkPickerModal<T extends { id: number }>({
     return () => clearTimeout(timer)
   }, [open, search, perPage])
 
+  const overLimit = maxSelected !== undefined && selectedIds.size > maxSelected
+
   const handleAdd = async () => {
-    if (selectedIds.size === 0) return
+    if (selectedIds.size === 0 || overLimit) return
     await onAdd(Array.from(selectedIds))
     onOpenChange(false)
   }
@@ -170,13 +178,21 @@ export function BulkPickerModal<T extends { id: number }>({
           </div>
         )}
 
+        {maxSelected !== undefined && (
+          <p className={overLimit ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'} role={overLimit ? 'alert' : undefined}>
+            {maxSelected === 1
+              ? translate('You can add 1 more.')
+              : translate('You can add up to {count} more.').replace('{count}', String(maxSelected))}
+          </p>
+        )}
+
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {translate('Cancel')}
           </Button>
           <Button
             onClick={handleAdd}
-            disabled={selectedIds.size === 0 || isSubmitting}
+            disabled={selectedIds.size === 0 || overLimit || isSubmitting}
           >
             {addButtonLabel ??
               (selectedIds.size === 0

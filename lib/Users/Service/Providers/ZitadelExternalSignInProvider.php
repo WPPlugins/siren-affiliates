@@ -283,11 +283,18 @@ class ZitadelExternalSignInProvider implements ExternalSignInProvider
         $localPart = strstr($email, '@', true);
         $fallbackName = $localPart !== false && $localPart !== '' ? $localPart : $email;
 
+        // Zitadel requires both names, so a missing one holds the email's
+        // local part as a placeholder. The display name uses only the names
+        // the provider shared, or the address when it shared none, so a
+        // placeholder never shows up in a greeting.
+        $realName = trim($identity->getGivenName() . ' ' . $identity->getFamilyName());
+
         $response = $this->call('POST', '/v2/users/human', [
             'username' => $email,
             'profile' => [
                 'givenName' => $identity->getGivenName() !== '' ? $identity->getGivenName() : $fallbackName,
                 'familyName' => $identity->getFamilyName() !== '' ? $identity->getFamilyName() : $fallbackName,
+                'displayName' => $realName !== '' ? $realName : $email,
             ],
             'email' => ['email' => $email, 'isVerified' => true],
             'idpLinks' => [[

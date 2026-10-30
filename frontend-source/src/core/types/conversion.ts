@@ -42,6 +42,13 @@ export interface Conversion {
   draftObligationId?: number
   /** Currency of the reward, for example 'USD' or an org currency code. */
   obligationAwardType?: string
+  /**
+   * Why the engine held the reward for an admin's review, while it waits.
+   * Approving or rejecting this conversion settles it.
+   */
+  obligationHoldReason?: string | null
+  /** Whether the conversion came from a test sale an admin sent. */
+  isTest?: boolean | null
   programId?: number
   /** Null when the program was deleted. */
   programName?: string | null

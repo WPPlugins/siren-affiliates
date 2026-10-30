@@ -12,7 +12,7 @@ namespace Siren\Vendor\Stripe;
  * @property string $url The URL for the login link.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class LoginLink extends ApiResource
 {

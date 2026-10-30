@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\NorthCommerce\Adapters;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use North_Commerce_Db_Agent;
 use North_Commerce_Db_Entity_Access;
 use NorthCommerce\Db\Collections\ProductTypes;
@@ -16,6 +17,8 @@ use Siren\Mappings\Core\Datastores\Mapping\MappingDatastore;
 class OrderToTransactionDetailsAdapter
 {
     protected FloatToIntPriceAdapter         $priceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. */
+    protected CurrencyProviderService $currencies;
     protected MappingDatastore               $mappings;
     protected LoggerStrategy                 $logger;
     protected North_Commerce_Db_Entity_Access $ea;
@@ -23,11 +26,13 @@ class OrderToTransactionDetailsAdapter
     public function __construct(
         FloatToIntPriceAdapter $priceAdapter,
         MappingDatastore $mappings,
-        LoggerStrategy $logger
+        LoggerStrategy $logger,
+        CurrencyProviderService $currencies
     ) {
         $this->mappings     = $mappings;
         $this->priceAdapter = $priceAdapter;
         $this->logger       = $logger;
+        $this->currencies = $currencies;
         $this->ea = North_Commerce_Db_Agent::instance()->entityAccess();
     }
 
@@ -39,6 +44,8 @@ class OrderToTransactionDetailsAdapter
         $result = [];
 
         $currency = \North_Commerce_Settings::get_currency_code();
+        // Prices are stored through the store currency's own definition.
+        $definition = $this->currencies->resolveCurrency((string) $currency);
 
         $shippingTotal = Arr::get($order, 'shipping', 0);
         if ($shippingTotal > 0) {
@@ -53,7 +60,7 @@ class OrderToTransactionDetailsAdapter
             ];
         }
 
-        $totalTax = $this->priceAdapter->toInt(Arr::get($order, 'tax', 0));
+        $totalTax = $this->priceAdapter->toInt(Arr::get($order, 'tax', 0), $definition);
         if ($totalTax > 0) {
             $result[] = [
                 'name'        => 'Taxes',
@@ -88,7 +95,7 @@ class OrderToTransactionDetailsAdapter
         $lineItems = Arr::get($order, 'line_items');
 
         foreach ($lineItems as $id => $item) {
-            $total = $this->priceAdapter->toInt(Arr::get($item, 'amount', 0));
+            $total = $this->priceAdapter->toInt(Arr::get($item, 'amount', 0), $definition);
             $variant = Arr::get($item, 'product_variant');
 
             if ($variant && $total > 0) {

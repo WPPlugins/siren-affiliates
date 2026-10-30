@@ -4,6 +4,7 @@ namespace Siren\WordPress\Extensions\NorthCommerce\Transformers;
 
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Events\CouponApplied;
+use Siren\Engagements\Core\Services\CouponAliasType;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Service\LocatorGroups\CurrentUserOpportunity;
@@ -75,6 +76,6 @@ class CouponAppliedTransformer
 
         $couponCode = $this->getCouponCodeByOrderId($orderId);
 
-        return new CouponApplied($couponCode, $opportunity);
+        return new CouponApplied($couponCode, $opportunity, CouponAliasType::NORTH_COMMERCE);
     }
 }

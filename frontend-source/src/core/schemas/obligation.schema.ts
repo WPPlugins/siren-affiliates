@@ -3,7 +3,19 @@ import { z } from 'zod'
 /**
  * Obligation status values.
  */
-export const ObligationStatusSchema = z.enum(['draft', 'pending', 'approved', 'complete', 'rejected', 'deleted'])
+export const ObligationStatusSchema = z.enum(['draft', 'approved', 'complete', 'rejected', 'deleted'])
+
+/**
+ * A link between a rejected obligation and the one made in its place after
+ * its sale changed.
+ */
+export const ObligationSupersessionSchema = z.object({
+  obligationId: z.number().nullish(),
+  reason: z.string().default(''),
+  changeReference: z.string().nullish(),
+  transactionId: z.number().nullish(),
+  date: z.string().nullish(),
+})
 
 /**
  * An obligation represents a payment commitment to a collaborator.
@@ -11,13 +23,14 @@ export const ObligationStatusSchema = z.enum(['draft', 'pending', 'approved', 'c
 export const ObligationSchema = z.object({
   id: z.number(),
   collaboratorId: z.number(),
-  status: ObligationStatusSchema.catch('pending'),
+  status: ObligationStatusSchema.catch('approved'),
   awardType: z.string().default(''),
   value: z.number().default(0),
   payoutId: z.number().nullish(),
-  heldForProperty: z.number().nullish(),
   dateCreated: z.string().default(''),
   dateModified: z.string().nullish(),
+  holdReason: z.string().nullish(),
+  isTest: z.boolean().nullish(),
   collaboratorName: z.string().nullish(),
   collaboratorEmail: z.string().nullish(),
   programId: z.number().nullish(),
@@ -30,6 +43,9 @@ export const ObligationSchema = z.object({
   payoutStatus: z.string().nullish(),
   fulfillmentId: z.number().nullish(),
   payoutMethod: z.string().nullish(),
+  // Servers older than reward replacement send neither field.
+  supersededBy: ObligationSupersessionSchema.nullish(),
+  supersedes: z.array(ObligationSupersessionSchema).nullish(),
 })
 
 /**

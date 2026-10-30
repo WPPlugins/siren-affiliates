@@ -28,6 +28,8 @@ final class Payout implements DataModel, HasSingleIntIdentity, \Siren\Core\Inter
     // default is then uninitialized, and reading it is a fatal.
     protected ?string $failureReason = null;
     protected ?DateTime $dateFailed = null;
+    protected ?string $waitingReason = null;
+    protected ?DateTime $dateWaiting = null;
 
     public function __construct(
         int       $id,
@@ -41,7 +43,8 @@ final class Payout implements DataModel, HasSingleIntIdentity, \Siren\Core\Inter
         ?DateTime $modifiedDate = null,
         ?string   $failureReason = null,
         ?DateTime $dateFailed = null,
-        protected ?int $heldForProperty = null
+        ?string   $waitingReason = null,
+        ?DateTime $dateWaiting = null
     )
     {
         $this->id = $id;
@@ -55,6 +58,8 @@ final class Payout implements DataModel, HasSingleIntIdentity, \Siren\Core\Inter
         $this->datePaid = $datePaid;
         $this->failureReason = $failureReason;
         $this->dateFailed = $dateFailed;
+        $this->waitingReason = $waitingReason;
+        $this->dateWaiting = $dateWaiting;
     }
 
     public function getStatus(): string
@@ -109,14 +114,35 @@ final class Payout implements DataModel, HasSingleIntIdentity, \Siren\Core\Inter
     }
 
     /**
-     * The Property whose migration brought this payout, in a currency that is
-     * or could become store credit, while an org admin has not approved that
-     * store's imported store credit. The negative of it once the admin
-     * rejected it, or null. A migrated payout in a built-in currency the org
-     * pays as money is never held.
+     * Why the payout waits on its collaborator, as one of
+     * {@see \Siren\Fulfillments\Core\Enums\PayoutWaitingReasons}, such as
+     * a collaborator with no connected Stripe account. Set only while an
+     * automatic attempt is waiting for the collaborator's payout setup.
+     * Cleared when the payout is paid, fails for another reason, or is put
+     * back to unpaid by hand.
      */
-    public function getHeldForProperty(): ?int
+    public function getWaitingReason(): ?string
     {
-        return $this->heldForProperty;
+        return $this->waitingReason;
+    }
+
+    /**
+     * When the collaborator's wait began. A payout that starts waiting while
+     * another of the collaborator's payouts already waits takes that wait's
+     * date, so every payout in one wait shares it.
+     */
+    public function getWaitingDate(): ?DateTime
+    {
+        return $this->dateWaiting;
+    }
+
+    /**
+     * Whether the payout is owed but waits for the collaborator to set up the
+     * payout method it goes through. It is still unpaid, and every rule for
+     * unpaid payouts applies to it.
+     */
+    public function isWaitingOnCollaborator(): bool
+    {
+        return $this->status === 'unpaid' && $this->waitingReason !== null && $this->waitingReason !== '';
     }
 }

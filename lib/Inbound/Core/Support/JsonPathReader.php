@@ -80,6 +80,18 @@ final class JsonPathReader
     }
 
     /**
+     * The steps a path walks, as [kind, key or field, filter value], or null
+     * for a malformed path. {@see PayloadProjection} walks the same steps to
+     * keep only what a path reads.
+     *
+     * @return list<array{0: 'key', 1: string, 2: string}|array{0: 'filter', 1: string, 2: string}>|null
+     */
+    public function steps(string $path): ?array
+    {
+        return $this->parse($path);
+    }
+
+    /**
      * Finds the first entry of a list whose field equals the value.
      *
      * @param array<mixed> $list The list to search.

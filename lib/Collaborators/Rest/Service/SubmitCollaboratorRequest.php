@@ -110,7 +110,10 @@ class SubmitCollaboratorRequest implements Controller, HasMiddleware, HasValidat
 
         $submissionBuilder = new CollaboratorSubmissionConfigurationFactory(
             $request->getParam('jwt.programIds'),
-            $request->getParam('jwt.approveExisting')
+            $request->getParam('jwt.approveExisting'),
+            null,
+            $this->claimedIds($request, 'jwt.distributorIds'),
+            $this->claimedIds($request, 'jwt.groupIds')
         );
 
         $this->collaboratorSubmissionService->submitCollaboratorRequest(
@@ -136,6 +139,22 @@ class SubmitCollaboratorRequest implements Controller, HasMiddleware, HasValidat
         return $this->response;
     }
 
+    /**
+     * The distributors or groups the token names, as whole ids. A token
+     * signed before the form named any carries none. The submission service
+     * adds a collaborator only to what the plan includes and what still
+     * exists, so a token that outlives a plan change or a deleted record
+     * still takes the signup.
+     *
+     * @return int[]
+     */
+    protected function claimedIds(Request $request, string $param): array
+    {
+        $ids = $request->getParam($param);
+
+        return is_array($ids) ? array_values(array_unique(array_map('intval', $ids))) : [];
+    }
+
     public function getMethod(): string
     {
         return Method::Post;
@@ -157,13 +176,24 @@ class SubmitCollaboratorRequest implements Controller, HasMiddleware, HasValidat
                 $claims = $request->getParam('jwt');
                 $this->tenantBinding->bind(is_array($claims) ? $claims : []);
             }),
-            // A token issued before the site's program ids changed names the
-            // programs by their old ids.
+            // A token issued before the site's record ids changed names its
+            // programs, distributors and groups by their old ids. A token
+            // that names no distributors or groups keeps naming none.
             new CallbackMiddleware(function (Request $request): void {
                 $claims = $request->getParam('jwt');
 
                 if ($this->programIds !== null && is_array($claims)) {
-                    $request->setParam('jwt', ['programIds' => $this->programIds->programIds($claims)] + $claims);
+                    $current = ['programIds' => $this->programIds->programIds($claims)];
+
+                    if (array_key_exists('distributorIds', $claims)) {
+                        $current['distributorIds'] = $this->programIds->distributorIds($claims);
+                    }
+
+                    if (array_key_exists('groupIds', $claims)) {
+                        $current['groupIds'] = $this->programIds->groupIds($claims);
+                    }
+
+                    $request->setParam('jwt', $current + $claims);
                 }
             }),
             new ValidationMiddleware($this)
@@ -183,6 +213,10 @@ class SubmitCollaboratorRequest implements Controller, HasMiddleware, HasValidat
                     IsListOf::ofIds(),
                     new IdsExist($this->programDatastore, $this->logger)
                 )),
+            'jwt.distributorIds' => (new ValidationSet())
+                ->addValidation(fn() => IsListOf::ofIds()),
+            'jwt.groupIds' => (new ValidationSet())
+                ->addValidation(fn() => IsListOf::ofIds()),
             'jwt.approveExisting' => (new ValidationSet())
                 ->setRequired()
                 ->addValidation(fn() => new IsBoolean()),

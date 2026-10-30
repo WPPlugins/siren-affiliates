@@ -22,6 +22,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorAddedToProgram;
+use Siren\Collaborators\Core\Services\CollaboratorJoins;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
 use Siren\Collaborators\Core\Models\CollaboratorsPrograms;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
@@ -35,7 +36,8 @@ use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
  * answers 201, so a site can repeat the call safely.
  *
  * A new enrollment raises {@see CollaboratorAddedToProgram}, as the dashboard's
- * add-to-program action does. On Cloud, a connected site may only enroll in a
+ * add-to-program action does, and an active collaborator's raises the
+ * joined event, through {@see CollaboratorJoins}. On Cloud, a connected site may only enroll in a
  * program that runs on its own Property, which the connector middleware checks
  * before this runs.
  */
@@ -50,6 +52,7 @@ class AddCollaboratorToProgram implements Controller, HasMiddleware, HasValidati
         protected ProgramDatastore $programs,
         protected ReferencedRecordsMiddlewareFactory $references,
         protected EventStrategy $event,
+        protected CollaboratorJoins $joins,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
         CurrentContextResolverStrategy $currentContextResolver
     ) {
@@ -64,9 +67,9 @@ class AddCollaboratorToProgram implements Controller, HasMiddleware, HasValidati
 
         try {
             $this->enrollments->bind($collaboratorId, $programId);
-            // The same event the dashboard's add-to-program action raises, so
-            // its side effects, such as the note on the collaborator, follow.
-            $this->event->broadcast(new CollaboratorAddedToProgram($collaboratorId, $programId));
+            // Announced as the dashboard's add-to-program action announces
+            // it, so the note on the collaborator and the joined event follow.
+            $this->joins->announceGained($collaboratorId, [$programId]);
         } catch (DuplicateEntryException $e) {
             // Already enrolled. Nothing changed, so nothing is announced.
         } catch (RecordNotFoundException $e) {

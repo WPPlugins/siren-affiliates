@@ -39,6 +39,7 @@ class InboundTestDeliveryAdapter implements ModelAdapter
             'customerId' => $model->getCustomerId(),
             'opportunityId' => $model->getOpportunityId(),
             'credits' => self::encodeCredits($model->getCredits()),
+            'transactionId' => $model->getTransactionId(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
         ];
     }
@@ -61,7 +62,8 @@ class InboundTestDeliveryAdapter implements ModelAdapter
             self::nullableString(Arr::get($array, 'customerId')),
             self::nullableInt(Arr::get($array, 'opportunityId')),
             self::decodeCredits(Arr::get($array, 'credits')),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
+            self::nullableInt(Arr::get($array, 'transactionId'))
         );
     }
 

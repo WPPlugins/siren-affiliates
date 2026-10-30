@@ -7,37 +7,53 @@ use Siren\Collaborators\Core\Models\Alias;
 /**
  * Finds the alias rows that stand in the way of one holder per code.
  *
- * Two kinds of duplicate can exist in a table from before the unique index:
+ * A collaborator's code of a type is their newest row of that type. Older
+ * rows stay behind as history. A visit through a code is credited to the
+ * newest row that holds it. Three kinds of row can stand in the way of the
+ * index in a table from before it:
  *
  * - A repeat: one collaborator holds the same code on more than one row,
  *   because they went back to a code they had used before. The older rows
  *   can be deleted without losing anything.
- * - A conflict: two or more collaborators hold the same code. A visit
- *   through that code is credited to whoever claimed it last, so the others
- *   are showing a code that pays somebody else. Settling it takes a code
- *   away from a person, which is a decision and not a clean-up.
+ * - A superseded row: a code a collaborator held in the past, has since
+ *   replaced, and that someone else claimed after them. It is neither
+ *   anyone's code today nor the row a visit is credited to, so deleting it
+ *   changes no credit and no collaborator's code.
+ * - A conflict: a code that is today's code of two or more collaborators,
+ *   or today's code of one collaborator while a visit through it is
+ *   credited to another. Settling it takes a code away from a person,
+ *   which is a decision and not a clean-up.
  *
  * Codes are compared without regard to case, as the database compares them.
  *
- * The hosted platform runs the same check in SQL, across organizations.
+ * The hosted platform runs its own check in SQL, across organizations.
  * @see \Siren\SaaS\Database\AliasHolderIndexInstaller
  */
 class AliasDuplicateAudit
 {
     /**
      * @param Alias[] $aliases Every alias row of one organization.
-     * @return array{repeats: Alias[], conflicts: array<int, array{type: string, code: string, holders: Alias[]}>}
-     *         `repeats` are the rows that can be deleted. Each conflict lists its holders newest first.
+     * @return array{repeats: Alias[], superseded: Alias[], conflicts: array<int, array{type: string, code: string, holders: Alias[]}>}
+     *         `repeats` and `superseded` are the rows that can be deleted. Each conflict lists its holders newest first,
+     *         so the first is the one credited today.
      */
     public function audit(array $aliases): array
     {
         $groups = [];
+        $newestOfHolder = [];
 
         foreach ($aliases as $alias) {
             $groups[$alias->getType() . '|' . mb_strtolower($alias->getCode())][] = $alias;
+
+            $holder = $alias->getCollaboratorId() . '|' . $alias->getType();
+
+            if (!isset($newestOfHolder[$holder]) || $alias->getIssuedDate() > $newestOfHolder[$holder]) {
+                $newestOfHolder[$holder] = $alias->getIssuedDate();
+            }
         }
 
         $repeats = [];
+        $superseded = [];
         $conflicts = [];
 
         foreach ($groups as $rows) {
@@ -58,15 +74,31 @@ class AliasDuplicateAudit
                 $newestByHolder[$row->getCollaboratorId()] = $row;
             }
 
-            if (count($newestByHolder) > 1) {
+            $holders = [];
+
+            foreach (array_values($newestByHolder) as $index => $row) {
+                // The first row is credited. Any other counts only while it
+                // is still its holder's code: their newest row of the type.
+                // A row from the same second as their newest counts too,
+                // since nothing says which of the two they show.
+                $current = $row->getIssuedDate() >= $newestOfHolder[$row->getCollaboratorId() . '|' . $row->getType()];
+
+                if ($index === 0 || $current) {
+                    $holders[] = $row;
+                } else {
+                    $superseded[] = $row;
+                }
+            }
+
+            if (count($holders) > 1) {
                 $conflicts[] = [
                     'type' => $rows[0]->getType(),
                     'code' => $rows[0]->getCode(),
-                    'holders' => array_values($newestByHolder),
+                    'holders' => $holders,
                 ];
             }
         }
 
-        return ['repeats' => $repeats, 'conflicts' => $conflicts];
+        return ['repeats' => $repeats, 'superseded' => $superseded, 'conflicts' => $conflicts];
     }
 }

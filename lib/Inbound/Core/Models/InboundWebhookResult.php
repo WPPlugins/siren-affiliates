@@ -3,6 +3,7 @@
 namespace Siren\Inbound\Core\Models;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Commerce\Events\CouponApplied;
 
 /**
  * Result of mapping an inbound webhook payload to Siren domain events.
@@ -23,6 +24,8 @@ final class InboundWebhookResult
 
     /** @var list<array{externalId: string, externalType: string}> */
     protected array $saleAliases = [];
+
+    protected bool $openedForCoupon = false;
 
     /**
      * Creates a result carrying the given events.
@@ -92,6 +95,43 @@ final class InboundWebhookResult
     public function getSaleAliases(): array
     {
         return $this->saleAliases;
+    }
+
+    /**
+     * Marks the sale's opportunity as opened for the order's coupon codes.
+     *
+     * The receiver keeps that opportunity, and the coupon uses raised on it,
+     * only when the sale is recorded on it.
+     *
+     * @return $this
+     */
+    public function openedForCoupon(): self
+    {
+        $this->openedForCoupon = true;
+
+        return $this;
+    }
+
+    /**
+     * Whether the sale's opportunity was opened for the order's coupon codes.
+     */
+    public function isOpenedForCoupon(): bool
+    {
+        return $this->openedForCoupon;
+    }
+
+    /**
+     * Whether the result raises a coupon use.
+     */
+    public function appliesCoupons(): bool
+    {
+        foreach ($this->events as $event) {
+            if ($event instanceof CouponApplied) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

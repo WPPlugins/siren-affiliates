@@ -14,19 +14,28 @@ use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionD
 use Siren\Transactions\Core\Events\TransactionResolverRegistryInitiated;
 use Siren\Transactions\Core\Models\Adapters\TransactionDetailAdapter;
 use Siren\Transactions\Core\Models\Transaction;
-use Siren\Transactions\Core\Models\TransactionDetail;use Siren\EventForwarding\Core\Services\ForwardedBinding;
+use Siren\Transactions\Core\Models\TransactionDetail;
+use Siren\Transactions\Core\Enums\RefundLines;
+use Siren\Transactions\Core\Services\RefundLineReader;
+use Siren\EventForwarding\Core\Services\ForwardedBinding;
 
 class RegisterExtendedTransactionResolvers implements CanHandle
 {
     protected TransactionDetailDatastore $transactionDetailDatastore;
     protected TransactionDetailAdapter $transactionDetailAdapter;
     protected MappingDatastore $mappingDatastore;
+    protected ?RefundLineReader $refunds;
 
+    /**
+     * @param RefundLineReader|null $refunds Reads the refund lines. The container always supplies it.
+     */
     public function __construct(
         TransactionDetailDatastore $transactionDetailDatastore,
         TransactionDetailAdapter $transactionDetailAdapter,
-        MappingDatastore $mappingDatastore
+        MappingDatastore $mappingDatastore,
+        ?RefundLineReader $refunds = null
     ) {
+        $this->refunds = $refunds;
         $this->transactionDetailDatastore = $transactionDetailDatastore;
         $this->transactionDetailAdapter = $transactionDetailAdapter;
         $this->mappingDatastore = $mappingDatastore;
@@ -70,22 +79,99 @@ class RegisterExtendedTransactionResolvers implements CanHandle
         // A detail's value is its unit price, so a line is worth value x quantity.
         // Commission math uses the same product, see
         // SaleTransactionPercentageRewardPoolCalculation and TransactionTotalService.
-        $event->addResolver('totalValue', function (Transaction $transaction) use ($getDetails) {
+        $event->addResolver('totalsByCurrency', function (Transaction $transaction) use ($getDetails) {
             $details = $getDetails($transaction);
-            return array_reduce(
-                $details,
-                fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())),
-                0
-            );
+            $totals = [];
+            foreach ($details as $detail) {
+                $currency = $detail->getValue()->getCurrency()->getId();
+                $totals[$currency] = MoneyMath::add(
+                    $totals[$currency] ?? 0,
+                    MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())
+                );
+            }
+            return $totals;
         });
 
+        $event->addResolver('totalValue', function (Transaction $transaction) use ($getDetails) {
+            $totals = [];
+            foreach ($getDetails($transaction) as $detail) {
+                $currency = $detail->getValue()->getCurrency()->getId();
+                $totals[$currency] = MoneyMath::add(
+                    $totals[$currency] ?? 0,
+                    MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())
+                );
+            }
+            return count($totals) <= 1 ? ($totals === [] ? 0 : reset($totals)) : null;
+        });
+
+        // Units sold. A refund line holds money, not units, so it is not counted.
         $event->addResolver('totalQuantity', function (Transaction $transaction) use ($getDetails) {
             $details = $getDetails($transaction);
             return array_reduce(
                 $details,
-                fn(int $total, TransactionDetail $detail) => MoneyMath::add($total, $detail->getQuantity()),
+                fn(int $total, TransactionDetail $detail) => RefundLines::isRefund($detail->getType())
+                    ? $total
+                    : MoneyMath::add($total, $detail->getQuantity()),
                 0
             );
+        });
+
+        // Each refund written on the transaction, with the lines it added
+        // and the sale line each gives back. See RefundLines.
+        $event->addResolver('refunds', function (Transaction $transaction) use ($getDetails) {
+            $refundLines = array_values(array_filter($getDetails($transaction), fn(TransactionDetail $detail) => RefundLines::isRefund($detail->getType())));
+
+            if ($refundLines === [] || $this->refunds === null) {
+                return [];
+            }
+
+            $described = $this->refunds->describe($refundLines);
+            $refunds = [];
+
+            foreach ($refundLines as $line) {
+                $about = $described[$line->getId()] ?? ['refundOf' => null, 'refundId' => '', 'refundedQuantity' => 0, 'refundedAt' => null];
+                $key = $about['refundId'] !== '' ? $about['refundId'] : 'line-' . $line->getId();
+                $value = MoneyMath::lineTotal($line->getValue()->getValue(), $line->getQuantity());
+                $currency = $line->getValue()->getCurrency()->getId();
+
+                $refunds[$key] ??= [
+                    'refundId' => $about['refundId'] !== '' ? $about['refundId'] : null,
+                    'refundIdFromPlatform' => $about['refundId'] !== '' && !str_starts_with($about['refundId'], RefundLines::GENERATED_ID_PREFIX),
+                    'refundedAt' => $about['refundedAt'],
+                    'amount' => 0,
+                    'currency' => $currency,
+                    'lines' => [],
+                ];
+
+                $refunds[$key]['amount'] = MoneyMath::add($refunds[$key]['amount'], -$value);
+                $refunds[$key]['lines'][] = [
+                    'id' => $line->getId(),
+                    'refundOf' => $about['refundOf'],
+                    'name' => $line->getName(),
+                    'value' => $value,
+                    'quantity' => $about['refundedQuantity'],
+                    'currency' => $currency,
+                ];
+            }
+
+            return array_values($refunds);
+        });
+
+        // The money refunded so far, as a positive amount, when the
+        // transaction is in one currency.
+        $event->addResolver('refundedValue', function (Transaction $transaction) use ($getDetails) {
+            $totals = [];
+            foreach ($getDetails($transaction) as $detail) {
+                if (!RefundLines::isRefund($detail->getType())) {
+                    continue;
+                }
+                $currency = $detail->getValue()->getCurrency()->getId();
+                $totals[$currency] = MoneyMath::add(
+                    $totals[$currency] ?? 0,
+                    -MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity())
+                );
+            }
+            return count($totals) <= 1 ? ($totals === [] ? 0 : reset($totals)) : null;
         });
 
         $event->addResolver('currency', function (Transaction $transaction) use ($getDetails) {
@@ -93,7 +179,8 @@ class RegisterExtendedTransactionResolvers implements CanHandle
             if (empty($details)) {
                 return null;
             }
-            return $details[0]->getValue()->getCurrency()->getId();
+            $currencies = array_unique(array_map(fn(TransactionDetail $detail) => $detail->getValue()->getCurrency()->getId(), $details));
+            return count($currencies) === 1 ? reset($currencies) : null;
         });
 
         // Cache mappings per transaction to avoid N+1 queries

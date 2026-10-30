@@ -2,49 +2,71 @@
 
 namespace Siren\Commerce\Adapters;
 
-use Siren\Vendor\PHPNomad\Utils\Helpers\Str;
 use Siren\Commerce\Models\Amount;
+use Siren\Commerce\Models\Currency;
+use Siren\Commerce\Services\CurrencyAmountService;
 
+/**
+ * Converts the float prices a store integration reports to stored amounts.
+ *
+ * Every conversion goes through {@see CurrencyAmountService}, so the currency
+ * decides the scale. Pass the currency whenever it is known. Without one the
+ * amount is read in hundredths, which is how real money is stored.
+ */
 class FloatToIntPriceAdapter
 {
+    protected CurrencyAmountService $amounts;
+
+    public function __construct(?CurrencyAmountService $amounts = null)
+    {
+        $this->amounts = $amounts ?? new CurrencyAmountService();
+    }
+
     /**
-     * Converts a float price value to integer representation in smallest currency units.
+     * Converts a float price to the stored integer for its currency.
+     *
+     * Rounds to the nearest stored unit. 19.99 is 1999, never the 1998 a
+     * float multiply and cast gives.
      *
      * @param float $amount The price amount as a float (e.g., 19.99).
-     * @return int The amount converted to smallest currency units by multiplying by 100 (e.g., 1999).
+     * @param Currency|null $currency The currency the price is in. Null reads it in hundredths.
+     * @return int The stored amount (e.g., 1999).
      */
-    public function toInt(float $amount): int
+    public function toInt(float $amount, ?Currency $currency = null): int
     {
-        return (int) ($amount * 100);
+        return $this->amounts->toStored($amount, $currency ?? $this->hundredths());
     }
 
     /**
-     * Converts an integer price value from smallest currency units back to a float.
+     * Converts a stored amount back to the number a person reads.
      *
-     * @param int $amount The price amount in smallest currency units (e.g., 1999 for $19.99).
-     * @return float The amount converted to standard float representation by dividing by 100 (e.g., 19.99).
+     * @param int $amount The stored amount (e.g., 1999 for $19.99).
+     * @param Currency|null $currency The currency the amount is in. Null reads it in hundredths.
+     * @return float The shown amount (e.g., 19.99).
      */
-    public function toFloat(int $amount): float
+    public function toFloat(int $amount, ?Currency $currency = null): float
     {
-        return $amount / 100;
+        return $this->amounts->toFloat($amount, $currency ?? $this->hundredths());
     }
 
     /**
-     * Formats an Amount as a localized currency string with symbol.
+     * Formats an Amount as text with its currency's symbol, position and decimal places.
      *
      * @param Amount $amount The amount to format.
      * @param string $decimalSeparator The decimal separator character (default: '.').
      * @param string $thousandsSeparator The thousands separator character (default: ',').
-     * @return string The formatted currency string with symbol positioned according to currency settings.
+     * @return string Such as "$5.00" or "500 FZ".
      */
     public function toString(Amount $amount, $decimalSeparator = '.', $thousandsSeparator = ','): string
     {
-        $result = number_format($this->toFloat($amount->getValue()), 2, $decimalSeparator, $thousandsSeparator);
+        return $this->amounts->format($amount->getValue(), $amount->getCurrency(), $decimalSeparator, $thousandsSeparator);
+    }
 
-        if($amount->getCurrency()->getPosition() === 'after'){
-            return Str::append($result, $amount->getCurrency()->getSymbol());
-        } else{
-            return Str::prepend($result, $amount->getCurrency()->getSymbol());
-        }
+    /**
+     * The definition used when the caller names no currency.
+     */
+    protected function hundredths(): Currency
+    {
+        return new Currency('', '');
     }
 }

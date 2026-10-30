@@ -4,7 +4,10 @@ namespace Siren\Properties\Core\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Properties\Core\Datastores\Property\Interfaces\PropertyDatastore;
+use Siren\Properties\Core\Events\PropertyCreated;
+use Siren\Properties\Core\Events\PropertyUpdated;
 use Siren\Properties\Core\Models\Property;
 
 /**
@@ -13,11 +16,16 @@ use Siren\Properties\Core\Models\Property;
  * The org comes from the tenant context (the tenant-scoped datastore stamps
  * orgId on create and filters reads), so callers never pass an orgId — they
  * operate within the authenticated org exactly like every other SaaS resource.
+ *
+ * Every Property it creates is announced with {@see PropertyCreated}, so the
+ * Property's activity starts with its creation, and every change with
+ * {@see PropertyUpdated}.
  */
 class PropertyService
 {
     public function __construct(
         private readonly PropertyDatastore $properties,
+        private readonly ?EventStrategy $events = null,
     ) {
     }
 
@@ -30,10 +38,16 @@ class PropertyService
         $property = $this->properties->create([
             'name' => $name,
             'siteUrl' => $siteUrl,
-            'platform' => $platform,
+            // Retired: a Property has no platform of its own, and what it
+            // connects to is read from its integrations. The column stays one
+            // release so a rollback finds it, and nothing reads it. The
+            // $platform argument is accepted and ignored for older callers.
+            'platform' => '',
             'activationId' => $activationId,
             'status' => 'active',
         ]);
+
+        $this->events?->broadcast(new PropertyCreated($property->getId()));
 
         return $property;
     }
@@ -66,6 +80,106 @@ class PropertyService
         $properties = $this->properties->andWhere([], $number, $offset, 'id', 'ASC');
 
         return $properties;
+    }
+
+    /**
+     * One page of the current org's properties that match a search and lie
+     * inside a set, oldest first.
+     *
+     * The search matches the name or the address. A null set means every
+     * Property. An empty set matches none.
+     *
+     * @param int[]|null $propertyIds
+     * @param int<1, max> $number
+     * @param int<1, max>|null $offset
+     * @return Property[]
+     * @throws DatastoreErrorException
+     */
+    public function pageMatching(string $search, ?array $propertyIds, int $number, ?int $offset): array
+    {
+        if ($propertyIds === []) {
+            return [];
+        }
+
+        /** @var Property[] $properties */
+        $properties = $this->properties->where($this->matching($search, $propertyIds), $number, $offset, 'id', 'ASC');
+
+        return $properties;
+    }
+
+    /**
+     * How many of the current org's properties match a search and lie inside a set.
+     *
+     * @param int[]|null $propertyIds
+     * @throws DatastoreErrorException
+     */
+    public function countMatching(string $search, ?array $propertyIds): int
+    {
+        if ($propertyIds === []) {
+            return 0;
+        }
+
+        return $this->properties->countWhere($this->matching($search, $propertyIds));
+    }
+
+    /**
+     * Changes a Property's name, address and status.
+     *
+     * A change is announced with {@see PropertyUpdated}, so it shows in the
+     * Property's activity. Saving the values it already has writes nothing.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function update(int $propertyId, string $name, string $siteUrl, string $status): Property
+    {
+        /** @var Property $current */
+        $current = $this->properties->find($propertyId);
+
+        if ($current->getName() === $name && $current->getSiteUrl() === $siteUrl && $current->getStatus() === $status) {
+            return $current;
+        }
+
+        $this->properties->update($propertyId, [
+            'name' => $name,
+            'siteUrl' => $siteUrl,
+            'status' => $status,
+        ]);
+
+        /** @var Property $property */
+        $property = $this->properties->find($propertyId);
+
+        $this->events?->broadcast(new PropertyUpdated($propertyId));
+
+        return $property;
+    }
+
+    /**
+     * The condition groups for a search inside a set of Properties.
+     *
+     * @param int[]|null $propertyIds
+     * @return array<int, array{type: string, clauses: array<int, array{column: string, operator: string, value: mixed}>}>
+     */
+    private function matching(string $search, ?array $propertyIds): array
+    {
+        $groups = [];
+
+        if ($propertyIds !== null) {
+            $groups[] = ['type' => 'AND', 'clauses' => [
+                ['column' => 'id', 'operator' => 'IN', 'value' => array_values(array_map('intval', $propertyIds))],
+            ]];
+        }
+
+        $search = trim($search);
+
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $groups[] = ['type' => 'OR', 'clauses' => [
+                ['column' => 'name', 'operator' => 'LIKE', 'value' => $like],
+                ['column' => 'siteUrl', 'operator' => 'LIKE', 'value' => $like],
+            ]];
+        }
+
+        return $groups;
     }
 
     /**

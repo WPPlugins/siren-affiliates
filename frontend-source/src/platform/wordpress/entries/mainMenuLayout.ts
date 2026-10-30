@@ -41,3 +41,12 @@ export function mainMenuLayout({
 
   return { defaultRoute: licensedTier ? '/license' : '/import', localRecords: true, connectOnly: false }
 }
+
+/**
+ * Whether Utilities shows the "Siren Cloud plan" block: only in the Siren
+ * Cloud connector's build, and only once the store is connected. An edition
+ * never shows it.
+ */
+export function showsCloudPlanBlock({ connector, connected }: { connector: boolean; connected: boolean }): boolean {
+  return connector && connected
+}

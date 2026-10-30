@@ -16,7 +16,7 @@ namespace Siren\Vendor\Stripe\V2\Billing;
  * @property int $timestamp The time of the event. Must be within the past 35 calendar days or up to 5 minutes in the future. Defaults to current timestamp if not specified.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class MeterEvent extends \Siren\Vendor\Stripe\ApiResource
 {

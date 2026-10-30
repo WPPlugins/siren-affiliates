@@ -40,8 +40,13 @@ interface RegistryState {
     programGroupSorters: boolean
   }
 
+  /** True once the currency registry has been asked for, so screens that only format amounts load it once. */
+  currenciesRequested: boolean
+
   // Actions
   fetchCurrencies: () => Promise<void>
+  /** Loads the currency registry the first time it is needed. Later calls do nothing. */
+  ensureCurrencies: () => void
   fetchEngagementTypes: () => Promise<void>
   fetchMetricTypes: () => Promise<void>
   fetchIncentiveTypes: () => Promise<void>
@@ -61,6 +66,7 @@ interface RegistryState {
 export const useRegistryStore = create<RegistryState>((set, get) => ({
   // Registry data
   currencies: [],
+  currenciesRequested: false,
   engagementTypes: [],
   metricTypes: [],
   incentiveTypes: [],
@@ -94,8 +100,14 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
     programGroupSorters: false,
   },
 
+  ensureCurrencies: () => {
+    if (get().currenciesRequested) return
+    void get().fetchCurrencies()
+  },
+
   fetchCurrencies: async () => {
     set((state) => ({
+      currenciesRequested: true,
       loadingStates: { ...state.loadingStates, currencies: true },
       error: null,
     }))

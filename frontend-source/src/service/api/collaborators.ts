@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { DeletionBlockers } from '@service/components/DeleteConfirmDialog'
 import type { ApiListResponse } from '@core/types/api'
 import type { Collaborator, CollaboratorInput } from '@core/types/collaborator'
 import { CollaboratorSchema } from '@core/schemas/collaborator.schema'
@@ -137,11 +138,20 @@ export const collaboratorsApi = {
   delete: (id: number) => api.delete<void>(`/collaborators/${id}`),
 
   /**
+   * What the collaborator still has attached: unpaid payouts, rewards that
+   * have not been paid out, unspent credit. A permanent delete is refused
+   * while any of it exists.
+   */
+  deletionBlockers: (id: number) =>
+    api.get<DeletionBlockers>(`/collaborators/${id}/deletion-blockers`),
+
+  /**
    * Perform bulk action on multiple collaborators.
    */
   bulk: (
     action:
       | 'activate'
+      | 'reject'
       | 'deactivate'
       | 'restore'
       | 'delete'

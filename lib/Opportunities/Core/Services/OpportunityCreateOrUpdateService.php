@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Opportunities\Core\Events\OpportunityCreated;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
 use Siren\Opportunities\Core\Models\Opportunity;
 
@@ -64,6 +65,9 @@ class OpportunityCreateOrUpdateService
     /**
      * Creates an opportunity if one does not exist, otherwise updates the existing one.
      *
+     * A new opportunity is announced with {@see OpportunityCreated}, after
+     * it is written. Updating an existing one announces nothing here.
+     *
      * @param int|null $assumedOpportunityId
      * @return Opportunity
      */
@@ -89,6 +93,7 @@ class OpportunityCreateOrUpdateService
                     'status' => 'active',
                     'lastTriggered' => $this->dateFormatterService->getDateStringOrNull($triggeredDate)
                 ]);
+                $this->eventStrategy->broadcast(new OpportunityCreated($opportunity));
             }
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);

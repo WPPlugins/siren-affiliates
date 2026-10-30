@@ -9,7 +9,7 @@ use Siren\Collaborators\Core\Interfaces\CollaboratorLocatorService;
 use Siren\Programs\Core\Models\Program;
 use Siren\Commerce\Events\CouponApplied;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategy;
-use Siren\Engagements\Core\Locators\CollaboratorFromAlias;
+use Siren\Engagements\Core\Interfaces\CouponCodeLocator;
 use Siren\Engagements\Core\Services\CollaboratorActiveProgramService;
 use Siren\Engagements\Core\Services\EngagementTriggerService;
 use Siren\Translations\Core\Services\TranslationService;
@@ -18,7 +18,7 @@ class BoundCouponUsed implements EngagementTriggerStrategy
 {
     protected CollaboratorLocatorService $collaboratorLocatorService;
     protected LoggerStrategy $logger;
-    protected CollaboratorFromAlias $collaboratorFromAlias;
+    protected CouponCodeLocator $collaboratorFromAlias;
     protected CollaboratorActiveProgramService $activeProgramService;
     protected EngagementTriggerService $engagementTriggerService;
     protected TranslationService $translator;
@@ -26,7 +26,7 @@ class BoundCouponUsed implements EngagementTriggerStrategy
     public function __construct(
         LoggerStrategy                 $logger,
         CollaboratorLocatorService $locatorService,
-        CollaboratorFromAlias $collaboratorFromAlias,
+        CouponCodeLocator $collaboratorFromAlias,
         CollaboratorActiveProgramService $activeProgramService,
         EngagementTriggerService $engagementTriggerService,
         TranslationService $translator
@@ -65,7 +65,7 @@ class BoundCouponUsed implements EngagementTriggerStrategy
         }
 
         $collaborator = $this->collaboratorLocatorService->locateUsing(
-            $this->collaboratorFromAlias->setAlias($event->getCode())
+            $this->collaboratorFromAlias->setAlias($event->getCode(), $event->getSource())
         );
 
         $result = [];

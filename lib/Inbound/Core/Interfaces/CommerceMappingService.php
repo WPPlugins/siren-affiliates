@@ -27,21 +27,17 @@ interface CommerceMappingService
     /**
      * Normalizes a raw payload amount into Siren's minor-unit ("cents") value.
      *
-     * Siren stores every amount in hundredths of the currency's main unit, the
-     * way WooCommerce amounts are stored on WordPress, so ¥10,000 is stored as
-     * 1,000,000 and $49.99 as 4,999.
-     *
-     * `minor` amounts arrive in the currency's own minor units. Zero-decimal
-     * currencies are reported in whole units and scaled by 100. Three-decimal
-     * currencies (such as KWD) are reported in thousandths and scaled down by
-     * 10. `decimal` amounts are human decimal strings/numbers and are scaled by
-     * 100 directly (the zero-decimal list does not apply).
+     * The currency's own definition decides the stored value. A `decimal`
+     * amount is the number a person reads (49.99). A `minor` amount is in
+     * the currency's minor units as payment processors report them: whole
+     * units for the listed zero-decimal currencies, thousandths for
+     * three-decimal currencies such as KWD, and hundredths for the rest.
      *
      * @param mixed $rawAmount The amount read from the payload.
      * @param string $amountFormat One of OutcomeMapping::AMOUNT_* (minor|decimal).
      * @param string $currency The lower/upper-case currency code (may be empty).
      * @param string[] $zeroDecimalCurrencies Zero-decimal currency codes (minor format).
-     * @return int The value in Siren minor units.
+     * @return int The stored amount, in the scale of its currency.
      */
     public function normalizeToCents($rawAmount, string $amountFormat, string $currency, array $zeroDecimalCurrencies): int;
 

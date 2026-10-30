@@ -8,6 +8,7 @@ import type { ObligationStatus } from '@core/types/obligation'
 import { useTranslation } from '@service/i18n'
 import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { holdReasonText, isHeldForReview } from '@service/utils/obligation-hold'
 import {
   Button,
   Card,
@@ -21,7 +22,6 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 
 const statusColors: Record<ObligationStatus, string> = {
   draft: 'status-badge status-gray',
-  pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
   complete: 'status-badge status-green',
   rejected: 'status-badge status-red',
@@ -32,6 +32,37 @@ const conversionTypeLabels: Record<string, string> = {
   sale: 'Sale',
   lead: 'Lead',
   renewal: 'Renewal',
+}
+
+const supersessionReasonLabels: Record<string, string> = {
+  refund: 'The sale was partly refunded',
+  transaction_changed: 'The sale changed',
+}
+
+/** The prefix of a refund id Siren made up because the platform sent none. */
+const GENERATED_REFUND_ID_PREFIX = 'siren-refund-'
+
+/**
+ * What changed the sale, named by its reason: a refund by its id, or another
+ * change by its reference. A refund id Siren made up is not shown as an id.
+ */
+function ChangeReference({ reason, reference }: { reason: string; reference: string | null | undefined }) {
+  const { translate } = useTranslation()
+
+  if (!reference) {
+    return null
+  }
+
+  if (reason === 'refund' && reference.startsWith(GENERATED_REFUND_ID_PREFIX)) {
+    return <>, {translate('by a refund with no id from the platform')}</>
+  }
+
+  return (
+    <>
+      , {reason === 'refund' ? translate('by refund') : translate('by change')}{' '}
+      <span className="font-mono">{reference}</span>
+    </>
+  )
 }
 
 const payoutMethodLabels: Record<string, string> = {
@@ -47,7 +78,6 @@ export function ObligationDetailScreen() {
 
   const statusLabels: Record<ObligationStatus, string> = {
   draft: translate('Awaiting conversion approval'),
-  pending: translate('Pending'),
   approved: translate('Approved'),
   complete: translate('Complete'),
   rejected: translate('Rejected'),
@@ -116,6 +146,7 @@ export function ObligationDetailScreen() {
   // The obligation is paid once the payout it sits in is paid. Being put in a
   // payout is not the same thing.
   const isPaid = current.payoutStatus === 'paid'
+  const held = isHeldForReview(current)
 
   return (
     <div className="max-w-2xl">
@@ -132,8 +163,8 @@ export function ObligationDetailScreen() {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <span className={statusColors[current.status]}>
-            {statusLabels[current.status]}
+          <span className={held ? 'status-badge status-yellow' : statusColors[current.status]}>
+            {held ? translate('Held for review') : statusLabels[current.status]}
           </span>
           <ActivityDrawer
             sourceType="obligation"
@@ -144,6 +175,73 @@ export function ObligationDetailScreen() {
       </div>
 
       <div className="space-y-6">
+        {held && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-100" role="status">
+            <p className="font-medium">{translate('Held for review')}</p>
+            <p className="mt-1">{translate(holdReasonText(current.holdReason))}</p>
+            {current.conversionId ? (
+              <p className="mt-2">
+                <Link to={`/conversions/${current.conversionId}`} className="text-primary hover:underline">
+                  {translate('Review conversion')} #{current.conversionId}
+                </Link>
+              </p>
+            ) : null}
+          </div>
+        )}
+
+        {(current.supersededBy || (current.supersedes && current.supersedes.length > 0)) && (
+          <Card data-testid="obligation-supersession">
+            <CardHeader>
+              <CardTitle>{translate('Replacement')}</CardTitle>
+              <CardDescription>{translate('Siren recalculated this reward after its sale changed')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="space-y-3">
+                {current.supersededBy && (
+                  <div>
+                    <dt className="text-sm text-muted-foreground">
+                      {translate(supersessionReasonLabels[current.supersededBy.reason] ?? 'The sale changed')}
+                      <ChangeReference reason={current.supersededBy.reason} reference={current.supersededBy.changeReference} />
+                    </dt>
+                    <dd className="mt-1">
+                      {current.supersededBy.obligationId ? (
+                        <>
+                          {translate('Replaced by')}{' '}
+                          <Link to={`/obligations/${current.supersededBy.obligationId}`} className="text-primary hover:underline">
+                            {translate('obligation')} #{current.supersededBy.obligationId}
+                          </Link>
+                        </>
+                      ) : (
+                        translate('Nothing replaced it, because the reward now comes to nothing.')
+                      )}
+                    </dd>
+                  </div>
+                )}
+                {(current.supersedes ?? []).map((link, index) => (
+                  <div key={(link.obligationId ?? 0) + '-' + index}>
+                    <dt className="text-sm text-muted-foreground">
+                      {translate(supersessionReasonLabels[link.reason] ?? 'The sale changed')}
+                      <ChangeReference reason={link.reason} reference={link.changeReference} />
+                    </dt>
+                    <dd className="mt-1">
+                      {link.obligationId ? (
+                        <>
+                          {translate('Replaces')}{' '}
+                          <Link to={`/obligations/${link.obligationId}`} className="text-primary hover:underline">
+                            {translate('obligation')} #{link.obligationId}
+                          </Link>
+                        </>
+                      ) : (
+                        translate('Replaces an earlier obligation.')
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Obligation Summary */}
         <Card>
           <CardHeader>
@@ -161,8 +259,8 @@ export function ObligationDetailScreen() {
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
                 <dd className="mt-1">
-                  <span className={statusColors[current.status]}>
-                    {statusLabels[current.status]}
+                  <span className={held ? 'status-badge status-yellow' : statusColors[current.status]}>
+                    {held ? translate('Held for review') : statusLabels[current.status]}
                   </span>
                 </dd>
               </div>

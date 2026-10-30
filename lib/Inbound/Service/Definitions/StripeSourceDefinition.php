@@ -3,8 +3,12 @@
 namespace Siren\Inbound\Service\Definitions;
 
 use Siren\Inbound\Core\Models\OrderBreakdown;
+use Siren\Inbound\Core\Models\OrderCouponCodes;
+use Siren\Inbound\Core\Models\OrderCustomer;
 use Siren\Inbound\Core\Models\OrderLineItems;
 use Siren\Inbound\Core\Models\OutcomeMapping;
+use Siren\Inbound\Core\Models\ProductRecordMapping;
+use Siren\Inbound\Core\Models\StoreCouponPaths;
 use Siren\Inbound\Core\Models\PayloadAmount;
 use Siren\Inbound\Core\Models\RefundCoverage;
 use Siren\Inbound\Core\Models\SignatureScheme;
@@ -40,6 +44,13 @@ use Siren\Inbound\Core\Models\StorefrontAttribution;
  *   session that never paid was never recorded.
  * - A Checkout Session that starts a subscription carries its id in
  *   `subscription`, and the sale is remembered under it.
+ * - Each of a Checkout Session's `discounts` is raised as a coupon use. A
+ *   webhook names a discount by its promotion code's id (`promo_...`) and its
+ *   coupon's id, not by the code the shopper typed, which only an expanded
+ *   promotion code carries. Every name is read, and the first one a
+ *   collaborator holds is the code, so a merchant binds the promotion code
+ *   id, or the coupon id when each collaborator has a coupon of their own.
+ *   `source.coupon` is read too, for a discount that names its coupon there.
  * - `invoice.paid` guarded by `billing_reason=subscription_cycle` → renewal of
  *   the sale that started the subscription, read from `subscription` (or
  *   `parent.subscription_details.subscription` from API version 2025-03-31),
@@ -58,8 +69,24 @@ use Siren\Inbound\Core\Models\StorefrontAttribution;
  * - `charge.refunded` → refund; external-id candidates `invoice`→`payment_intent`→`id`.
  *   The sale is reversed only when Stripe's `refunded` flag is true, which it
  *   sets once the whole charge is refunded, or `amount_refunded` reaches
- *   `amount_captured`. A partial refund leaves the
- *   commission in place and adds a note to the transaction.
+ *   `amount_captured`. A partial refund is recorded on the transaction, and
+ *   the rewards that were not paid out are recalculated. `amount_refunded`
+ *   is a running total, so only what is new is recorded.
+ * - `invoice_payment.paid` → alias. From API version 2025-03-31, a charge no
+ *   longer carries the `invoice` it paid, only its `payment_intent`, and an
+ *   invoice no longer carries the `payment_intent` that paid it either, so a
+ *   renewal recorded under its invoice id (or a Checkout sale that fell back
+ *   to one, for want of a `payment_intent` on the session) could never be
+ *   found from its eventual `charge.refunded`. `invoice_payment.paid` is the
+ *   one event that still names both: its `invoice` is the id the order was
+ *   recorded under, and `payment.payment_intent` is the id the refund will
+ *   carry. The order found under `invoice` is remembered under that payment
+ *   intent id too, so the refund's external-id candidates resolve it either
+ *   way. Stripe does not send events in order, so this event can arrive
+ *   before the `invoice.paid` or `checkout.session.completed` that records
+ *   the order. The alias is then kept and applied when the order is recorded
+ *   ({@see \Siren\Inbound\Service\Services\PendingOrderAliasService}). It
+ *   is still answered with 200, because most invoices are never recorded.
  * - Every event carries `livemode` (false in Stripe test mode and sandboxes),
  *   which lets the source run a separate test connection.
  *
@@ -84,6 +111,23 @@ final class StripeSourceDefinition
     /** The Checkout Session field the website tracking script fills with the visit token. */
     public const TRACKING_ATTRIBUTE = 'client_reference_id';
 
+    /**
+     * The names a Checkout Session discount goes by, best first: the code the
+     * shopper typed when the promotion code is expanded, the promotion code's
+     * id, then the coupon's id.
+     *
+     * @var list<string>
+     */
+    public const DISCOUNT_CODE_PATHS = [
+        'promotion_code.code',
+        'promotion_code',
+        'promotion_code.id',
+        'coupon',
+        'coupon.id',
+        'source.coupon',
+        'source.coupon.id',
+    ];
+
     /** The Checkout Session metadata key a merchant's server may pass the visit token in instead. */
     public const TRACKING_METADATA_PATH = 'metadata.siren_tracking_id';
 
@@ -104,7 +148,7 @@ final class StripeSourceDefinition
      */
     public function definition(): SourceDefinition
     {
-        return new SourceDefinition(
+        return (new SourceDefinition(
             self::SLUG,
             'data.object',
             SignatureScheme::timestampedHmac('Stripe-Signature'),
@@ -122,7 +166,7 @@ final class StripeSourceDefinition
                     'customer',
                     [['path' => 'billing_reason', 'equals' => 'subscription_cycle']],
                     self::ZERO_DECIMAL_CURRENCIES
-                )->withSubscription(['subscription', 'parent.subscription_details.subscription'])->withBreakdown(new OrderBreakdown(
+                )->withCustomer(new OrderCustomer(['customer_email'], ['customer_name']))->withSubscription(['subscription', 'parent.subscription_details.subscription'])->withBreakdown(new OrderBreakdown(
                     [PayloadAmount::at('subtotal_excluding_tax'), PayloadAmount::at('subtotal')],
                     false,
                     [],
@@ -149,6 +193,12 @@ final class StripeSourceDefinition
                         ]
                     )
                 )),
+                // A promotion code made or changed, so Siren's coupon records
+                // hold its typed code and its promo id, and a sale that names
+                // either finds the same coupon. Stripe has no deletion event
+                // for promotion codes, and an inactive one stays listed.
+                OutcomeMapping::storeCoupon('promotion_code.created', new StoreCouponPaths(StoreCouponPaths::CREATED, 'id', 'code', 'id', 'created')),
+                OutcomeMapping::storeCoupon('promotion_code.updated', new StoreCouponPaths(StoreCouponPaths::UPDATED, 'id', 'code', 'id', 'created')),
                 OutcomeMapping::refund(
                     'charge.refunded',
                     ['invoice', 'payment_intent', 'id']
@@ -158,8 +208,19 @@ final class StripeSourceDefinition
                     [PayloadAmount::at('amount_captured'), PayloadAmount::at('amount')],
                     'currency',
                     self::ZERO_DECIMAL_CURRENCIES,
-                    wholeRefundFlagPath: 'refunded'
+                    wholeRefundFlagPath: 'refunded',
+                    // The newest refund on the charge, on API versions that
+                    // still list them. The amount is the running total
+                    // refunded on the charge, so only what is new is recorded.
+                    refundIdPath: 'refunds.data.0.id',
+                    cumulative: true
                 )),
+                OutcomeMapping::alias(
+                    'invoice_payment.paid',
+                    ['invoice'],
+                    'payment.payment_intent',
+                    [['path' => 'status', 'equals' => 'paid']]
+                ),
             ],
             'livemode',
             'id',
@@ -167,7 +228,14 @@ final class StripeSourceDefinition
             // Checkout Session itself. Bare ids stay trusted on these paths,
             // as they were before the storefront existed.
             new StorefrontAttribution(self::TRACKING_ATTRIBUTE, null, null, null, true)
-        );
+        ))->withProductMappings([
+            // A Product object carries its id (`prod_…`), its name, whether
+            // it is active, and when it last changed. A deleted one carries
+            // its id, which is all Siren keeps.
+            ProductRecordMapping::saved('product.created', ProductRecordMapping::CREATED, 'id', ['name'], 'active', [true], 'updated'),
+            ProductRecordMapping::saved('product.updated', ProductRecordMapping::UPDATED, 'id', ['name'], 'active', [true], 'updated'),
+            ProductRecordMapping::deleted('product.deleted', 'id'),
+        ]);
     }
 
     /**
@@ -210,6 +278,9 @@ final class StripeSourceDefinition
                 'id',
                 ['description', 'price.nickname']
             )
-        ))->withSubscription(['subscription']);
+        ))->withSubscription(['subscription'])
+            ->withCouponCodes(new OrderCouponCodes('discounts', self::DISCOUNT_CODE_PATHS))
+            // A guest checkout may have no `customer`, so the email names them.
+            ->withCustomer(new OrderCustomer(['customer_details.email', 'customer_email'], ['customer_details.name']));
     }
 }

@@ -56,7 +56,7 @@ export const transactionsApi = {
       status: params?.status,
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: 'id,status,dateCreated,details,totalValue,currency,source',
+      fields: 'id,status,dateCreated,details,totalValue,totalsByCurrency,currency,source,isTest',
     }).then(response => transactionListResponse.parse(response) as ApiListResponse<Transaction>)
   },
 
@@ -64,7 +64,7 @@ export const transactionsApi = {
    * Get a single transaction by ID with full details.
    */
   get: (id: number) => api.get<Transaction>(`/transactions/${id}`, {
-    fields: 'id,status,dateCreated,details,detailCount,totalValue,totalQuantity,currency',
+    fields: 'id,status,dateCreated,details,detailCount,totalValue,totalsByCurrency,totalQuantity,currency,refunds,refundedValue,isTest',
   }).then(response => transactionResponse.parse(response) as Transaction),
 
   /**

@@ -22,20 +22,31 @@ interface CollaboratorCouponsScreenProps {
    * instead of telling the collaborator to ask for a code nobody can issue.
    */
   couponSourceAvailable?: boolean
+  /**
+   * Whether to offer a code to share. A platform passes this to leave out
+   * codes a shopper cannot type, such as the Stripe promotion code IDs Siren
+   * Cloud binds so it can recognise Stripe's discounts. Every code is offered
+   * without it.
+   */
+  isShareable?: (code: string) => boolean
 }
 
 /**
  * Coupons screen showing the collaborator's coupon codes.
  */
-export function CollaboratorCouponsScreen({ couponSourceAvailable = true }: CollaboratorCouponsScreenProps = {}) {
+export function CollaboratorCouponsScreen({ couponSourceAvailable = true, isShareable }: CollaboratorCouponsScreenProps = {}) {
   const {
     collaboratorId,
-    coupons,
+    coupons: allCoupons,
     isLoadingCoupons,
     error,
     fetchCoupons,
   } = useCollaboratorDashboardStore()
   const { translate } = useTranslation()
+  // A code bound in more than one store is shown once.
+  const coupons = (isShareable ? allCoupons.filter((coupon) => isShareable(coupon.code)) : allCoupons).filter(
+    (coupon, index, all) => all.findIndex((other) => other.code === coupon.code) === index
+  )
 
   const [drawerTopic, setDrawerTopic] = useState<HelpTopic | null>(null)
   const handleLearnMore = (topic: HelpTopic) => setDrawerTopic(topic)
@@ -161,7 +172,7 @@ function CouponCard({ coupon }: CouponCardProps) {
             variant="ghost"
             size="icon"
             onClick={copyToClipboard}
-            title={translate('Copy coupon code')}
+            aria-label={copied ? translate('Copied') : translate('Copy coupon code')}
             className="h-8 w-8"
           >
             {copied ? (

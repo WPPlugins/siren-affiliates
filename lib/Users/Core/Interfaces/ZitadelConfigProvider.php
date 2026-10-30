@@ -34,4 +34,14 @@ interface ZitadelConfigProvider
      * @return string
      */
     public function getManagementPat(): string;
+
+    /**
+     * The app screen the link in Zitadel's confirmation email opens, without
+     * a query string. Zitadel adds the account id and the code. Empty when the
+     * deployment has not said where the app lives, and Zitadel then uses the
+     * link from its own settings.
+     *
+     * @return string
+     */
+    public function getEmailConfirmationUrl(): string;
 }

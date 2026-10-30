@@ -2,6 +2,9 @@
 
 namespace Siren\Obligations\Rest\Service;
 
+use Siren\Obligations\Core\Services\SupersededObligations;
+use Siren\Commerce\Interfaces\CurrencyProviderService;
+use Siren\Validations\Core\IsStoredAmount;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Validations\Core\InOrder;
@@ -37,6 +40,7 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Models\Adapters\ObligationAdapter;
 use Siren\Obligations\Core\Enums\ObligationStatuses;
@@ -84,12 +88,15 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
     protected EventStrategy $event;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
     protected ObligationStatusBroadcaster $broadcaster;
 
     protected ReferencedRecordsMiddlewareFactory $references;
     protected PayoutDatastore $payouts;
+    protected CurrencyProviderService $currencies;
+    protected SupersededObligations $superseded;
 
     public function __construct(
         Response                                $response,
@@ -107,8 +114,13 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ObligationStatusBroadcaster $broadcaster,
         ReferencedRecordsMiddlewareFactory $references,
-        PayoutDatastore $payouts
+        PayoutDatastore $payouts,
+        CurrencyProviderService $currencies,
+        SupersededObligations $superseded,
+        ?CouponCodeHolder $couponHolders = null
     ) {
+        $this->superseded = $superseded;
+        $this->currencies = $currencies;
         $this->references = $references;
         $this->payouts = $payouts;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
@@ -122,6 +134,7 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
         $this->logger = $logger;
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
         $this->broadcaster = $broadcaster;
@@ -144,16 +157,49 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
                 ->addValidation(fn() => new IsOneOf(ObligationStatuses::writable())),
             'awardType' => (new ValidationSet())
                 ->addValidation(fn() => new IsText(Obligation::AWARD_TYPE_LENGTH, 1)),
-            // In minor units. A negative value is allowed, for an obligation
-            // entered to take back an earlier one, but it is bounded.
+            // A stored amount in the award currency: the one the request
+            // names, or the one the obligation already has. A negative value
+            // is allowed, for an obligation entered to take back an earlier
+            // one, but it is bounded by that currency's limit.
             'value' => (new ValidationSet())
-                ->addValidation(fn() => new IsWholeNumber(-Limits::MAX_MONEY_MINOR, Limits::MAX_MONEY_MINOR)),
+                ->addValidation(fn() => new IsStoredAmount(
+                    $this->currencies,
+                    fn(Request $request) => is_string($request->getParam('awardType'))
+                        ? $request->getParam('awardType')
+                        : $this->currentAwardType($request),
+                    0,
+                    true
+                )),
             'payoutId' => (new ValidationSet())
                 ->addValidation(fn() => (new IsWholeNumber(1, Limits::MAX_SAFE_INTEGER))->nullable()),
         ];
     }
 
     /** @inheritDoc */
+    /**
+     * The currency the obligation being updated is already owed in, or null
+     * when it cannot be read. The update itself then answers 404.
+     */
+    protected function currentAwardType(Request $request): ?string
+    {
+        $id = IsWholeNumber::parse($request->getParam('id'));
+
+        if ($id === null) {
+            return null;
+        }
+
+        try {
+            /** @var ObligationDatastore $datastore */
+            $datastore = $this->datastore;
+            /** @var Obligation $obligation */
+            $obligation = $datastore->find($id);
+
+            return $obligation->getAwardType();
+        } catch (DatastoreErrorException $e) {
+            return null;
+        }
+    }
+
     protected function buildAttributes(Request $request): array
     {
         return $this->obligationFromRequestService->getObligationAttributes($request);
@@ -192,6 +238,16 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
             // Let the trait-equivalent flow below produce the canonical 404.
         } catch (DatastoreErrorException $e) {
             // Don't mask the upcoming 500 — leave previousStatus as null.
+        }
+
+        // An obligation replaced after its sale changed is never made payable
+        // again. Approving it would pay the reward twice.
+        $status = $request->getParam('status');
+
+        if (isset($existing) && is_string($status) && !$this->superseded->mayBecome($existing, $status)) {
+            $this->response->setError('This obligation was replaced after its sale was refunded, so it cannot be given that status. Its replacement carries the reward.', 409);
+
+            return $this->response;
         }
 
         // Inline of PHPNomad\Framework\Traits\UpdateController::getResponse()
@@ -236,7 +292,7 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Update, Obligation::class),
             new RecordExistsMiddleware($this->datastore, 'id'),
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new ValidationMiddleware($this),
             // Every record this request names must exist in the caller's scope.
             $this->references->forSubject(Obligation::class, [

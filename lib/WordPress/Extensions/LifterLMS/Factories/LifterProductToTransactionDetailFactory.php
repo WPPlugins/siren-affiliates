@@ -3,6 +3,7 @@
 namespace Siren\WordPress\Extensions\LifterLMS\Factories;
 
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use LLMS_Access_Plan;
 use LLMS_Order;
 use LLMS_Product;
@@ -18,16 +19,20 @@ use Siren\WordPress\Terms\Interfaces\TermProvider;
 class LifterProductToTransactionDetailFactory
 {
     protected FloatToIntPriceAdapter $priceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. */
+    protected ?CurrencyProviderService $currencies;
     protected MappingDatastore $mappings;
     protected LoggerStrategy $logger;
     protected TermProvider $termProvider;
 
-    public function __construct(FloatToIntPriceAdapter $adapter, MappingDatastore $mappings, LoggerStrategy $logger, TermProvider $termProvider)
+    public function __construct(FloatToIntPriceAdapter $adapter, MappingDatastore $mappings, LoggerStrategy $logger, TermProvider $termProvider,
+        ?CurrencyProviderService $currencies = null)
     {
         $this->logger = $logger;
         $this->mappings = $mappings;
         $this->priceAdapter = $adapter;
         $this->termProvider = $termProvider;
+        $this->currencies = $currencies;
     }
 
     protected function getOrder(int $id): LLMS_Order
@@ -104,6 +109,8 @@ class LifterProductToTransactionDetailFactory
         $type = $product->type === 'llms_membership' ? 'subscription' : 'product';
         $categories = $this->termProvider->getSlugs($product->id, $taxonomy);
 
+        $currency = strtoupper((string) get_lifterlms_currency());
+
         return [
             [
                 'name' => $product->get('title'),
@@ -113,9 +120,12 @@ class LifterProductToTransactionDetailFactory
                 // What the order's first payment takes: the trial price when
                 // the plan has a trial, so a free trial's sale is worth
                 // nothing and its first full charge is a renewal.
-                'value' => $this->priceAdapter->toInt((float) $order->get_initial_price([], 'float')),
+                'value' => $this->priceAdapter->toInt(
+                    (float) $order->get_initial_price([], 'float'),
+                    $this->currencies?->resolveCurrency($currency)
+                ),
                 'quantity' => 1,
-                'units' => strtoupper(get_lifterlms_currency()),
+                'units' => $currency,
                 'attributes' => [
                     'collaborators' => $this->getProductCollaborators($product->id),
                     'categories' => $categories,

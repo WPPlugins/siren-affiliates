@@ -12,10 +12,16 @@ use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Jobs\Core\Datastores\Job\Interfaces\JobDatastore;
 use Siren\Jobs\Core\Tasks\JobTask;
+use Siren\Jobs\Core\Tasks\PruneJobs;
 use Siren\Jobs\Service\Datastores\Job\JobDatabaseDatastoreHandler;
+use Siren\Jobs\Service\Handlers\HandlePruneJobs;
 use Siren\Jobs\Service\Handlers\JobTaskHandler;
+use Siren\Jobs\Core\Events\JobExecutorRegistryInitiated;
 use Siren\Jobs\Service\Listeners\RegisterJobsExpectedTables;
+use Siren\Jobs\Service\Listeners\RegisterSendEmailJobExecutor;
 use Siren\Jobs\Service\Rest\GetJob;
+use Siren\Jobs\Service\Rest\ListJobs;
+use Siren\Jobs\Service\UpgradeRoutines\AddJobRetryColumns;
 use Siren\Jobs\Service\UpgradeRoutines\InstallJobsService;
 
 /**
@@ -28,6 +34,10 @@ use Siren\Jobs\Service\UpgradeRoutines\InstallJobsService;
  * coupling the framework to specific access policies (each
  * {@see \Siren\Jobs\Core\Interfaces\JobExecutor} declares its own
  * access class via {@see \Siren\Jobs\Core\Interfaces\JobExecutor::getAccessClass()}).
+ *
+ * It also ships one job type of its own, `send_email`
+ * ({@see \Siren\Jobs\Service\Executors\SendEmailJobExecutor}), so any
+ * domain can queue an email instead of sending it inline.
  *
  * Domain-tier initializers (Recipes, Utilities, future Telemetry, ...)
  * still own dispatch and any richer per-domain projections (e.g.
@@ -51,6 +61,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     public function getControllers(): array
     {
         return [
+            ListJobs::class,
             GetJob::class,
         ];
     }
@@ -60,6 +71,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             JobTask::class => JobTaskHandler::class,
+            // The daily sweep of old finished jobs. Siren Cloud's schedule
+            // dispatches it. WordPress runs the sweep from its own cron.
+            PruneJobs::class => HandlePruneJobs::class,
         ];
     }
 
@@ -77,6 +91,11 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             ExpectedTablesRequested::class => [
                 RegisterJobsExpectedTables::class,
             ],
+            // The one job type the framework ships: an email, sent and
+            // retried on behalf of whichever domain queued it.
+            JobExecutorRegistryInitiated::class => [
+                RegisterSendEmailJobExecutor::class,
+            ],
         ];
     }
 
@@ -85,6 +104,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             InstallJobsService::class,
+            AddJobRetryColumns::class,
         ];
     }
 }

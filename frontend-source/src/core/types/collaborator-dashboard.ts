@@ -1,3 +1,4 @@
+import type { RecordCapabilities } from './store-records'
 /**
  * Types for the collaborator dashboard app.
  *
@@ -29,6 +30,8 @@ export interface BaseSirenConfig {
     utilities?: boolean
     recipeImport?: boolean
     recipeExport?: boolean
+    /** Which kinds of store records the active extensions provide. */
+    records?: RecordCapabilities
   }
   /**
    * Where this store runs Siren. Only the Siren Cloud connector injects it,

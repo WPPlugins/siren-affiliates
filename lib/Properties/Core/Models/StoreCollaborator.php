@@ -13,11 +13,14 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
  *
  * It is the only thing that makes a collaborator a store's own: the store
  * works with that collaborator's records, and nobody else's. Enrollment in a
- * program, even one that runs on the store, never makes one. A row records how
- * the association came about, as one of the SOURCE_* constants, and only Cloud
- * writes it: when the store signs the collaborator up, when the store's
- * migration brings them, or when an organization admin links them from the
- * dashboard. A store has no route that writes it.
+ * program, even one that runs on the store, never makes one. A product's
+ * owners and a coupon code's holder need none: the store may also name a
+ * collaborator enrolled in a program that runs on it, and who earns is up to
+ * those programs. A row records how the association came about, as one of
+ * the SOURCE_* constants, and only Cloud writes it: when the store signs the
+ * collaborator up, when the store's migration brings them, or when an
+ * organization admin links them from the dashboard. A store has no route that
+ * writes it.
  *
  * A migration that brings someone whose email another collaborator in the
  * organization already has can't tie the store to that collaborator. It

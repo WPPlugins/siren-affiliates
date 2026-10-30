@@ -9,6 +9,7 @@ use Siren\Notes\Core\Datastores\Note\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteBlueprintProvider;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Models\Note as Note;
+use Siren\Notes\Core\Support\NoteDetails;
 
 class NoteCreateService
 {
@@ -39,7 +40,10 @@ class NoteCreateService
      * @param string $creationSource The source type that initiated note creation.
      * @param int $creationSourceId The identifier of the creation source.
      * @param array $sources Optional array of source associations, each containing 'sourceId' and 'sourceType' keys.
+     * @param array<string, scalar|null> $details Words the note's template needs that no linked record holds,
+     *                                           such as an integration's name. Never a secret, token or key.
      * @return Note The created Note instance.
+     * @see NoteDetails
      * @see NoteDatastore::create()
      * @see NoteSourceDatastore::create()
      */
@@ -47,12 +51,13 @@ class NoteCreateService
         string $key,
         string $creationSource,
         int    $creationSourceId,
-        array  $sources = []
+        array  $sources = [],
+        array  $details = []
     ): Note
     {
         // Create the note.
         $note = $this->notes->create([
-            'content' => $key,
+            'content' => NoteDetails::compose($key, $details),
             'creationSource' => $creationSource,
             'creationSourceId' => $creationSourceId,
         ]);

@@ -27,6 +27,8 @@ export interface Collaborator {
   distributors?: Array<{ id: number; name?: string }>
   aliases?: Array<{ id: number; code: string; type: string; description?: string; dateCreated?: string }>
   engagementsCount?: number
+  /** How many customers credit them on every purchase, where Siren keeps customers. */
+  linkedCustomerCount?: number
 
   // Credit balances - resolved via field resolver when requested
   creditBalances?: CreditBalance[]
@@ -58,6 +60,20 @@ export interface CreditBalance {
   symbol: string
   symbolPosition: 'before' | 'after'
   exchangeRate: number
+  /** Siren Cloud only: the stores the currency is bound to. */
+  stores?: CreditBalanceStore[]
+  /**
+   * Siren Cloud only: the bound stores whose checkout takes the credit. Empty
+   * when none of them can yet. WordPress leaves it out, since the site's own
+   * checkout takes it.
+   */
+  redeemAt?: CreditBalanceStore[]
+}
+
+/** A store a credit balance belongs to. */
+export interface CreditBalanceStore {
+  id: number
+  name: string
 }
 
 /**

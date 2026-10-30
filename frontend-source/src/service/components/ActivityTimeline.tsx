@@ -2,12 +2,14 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Search, X } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@service/components/ui/card'
 import { LoadingSpinner } from '@service/components/ui/loading-spinner'
+import { Button } from '@service/components/ui/button'
+import { Input } from '@service/components/ui/input'
 import { Link } from '@service/components/Link'
 import { notesApi } from '@service/api/notes'
-import type { Note } from '@core/types/note'
+import type { Note, NoteSourceType } from '@core/types/note'
 
 interface ActivityTimelineProps {
-  sourceType: string
+  sourceType: NoteSourceType
   /**
    * Omit to show every note linked to any entity of this sourceType — the
    * zoomed-out feed used by list-screen drawers.
@@ -42,6 +44,12 @@ const SOURCE_TYPE_NOUN: Record<string, string> = {
   distribution: 'this distribution',
   distributor: 'this distributor',
   org: 'this organization',
+  property: 'this property',
+  customer: 'this customer',
+  coupon: 'this coupon code',
+  application_form: 'this application form',
+  notification: 'this email',
+  notification_rule: 'this notification',
 }
 
 const SOURCE_TYPE_PLURAL: Record<string, string> = {
@@ -57,6 +65,12 @@ const SOURCE_TYPE_PLURAL: Record<string, string> = {
   distribution: 'all distributions',
   distributor: 'all distributors',
   org: 'all organizations',
+  property: 'all properties',
+  customer: 'all customers',
+  coupon: 'all coupon codes',
+  application_form: 'all application forms',
+  notification: 'all notifications',
+  notification_rule: 'all notifications',
 }
 
 type NoteSource = { sourceType: string; sourceId: number }
@@ -85,6 +99,10 @@ const TOKEN_SOURCE_TYPE: Record<string, string> = {
   distributorName: 'distributor',
   orgId: 'org',
   orgName: 'org',
+  propertyId: 'property',
+  propertyName: 'property',
+  applicationFormName: 'application_form',
+  notificationName: 'notification_rule',
 }
 
 const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
@@ -105,6 +123,14 @@ const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
       }
     : {}),
   org: (id) => `/orgs/${id}`,
+  property: (id) => `/properties/${id}`,
+  customer: (id) => `/customers/${id}`,
+  // Only Siren Cloud has application forms.
+  application_form: (id) => `/application-forms/${id}`,
+  // Only Siren Cloud has notifications. Each rule opens its editor. The fixed
+  // emails from before rules have no page of their own, so they open the list.
+  notification_rule: (id) => `/settings/notifications/${id}`,
+  notification: () => '/settings/notifications',
 }
 
 const FIELDS = 'id,content,template,sourceData,sources,dateCreated,creationSource,renderedContent'
@@ -377,13 +403,9 @@ export function ActivityTimeline({
           )}
         </div>
         {isFiltered && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="text-xs text-muted-foreground hover:text-foreground underline whitespace-nowrap"
-          >
+          <Button variant="link" size="sm" onClick={clearFilters} className="h-auto p-0 text-xs whitespace-nowrap">
             Clear filters
-          </button>
+          </Button>
         )}
       </div>
       {/* Stacked layout — search always gets the full row, dates share the
@@ -394,12 +416,12 @@ export function ActivityTimeline({
           <span className="text-xs text-muted-foreground">Search</span>
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input
+            <Input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Find in activity…"
-              className="w-full h-9 pl-8 pr-8 rounded-md border bg-background text-sm"
+              className="pl-8 pr-8"
             />
             {searchInput && (
               <button
@@ -416,21 +438,11 @@ export function ActivityTimeline({
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1 min-w-0">
             <span className="text-xs text-muted-foreground">From</span>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="h-9 px-2 rounded-md border bg-background text-sm w-full"
-            />
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="px-2" />
           </label>
           <label className="flex flex-col gap-1 min-w-0">
             <span className="text-xs text-muted-foreground">To</span>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="h-9 px-2 rounded-md border bg-background text-sm w-full"
-            />
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="px-2" />
           </label>
         </div>
       </div>

@@ -16,6 +16,7 @@ use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Integrations\Core\Exceptions\IntegrationCatalogFetchException;
 use Siren\Integrations\Service\Providers\BeaconIntegrationCatalogStrategy;
 use Siren\Integrations\Service\Services\IntegrationConnectStateService;
+use Siren\Integrations\Service\Services\WordPressIntegrationCard;
 
 /**
  * GET /integrations/catalog — the Integrations directory's data source.
@@ -24,6 +25,10 @@ use Siren\Integrations\Service\Services\IntegrationConnectStateService;
  * then hands it to {@see IntegrationConnectStateService::annotate()} to attach the
  * org's live connect-state and the resolved `setupMode` the screen keys its
  * primary action off (auto / coming_soon / link / managed / unknown).
+ *
+ * Siren Cloud adds its own WordPress card first ({@see WordPressIntegrationCard}),
+ * since only Cloud knows whether the org's WordPress sites are connected
+ * through the Siren Cloud connector.
  *
  * The full catalog is returned unfiltered and faceted client-side, exactly like
  * the recipe browser — the connector set is small, and it keeps this endpoint to a
@@ -47,7 +52,8 @@ class ListIntegrationCatalog implements Controller, HasMiddleware
         IntegrationConnectStateService  $connectState,
         LoggerStrategy                  $logger,
         AuthPolicyEvaluatorService      $authPolicyEvaluatorService,
-        CurrentContextResolverStrategy  $currentContextResolverStrategy
+        CurrentContextResolverStrategy  $currentContextResolverStrategy,
+        protected ?WordPressIntegrationCard $wordpress = null
     ) {
         $this->response = $response;
         $this->catalog = $catalog;
@@ -75,9 +81,19 @@ class ListIntegrationCatalog implements Controller, HasMiddleware
             );
         }
 
+        $integrations = $this->connectState->annotate($catalog['integrations']);
+
+        if ($this->wordpress !== null) {
+            // A WordPress card Beacon might list one day gives way to Cloud's own.
+            $integrations = [
+                $this->wordpress->card(),
+                ...array_values(array_filter($integrations, static fn(array $card): bool => ($card['slug'] ?? null) !== WordPressIntegrationCard::SLUG)),
+            ];
+        }
+
         return $this->response->setJson([
             'success' => true,
-            'integrations' => $this->connectState->annotate($catalog['integrations']),
+            'integrations' => $integrations,
             'facets' => $catalog['facets'],
         ])->setStatus(200);
     }

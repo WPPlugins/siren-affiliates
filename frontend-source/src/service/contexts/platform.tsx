@@ -1,4 +1,5 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, type ComponentType, type ReactNode } from 'react'
+import type { RecordCapabilities } from '@core/types/store-records'
 
 export type Platform = 'web' | 'wordpress'
 export type Tier = 'lite' | 'essentials' | 'plus' | 'pro'
@@ -30,6 +31,19 @@ export interface PlatformCapabilities {
    * it from the session's role. Undefined hides the download.
    */
   connectorDownload?: boolean
+  /**
+   * Which kinds of store records, such as coupons, the current member's
+   * active integrations provide, and whether records of each exist. A kind's
+   * screens show only where it applies. Read it with `useRecordCapability`.
+   */
+  records?: RecordCapabilities
+  /**
+   * Whether Siren Cloud turned the integration preview on for the org: each
+   * Property also lists the integrations it doesn't run, marked as previews,
+   * so every store screen shows. The screens say so with
+   * `IntegrationPreviewNotice`. WordPress has no preview.
+   */
+  integrationPreview?: boolean
 }
 
 /**
@@ -39,6 +53,30 @@ export interface PlatformCapabilities {
  * a WordPress build only ships what its tier sells.
  */
 export type PlanCheck = (capability: string) => boolean
+
+/**
+ * Screens a platform adds to the shared ones. The shared screens render a
+ * slot when the platform supplies it and nothing otherwise, so platform code
+ * never ships in a build that has no use for it.
+ */
+export interface PlatformExtensions {
+  /** A section on a program's screen: the application forms that enroll into it. */
+  programApplicationForms?: ComponentType<{ programId: number }>
+  /** Links in the header of the Programs list. */
+  programsListLinks?: ComponentType
+  /**
+   * A card on a collaborator's page: what they answered on the platform's
+   * application forms, with approve and decline while they are pending.
+   * `onChanged` reloads the page's collaborator after either.
+   */
+  collaboratorApplications?: ComponentType<{ collaboratorId: number; status: string; name: string; onChanged: () => void }>
+  /**
+   * The address of the platform's own screen for custom currencies. Where it
+   * is set, Manage Currencies on the Programs and Distributors lists opens
+   * that screen. Otherwise it opens the Manage Currencies dialog.
+   */
+  currenciesPath?: string
+}
 
 const allowEverything: PlanCheck = () => true
 
@@ -53,6 +91,7 @@ interface PlatformContextValue {
   tier?: Tier
   capabilities: PlatformCapabilities
   planAllows: PlanCheck
+  extensions: PlatformExtensions
 }
 
 const PlatformContext = createContext<PlatformContextValue>({
@@ -60,6 +99,7 @@ const PlatformContext = createContext<PlatformContextValue>({
   isWordPress: false,
   capabilities: {},
   planAllows: allowEverything,
+  extensions: {},
 })
 
 interface PlatformProviderProps {
@@ -67,6 +107,7 @@ interface PlatformProviderProps {
   tier?: Tier
   capabilities?: PlatformCapabilities
   planAllows?: PlanCheck
+  extensions?: PlatformExtensions
   children: ReactNode
 }
 
@@ -75,6 +116,7 @@ export function PlatformProvider({
   tier,
   capabilities,
   planAllows,
+  extensions,
   children,
 }: PlatformProviderProps) {
   const value: PlatformContextValue = {
@@ -83,6 +125,7 @@ export function PlatformProvider({
     tier,
     capabilities: capabilities ?? {},
     planAllows: planAllows ?? allowEverything,
+    extensions: extensions ?? {},
   }
   return (
     <PlatformContext.Provider value={value}>

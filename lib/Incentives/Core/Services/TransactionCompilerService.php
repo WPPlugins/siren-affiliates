@@ -9,7 +9,9 @@ use Siren\Conversions\Core\Models\Conversion;
 use Siren\Incentives\Core\Events\TransactionFilterRegistryInitiated;
 use Siren\Incentives\Core\Interfaces\TransactionDetailFilterStrategy;
 use Siren\Incentives\Service\Registries\TransactionCompilerRegistry;
+use Siren\Transactions\Core\Enums\RefundLines;
 use Siren\Transactions\Core\Models\TransactionDetail;
+use Siren\Transactions\Core\Services\RefundLineReader;
 
 /**
  * The transaction compilers that decide which lines of a transaction count
@@ -21,11 +23,16 @@ class TransactionCompilerService
     protected InstanceProvider $instanceProvider;
     protected EventStrategy $event;
     protected ?TransactionCompilerRegistry $registry = null;
+    protected RefundLineReader $refunds;
 
-    public function __construct(InstanceProvider $instanceProvider, EventStrategy $event)
+    /**
+     * @param RefundLineReader $refunds Reads which sale line each refund line gives back.
+     */
+    public function __construct(InstanceProvider $instanceProvider, EventStrategy $event, RefundLineReader $refunds)
     {
         $this->event = $event;
         $this->instanceProvider = $instanceProvider;
+        $this->refunds = $refunds;
     }
 
     /**
@@ -59,15 +66,24 @@ class TransactionCompilerService
     /**
      * Compiles and filters transaction details for a specific program by applying registered compiler strategies.
      *
+     * A refund line goes wherever the sale line it gives back goes. The
+     * compilers only ever see the sale's own lines, and each refund line is
+     * then added beside the line it refunds, so a program that pays on an
+     * item also stops paying on the part of it that was refunded, and one
+     * that leaves shipping out leaves refunded shipping out too.
+     *
      * @param TransactionDetail[] $inputTransactionDetails The full set of transaction details to filter.
      * @param ProgramTransactionCompiler[] $compilers The compiler models to apply.
      * @param int $programId The program ID for filtering.
      * @param Conversion $conversion The conversion context for filtering decisions.
      * @return TransactionDetail[] The filtered array of transaction details applicable to the program.
+     * @see \Siren\Transactions\Core\Enums\RefundLines
      */
     public function compileTransactionDetailsForProgram(array $inputTransactionDetails, array $compilers, int $programId, Conversion $conversion): array
     {
         $acc = [];
+        $refundLines = array_filter($inputTransactionDetails, fn(TransactionDetail $detail) => RefundLines::isRefund($detail->getType()));
+        $inputTransactionDetails = array_diff_key($inputTransactionDetails, $refundLines);
 
         foreach($compilers as $model){
             $compiler = $this->getCompiler($model->getTransactionCompiler());
@@ -82,6 +98,6 @@ class TransactionCompilerService
             }
         }
 
-        return $acc;
+        return $refundLines === [] ? $acc : array_merge($acc, $this->refunds->refundsOf($acc, array_values($refundLines)));
     }
 }

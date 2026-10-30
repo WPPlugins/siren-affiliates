@@ -17,6 +17,9 @@ namespace Siren\Integrations\Core\Models;
  *                handshake is complete and deliveries will verify.
  * - payoutReady: a fulfillment method is registered for the slug and reports it
  *                can currently disburse (keys configured / account onboarded).
+ * - testMode:    the org has no live connection but has stored a test-mode
+ *                signing secret, so the store is connected for trying Siren
+ *                out. Its test deliveries verify and its live ones don't.
  *
  * @see \Siren\Integrations\Service\Services\IntegrationConnectStateService
  */
@@ -26,7 +29,8 @@ final class IntegrationConnectState
         protected readonly string $slug,
         protected readonly bool $available,
         protected readonly bool $connected,
-        protected readonly bool $payoutReady
+        protected readonly bool $payoutReady,
+        protected readonly bool $testMode = false
     ) {
     }
 
@@ -50,10 +54,15 @@ final class IntegrationConnectState
         return $this->payoutReady;
     }
 
+    public function isTestMode(): bool
+    {
+        return $this->testMode;
+    }
+
     /**
      * The connect-state as a plain array for the catalog response.
      *
-     * @return array{available: bool, connected: bool, payoutReady: bool}
+     * @return array{available: bool, connected: bool, payoutReady: bool, testMode: bool}
      */
     public function toArray(): array
     {
@@ -61,6 +70,7 @@ final class IntegrationConnectState
             'available' => $this->available,
             'connected' => $this->connected,
             'payoutReady' => $this->payoutReady,
+            'testMode' => $this->testMode,
         ];
     }
 

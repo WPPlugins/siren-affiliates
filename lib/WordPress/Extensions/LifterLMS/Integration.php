@@ -2,6 +2,8 @@
 
 namespace Siren\WordPress\Extensions\LifterLMS;
 
+use Siren\Products\Core\Interfaces\HasProductRecords;
+use Siren\WordPress\Extensions\Core\Products\PostTypeProducts;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasEventBindings;
@@ -9,7 +11,14 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
+use Siren\Commerce\Events\CustomerIdentified;
+use Siren\Commerce\Events\CouponDeleted;
+use Siren\Commerce\Events\CouponUpdated;
 use Siren\Commerce\Events\RefundTriggered;
+use Siren\Coupons\Core\Interfaces\HasCouponRecords;
+use Siren\WordPress\Extensions\LifterLMS\Services\CouponRecordTransformerService;
+use Siren\WordPress\Integration\Services\PostCouponRecords;
+use Siren\WordPress\Integration\Customers\AccountCustomerTransformers;
 use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Commerce\Events\TransactionCompleted;
@@ -38,7 +47,7 @@ use Siren\WordPress\Extensions\LifterLMS\Services\TransactionTransformerService;
  * {@see \Siren\WordPress\Extensions\LifterLMS\StoreCredit\StoreCreditAddOn}
  * on the editions that ship it.
  */
-class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasListeners, HasClassDefinitions, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
+class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasListeners, HasClassDefinitions, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources, HasCouponRecords, HasProductRecords
 {
     use HasSettableContainer;
     use ShowsStoreFeatures;
@@ -61,8 +70,16 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
         $paymentRefundTransformerCallback = fn($transaction) => $this->container->get(TransactionRefundTransformerService::class)->createRefundEventForTransaction($transaction);
 
         return [
+            ...$this->productRecords()->bindings(),
             SaleTriggered::class => [
                 ['action' => 'lifterlms_new_pending_order', 'transformer' => $saleTransformerCallback],
+            ],
+
+            // The buyer is always a WordPress account.
+            CustomerIdentified::class => [
+                ['action' => 'lifterlms_new_pending_order', 'transformer' => fn($order) => $this->container->get(AccountCustomerTransformers::class)->purchased(
+                    is_object($order) && method_exists($order, 'get') ? $order->get('user_id') : null
+                )],
             ],
 
             // Every payment LifterLMS takes on a recurring order is a
@@ -89,6 +106,16 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
             ],
 
             // CouponApplied event is handled in the sale transformer because Lifter doesn't have a way to detect when a coupon is applied during checkout.
+
+            // Every coupon the store saves, so Siren's coupon records list it
+            // and follow its renames, trashes and restores. A new coupon's
+            // first save raises CouponCreated through the same transformer.
+            CouponUpdated::class => [
+                ['action' => 'save_post_llms_coupon', 'transformer' => fn($postId, $post, $update) => $this->container->get(CouponRecordTransformerService::class)->saved($postId, $post, $update)],
+            ],
+            CouponDeleted::class => [
+                ['action' => 'before_delete_post', 'transformer' => fn($postId) => $this->container->get(CouponRecordTransformerService::class)->deleted($postId)],
+            ],
 
             StudentCompletedLesson::class => [
                 ['action' => 'lifterlms_lesson_completed', 'transformer' => fn(int $userId, int $lessonId) => $this->container->get(LessonCompleteTransformerService::class)->getArgs($userId, $lessonId)],
@@ -176,8 +203,11 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
     {
         return [
             Features::Coupons,
+            // Each purchase names its buyer's account.
+            Features::Customers,
             Features::Courses,
             Features::Lessons,
+            Features::Products,
             Features::Renewals,
             ...$this->getAddOnSupports(),
         ];
@@ -186,6 +216,17 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
     public function getIsActive(): bool
     {
         return $this->isActive;
+    }
+
+    public function getCouponIntegration(): string
+    {
+        return CouponRecordTransformerService::INTEGRATION;
+    }
+
+    /** @inheritDoc */
+    public function listCoupons(int $offset, int $limit): array
+    {
+        return $this->container->get(PostCouponRecords::class)->page(CouponRecordTransformerService::POST_TYPE, $offset, $limit);
     }
 
     /**
@@ -209,5 +250,51 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
     public function getRootPath(): string
     {
         return SIREN_LLMS_ROOT;
+    }
+
+    /**
+     * The store's courses and memberships. LifterLMS keeps a SKU on each access plan, so a product takes one only when all its plans share it.
+     */
+    protected function productRecords(): PostTypeProducts
+    {
+        return new PostTypeProducts('llms', ['course', 'llms_membership'], fn(\WP_Post $post): string => self::sharedPlanSku($post->ID));
+    }
+
+    public function getProductIntegration(): string
+    {
+        return 'llms';
+    }
+
+    public function countProductRecords(): int
+    {
+        return $this->productRecords()->count();
+    }
+
+    /** @inheritDoc */
+    public function getProductRecords(int $offset, int $limit): array
+    {
+        return $this->productRecords()->page($offset, $limit);
+    }
+
+    /**
+     * The SKU every access plan of a course or membership shares, or empty
+     * when its plans disagree, one has none, or it has no plan.
+     */
+    public static function sharedPlanSku(int $postId): string
+    {
+        $product = function_exists('llms_get_post') ? llms_get_post($postId) : null;
+
+        if (!is_object($product) || !method_exists($product, 'get_access_plans')) {
+            return '';
+        }
+
+        $skus = [];
+        foreach ((array) $product->get_access_plans() as $plan) {
+            $skus[] = is_object($plan) && method_exists($plan, 'get') ? trim((string) $plan->get('sku')) : '';
+        }
+
+        $skus = array_values(array_unique($skus));
+
+        return count($skus) === 1 ? $skus[0] : '';
     }
 }

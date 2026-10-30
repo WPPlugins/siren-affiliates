@@ -27,7 +27,10 @@ final class ApiErrorCode
     /** 401: the organization revoked or deleted the site's connection. */
     public const SITE_DISCONNECTED = 'site_disconnected';
 
-    /** 403: the token lacks the scope the route needs. `context.scope` names it. */
+    /**
+     * 403: the token or API key lacks the scope the route needs.
+     * `context.scope` names it.
+     */
     public const MISSING_SCOPE = 'missing_scope';
 
     /** 403: a site may not send this field here. `context.param` names it. */
@@ -91,11 +94,23 @@ final class ApiErrorCode
     /** 409: someone already holds the code under that type. */
     public const CODE_HELD = 'code_held';
 
+    /** 422: the collaborator can't be permanently deleted or erased yet, because money is still owed to them: a draft or approved obligation, an unpaid, processing or failed payout, or a credit balance. */
+    public const COLLABORATOR_DELETION_REFUSED = 'collaborator_deletion_refused';
+
     /** 409: the mapping already exists. */
     public const MAPPING_EXISTS = 'mapping_exists';
 
     /** 409: the collaborator has no credit available in that currency. */
     public const HOLD_NO_CREDIT = 'hold_no_credit';
+
+    /** 422: a choice for a migrating store's currency can't be used, such as a new code that is taken. */
+    public const INVALID_CURRENCY_RESOLUTION = 'invalid_currency_resolution';
+
+    /** 409: a migration batch names currencies the org already has, and the merchant has not chosen what to do with them. */
+    public const CURRENCY_RESOLUTION_REQUIRED = 'currency_resolution_required';
+
+    /** 409: the currency is not bound to the store asking, so its credit can't be held there. */
+    public const HOLD_CURRENCY_NOT_AT_STORE = 'hold_currency_not_at_store';
 
     /** 409: another checkout already holds credit under that token. */
     public const HOLD_TOKEN_IN_USE = 'hold_token_in_use';
@@ -106,6 +121,19 @@ final class ApiErrorCode
      * may use it.
      */
     public const RESERVED_ADDRESS = 'reserved_address';
+
+    /**
+     * 403: an API key bound to one store asked for records that carry no
+     * store, such as payouts or webhook subscriptions, so the key cannot be
+     * kept to its own store there. An organization-wide key can read them.
+     */
+    public const STORE_KEY_NOT_ALLOWED = 'store_key_not_allowed';
+
+    /**
+     * 401: a route that needs a signed-in session was sent an API key. The
+     * routes that accept a key are listed in the API key reference.
+     */
+    public const API_KEY_NOT_ACCEPTED = 'api_key_not_accepted';
 
     /**
      * Answers with an error that carries a code beside its message:

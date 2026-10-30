@@ -24,7 +24,7 @@ namespace Siren\Vendor\Stripe\Treasury;
  * @property string $status Status of the ReceivedCredit. ReceivedCredits are created either <code>succeeded</code> (approved) or <code>failed</code> (declined). If a ReceivedCredit is declined, the failure reason can be found in the <code>failure_code</code> field.
  * @property null|string|\Siren\Vendor\Stripe\Treasury\Transaction $transaction The Transaction associated with this object.
  *
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class ReceivedCredit extends \Siren\Vendor\Stripe\ApiResource
 {

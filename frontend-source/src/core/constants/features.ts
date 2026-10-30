@@ -36,6 +36,8 @@ export const supports = {
   collaboratorGroups: import.meta.env.FEATURE_COLLABORATOR_GROUPS as boolean,
   /** Collaborator-owned customers / lifetime attribution (Plus tier) */
   customerOwnership: import.meta.env.FEATURE_CUSTOMER_OWNERSHIP as boolean,
+  /** The Plus upgrade prompt where the customer link controls would be (every edition but Lite) */
+  customerOwnershipPrompt: import.meta.env.FEATURE_CUSTOMER_OWNERSHIP_PROMPT as boolean,
   /** Stripe Connect Express payouts (Plus tier) */
   stripeConnect: import.meta.env.FEATURE_STRIPE_CONNECT as boolean,
   /** PayPal payouts (Plus tier) */

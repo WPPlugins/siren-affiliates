@@ -3,59 +3,64 @@
 namespace Siren\WordPress\Extensions\NorthCommerce\Services;
 
 use NorthCommerce\Models\CouponModel;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
-use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
-use Siren\Collaborators\Core\Datastores\Collaborator\CollaboratorDatastore;
-use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
-use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Engagements\Core\Services\CouponAliasType;
+use Siren\Engagements\Core\Services\CouponCodeBinding;
+use Siren\WordPress\Integration\Services\CollaboratorPickerHelp;
 use Siren\WordPress\Integration\Traits\ProvidesAdminFormAllowedHtml;
 
 /**
- * Handles the administration of coupons within the NorthCommerce plugin.
+ * The "Assign To Collaborator" card on a North Commerce coupon.
  *
- * Provides functionality for creating, updating, and deleting coupons,
- * and manages related collaborator aliases and data interactions.
+ * The coupon's code is bound as a North Commerce code, `coupon@source:nc`
+ * ({@see CouponCodeBinding}), the same row Siren Cloud's Coupon codes screen
+ * shows for a connected site. The card binds the code to the collaborator
+ * chosen, clears it when the choice is emptied, follows the coupon when its
+ * code is renamed, and frees the code when the coupon is deleted.
  */
 class CouponAdminService
 {
     use ProvidesAdminFormAllowedHtml;
 
+    /** The card's collaborator field, as North Commerce posts it. */
+    public const FIELD = 'siren_coupon_collaborator';
+
     /**
-     * @var ?int $requestedCollaboratorId The ID of the collaborator associated with the coupon.
+     * @var int|null The collaborator the create request chose, or null for none.
      */
-    public ?int $requestedCollaboratorId = 0;
+    public ?int $requestedCollaboratorId = null;
 
     /**
      * @var string $couponCodeToDelete The coupon code to be deleted.
      */
-    public string $couponCodeToDelete;
+    public string $couponCodeToDelete = '';
 
     /**
-     * @var int $couponId The ID of the coupon being updated.
+     * @var bool Whether the update request carried the card's field at all.
      */
-    protected $couponId;
+    protected bool $collaboratorPosted = false;
 
     /**
      * @var string $oldCouponCode The original code of the coupon being updated.
      */
-    protected string $oldCouponCode;
+    protected string $oldCouponCode = '';
 
     /**
      * @var string $newCouponCode The new code of the coupon being updated.
      */
-    protected string $newCouponCode;
+    protected string $newCouponCode = '';
 
     public function __construct(
       protected AdminEnqueueService $scripts,
       protected CanRender $render,
-      protected CollaboratorDatastore $collaborators,
-      protected CollaboratorAliasesDatastore $aliases,
+      protected CouponCodeBinding $bindings,
       protected LoggerStrategy $logger,
-      protected CanResolvePaths $pathResolver
+      protected CanResolvePaths $pathResolver,
+      protected ?CollaboratorPickerHelp $pickerHelp = null
     ) {
     }
 
@@ -72,13 +77,43 @@ class CouponAdminService
     protected function render($templatePath, $root, $hookName, $templateVars) : void
     {
         if ($root === 'admin' && $hookName === 'coupon_single_name_template') {
+            $code = (string) (Arr::get((array) $templateVars, 'coupon_name') ?? '');
+            $collaborator = null;
+
+            if ($code !== '') {
+                try {
+                    $collaborator = $this->bindings->holderOf(CouponAliasType::NORTH_COMMERCE, $code);
+                } catch (DatastoreErrorException $e) {
+                    $this->logger->logException($e);
+                }
+            }
+
             echo wp_kses(
                 $this->render->render($this->pathResolver->getPath('nc::public/coupons/admin'), [
                   'couponData' => $templateVars,
+                  'collaborator' => $collaborator,
+                  'pickerNote' => $this->pickerHelp?->note() ?? '',
                 ]),
                 $this->getAdminFormAllowedHtml()
             );
         }
+    }
+
+    /**
+     * The collaborator a request chose: an id, 0 when the choice was emptied,
+     * or null when the request did not carry the field.
+     *
+     * @param array<string, mixed> $data
+     */
+    protected static function chosenCollaborator(array $data): ?int
+    {
+        if (!array_key_exists(self::FIELD, $data)) {
+            return null;
+        }
+
+        $value = $data[self::FIELD];
+
+        return is_numeric($value) && (int) $value > 0 ? (int) $value : 0;
     }
 
     /**
@@ -90,22 +125,20 @@ class CouponAdminService
      */
     protected function handleBeforeSave($request) : void
     {
+        $this->requestedCollaboratorId = null;
+
         // North Commerce's coupon REST route authenticates via the core
         // X-WP-Nonce; gate the collaborator assignment on capability as well.
         if (!current_user_can('manage_options')) {
             return;
         }
 
-        $data = $request->get_json_params();
-
-        $couponSirenCollaboratorId = Arr::get($data, 'siren_coupon_collaborator', 0);
-        if (! empty($couponSirenCollaboratorId)) {
-            $this->requestedCollaboratorId = $couponSirenCollaboratorId;
-        }
+        $chosen = self::chosenCollaborator((array) $request->get_json_params());
+        $this->requestedCollaboratorId = $chosen === 0 ? null : $chosen;
     }
 
     /**
-     * Handles saving the coupon data.
+     * Binds a new coupon's code to the collaborator the request chose.
      *
      * @param array $couponData The data of the coupon being saved.
      *
@@ -113,31 +146,13 @@ class CouponAdminService
      */
     protected function handleSave(array $couponData) : void
     {
-        try {
-            if (! empty($couponData) && $this->requestedCollaboratorId) {
-                /** @var Collaborator $collaborator */
-                try {
-                    $collaborator = $this->collaborators->find((int)$this->requestedCollaboratorId);
-                } catch (RecordNotFoundException $e) {
-                    return;
-                }
+        $code = (string) (Arr::get($couponData, 'name') ?? '');
 
-                $couponCode = Arr::get($couponData, 'name');
-
-                $this->aliases->deleteWhere([
-                  ['column' => 'code', 'operator' => '=', 'value' => $couponCode],
-                  ['column' => 'type', 'operator' => '=', 'value' => 'coupon'],
-                ]);
-
-                $this->aliases->create([
-                  'code'           => $couponCode,
-                  'type'           => 'coupon',
-                  'collaboratorId' => $collaborator->getId(),
-                ]);
-            }
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
+        if ($code !== '' && $this->requestedCollaboratorId) {
+            $this->sync($code, $this->requestedCollaboratorId);
         }
+
+        $this->requestedCollaboratorId = null;
     }
 
     /**
@@ -149,97 +164,102 @@ class CouponAdminService
      */
     protected function handleBeforeUpdate($request) : void
     {
+        $this->oldCouponCode = '';
+        $this->newCouponCode = '';
+        $this->collaboratorPosted = false;
+        $this->requestedCollaboratorId = null;
+
         // See handleBeforeSave — capability gate on top of NC's REST auth.
         if (!current_user_can('manage_options')) {
             return;
         }
 
-        $data = $request->get_json_params();
+        $data = (array) $request->get_json_params();
+        $chosen = self::chosenCollaborator($data);
 
-        $couponSirenCollaboratorId = Arr::get($data, 'siren_coupon_collaborator');
-
-        $newCouponCode = Arr::get($data, 'coupon_name');
-        $couponId = Arr::get($data, 'coupon_id');
-
-        $this->newCouponCode = $newCouponCode;
-        $this->couponId = $couponId;
+        $this->collaboratorPosted = $chosen !== null;
+        $this->requestedCollaboratorId = $chosen ?: null;
+        $this->newCouponCode = (string) (Arr::get($data, 'coupon_name') ?? '');
 
         $coupon = new CouponModel();
-        $couponData = $coupon->get_by_id($couponId);
-
-        $this->oldCouponCode = Arr::get($couponData, 'name');;
-
-        $this->requestedCollaboratorId = $couponSirenCollaboratorId;
+        $this->oldCouponCode = (string) (Arr::get((array) $coupon->get_by_id(Arr::get($data, 'coupon_id')), 'name') ?? '');
     }
 
     /**
-     * Updates coupon aliases.
+     * Applies the card's choice to the coupon's code, and follows a rename.
+     * A request without the card's field keeps whoever held the code.
      *
      * @return void
      */
     protected function handleUpdate() : void
     {
-        try {
-            // Clear old aliases.
-            $this->aliases->deleteWhere([
-              ['column' => 'code', 'operator' => '=', 'value' => $this->oldCouponCode],
-              ['column' => 'type', 'operator' => '=', 'value' => 'coupon'],
-            ]);
+        $new = $this->newCouponCode !== '' ? $this->newCouponCode : $this->oldCouponCode;
 
-            if (! empty($this->requestedCollaboratorId)) {
-                /** @var Collaborator $collaborator */
-                try {
-                    $collaborator = $this->collaborators->find((int)$this->requestedCollaboratorId);
-                } catch (RecordNotFoundException $e) {
-                    return;
-                }
-
-                // Create new aliases.
-                $this->aliases->create([
-                  'code'           => $this->newCouponCode,
-                  'type'           => 'coupon',
-                  'collaboratorId' => $collaborator->getId(),
-                ]);
-            }
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
+        if ($new === '') {
+            return;
         }
+
+        if ($this->collaboratorPosted) {
+            $this->sync($new, $this->requestedCollaboratorId, $this->oldCouponCode);
+        } elseif ($this->oldCouponCode !== '' && CouponAliasType::normalize($this->oldCouponCode) !== CouponAliasType::normalize($new)) {
+            try {
+                $holder = $this->bindings->holderOf(CouponAliasType::NORTH_COMMERCE, $this->oldCouponCode);
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
+
+                return;
+            }
+
+            if ($holder !== null) {
+                $this->sync($new, $holder->getId(), $this->oldCouponCode);
+            }
+        }
+
+        $this->oldCouponCode = '';
+        $this->newCouponCode = '';
+        $this->collaboratorPosted = false;
+        $this->requestedCollaboratorId = null;
     }
 
     /**
      * Prepares coupon data for deletion.
      *
-     * @param int $couponId The ID of the coupon to be deleted.
+     * @param int|string $couponId The ID of the coupon to be deleted.
      *
      * @return void
      */
-    protected function handleBeforeDelete(int $couponId) : void
+    protected function handleBeforeDelete($couponId) : void
     {
         $couponModel = new CouponModel;
         $couponData = $couponModel->get_by_id($couponId);
 
-        if (! empty($couponData)) {
-            $couponCode = Arr::get($couponData, 'name');
-            $this->couponCodeToDelete = $couponCode;
-        }
+        $this->couponCodeToDelete = empty($couponData) ? '' : (string) (Arr::get((array) $couponData, 'name') ?? '');
     }
 
     /**
-     * Deletes coupon aliases.
+     * Frees the deleted coupon's code.
      *
-     * @param int $couponId The ID of the coupon being deleted.
+     * @param int|string $couponId The ID of the coupon being deleted.
      *
      * @return void
      */
-    protected function handleDelete(int $couponId) : void
+    protected function handleDelete($couponId) : void
+    {
+        if ($this->couponCodeToDelete !== '') {
+            $this->sync($this->couponCodeToDelete, null);
+        }
+
+        $this->couponCodeToDelete = '';
+    }
+
+    /**
+     * Points the code at a collaborator, or clears it, through the binding
+     * every coupon panel shares.
+     */
+    protected function sync(string $code, ?int $collaboratorId, ?string $oldCode = null) : void
     {
         try {
-            if ($this->couponCodeToDelete) {
-                $this->aliases->deleteWhere([
-                  ['column' => 'code', 'operator' => '=', 'value' => $this->couponCodeToDelete],
-                  ['column' => 'type', 'operator' => '=', 'value' => 'coupon'],
-                ]);
-            }
+            $this->bindings->bind(CouponAliasType::NORTH_COMMERCE, $code, $collaboratorId, $oldCode);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }
@@ -282,7 +302,7 @@ class CouponAdminService
         );
 
         add_action('north-commerce/coupon/create/before', fn($requestData) => $this->handleBeforeSave($requestData));
-        add_action('north-commerce/coupon/create/success', fn($couponData) => $this->handleSave($couponData));
+        add_action('north-commerce/coupon/create/success', fn($couponData) => $this->handleSave((array) $couponData));
 
         add_action('north-commerce/coupon/update/before', fn($requestData) => $this->handleBeforeUpdate($requestData));
         add_action('north-commerce/coupon/update/success', fn() => $this->handleUpdate());

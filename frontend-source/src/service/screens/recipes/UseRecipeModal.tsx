@@ -6,12 +6,14 @@ import { applyRecipe } from '@service/api/recipes'
 import type { CatalogRecipe, CatalogCustomizableField, RecipeEnhancement } from '@service/api/catalog'
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   Input,
+  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -323,21 +325,14 @@ export function UseRecipeModal({
                       on && 'border-primary/40 bg-primary/5',
                     )}
                   >
-                    <button
-                      type="button"
-                      onClick={() => toggleAddon(addon.key)}
-                      aria-pressed={on}
-                      className="flex w-full items-start gap-3 text-left"
-                    >
-                      <span
-                        className={cn(
-                          'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border',
-                          on ? 'border-primary bg-primary text-primary-foreground' : 'border-input',
-                        )}
-                      >
-                        {on && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
+                    <div className="flex w-full items-start gap-3">
+                      <Checkbox
+                        id={`addon-${addon.key}`}
+                        checked={on}
+                        onCheckedChange={() => toggleAddon(addon.key)}
+                        className="mt-0.5"
+                      />
+                      <Label htmlFor={`addon-${addon.key}`} className="min-w-0 flex-1 cursor-pointer font-normal leading-normal">
                         <span className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium">{addon.label}</span>
                           {addonPlanBadge(addon, { isWordPress }) && (
@@ -352,8 +347,8 @@ export function UseRecipeModal({
                           )}
                         </span>
                         <span className="mt-1 block text-sm text-muted-foreground">{addon.adds}</span>
-                      </span>
-                    </button>
+                      </Label>
+                    </div>
                     {on && (addon.fields?.length ?? 0) > 0 && (
                       <div className="mt-4 space-y-4 border-t pt-4 pl-8">
                         {(addon.fields ?? []).map((field) => (
@@ -473,10 +468,10 @@ function FieldInput({
 
   return (
     <div className="space-y-1">
-      <label className="text-sm font-medium">{translate(field.label)}</label>
+      <Label htmlFor={`field-${field.path}`}>{translate(field.label)}</Label>
       {field.type === 'select' && options ? (
         <Select value={String(value)} onValueChange={(v) => onChange(v)}>
-          <SelectTrigger aria-label={translate(field.label)}>
+          <SelectTrigger id={`field-${field.path}`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -490,6 +485,7 @@ function FieldInput({
       ) : (
         <div className="relative">
           <Input
+            id={`field-${field.path}`}
             type={field.type === 'number' ? 'number' : 'text'}
             value={value ?? ''}
             min={field.min}

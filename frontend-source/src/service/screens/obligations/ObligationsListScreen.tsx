@@ -21,16 +21,18 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { isHeldForReview } from '@service/utils/obligation-hold'
+import { WaitingPayoutsWarning } from './WaitingPayoutsWarning'
 
 type SortField = 'dateCreated' | 'status' | 'value'
 type SortOrder = 'asc' | 'desc'
 
 const statusColors: Record<ObligationStatus, string> = {
   draft: 'status-badge status-gray',
-  pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
   complete: 'status-badge status-green',
   rejected: 'status-badge status-red',
@@ -41,7 +43,7 @@ const statusColors: Record<ObligationStatus, string> = {
  * What "All Statuses" asks for: everything outside the trash. Drafts are
  * included, so an admin can see the reward a pending conversion will produce.
  */
-const ALL_STATUSES = 'draft,pending,approved,complete,rejected'
+const ALL_STATUSES = 'draft,approved,complete,rejected'
 
 /**
  * A draft cannot be selected. It belongs to a conversion that is not approved
@@ -52,12 +54,11 @@ const isSelectable = (obligation: Obligation) => obligation.status !== 'draft'
 
 export function ObligationsListScreen() {
   const { translate } = useTranslation()
-  const { formatMoney } = useMoneyFormatter()
+  const { formatMoney, definitionFor } = useMoneyFormatter()
 
   const statusLabels: Record<ObligationStatus, string> = {
   // A draft is the reward a conversion will produce once it is approved.
   draft: translate('Awaiting conversion approval'),
-  pending: translate('Pending'),
   approved: translate('Approved'),
   complete: translate('Complete'),
   rejected: translate('Rejected'),
@@ -77,7 +78,6 @@ export function ObligationsListScreen() {
     fetchList,
     bulkApprove,
     bulkReject,
-    bulkMarkPending,
     bulkDelete,
     bulkPermanentDelete,
     bulkRestore,
@@ -192,11 +192,6 @@ export function ObligationsListScreen() {
     setSelectedIds(new Set())
   }
 
-  const handleBulkMarkPending = async () => {
-    await bulkMarkPending(Array.from(selectedIds))
-    setSelectedIds(new Set())
-  }
-
   const handleBulkDelete = async () => {
     await bulkDelete(Array.from(selectedIds))
     setSelectedIds(new Set())
@@ -218,16 +213,18 @@ export function ObligationsListScreen() {
     setShowFulfillmentDialog(false)
   }
 
-  // Group selected obligations by currency for preview (excluding completed ones)
+  // Group selected obligations by currency for preview (excluding non-approved ones)
   const fulfillmentPreview = useMemo(() => {
     const selectedObligations = items.filter((o) => selectedIds.has(o.id))
-    const eligibleObligations = selectedObligations.filter((o) => o.status !== 'complete')
+    const eligibleObligations = selectedObligations.filter((o) => o.status === 'approved')
     const excludedCount = selectedObligations.length - eligibleObligations.length
 
     const byCurrency = new Map<string, { obligations: Obligation[]; total: number }>()
 
     for (const obligation of eligibleObligations) {
-      const currency = obligation.awardType?.length === 3 ? obligation.awardType : 'USD'
+      // Group by the obligation's own currency. A row with no code is in the
+      // org's default currency, which the registry names.
+      const currency = definitionFor(obligation.awardType)?.code ?? obligation.awardType ?? ''
       const existing = byCurrency.get(currency) || { obligations: [], total: 0 }
       existing.obligations.push(obligation)
       existing.total += obligation.value
@@ -242,7 +239,7 @@ export function ObligationsListScreen() {
     }))
 
     return { groups, excludedCount, eligibleIds: eligibleObligations.map((o) => o.id) }
-  }, [items, selectedIds])
+  }, [items, selectedIds, definitionFor])
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -257,7 +254,10 @@ export function ObligationsListScreen() {
       id: 'id',
       header: translate('ID'),
       cell: (obligation) => (
-        <span className="font-mono text-sm">#{obligation.id}</span>
+        <span className="inline-flex items-center gap-2">
+          <span className="font-mono text-sm">#{obligation.id}</span>
+          {obligation.isTest && <TestSaleBadge />}
+        </span>
       ),
     },
     {
@@ -301,22 +301,16 @@ export function ObligationsListScreen() {
       sortable: true,
       cell: (obligation) => (
         <FilterLink filterKey="status" filterValue={obligation.status}>
-          <span className={statusColors[obligation.status]}>
-            {statusLabels[obligation.status]}
-          </span>
-          {obligation.heldForProperty ? (
-            <span
-              className="status-badge status-gray ml-1"
-              data-testid={`obligation-held-${obligation.id}`}
-              title={translate(
-                obligation.heldForProperty > 0
-                  ? "A store's migration brought this store credit reward. No payout pays it until an org admin approves that store's imported store credit under Connected sites."
-                  : "An org admin rejected the imported store credit of the store whose migration brought this reward, so no payout pays it."
-              )}
-            >
-              {obligation.heldForProperty > 0 ? translate('Held for approval') : translate('Imported, rejected')}
+          {isHeldForReview(obligation) ? (
+            // A held reward waits for an admin, not just for its conversion.
+            <span className="status-badge status-yellow">
+              {translate('Held for review')}
             </span>
-          ) : null}
+          ) : (
+            <span className={statusColors[obligation.status]}>
+              {statusLabels[obligation.status]}
+            </span>
+          )}
         </FilterLink>
       ),
     },
@@ -361,7 +355,7 @@ export function ObligationsListScreen() {
   const bulkActions = isDeletedView
     ? [
         {
-          label: translate('Restore (Pending)'),
+          label: translate('Restore'),
           onClick: handleBulkRestore,
         },
         {
@@ -369,6 +363,7 @@ export function ObligationsListScreen() {
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: `Permanently delete ${selectedIds.size} obligation(s)? This action cannot be undone.`,
+          confirmItems: Array.from(selectedIds).map((id) => `Obligation #${id}`),
         },
       ]
     : [
@@ -383,10 +378,6 @@ export function ObligationsListScreen() {
         {
           label: translate('Reject'),
           onClick: handleBulkReject,
-        },
-        {
-          label: translate('Mark as Pending'),
-          onClick: handleBulkMarkPending,
         },
         {
           label: translate('Delete'),
@@ -463,7 +454,6 @@ export function ObligationsListScreen() {
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
             <SelectItem value="draft">{translate('Awaiting conversion approval')}</SelectItem>
-            <SelectItem value="pending">{translate('Pending')}</SelectItem>
             <SelectItem value="approved">{translate('Approved')}</SelectItem>
             <SelectItem value="complete">{translate('Complete')}</SelectItem>
             <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
@@ -550,7 +540,7 @@ export function ObligationsListScreen() {
           <DialogHeader>
             <DialogTitle>{translate('Generate Fulfillments')}</DialogTitle>
             <DialogDescription>
-              Clicking "submit" will create {fulfillmentPreview.groups.length === 1 ? 'one fulfillment' : `${fulfillmentPreview.groups.length} fulfillments`}, and all pending Obligations will be marked as "complete".
+              Choosing "{translate('Generate Fulfillments')}" will create {fulfillmentPreview.groups.length === 1 ? 'one fulfillment' : `${fulfillmentPreview.groups.length} fulfillments`}, and all approved Obligations will be marked as "complete".
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 space-y-4">
@@ -572,9 +562,10 @@ export function ObligationsListScreen() {
             ))}
             {fulfillmentPreview.excludedCount > 0 && (
               <p className="text-sm text-muted-foreground italic">
-                {fulfillmentPreview.excludedCount} obligation{fulfillmentPreview.excludedCount !== 1 ? 's are' : ' is'} excluded because {fulfillmentPreview.excludedCount !== 1 ? "they're" : "it's"} marked as "complete".
+                {fulfillmentPreview.excludedCount} obligation{fulfillmentPreview.excludedCount !== 1 ? 's are' : ' is'} excluded because {fulfillmentPreview.excludedCount !== 1 ? 'they are' : 'it is'} not approved.
               </p>
             )}
+            {showFulfillmentDialog && <WaitingPayoutsWarning obligationIds={fulfillmentPreview.eligibleIds} />}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowFulfillmentDialog(false)}>

@@ -15,7 +15,7 @@ use Siren\Conversions\Core\Models\Conversion;
  * plain column writes.
  *
  * A status change is not just a field write: approving a conversion must promote
- * its draft obligation to pending (so it becomes payable), rejecting must reject
+ * its draft obligation to approved (so it becomes payable), rejecting must reject
  * that obligation, and moving back to pending must demote it off the payable pool.
  * Those transitions are owned by {@see ConversionApproveService},
  * {@see ConversionRejectService}, and the {@see ConversionPending} broadcast
@@ -24,7 +24,7 @@ use Siren\Conversions\Core\Models\Conversion;
  * failures to HTTP) and out of any other caller that needs to update a conversion.
  *
  * @see \Siren\Conversions\Rest\Service\UpdateConversion
- * @see \Siren\Incentives\Core\Listeners\MarkObligationsAsPending
+ * @see \Siren\Incentives\Core\Listeners\MarkObligationsAsApproved
  */
 class ConversionUpdateService
 {

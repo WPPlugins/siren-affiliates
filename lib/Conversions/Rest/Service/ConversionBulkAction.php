@@ -2,6 +2,7 @@
 
 namespace Siren\Conversions\Rest\Service;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
@@ -54,7 +55,8 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * Actions:
  * - approve: Sets conversion status to 'complete' and broadcasts ConversionApproved event
- *            (triggers MarkObligationsAsPending to transition obligation from draft to pending)
+ *            (triggers MarkObligationsAsApproved to transition obligation from draft to approved).
+ *            A conversion that is approved already is left as it is.
  * - reject: Sets status to 'rejected' and broadcasts ConversionRejected event
  *           (triggers RejectObligations to transition obligation from draft to rejected)
  * - markPending: Sets status to 'pending' and broadcasts ConversionPending
@@ -120,10 +122,16 @@ class ConversionBulkAction implements Controller, HasMiddleware, HasValidations,
      */
     public function getResponse(Request $request): Response
     {
-        $affected = $this->bulkActionService->apply(
-            $request->getParam('action'),
-            $request->getParam('ids')
-        );
+        try {
+            $affected = $this->bulkActionService->apply(
+                $request->getParam('action'),
+                $request->getParam('ids')
+            );
+        } catch (DeletionBlockedException $e) {
+            // Nothing was deleted. The message says which records are in the way.
+            $this->response->setError($e->getMessage(), 409);
+            return $this->response;
+        }
 
         if ($affected === null) {
             $this->response->setError('Invalid action specified.', 400);

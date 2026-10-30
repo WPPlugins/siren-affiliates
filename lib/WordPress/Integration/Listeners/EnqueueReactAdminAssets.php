@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Integration\Listeners;
 
+use Siren\StoreRecords\Service\Services\RecordCapabilityService;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\PlatformContextProvider;
 use Siren\Vendor\PHPNomad\Cache\Traits\WithInstanceCache;
 use Siren\Vendor\PHPNomad\Core\Events\Ready;
@@ -90,6 +91,16 @@ class EnqueueReactAdminAssets implements CanHandle
             'entry' => 'transactions',
             'container' => 'siren-transactions',
         ],
+        // Customers, in the menu where customers are provided, and out of
+        // it at the same address elsewhere.
+        'siren_page_siren_customers' => [
+            'entry' => 'customers',
+            'container' => 'siren-customers',
+        ],
+        'admin_page_siren_customers' => [
+            'entry' => 'customers',
+            'container' => 'siren-customers',
+        ],
         // Distributors
         'siren_page_siren_distributors' => [
             'entry' => 'distributors',
@@ -98,6 +109,16 @@ class EnqueueReactAdminAssets implements CanHandle
         'siren_page_siren_distributors_edit' => [
             'entry' => 'distributors',
             'container' => 'siren-distributors',
+        ],
+        // Coupon codes (submenu on a site that keeps its own coupons, or a
+        // hidden page when nothing provides coupons)
+        'siren_page_siren_coupon_codes' => [
+            'entry' => 'coupon-codes',
+            'container' => 'siren-coupon-codes',
+        ],
+        'admin_page_siren_coupon_codes' => [
+            'entry' => 'coupon-codes',
+            'container' => 'siren-coupon-codes',
         ],
         // Collaborator Groups (submenu — Plus tier)
         'siren_page_siren_collaborator_groups' => [
@@ -158,7 +179,8 @@ class EnqueueReactAdminAssets implements CanHandle
         CollaboratorDatastore $collaboratorDatastore,
         CollaboratorAliasesDatastore $aliasesDatastore,
         ConfigDatastore $configDatastore,
-        PlatformContextProvider $platform
+        PlatformContextProvider $platform,
+        protected ?RecordCapabilityService $recordCapabilities = null
     ) {
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->aliasesDatastore = $aliasesDatastore;
@@ -373,6 +395,10 @@ class EnqueueReactAdminAssets implements CanHandle
                 'recipeExport' => current_user_can(
                     'siren_action__read__Siren\\Recipes\\Core\\Models\\RecipeAccess'
                 ),
+                // Which kinds of store records, such as coupons, an active
+                // extension provides, and whether records of each exist, so
+                // a kind's screens show only where they apply.
+                'records' => (object) ($this->recordCapabilities?->toArray() ?? []),
             ],
             // Where the Siren Cloud screen links: Siren Cloud's sign-in, which
             // leads to "Get the connector", and its sign-up. Only links: the

@@ -29,7 +29,9 @@ final class MigrationWindow implements DataModel, HasSingleIntIdentity
         protected int $propertyId,
         protected DateTime $openedAt,
         protected DateTime $closesAt,
-        protected ?DateTime $closedAt = null
+        protected ?DateTime $closedAt = null,
+        /** @var array<string, array{action: string, code?: string}> */
+        protected array $currencyResolutions = []
     ) {
         $this->id = $id;
     }
@@ -70,6 +72,18 @@ final class MigrationWindow implements DataModel, HasSingleIntIdentity
     public function getClosedAt(): ?DateTime
     {
         return $this->closedAt;
+    }
+
+    /**
+     * What the merchant chose for each of the store's currencies whose code
+     * the org already had, keyed by the store's code: `{action: join}` or
+     * `{action: rename, code: NEW}`.
+     *
+     * @return array<string, array{action: string, code?: string}>
+     */
+    public function getCurrencyResolutions(): array
+    {
+        return $this->currencyResolutions;
     }
 
     /** Whether the site may import now. */

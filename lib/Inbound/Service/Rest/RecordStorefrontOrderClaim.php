@@ -21,7 +21,10 @@ use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Inbound\Core\Interfaces\StorefrontVisitGuard;
 use Siren\Inbound\Core\Interfaces\SupportsStorefrontVisits;
 use Siren\Inbound\Core\Models\InboundHeldOrder;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
+use Siren\Inbound\Service\Services\InboundBindingTypes;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
+use Siren\Inbound\Service\Services\OrderCouponService;
 use Siren\Inbound\Service\Services\ProductOwnershipService;
 use Siren\Inbound\Service\Services\StorefrontAttributionService;
 use Siren\Inbound\Service\Services\StorefrontVisitTokenService;
@@ -54,6 +57,10 @@ use Siren\Validations\Core\SaleLineLimits;
  * the order ({@see StorefrontAttributionService::reconcile()}). An order
  * whose sale is already recorded is never re-attributed.
  *
+ * A held order's coupon codes are raised on the claimed opportunity just
+ * before its sale, as the webhook raises them for an order it records
+ * straight away ({@see OrderCouponService}).
+ *
  * Response: { claimed, credited }. Nothing else, and never a reason.
  *
  * While the org's engine is paused, a claim with a valid token is queued
@@ -76,7 +83,14 @@ class RecordStorefrontOrderClaim implements Controller, HasMiddleware, RunsInUni
     protected EngineGate $engineGate;
     protected PausedIngestQueue $pausedEvents;
     protected ?ProductOwnershipService $owners;
+    protected ?OrderCouponService $coupons;
+    protected InboundBindingTypes $types;
 
+    /**
+     * @param ProductOwnershipService|null $owners Stamps product lines with their owners. The container always supplies it.
+     * @param OrderCouponService|null $coupons Raises a held order's coupon codes with its sale. The container always supplies it.
+     * @param InboundBindingTypes|null $types Keeps the order's records under the Property's types. The container always supplies it.
+     */
     public function __construct(
         Response                     $response,
         StorefrontVisitGuard         $guard,
@@ -87,8 +101,13 @@ class RecordStorefrontOrderClaim implements Controller, HasMiddleware, RunsInUni
         SaleIngestion         $sales,
         EngineGate                   $engineGate,
         PausedIngestQueue            $pausedEvents,
-        ?ProductOwnershipService     $owners = null
+        ?ProductOwnershipService     $owners = null,
+        ?OrderCouponService          $coupons = null,
+        ?InboundBindingTypes         $types = null
     ) {
+        // Without the shared types, records are kept under the plain type, as before Properties.
+        $this->types = $types ?? new InboundBindingTypes(new InboundPropertyContext());
+        $this->coupons = $coupons;
         $this->pausedEvents = $pausedEvents;
         $this->owners = $owners;
         $this->response = $response;
@@ -130,7 +149,7 @@ class RecordStorefrontOrderClaim implements Controller, HasMiddleware, RunsInUni
         [$orderId, $total, $currency] = $claim;
         $opportunityId = $this->tokens->verify($slug, $request->getParam('visitToken'));
 
-        if ($opportunityId === null || $this->commerce->orderMappingExists($orderId, $slug . '_order')) {
+        if ($opportunityId === null || $this->commerce->orderMappingExists($orderId, $this->types->order($slug))) {
             return $this->reply(false, false);
         }
 
@@ -177,7 +196,7 @@ class RecordStorefrontOrderClaim implements Controller, HasMiddleware, RunsInUni
 
         [$orderId, $total, $currency] = $claim;
 
-        if ($this->commerce->orderMappingExists($orderId, $slug . '_order')) {
+        if ($this->commerce->orderMappingExists($orderId, $this->types->order($slug))) {
             return;
         }
 
@@ -248,9 +267,10 @@ class RecordStorefrontOrderClaim implements Controller, HasMiddleware, RunsInUni
         $details = $held->getOrderLines() ?? $this->commerce->buildOrderDetails($held->getAmount(), (string) $held->getCurrency());
 
         // Owners as they stand when the order is credited, as the webhook
-        // stamps them when it records an order straight away.
+        // stamps them when it records an order straight away: the owners of
+        // the Property's products, which the claim's storefront key named.
         if ($this->owners !== null) {
-            $details = $this->owners->withOwners($slug, $details);
+            $details = $this->owners->withOwners($this->types->source($slug), $details);
         }
 
         // The same limit the webhook puts on a sale. The order was held after
@@ -260,16 +280,22 @@ class RecordStorefrontOrderClaim implements Controller, HasMiddleware, RunsInUni
         }
 
         if ($held->getCustomerId() !== null) {
-            $this->commerce->rememberCustomerOpportunity($held->getCustomerId(), $opportunityId, $slug . '_customer');
+            $this->commerce->rememberCustomerOpportunity($held->getCustomerId(), $opportunityId, $this->types->customer($slug));
         }
 
-        $this->sales->ingest(new SaleTriggered(
+        $sale = new SaleTriggered(
             $opportunityId,
             $details,
             $slug,
             $held->getExternalId(),
-            $slug . '_order'
-        ));
+            $this->types->order($slug)
+        );
+
+        if ($this->coupons !== null && $held->getCouponCodes() !== []) {
+            $this->coupons->ingest($sale, $held->getCouponCodes(), $slug);
+        } else {
+            $this->sales->ingest($sale);
+        }
 
         return true;
     }

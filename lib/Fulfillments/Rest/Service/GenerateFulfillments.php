@@ -24,17 +24,18 @@ use Siren\Fulfillments\Core\Interfaces\FulfillmentGenerationService;
 use Siren\Fulfillments\Core\Models\Adapters\FulfillmentAdapter;
 use Siren\Fulfillments\Core\Models\Fulfillment;
 use Siren\Fulfillments\Rest\Service\Providers\FulfillmentsServiceConfigurationProvider;
+use Siren\Fulfillments\Rest\Service\Middlewares\RefuseTrashedCollaboratorSelectionMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 
 /**
- * POST endpoint for generating fulfillments from pending obligations.
+ * POST endpoint for generating fulfillments from approved obligations.
  *
  * Endpoint: POST /fulfillments/generate
  *
  * Request body:
- * - obligationIds: Optional array of obligation IDs to process (if omitted, processes all pending)
+ * - obligationIds: Optional array of obligation IDs to process (if omitted, processes all approved)
  *
  * Response:
  * - success: boolean
@@ -59,6 +60,7 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
 
     protected ReferencedRecordsMiddlewareFactory $references;
     protected ObligationDatastore $obligations;
+    protected RefuseTrashedCollaboratorSelectionMiddleware $refuseTrashedSelection;
 
     public function __construct(
         Response                                 $response,
@@ -71,8 +73,10 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ReferencedRecordsMiddlewareFactory $references,
-        ObligationDatastore $obligations
+        ObligationDatastore $obligations,
+        RefuseTrashedCollaboratorSelectionMiddleware $refuseTrashedSelection
     ) {
+        $this->refuseTrashedSelection = $refuseTrashedSelection;
         $this->references = $references;
         $this->obligations = $obligations;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
@@ -87,7 +91,7 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
     }
 
     /**
-     * Generates fulfillments from pending obligations.
+     * Generates fulfillments from approved obligations.
      *
      * @param Request $request The HTTP request containing optional obligationIds
      * @return Response Response with success status and created fulfillments
@@ -144,6 +148,9 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
             $this->references->forSubject(Fulfillment::class, [
                 'obligationIds' => $this->obligations,
             ]),
+            // A selection made up only of a trashed collaborator's obligations
+            // creates nothing. Say why, before generation runs.
+            $this->refuseTrashedSelection,
         ];
     }
 

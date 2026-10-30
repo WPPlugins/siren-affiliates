@@ -19,7 +19,7 @@ use Siren\Conversions\Engine\Core\Listeners\DemoteObligationOnConversionPending;
 use Siren\Conversions\Engine\Core\Listeners\InitializeLeadConversion;
 use Siren\Conversions\Engine\Core\Listeners\InitializeRenewalConversion;
 use Siren\Conversions\Engine\Core\Listeners\InitializeSaleConversion;
-use Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsPending;
+use Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsApproved;
 use Siren\Conversions\Engine\Core\Listeners\RenewConversions;
 
 /**
@@ -38,7 +38,7 @@ class Initializer implements HasListeners
             ConversionInitialized::class => BuildConversions::class,
             ConversionRenewed::class => RenewConversions::class,
             ConversionApproved::class => [
-                MarkObligationsAsPending::class
+                MarkObligationsAsApproved::class
             ],
             ConversionPending::class => [
                 DemoteObligationOnConversionPending::class

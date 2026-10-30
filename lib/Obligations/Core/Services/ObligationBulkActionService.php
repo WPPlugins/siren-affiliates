@@ -2,6 +2,9 @@
 
 namespace Siren\Obligations\Core\Services;
 
+
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
+use Siren\Core\Core\Models\PermanentDeletePolicy;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -36,12 +39,24 @@ class ObligationBulkActionService
     private const PERMANENT_DELETE = 'permanent_delete';
 
     /**
+     * Statuses that count as "in the trash" for an obligation. The bulk
+     * `delete` action writes `deleted` and the single DELETE route writes
+     * `cancelled`, so both are accepted.
+     */
+    public const TRASHED_STATUSES = ['deleted', 'cancelled'];
+
+    /**
+     * Actions whose status depends on the obligation they act on, see
+     * self::statusFor().
+     */
+    private const APPROVE = 'approve';
+    private const RESTORE = 'restore';
+
+    /**
      * Status-writing actions, mapped to the status value they write.
      */
     private const ACTION_STATUS_MAP = [
-        'approve' => ObligationStatuses::Approved,
         'reject' => ObligationStatuses::Rejected,
-        'markPending' => ObligationStatuses::Pending,
         'markComplete' => ObligationStatuses::Complete,
         'delete' => ObligationStatuses::Deleted,
     ];
@@ -50,13 +65,16 @@ class ObligationBulkActionService
     protected ObligationStatusBroadcaster $broadcaster;
     protected StatusBulkActionService $statusBulkActions;
     protected LoggerStrategy $logger;
+    protected SupersededObligations $superseded;
 
     public function __construct(
         ObligationDatastore $datastore,
         ObligationStatusBroadcaster $broadcaster,
         StatusBulkActionService $statusBulkActions,
-        LoggerStrategy $logger
+        LoggerStrategy $logger,
+        SupersededObligations $superseded
     ) {
+        $this->superseded = $superseded;
         $this->datastore = $datastore;
         $this->broadcaster = $broadcaster;
         $this->statusBulkActions = $statusBulkActions;
@@ -69,21 +87,31 @@ class ObligationBulkActionService
      *
      * `permanent_delete` hard-deletes through the shared bulk service. Any other
      * action writes the status mapped in self::ACTION_STATUS_MAP and broadcasts
-     * the transition per record. An action in neither is a no-op (upstream
-     * validation should prevent it). Missing records are skipped silently and
+     * the transition per record. `approve` and `restore` skip an obligation
+     * they must not change, see self::statusFor(). An action in none of these
+     * is a no-op (upstream validation should prevent it). Missing records are skipped silently and
      * datastore errors are logged so the remaining records still process.
      *
      * @param array<int|string> $ids
      * @return int Number of records changed.
+     * @throws DeletionBlockedException When a permanent delete is refused.
      */
     public function apply(string $action, array $ids): int
     {
         if ($action === self::PERMANENT_DELETE) {
-            return $this->statusBulkActions->apply($this->datastore, $action, $ids, []);
+            return $this->statusBulkActions->apply(
+                $this->datastore,
+                $action,
+                $ids,
+                [],
+                [self::PERMANENT_DELETE],
+                // Only trashed or cancelled obligations go, and none that a
+                // payout still includes.
+                new PermanentDeletePolicy('obligation', self::TRASHED_STATUSES, Obligation::class)
+            );
         }
 
-        $status = self::ACTION_STATUS_MAP[$action] ?? null;
-        if ($status === null) {
+        if (!isset(self::ACTION_STATUS_MAP[$action]) && !in_array($action, [self::APPROVE, self::RESTORE], true)) {
             return 0;
         }
 
@@ -98,6 +126,17 @@ class ObligationBulkActionService
                 $existing = $this->datastore->find($obligationId);
                 $previousStatus = $existing instanceof Obligation ? $existing->getStatus() : null;
 
+                $status = $this->statusFor($action, $existing instanceof Obligation ? $existing : null);
+                if ($status === null) {
+                    continue;
+                }
+
+                // An obligation replaced after its sale changed is never made
+                // payable again. See SupersededObligations.
+                if ($existing instanceof Obligation && !$this->superseded->mayBecome($existing, $status)) {
+                    continue;
+                }
+
                 $this->datastore->update($obligationId, ['status' => $status]);
                 $affected++;
 
@@ -110,5 +149,46 @@ class ObligationBulkActionService
         }
 
         return $affected;
+    }
+
+    /**
+     * The status an action gives this obligation, or null when the action
+     * leaves it alone.
+     *
+     * Approve makes a `draft` obligation `approved`, so the next fulfillment
+     * pays it, and reopens a `rejected` one as approving a rejected
+     * conversion reopens the conversion. Restore takes a `deleted` obligation
+     * out of the trash. Both leave an obligation that is approved already,
+     * `complete` or `cancelled` as it is, and Approve leaves a `deleted` one.
+     * An obligation linked to a payout is in that payout, so Approve never
+     * changes it and Restore returns it as `complete`. Nothing here can put an
+     * obligation in a second payout.
+     *
+     * No action makes an obligation payable again once it was rejected
+     * because its sale changed. See SupersededObligations.
+     */
+    protected function statusFor(string $action, ?Obligation $obligation): ?string
+    {
+        if ($action !== self::APPROVE && $action !== self::RESTORE) {
+            return self::ACTION_STATUS_MAP[$action];
+        }
+
+        if ($obligation === null) {
+            return null;
+        }
+
+        $inPayout = (int) $obligation->getPayoutId() !== 0;
+
+        if ($action === self::APPROVE) {
+            $approvable = in_array($obligation->getStatus(), [ObligationStatuses::Draft, ObligationStatuses::Rejected], true);
+
+            return $approvable && !$inPayout ? ObligationStatuses::Approved : null;
+        }
+
+        if ($obligation->getStatus() !== ObligationStatuses::Deleted) {
+            return null;
+        }
+
+        return $inPayout ? ObligationStatuses::Complete : ObligationStatuses::Approved;
     }
 }

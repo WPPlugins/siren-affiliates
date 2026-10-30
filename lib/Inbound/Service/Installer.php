@@ -6,7 +6,10 @@ use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
+use Siren\Inbound\Service\Datastores\InboundConnectionRecord\InboundConnectionsTable;
 use Siren\Inbound\Service\Datastores\InboundHeldOrder\InboundHeldOrdersTable;
+use Siren\Inbound\Service\Datastores\InboundPendingAlias\InboundPendingAliasesTable;
+use Siren\Inbound\Service\Datastores\InboundPendingRefund\InboundPendingRefundsTable;
 use Siren\Inbound\Service\Datastores\InboundTestDelivery\InboundTestDeliveriesTable;
 
 /**
@@ -27,8 +30,11 @@ class Installer implements CanSetContainer, Loadable
     protected function getTablesToInstall(): array
     {
         return [
+            InboundConnectionsTable::class,
             InboundTestDeliveriesTable::class,
             InboundHeldOrdersTable::class,
+            InboundPendingAliasesTable::class,
+            InboundPendingRefundsTable::class,
         ];
     }
 }

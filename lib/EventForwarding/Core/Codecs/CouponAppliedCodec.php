@@ -5,6 +5,7 @@ namespace Siren\EventForwarding\Core\Codecs;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Commerce\Events\CouponApplied;
+use Siren\Engagements\Core\Services\CouponAliasType;
 use Siren\EventForwarding\Core\Enums\ForwardedEventSlug;
 use Siren\EventForwarding\Core\Exceptions\EventReferenceNotFoundException;
 use Siren\EventForwarding\Core\Exceptions\EventUnattributedException;
@@ -17,7 +18,12 @@ use Siren\Opportunities\Core\Models\Opportunity;
 /**
  * Wire format of {@see CouponApplied}, sent to `coupon-applied`.
  *
- *     { "code": "SAVE10-JANE", "opportunityId": 381 }
+ *     { "code": "SAVE10-JANE", "opportunityId": 381, "source": "wc" }
+ *
+ * `source` is optional: the integration the coupon belongs to, such as `wc`
+ * or `edd` ({@see CouponAliasType}). Cloud looks the code up among that
+ * integration's codes on the sender's Property first. A sender that leaves it
+ * out has its code looked up among every WordPress platform's codes there.
  *
  * The opportunity travels by id, and Cloud reads it from its own
  * opportunities. A connected site sends `trackingToken` in place of
@@ -49,17 +55,29 @@ class CouponAppliedCodec implements EventCodec
     {
         $event = $this->expect($event);
 
-        return [
+        $data = [
             'code' => $event->getCode(),
             'opportunityId' => $event->getOpportunity()->getId(),
         ];
+
+        if ($event->getSource() !== null) {
+            $data['source'] = $event->getSource();
+        }
+
+        return $data;
     }
 
     public function decode(array $data, int $version, ?int $propertyId = null): Event
     {
         $reader = new WirePayloadReader($data);
-        $reader->refuseUnknown(['code', 'opportunityId', 'trackingToken']);
+        $reader->refuseUnknown(['code', 'opportunityId', 'trackingToken', 'source']);
         $code = $reader->text('code', self::CODE_MAX_LENGTH);
+        $source = $reader->nullableText('source', 32);
+
+        if ($source !== null && preg_match(CouponAliasType::SOURCE_PATTERN, $source) !== 1) {
+            throw $reader->failure('source', 'must name an integration in lower-case letters, digits, underscores and hyphens');
+        }
+
         $opportunityId = $this->readOpportunityId($reader, $this->tokens, $propertyId);
 
         try {
@@ -84,7 +102,7 @@ class CouponAppliedCodec implements EventCodec
             );
         }
 
-        return new CouponApplied($code, $opportunity);
+        return new CouponApplied($code, $opportunity, $source);
     }
 
     public function getDedupeKey(Event $event): ?string

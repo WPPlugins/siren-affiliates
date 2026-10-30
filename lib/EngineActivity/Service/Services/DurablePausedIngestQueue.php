@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\EngineActivity\Core\Interfaces\EngineGate;
 use Siren\EngineActivity\Core\Interfaces\PausedIngestQueue;
 use Siren\EngineActivity\Core\Models\PausedIngest;
+use Siren\EngineActivity\Core\Support\PausedRequestMinimizer;
 use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 use Siren\Queues\Core\Exceptions\QueueWriteFailedException;
 use Siren\Queues\Core\Interfaces\DurableQueue;
@@ -89,7 +90,7 @@ class DurablePausedIngestQueue implements PausedIngestQueue
     /** @inheritDoc */
     public function queue(string $kind, Request $request, ?int $opportunityId = null): ?PausedIngest
     {
-        $stored = $this->storedRequest($request);
+        $stored = PausedRequestMinimizer::minimize($kind, $this->storedRequest($request));
         $json = json_encode($stored);
 
         if ($json === false || strlen($json) > static::MAX_REQUEST_BYTES) {
@@ -169,7 +170,8 @@ class DurablePausedIngestQueue implements PausedIngestQueue
     }
 
     /**
-     * The request without credentials.
+     * The request without credentials. {@see PausedRequestMinimizer} then
+     * takes out the raw body and the shopper's details.
      *
      * @return array{params: array<string, mixed>, headers: array<string, mixed>, body: string}
      */

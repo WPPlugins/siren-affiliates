@@ -3,6 +3,7 @@
 namespace Siren\WordPress\Extensions\EDD\Transformers;
 
 use Siren\Commerce\Events\CouponApplied;
+use Siren\Engagements\Core\Services\CouponAliasType;
 use Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Opportunities\Service\LocatorGroups\CurrentUserOpportunity;
@@ -46,6 +47,6 @@ class CouponAppliedTransformer
             return null;
         }
 
-        return new CouponApplied(strtoupper($couponCode), $opportunity);
+        return new CouponApplied(strtoupper($couponCode), $opportunity, CouponAliasType::EDD);
     }
 }

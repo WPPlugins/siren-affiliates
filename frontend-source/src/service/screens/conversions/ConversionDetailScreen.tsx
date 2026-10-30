@@ -13,6 +13,7 @@ import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
 import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { holdReasonText } from '@service/utils/obligation-hold'
 import {
   Button,
   Card,
@@ -151,6 +152,9 @@ export function ConversionDetailScreen() {
   // reports a draft under its own field, so it is shown here, labelled, and
   // an admin can see the reward approval will produce.
   const shownObligationId = current?.obligationId ?? current?.draftObligationId
+  // A reward the engine held for review waits for this conversion's approval
+  // or rejection, and auto-approve leaves it alone.
+  const held = Boolean(current?.obligationHoldReason)
   const obligationRows: ObligationRow[] = shownObligationId
     ? [{
         id: shownObligationId,
@@ -182,9 +186,11 @@ export function ConversionDetailScreen() {
       header: translate('Status'),
       cell: (obligation) =>
         obligation.status ? (
-          <span className={obligationStatusColors[obligation.status] || ''}>
+          <span className={held && obligation.status === 'draft' ? 'status-badge status-yellow' : obligationStatusColors[obligation.status] || ''}>
             {obligation.status === 'draft'
-              ? translate('Awaiting conversion approval')
+              ? held
+                ? translate('Held for review')
+                : translate('Awaiting conversion approval')
               : obligation.status.charAt(0).toUpperCase() + obligation.status.slice(1)}
           </span>
         ) : (
@@ -240,6 +246,13 @@ export function ConversionDetailScreen() {
       </div>
 
       <div className="space-y-6">
+        {held && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-100" role="status">
+            <p className="font-medium">{translate('Reward held for review')}</p>
+            <p className="mt-1">{translate(holdReasonText(current.obligationHoldReason))}</p>
+          </div>
+        )}
+
         {/* Conversion Details */}
         <Card>
           <CardHeader>

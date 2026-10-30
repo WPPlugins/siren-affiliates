@@ -14,6 +14,8 @@ use Siren\Users\Core\Datastores\User\Interfaces\UserDatastoreHandler;
 use Siren\Users\Core\Datastores\User\UserDatastore;
 use Siren\Users\Core\Interfaces\EntitlementProvider;
 use Siren\Users\Core\Interfaces\ExternalSignInProvider;
+use Siren\Users\Core\Interfaces\LoginHandoffConfigProvider;
+use Siren\Users\Core\Interfaces\LoginHandoffIdentityAuthority;
 use Siren\Users\Core\Interfaces\SignInReturnUrlProvider;
 use Siren\Users\Core\Interfaces\IdentityProvider;
 use Siren\Users\Core\Interfaces\IdentityProvisioner;
@@ -30,8 +32,13 @@ use Siren\Users\Service\Providers\SessionEntitlementTokenProvider;
 use Siren\Users\Service\Providers\NullIdentityProvider;
 use Siren\Users\Service\Providers\NullIdentityProvisioner;
 use Siren\Users\Service\Providers\NullExternalSignInProvider;
+use Siren\Users\Service\Providers\NullLoginHandoffConfigProvider;
+use Siren\Users\Service\Providers\NullLoginHandoffIdentityAuthority;
 use Siren\Users\Service\Providers\NullSignInReturnUrlProvider;
 use Siren\Users\Service\Rest\CompleteExternalSignIn;
+use Siren\Users\Service\Rest\CompleteLoginHandoff;
+use Siren\Users\Service\Rest\GetWebsiteSignIn;
+use Siren\Users\Service\Rest\IssueWebsiteHandoff;
 use Siren\Users\Service\Rest\CollaboratorLinks;
 use Siren\Users\Service\Rest\ListExternalSignInProviders;
 use Siren\Users\Service\Rest\StartExternalSignIn;
@@ -42,6 +49,9 @@ use Siren\Users\Service\Rest\RefreshToken;
 use Siren\Users\Service\Rest\Register;
 use Siren\Users\Service\Rest\RegisterOrg;
 use Siren\Users\Service\Rest\SelectOrg;
+use Siren\Users\Service\Rest\ConfirmEmail;
+use Siren\Users\Service\Rest\ConfirmEmailFromLink;
+use Siren\Users\Service\Rest\SendEmailConfirmationCode;
 use Siren\Users\Service\Rest\Logout;
 use Siren\Users\Service\Rest\SwitchOrg;
 use Siren\Users\Service\Services\PasswordHasher;
@@ -62,6 +72,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             NullIdentityProvisioner::class => IdentityProvisioner::class,
             NullExternalSignInProvider::class => ExternalSignInProvider::class,
             NullSignInReturnUrlProvider::class => SignInReturnUrlProvider::class,
+            NullLoginHandoffConfigProvider::class => LoginHandoffConfigProvider::class,
+            NullLoginHandoffIdentityAuthority::class => LoginHandoffIdentityAuthority::class,
             NullEntitlementProvider::class => EntitlementProvider::class,
             SessionEntitlementTokenProvider::class => EntitlementTokenProvider::class,
             PlanGateService::class => PlanGate::class,
@@ -78,12 +90,23 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             RefreshToken::class,
             GetCurrentUser::class,
             SelectOrg::class,
+            // A typed-in address is confirmed with Zitadel's emailed code
+            // before its first session.
+            ConfirmEmail::class,
+            SendEmailConfirmationCode::class,
+            ConfirmEmailFromLink::class,
             ListMemberships::class,
             SwitchOrg::class,
             Logout::class,
             ListExternalSignInProviders::class,
             StartExternalSignIn::class,
             CompleteExternalSignIn::class,
+            // Sign-in shared with the Siren website: the website hands a
+            // signed-in person to the app, the app hands one back, and the
+            // sign-in screen asks whether either runs here.
+            CompleteLoginHandoff::class,
+            IssueWebsiteHandoff::class,
+            GetWebsiteSignIn::class,
             // A signed-in person links collaborators to their account through
             // an invite or a single-use link to another address, and unlinks them.
             CollaboratorLinks\DescribeCollaboratorInvite::class,

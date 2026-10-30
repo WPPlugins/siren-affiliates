@@ -21,6 +21,12 @@ use Siren\Collaborators\Core\Models\CollaboratorSubmissionResult;
  * whether a collaborator who already exists joins its programs without
  * review. Signing up again for a program someone is already in is not an
  * error. They stay in it.
+ *
+ * A collaborator who already exists and signs up through Siren's own form
+ * joins nothing yet. They confirm the request from their email first, and
+ * the approval that follows adds the programs, so the form's choice about
+ * reviewing existing collaborators holds, and nobody joins programs just
+ * because someone typed their address.
  */
 class CollaboratorSubmissionService
 {
@@ -53,7 +59,14 @@ class CollaboratorSubmissionService
 
         try {
             [$collaborator, $created] = $this->getOrCreateCollaborator($event);
-            foreach($event->submissionBuilder->programIds as $programId){
+            $held = new CollaboratorSubmissionComplete($collaborator, $event->submissionBuilder, $event->source, $created);
+
+            // Someone who already exists and signs up through Siren's own
+            // form confirms the request first, and the approval adds the
+            // programs. Anyone else joins them now.
+            $programIds = $held->joinsAtSignup() ? $event->submissionBuilder->programIds : [];
+
+            foreach($programIds as $programId){
                 try {
                     $this->collaborators->addCollaboratorToProgram($collaborator->getId(), $programId);
                     $enrolled[] = (int) $programId;
@@ -67,7 +80,10 @@ class CollaboratorSubmissionService
             return null;
         }
 
-        $this->event->broadcast(new CollaboratorSubmissionComplete($collaborator, $event->submissionBuilder, $event->source));
+        // The programs it added them to, so an existing collaborator's are
+        // announced as joined.
+        $complete = new CollaboratorSubmissionComplete($collaborator, $event->submissionBuilder, $event->source, $created, $enrolled);
+        $this->event->broadcast($complete);
 
         return new CollaboratorSubmissionResult($collaborator, $created, $statusOnSignup, $event->submissionBuilder, $enrolled);
     }

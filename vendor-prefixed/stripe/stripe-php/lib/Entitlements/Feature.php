@@ -17,7 +17,7 @@ namespace Siren\Vendor\Stripe\Entitlements;
  * @property string $name The feature's name, for your own purpose, not meant to be displayable to the customer.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Feature extends \Siren\Vendor\Stripe\ApiResource
 {

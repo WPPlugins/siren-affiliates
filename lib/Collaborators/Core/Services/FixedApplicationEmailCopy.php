@@ -1,0 +1,36 @@
+<?php
+
+namespace Siren\Collaborators\Core\Services;
+
+use Siren\Collaborators\Core\Interfaces\ApplicationEmailCopy;
+use Siren\Collaborators\Core\Models\ApplicationEmailText;
+use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Jobs\Core\Models\ComposedEmail;
+
+/**
+ * The application emails as Siren writes them: always sent, with the fixed
+ * wording. WordPress uses this. Siren Cloud binds the merchant's notification
+ * settings over it.
+ */
+class FixedApplicationEmailCopy implements ApplicationEmailCopy
+{
+    public function sends(string $template, Collaborator $collaborator): bool
+    {
+        return true;
+    }
+
+    public function text(string $template, Collaborator $collaborator): ?ApplicationEmailText
+    {
+        return null;
+    }
+
+    public function email(string $template, Collaborator $collaborator): ?ComposedEmail
+    {
+        return null;
+    }
+
+    public function approvalRecipients(Collaborator $collaborator, array $addresses): array
+    {
+        return $addresses;
+    }
+}

@@ -12,14 +12,18 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Memberships\Core\Interfaces\AdminAuthMiddleware;
-use Siren\Properties\Core\Models\Adapters\PropertyAdapter;
+use Siren\Properties\Service\Formatters\PropertyFormatter;
 use Siren\Properties\Core\Services\PropertyService;
 use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
 
 /**
  * Creates a property in the authenticated admin's org.
  *
- * POST /siren/v1/properties  { name, siteUrl, platform? }
+ * POST /siren/v1/properties  { name, siteUrl }
+ *
+ * A Property is a name and an address. It has no platform, so a `platform`
+ * in the body is ignored. What it connects to is added afterwards, as
+ * integrations.
  *
  * The org comes from the session (never the request), and the tenant-scoped
  * datastore stamps it, so an admin can only ever create a property in their own
@@ -29,7 +33,7 @@ class CreateProperty implements Controller, HasMiddleware, HasInterceptors
 {
     protected Response $response;
     protected PropertyService $properties;
-    protected PropertyAdapter $adapter;
+    protected PropertyFormatter $formatter;
     protected LoggerStrategy $logger;
     protected SessionAuthMiddleware $jwtAuth;
     protected AdminAuthMiddleware $requiresAdmin;
@@ -38,7 +42,7 @@ class CreateProperty implements Controller, HasMiddleware, HasInterceptors
     public function __construct(
         Response                      $response,
         PropertyService               $properties,
-        PropertyAdapter               $adapter,
+        PropertyFormatter             $formatter,
         LoggerStrategy                $logger,
         SessionAuthMiddleware         $jwtAuth,
         AdminAuthMiddleware           $requiresAdmin,
@@ -46,7 +50,7 @@ class CreateProperty implements Controller, HasMiddleware, HasInterceptors
     ) {
         $this->response = $response;
         $this->properties = $properties;
-        $this->adapter = $adapter;
+        $this->formatter = $formatter;
         $this->logger = $logger;
         $this->jwtAuth = $jwtAuth;
         $this->requiresAdmin = $requiresAdmin;
@@ -61,21 +65,18 @@ class CreateProperty implements Controller, HasMiddleware, HasInterceptors
     public function getResponse(Request $request): Response
     {
         $name = trim((string) ($request->getParam('name') ?? ''));
-        $siteUrl = trim((string) ($request->getParam('siteUrl') ?? ''));
-        $platform = trim((string) ($request->getParam('platform') ?? 'wordpress'));
+        // The address is `siteUrl`, or `url`, which is what the Add property
+        // form calls it. A Property needs only a name and an address.
+        $siteUrl = trim((string) ($request->getParam('siteUrl') ?? $request->getParam('url') ?? ''));
 
         if ($name === '') {
             $this->response->setError('A property name is required.', 400);
             return $this->response;
         }
 
-        if ($platform === '') {
-            $platform = 'wordpress';
-        }
-
         try {
-            $property = $this->properties->create($name, $siteUrl, $platform);
-            $this->response->setJson($this->adapter->toArray($property))->setStatus(201);
+            $property = $this->properties->create($name, $siteUrl);
+            $this->response->setJson($this->formatter->toArray($property, []))->setStatus(201);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             $this->response->setError('Could not create the property.', 500);

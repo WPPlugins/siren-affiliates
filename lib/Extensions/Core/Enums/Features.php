@@ -9,6 +9,10 @@ class Features
     use Enum;
 
     public const Coupons = 'coupons';
+    /** The integration's store has products Siren keeps a record of. */
+    public const Products = 'products';
+    /** The integration's store has customers Siren keeps a record of. */
+    public const Customers = 'customers';
     public const Courses = 'courses';
     public const Lessons = 'lessons';
     public const Posts = 'posts';

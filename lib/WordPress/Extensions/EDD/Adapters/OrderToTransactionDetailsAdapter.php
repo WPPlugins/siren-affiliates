@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\EDD\Adapters;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use EDD\Orders\Order_Adjustment;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -13,6 +14,8 @@ use Siren\WordPress\Terms\Interfaces\TermProvider;
 class OrderToTransactionDetailsAdapter
 {
     protected FloatToIntPriceAdapter $priceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. */
+    protected CurrencyProviderService $currencies;
     protected MappingDatastore       $mappings;
     protected LoggerStrategy         $logger;
     protected TermProvider           $termProvider;
@@ -21,12 +24,14 @@ class OrderToTransactionDetailsAdapter
       FloatToIntPriceAdapter $priceAdapter,
       MappingDatastore $mappings,
       LoggerStrategy $logger,
-      TermProvider $termProvider
+      TermProvider $termProvider,
+        CurrencyProviderService $currencies
     ) {
         $this->mappings = $mappings;
         $this->priceAdapter = $priceAdapter;
         $this->logger = $logger;
         $this->termProvider = $termProvider;
+        $this->currencies = $currencies;
     }
 
 
@@ -58,10 +63,12 @@ class OrderToTransactionDetailsAdapter
     {
         $result = [];
         $currency = edd_get_currency();
+        // Prices are stored through the store currency's own definition.
+        $definition = $this->currencies->resolveCurrency((string) $currency);
 
         list($shippingTotal, $signupFee) = $this->calculateFees($order);
 
-        $shippingTotal = $this->priceAdapter->toInt($shippingTotal);
+        $shippingTotal = $this->priceAdapter->toInt($shippingTotal, $definition);
         if ($shippingTotal > 0) {
             $result[] = [
               'name'        => 'Shipping',
@@ -74,7 +81,7 @@ class OrderToTransactionDetailsAdapter
             ];
         }
 
-        $signupFee = $this->priceAdapter->toInt($signupFee);
+        $signupFee = $this->priceAdapter->toInt($signupFee, $definition);
         if ($signupFee > 0) {
             $result[] = [
               'name'        => 'Signup Fee',
@@ -95,7 +102,7 @@ class OrderToTransactionDetailsAdapter
                   'name'        => $adjustment->description,
                   'description' => $adjustment->description,
                   'type'        => 'tax',
-                  'value'       => $this->priceAdapter->toInt($adjustment->amount),
+                  'value'       => $this->priceAdapter->toInt($adjustment->amount, $definition),
                   'quantity'    => 1,
                   'units'       => $currency,
                   'externalId'  => null,
@@ -106,7 +113,7 @@ class OrderToTransactionDetailsAdapter
                   'name'        => $adjustment->description,
                   'description' => $adjustment->description,
                   'type'        => 'discount',
-                  'value'       => $this->priceAdapter->toInt($adjustment->amount) * -1,
+                  'value'       => $this->priceAdapter->toInt($adjustment->amount, $definition) * -1,
                   'quantity'    => 1,
                   'units'       => $currency,
                   'externalId'  => null,
@@ -117,7 +124,7 @@ class OrderToTransactionDetailsAdapter
                   'name'        => $adjustment->description,
                   'description' => $adjustment->description,
                   'type'        => 'discount',
-                  'value'       => $this->priceAdapter->toInt($adjustment->amount) * -1,
+                  'value'       => $this->priceAdapter->toInt($adjustment->amount, $definition) * -1,
                   'quantity'    => 1,
                   'units'       => $currency,
                   'externalId'  => null,
@@ -128,7 +135,7 @@ class OrderToTransactionDetailsAdapter
                   'name'        => $adjustment->description,
                   'description' => $adjustment->description,
                   'type'        => 'fee',
-                  'value'       => $this->priceAdapter->toInt($adjustment->amount),
+                  'value'       => $this->priceAdapter->toInt($adjustment->amount, $definition),
                   'quantity'    => 1,
                   'units'       => $currency,
                   'externalId'  => null,
@@ -143,11 +150,11 @@ class OrderToTransactionDetailsAdapter
             // edd_get_payment_meta_cart_details is (subtotal - discount + tax),
             // so using it alongside the separate order-level discount adjustment
             // above would subtract the discount twice.
-            $itemSubtotal = $this->priceAdapter->toInt(Arr::get($item, 'subtotal'));
+            $itemSubtotal = $this->priceAdapter->toInt(Arr::get($item, 'subtotal'), $definition);
             $itemQuantity = Arr::get($item, 'quantity', 1);
             $itemId = Arr::get($item, 'id');
             $itemName = Arr::get($item, 'name');
-            $itemTaxTotal += $this->priceAdapter->toInt(Arr::get($item, 'tax', 0));
+            $itemTaxTotal += $this->priceAdapter->toInt(Arr::get($item, 'tax', 0), $definition);
 
             $result[] = [
               'name'        => $itemName,

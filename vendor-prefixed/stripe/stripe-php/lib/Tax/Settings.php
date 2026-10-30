@@ -17,7 +17,7 @@ namespace Siren\Vendor\Stripe\Tax;
  * @property \Siren\Vendor\Stripe\StripeObject $status_details
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Settings extends \Siren\Vendor\Stripe\SingletonApiResource
 {

@@ -19,6 +19,7 @@ use Siren\Collaborators\Database\Service\Datastores\CollaboratorsPrograms\Collab
 use Siren\Collaborators\Database\Service\Datastores\ReleasedDistributorMemberships\ReleasedDistributorMembershipsTable;
 use Siren\Collaborators\Database\Service\Listeners\RegisterCollaboratorsExpectedTables;
 use Siren\Collaborators\Database\Service\UpgradeRoutines\AddAliasHolderIndex;
+use Siren\Collaborators\Database\Service\UpgradeRoutines\RecheckAliasHolderIndex;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
 /**
@@ -57,6 +58,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
     {
         return [
             AddAliasHolderIndex::class,
+            RecheckAliasHolderIndex::class,
         ];
     }
 }

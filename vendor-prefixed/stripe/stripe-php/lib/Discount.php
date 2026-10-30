@@ -24,7 +24,7 @@ namespace Siren\Vendor\Stripe;
  * @property null|string $subscription_item The subscription item that this coupon is applied to, if it is applied to a particular subscription item.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Discount extends ApiResource
 {

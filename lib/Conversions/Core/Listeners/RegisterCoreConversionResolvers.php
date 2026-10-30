@@ -11,12 +11,17 @@ use Siren\Conversions\Core\Models\Conversion;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Enums\ObligationStatuses;
 use Siren\Obligations\Core\Models\Obligation;
+use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
+use Siren\Transactions\Core\Models\Transaction;
 
 class RegisterCoreConversionResolvers implements CanHandle
 {
     protected ObligationDatastore $obligationDatastore;
 
-    public function __construct(ObligationDatastore $obligationDatastore)
+    /**
+     * @param TransactionDatastore|null $transactions Reads whether a conversion's sale was a test. The container always supplies it.
+     */
+    public function __construct(ObligationDatastore $obligationDatastore, protected ?TransactionDatastore $transactions = null)
     {
         $this->obligationDatastore = $obligationDatastore;
     }
@@ -103,6 +108,37 @@ class RegisterCoreConversionResolvers implements CanHandle
                 return null;
             }
             return $obligation->getStatus();
+        });
+
+        // Why the reward waits for an admin's review, while it does. The
+        // conversion page shows it beside the approve and reject actions,
+        // which settle it. Null for a reward that is not held.
+        $event->addResolver('obligationHoldReason', function (Conversion $conversion) use ($getObligation) {
+            $obligation = $getObligation($conversion->getObligationId());
+            return $obligation !== null && $obligation->isHeldForReview() ? $obligation->getHoldReason() : null;
+        });
+
+        // Whether the conversion came from a test sale an admin sent. Lists
+        // mark it, so nobody mistakes it for a real referral.
+        $testSales = [];
+        $event->addResolver('isTest', function (Conversion $conversion) use (&$testSales): bool {
+            $transactionId = $conversion->getTransactionId();
+
+            if ($transactionId === null || $this->transactions === null) {
+                return false;
+            }
+
+            if (!array_key_exists($transactionId, $testSales)) {
+                try {
+                    /** @var Transaction $transaction */
+                    $transaction = $this->transactions->find($transactionId);
+                    $testSales[$transactionId] = $transaction->isTest();
+                } catch (RecordNotFoundException|DatastoreErrorException $e) {
+                    $testSales[$transactionId] = false;
+                }
+            }
+
+            return $testSales[$transactionId];
         });
 
         $event->addResolver('status', fn(Conversion $conversion) => $conversion->getStatus());

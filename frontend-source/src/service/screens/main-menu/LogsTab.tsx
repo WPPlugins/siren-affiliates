@@ -8,6 +8,11 @@ import {
   CardTitle,
   Input,
   LoadingSpinner,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
 import { downloadAsJsonFile } from '@service/lib/download'
@@ -32,15 +37,18 @@ const SINCE_PRESETS: Array<{ value: SincePreset; label: string }> = [
 ]
 
 const levelBadge: Record<LogLevel, string> = {
-  debug: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  info: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300',
-  notice: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
-  warning: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
-  error: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300',
-  critical: 'bg-rose-200 text-rose-900 dark:bg-rose-900/50 dark:text-rose-200',
-  alert: 'bg-rose-200 text-rose-900 dark:bg-rose-900/60 dark:text-rose-200',
-  emergency: 'bg-rose-300 text-rose-950 dark:bg-rose-900/70 dark:text-rose-100',
+  debug: 'status-badge status-gray',
+  info: 'status-badge status-blue',
+  notice: 'status-badge status-blue',
+  warning: 'status-badge status-yellow',
+  error: 'status-badge status-red',
+  critical: 'status-badge status-red',
+  alert: 'status-badge status-red',
+  emergency: 'status-badge status-red',
 }
+
+/** The level filter's value for every level. Select items cannot use an empty value. */
+const ALL_LEVELS = 'all'
 
 /**
  * Logs tab — database-backed viewer for captured ItemLogged events.
@@ -186,32 +194,32 @@ export function LogsTab() {
             )}
           </div>
 
-          <select
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={level}
-            onChange={(e) => setLevel(e.target.value)}
-            disabled={isLoading}
-          >
-            <option value="">{translate('All levels')}</option>
-            {levelOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
+          <Select value={level || ALL_LEVELS} onValueChange={(value) => setLevel(value === ALL_LEVELS ? '' : value)} disabled={isLoading}>
+            <SelectTrigger aria-label={translate('Filter by level')} className="w-[140px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_LEVELS}>{translate('All levels')}</SelectItem>
+              {levelOptions.map((opt) => (
+                <SelectItem key={opt} value={opt}>
+                  {opt}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-          <select
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={since}
-            onChange={(e) => setSince(e.target.value as SincePreset)}
-            disabled={isLoading}
-          >
-            {SINCE_PRESETS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {translate(opt.label)}
-              </option>
-            ))}
-          </select>
+          <Select value={since} onValueChange={(value) => setSince(value as SincePreset)} disabled={isLoading}>
+            <SelectTrigger aria-label={translate('Time range')} className="w-[160px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SINCE_PRESETS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {translate(opt.label)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           <Button
             variant="outline"
@@ -228,15 +236,18 @@ export function LogsTab() {
             size="sm"
             onClick={handleExport}
             disabled={isExporting || isLoading}
-            title={translate('Download the current filtered log as a JSON file (up to 10,000 entries).')}
+            aria-describedby="logs-export-note"
           >
             <Download className={`mr-2 h-4 w-4 ${isExporting ? 'animate-pulse' : ''}`} />
             {isExporting ? translate('Exporting…') : translate('Export')}
           </Button>
+          <span id="logs-export-note" className="sr-only">
+            {translate('Download the current filtered log as a JSON file (up to 10,000 entries).')}
+          </span>
         </div>
 
         {error && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          <div className="p-4 bg-destructive/10 text-destructive rounded-md" role="alert">
             {error}
           </div>
         )}
@@ -266,7 +277,7 @@ export function LogsTab() {
                   >
                     <div className="flex items-center gap-2 text-[11px]">
                       <span
-                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 font-semibold ${levelBadge[entry.level] ?? 'bg-muted text-muted-foreground'}`}
+                        className={levelBadge[entry.level] ?? 'status-badge status-gray'}
                       >
                         {entry.level}
                       </span>
@@ -284,9 +295,8 @@ export function LogsTab() {
                       e.stopPropagation()
                       void handleCopy(entry)
                     }}
-                    className={`absolute right-2 top-2 inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[10px] font-sans shadow-sm transition-opacity focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring ${copied ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`}
+                    className={`absolute right-2 top-2 inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[10px] font-sans shadow-sm transition-opacity focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring ${copied ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'}`}
                     aria-label={copied ? translate('Copied') : translate('Copy entry')}
-                    title={translate('Copy message and context to clipboard')}
                   >
                     {copied ? (
                       <>

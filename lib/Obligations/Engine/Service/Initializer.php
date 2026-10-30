@@ -7,6 +7,8 @@ use Siren\Conversions\Core\Events\ConversionsAwarded;
 use Siren\Conversions\Core\Events\RenewedConversionsAwarded;
 use Siren\Obligations\Engine\Service\Listeners\CreateObligationForConversion;
 use Siren\Obligations\Engine\Service\Listeners\CreateObligationForRenewedConversion;
+use Siren\Obligations\Engine\Service\Listeners\HoldForeignCurrencyRewards;
+use Siren\Transactions\Core\Events\RevenueLinesSelected;
 
 /**
  * The Obligations engine's Service half: the listeners and handlers that do its
@@ -22,6 +24,9 @@ final class Initializer implements HasListeners
         return [
             ConversionsAwarded::class => CreateObligationForConversion::class,
             RenewedConversionsAwarded::class => CreateObligationForRenewedConversion::class,
+            // A reward paid on lines in a currency the program does not pay
+            // in waits for an admin's review.
+            RevenueLinesSelected::class => HoldForeignCurrencyRewards::class,
         ];
     }
 }

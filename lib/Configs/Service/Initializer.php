@@ -28,9 +28,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             // site has only the registered currencies. The Essentials
             // initializer binds the org's own currencies over this.
             \Siren\Configs\Core\Services\NoCustomCurrencies::class => \Siren\Configs\Core\Interfaces\CustomCurrencyLookup::class,
-            // Without store credit only the built-in currencies are cash.
-            // The Essentials initializer binds the org's own answer over this.
-            \Siren\Configs\Service\Policies\OnlyBuiltInCurrenciesAreCash::class => \Siren\Configs\Core\Interfaces\StoreCreditCurrencies::class,
+            // A platform with one store binds currencies to none. Siren Cloud
+            // binds the org's own bindings over this.
+            \Siren\Configs\Core\Services\EveryStoreSpendsEveryCurrency::class => \Siren\Configs\Core\Interfaces\CurrencyStoreBindings::class,
 
             // Stores
             CurrencyProviderService::class => CurrencyProviderServiceInterface::class,

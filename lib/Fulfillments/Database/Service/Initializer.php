@@ -11,6 +11,8 @@ use Siren\Fulfillments\Database\Service\Datastores\Fulfillment\FulfillmentDataba
 use Siren\Fulfillments\Database\Service\Datastores\Payout\PayoutDatabaseDatastoreHandler;
 use Siren\Fulfillments\Database\Service\Listeners\RegisterFulfillmentsExpectedTables;
 use Siren\Fulfillments\Database\Service\UpgradeRoutines\AddPayoutFailureColumns;
+use Siren\Fulfillments\Database\Service\UpgradeRoutines\AddPayoutWaitingColumns;
+use Siren\Fulfillments\Database\Service\UpgradeRoutines\DropImportedCreditHoldFromPayouts;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
 /**
@@ -45,6 +47,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
     {
         return [
             AddPayoutFailureColumns::class,
+            DropImportedCreditHoldFromPayouts::class,
+            AddPayoutWaitingColumns::class,
         ];
     }
 }

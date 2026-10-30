@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CheckCircle2, AlertTriangle, XCircle, Info, Copy, Loader2 } from 'lucide-react'
 import {
   Button,
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -17,6 +16,7 @@ import {
   Label,
   LoadingSpinner,
 } from '@service/components/ui'
+import { toast } from 'sonner'
 import { useTranslation } from '@service/i18n'
 import { useJobPolling } from '@service/hooks/useJobPolling'
 import {
@@ -41,7 +41,10 @@ import {
  * a Repair button that opens a modal with any required args, dispatches
  * the action, and refreshes the status report on success.
  */
-export function UtilitiesTab() {
+export function UtilitiesTab({ connectorBlock }: {
+  /** The Siren Cloud connector's plan block. Editions pass nothing. */
+  connectorBlock?: ReactNode
+} = {}) {
   const { translate } = useTranslation()
   const [status, setStatus] = useState<StatusReportResponse | null>(null)
   const [info, setInfo] = useState<UtilitiesInfoResponse | null>(null)
@@ -49,8 +52,10 @@ export function UtilitiesTab() {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [repairing, setRepairing] = useState<RepairActionDefinition | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
   const load = useCallback(async () => {
+    setRefreshing(true)
     try {
       setError(null)
       const [statusRes, infoRes, repairRes] = await Promise.all([
@@ -63,6 +68,8 @@ export function UtilitiesTab() {
       setRepairs(Object.fromEntries(repairRes.actions.map((a) => [a.id, a])))
     } catch (err) {
       setError(err instanceof Error ? err.message : translate('Failed to load status.'))
+    } finally {
+      setRefreshing(false)
     }
   }, [translate])
 
@@ -77,15 +84,16 @@ export function UtilitiesTab() {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      setError(translate('Clipboard copy blocked. Select the text manually.'))
+      // A blocked clipboard leaves the status on screen, so the text can still be copied by hand.
+      toast.error(translate('Clipboard copy blocked. Select the text manually.'))
     }
   }
 
   if (error) {
     return (
-      <Card>
-        <CardContent className="p-6 text-sm text-destructive">{error}</CardContent>
-      </Card>
+      <div className="p-4 bg-destructive/10 text-destructive rounded-md" role="alert">
+        {error}
+      </div>
     )
   }
 
@@ -100,7 +108,7 @@ export function UtilitiesTab() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div>
             <CardTitle>{translate('System status')}</CardTitle>
             <CardDescription>
@@ -110,8 +118,8 @@ export function UtilitiesTab() {
             </CardDescription>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => load()}>
-              {translate('Refresh')}
+            <Button variant="outline" size="sm" onClick={() => load()} disabled={refreshing}>
+              {refreshing ? translate('Refreshing...') : translate('Refresh')}
             </Button>
             <Button variant="outline" size="sm" onClick={copyDump}>
               <Copy className="mr-2 h-4 w-4" />
@@ -120,6 +128,8 @@ export function UtilitiesTab() {
           </div>
         </CardHeader>
       </Card>
+
+      {connectorBlock}
 
       {status.sections.map((section) => (
         <StatusCard
@@ -192,6 +202,7 @@ function StatusCard({
   repairs: Record<string, RepairActionDefinition>
   onRepair: (action: RepairActionDefinition) => void
 }) {
+  const { translate } = useTranslation()
   const counts = section.rows.reduce<Record<StatusLevel, number>>(
     (acc, row) => {
       acc[row.status] = (acc[row.status] ?? 0) + 1
@@ -210,11 +221,13 @@ function StatusCard({
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {counts.error > 0 && (
-            <span className="text-destructive font-medium">{counts.error} errors</span>
+            <span className="text-destructive font-medium">
+              {counts.error === 1 ? translate('1 error') : translate('{count} errors').replace('{count}', String(counts.error))}
+            </span>
           )}
           {counts.warn > 0 && (
             <span className="text-amber-700 dark:text-amber-400 font-medium">
-              {counts.warn} warnings
+              {counts.warn === 1 ? translate('1 warning') : translate('{count} warnings').replace('{count}', String(counts.warn))}
             </span>
           )}
           {counts.ok > 0 && <span>{counts.ok} OK</span>}
@@ -511,7 +524,7 @@ function RepairProgressView({
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
         {snapshot.status === 'queued'
-          ? translate('Queued — waiting for a worker…')
+          ? translate('Queued, waiting for a worker…')
           : translate('Running…')}
         {isPolling && !hasProgress && (
           <span className="text-xs opacity-70">({translate('polling every second')})</span>
@@ -536,7 +549,7 @@ function RepairProgressView({
       )}
       <p className="text-xs text-muted-foreground italic pt-1">
         {translate(
-          'Safe to close. This repair keeps running in the background even when you leave this page — come back anytime to check progress.'
+          'Safe to close. This repair keeps running in the background even when you leave this page. Come back anytime to check progress.'
         )}
       </p>
     </div>

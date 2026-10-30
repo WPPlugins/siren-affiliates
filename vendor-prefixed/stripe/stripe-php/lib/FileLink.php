@@ -20,7 +20,7 @@ namespace Siren\Vendor\Stripe;
  * @property null|string $url The publicly accessible URL to download the file.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class FileLink extends ApiResource
 {

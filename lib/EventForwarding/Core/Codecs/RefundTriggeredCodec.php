@@ -6,24 +6,34 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Commerce\Events\RefundTriggered;
 use Siren\EventForwarding\Core\Enums\ForwardedEventSlug;
 use Siren\EventForwarding\Core\Interfaces\EventCodec;
+use Siren\EventForwarding\Core\Services\RefundDetailsWireFormat;
 use Siren\EventForwarding\Core\Services\TransactionReferenceWireFormat;
 use Siren\EventForwarding\Core\Services\WirePayloadReader;
 
 /**
  * Wire format of {@see RefundTriggered}, sent to `refund-triggered`.
  *
- *     { "transaction": { "id": 812, "bindingId": "1042", "bindingType": "wc_order" } }
+ *     {
+ *       "transaction": { "id": 812, "bindingId": "1042", "bindingType": "wc_order" },
+ *       "refund": { "reference": "1077", "amount": null, "cumulative": false, "source": "wc", "lines": [] }
+ *     }
  *
  * The transaction travels as a reference, see
- * {@see TransactionReferenceWireFormat}. A repeat is recognised by the
- * transaction: a refund cancels the whole transaction, so it happens once.
+ * {@see TransactionReferenceWireFormat}. `refund` is optional and carries
+ * what the store said about the refund, such as its id, in the shape
+ * {@see RefundDetailsWireFormat} describes. A site that sends no `refund`
+ * is read as before. A repeat is recognised by the transaction: a refund of
+ * the whole order cancels the whole transaction, so it happens once.
  * WooCommerce raises it again when a refunded order is later trashed, and
  * that second one changes nothing.
  */
 class RefundTriggeredCodec implements EventCodec
 {
-    public function __construct(protected TransactionReferenceWireFormat $transactions)
+    protected RefundDetailsWireFormat $refunds;
+
+    public function __construct(protected TransactionReferenceWireFormat $transactions, ?RefundDetailsWireFormat $refunds = null)
     {
+        $this->refunds = $refunds ?? new RefundDetailsWireFormat();
     }
 
     public static function getSlug(): string
@@ -39,16 +49,26 @@ class RefundTriggeredCodec implements EventCodec
     public function encode(Event $event): array
     {
         $event = $this->expect($event);
+        $data = ['transaction' => $this->transactions->encode($event->getTransaction())];
 
-        return ['transaction' => $this->transactions->encode($event->getTransaction())];
+        if ($event->getRefund() !== null) {
+            $data['refund'] = $this->refunds->encode($event->getRefund());
+        }
+
+        return $data;
     }
 
     public function decode(array $data, int $version, ?int $propertyId = null): Event
     {
         $reader = new WirePayloadReader($data);
-        $reader->refuseUnknown(['transaction']);
+        $reader->refuseUnknown(['transaction', 'refund']);
 
-        return new RefundTriggered($this->transactions->decode($reader->object('transaction'), $propertyId));
+        $refund = $reader->nullableObject('refund');
+
+        return new RefundTriggered(
+            $this->transactions->decode($reader->object('transaction'), $propertyId),
+            $refund === null ? null : $this->refunds->decode($refund)
+        );
     }
 
     public function getDedupeKey(Event $event): ?string

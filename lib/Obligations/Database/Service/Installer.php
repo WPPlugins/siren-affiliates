@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Obligations\Database\Service\Datastores\Obligation\ObligationsTable;
+use Siren\Obligations\Database\Service\Datastores\ObligationSupersession\ObligationSupersessionsTable;
 
 class Installer implements CanSetContainer, Loadable
 {
@@ -21,7 +22,10 @@ class Installer implements CanSetContainer, Loadable
     protected function getTablesToInstall(): array
     {
         return [
-            ObligationsTable::class
+            // Before the obligations table, so the tables after it keep
+            // their place in the install order.
+            ObligationSupersessionsTable::class,
+            ObligationsTable::class,
         ];
     }
 }

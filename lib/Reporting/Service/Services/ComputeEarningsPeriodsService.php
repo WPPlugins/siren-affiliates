@@ -57,7 +57,7 @@ class ComputeEarningsPeriodsService
             foreach ($obligations as $obligation) {
                 /** @var Obligation $obligation */
                 $createdDate = $obligation->getCreatedDate();
-                if (!$createdDate) {
+                if (!$createdDate || $obligation->isFromTestSale()) {
                     continue;
                 }
 

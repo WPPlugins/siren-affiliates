@@ -27,7 +27,14 @@ const EXPORTABLE_STANZAS: readonly ImportStanzaType[] = [
   'collaborators',
   'tracking',
   'commerce',
+  'notifications',
 ] as const
+
+/**
+ * Stanzas only some sites export, such as notifications, which only Siren
+ * Cloud has. They are listed only when the server counts them.
+ */
+const COUNTED_ONLY: readonly ImportStanzaType[] = ['notifications'] as const
 
 /**
  * Export tab — serialize the live Siren configuration as a recipe JSON.
@@ -109,7 +116,7 @@ export function ExportTab() {
           </div>
         ) : (
           <ul className="space-y-2">
-            {EXPORTABLE_STANZAS.map((type) => {
+            {EXPORTABLE_STANZAS.filter((type) => !COUNTED_ONLY.includes(type) || type in sizes).map((type) => {
               const count = sizes[type] ?? 0
               const checked = selected.has(type)
               const disabled = count === 0
@@ -118,16 +125,17 @@ export function ExportTab() {
                   key={type}
                   className="flex items-center justify-between gap-3 rounded-md border px-3 py-2"
                 >
-                  <Label className="flex items-center gap-3 text-sm">
+                  <div className="flex items-center gap-3">
                     <Checkbox
+                      id={`export-${type}`}
                       checked={checked}
                       disabled={disabled}
                       onCheckedChange={() => toggle(type)}
                     />
-                    <span className={disabled ? 'text-muted-foreground' : ''}>
+                    <Label htmlFor={`export-${type}`} className={disabled ? 'font-normal text-muted-foreground' : 'font-normal'}>
                       {translate(STANZA_LABELS[type])}
-                    </span>
-                  </Label>
+                    </Label>
+                  </div>
                   <span className="text-sm text-muted-foreground">
                     {count.toLocaleString()}
                   </span>
@@ -137,7 +145,7 @@ export function ExportTab() {
           </ul>
         )}
 
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <p className="text-sm text-muted-foreground">
             {translate(
               `Selected: ${totalSelectedItems.toLocaleString()} item${totalSelectedItems === 1 ? '' : 's'}`

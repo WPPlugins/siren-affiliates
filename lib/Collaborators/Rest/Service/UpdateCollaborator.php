@@ -47,6 +47,10 @@ use Siren\Collaborators\Core\Services\TrackingCodeService;
 use Siren\Collaborators\Service\Validations\IsAvailableTrackingCode;
 use Siren\Validations\Core\IsText;
 use Siren\Collaborators\Service\Providers\CollaboratorsServiceConfigurationProvider;
+use Siren\Collaborators\Core\Services\ApplicationDecisions;
+use Siren\Collaborators\Core\Services\CollaboratorJoins;
+use Siren\Collaborators\Core\Models\CollaboratorMemberships;
+use Siren\Core\Service\Interceptors\AfterSuccess;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
 use Siren\Collaborators\Rest\Service\Middleware\MutateCreateCollaboratorArguments;
 use Siren\Collaborators\Rest\Service\Services\CollaboratorFromRequestService;
@@ -86,6 +90,11 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
     protected OwnerAccessMiddlewareFactory $ownerAccess;
 
     protected ReferencedRecordsMiddlewareFactory $references;
+    protected ApplicationDecisions $decisions;
+    protected CollaboratorJoins $joins;
+
+    /** What the collaborator belonged to before this request changed it, when it names memberships. */
+    protected ?CollaboratorMemberships $membershipsBefore = null;
 
     public function __construct(
         Response                                  $response,
@@ -103,9 +112,13 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         OwnerAccessMiddlewareFactory $ownerAccess,
         ReferencedRecordsMiddlewareFactory $references,
-        TrackingCodeService $trackingCodes
+        TrackingCodeService $trackingCodes,
+        ApplicationDecisions $decisions,
+        CollaboratorJoins $joins
     )
     {
+        $this->joins = $joins;
+        $this->decisions = $decisions;
         $this->references = $references;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->programDatastore = $programDatastore;
@@ -164,10 +177,16 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
      * Override UpdateController::getResponse to return the updated record in the response body.
      * The base trait only sets status 200 without a body, which causes frontend JSON parse errors.
      *
+     * A status change that approves or declines an application is announced
+     * by {@see ApplicationDecisions}, inside the request's unit of work on
+     * Siren Cloud, so the decision's email job is saved with the change.
+     *
      * Junction bindings for programs and distributors are handled by the
      * CollaboratorActionEvent listeners (BindCollaboratorToPrograms,
      * BindCollaboratorToDistributors) which run via EventInterceptor after
-     * this method returns.
+     * this method returns. What they added is announced after them, by
+     * {@see CollaboratorJoins}, so an active collaborator who gains programs,
+     * distributors or groups raises one joined event.
      *
      * @see \Siren\Incentives\Core\Handlers\Interceptors\BindCollaboratorToPrograms::handle()
      * @see \Siren\Distributions\Service\Handlers\Interceptors\BindCollaboratorToDistributors::handle()
@@ -180,6 +199,12 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
             // Fetch current record first to compare unchanged unique fields
             $record = $this->datastore->find($request->getParam('id'));
             $attributes = $this->buildAttributes($request);
+
+            // What they belong to now, so what this edit adds can be
+            // announced once the listeners have bound it.
+            $this->membershipsBefore = $this->namesMemberships($request)
+                ? $this->joins->snapshot((int) $request->getParam('id'))
+                : null;
 
             // Strip unchanged email to avoid duplicate check triggering on same value.
             // The vendor duplicate check doesn't correctly handle updates where the
@@ -194,7 +219,13 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
                 $this->datastore->update($request->getParam('id'), $attributes);
             }
 
-            // Re-fetch to get updated record
+            // A status change can approve or decline an application. That
+            // is announced once, with the record after the change, and the
+            // collaborator is emailed. Then re-fetch to get the updated record.
+            if ($record instanceof Collaborator) {
+                $this->decisions->announce($record);
+            }
+
             $record = $this->datastore->find($request->getParam('id'));
 
             $this->response
@@ -253,7 +284,24 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
         return [
             // Listeners of the action event write the record's related rows, so it
             // is only broadcast when the record itself was saved.
-            new OnSuccess(new EventInterceptor(fn() => new CollaboratorActionEvent(ActionTypes::Update, $request, $response), $this->event)), $this->responseNormalizerInterceptor, $this->opportunityIdResponseInterceptor
+            new OnSuccess(new EventInterceptor(fn() => new CollaboratorActionEvent(ActionTypes::Update, $request, $response), $this->event)),
+            // After the listeners above bound the memberships.
+            new AfterSuccess(fn() => $this->joins->announceSince($this->membershipsBefore)),
+            $this->responseNormalizerInterceptor, $this->opportunityIdResponseInterceptor
         ];
+    }
+
+    /**
+     * Whether the request sets programs, distributors or groups.
+     */
+    protected function namesMemberships(Request $request): bool
+    {
+        foreach (['programs', 'distributors', 'groups'] as $kind) {
+            if ($request->hasParam($kind)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

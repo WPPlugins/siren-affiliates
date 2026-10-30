@@ -2,6 +2,7 @@
 
 namespace Siren\Fulfillments\Service\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -17,12 +18,15 @@ class RegisterExtendedFulfillmentResolvers implements CanHandle
     protected PayoutDatastore $payoutDatastore;
     protected PayoutAdapter $payoutAdapter;
     protected CollaboratorDatastore $collaboratorDatastore;
+    protected CollaboratorLabelService $collaboratorLabels;
 
     public function __construct(
         PayoutDatastore $payoutDatastore,
         PayoutAdapter $payoutAdapter,
-        CollaboratorDatastore $collaboratorDatastore
+        CollaboratorDatastore $collaboratorDatastore,
+        CollaboratorLabelService $collaboratorLabels
     ) {
+        $this->collaboratorLabels = $collaboratorLabels;
         $this->payoutDatastore = $payoutDatastore;
         $this->payoutAdapter = $payoutAdapter;
         $this->collaboratorDatastore = $collaboratorDatastore;
@@ -87,7 +91,7 @@ class RegisterExtendedFulfillmentResolvers implements CanHandle
             return array_map(function ($payout) use ($getCollaborator) {
                 $payoutArray = $this->payoutAdapter->toArray($payout);
                 $collaborator = $getCollaborator($payout->getCollaboratorId());
-                $payoutArray['collaboratorName'] = $collaborator?->getFullName();
+                $payoutArray['collaboratorName'] = $this->collaboratorLabels->label($collaborator, $payout->getCollaboratorId());
                 return $payoutArray;
             }, $payouts);
         });
@@ -98,6 +102,14 @@ class RegisterExtendedFulfillmentResolvers implements CanHandle
         $event->addResolver('failedCount', function (Fulfillment $f) use ($getPayouts) {
             $payouts = $getPayouts($f);
             return count(array_filter($payouts, fn($p) => $p->getStatus() === 'failed'));
+        });
+
+        // Payouts waiting on their collaborator's payout setup. They are
+        // unpaid, so they are inside unpaidCount too, and never inside
+        // failedCount.
+        $event->addResolver('waitingCount', function (Fulfillment $f) use ($getPayouts) {
+            $payouts = $getPayouts($f);
+            return count(array_filter($payouts, fn($p) => $p->isWaitingOnCollaborator()));
         });
     }
 }

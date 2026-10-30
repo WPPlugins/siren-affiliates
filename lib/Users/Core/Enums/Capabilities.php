@@ -48,6 +48,13 @@ class Capabilities
     /** Plus: engagement/metric suppression filters (the program "Customer Filters" card). */
     public const CustomerSuppressionFilters = 'customer-suppression-filters';
 
+    /**
+     * Plus: link a customer to a collaborator for life, so the collaborator is
+     * credited on the customer's later purchases. Recording customers is open
+     * to every plan. Links already made keep crediting on a lower plan.
+     */
+    public const CustomerLinking = 'customer-linking';
+
     /** Pro: POST /event/{slug} ingestion for headless frontends. */
     public const HeadlessEventIngestion = 'headless-event-ingestion';
 

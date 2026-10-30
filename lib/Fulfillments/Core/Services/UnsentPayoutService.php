@@ -100,4 +100,104 @@ class UnsentPayoutService
 
         return true;
     }
+
+    /** The obligation names no payout. */
+    public const NO_PAYOUT = 'none';
+
+    /** The obligation names a payout that no longer exists. */
+    public const MISSING_PAYOUT = 'missing';
+
+    /** The obligation is in a payout that has not been sent. */
+    public const UNSENT = 'unsent';
+
+    /** The obligation is in a payout that was sent or is being sent. */
+    public const SENT = 'sent';
+
+    /**
+     * Where the obligation's payout stands. Changes nothing.
+     *
+     * @return string One of the class constants.
+     * @throws DatastoreErrorException
+     */
+    public function payoutStateOf(Obligation $obligation): string
+    {
+        $payoutId = (int) $obligation->getPayoutId();
+
+        if ($payoutId === 0) {
+            return self::NO_PAYOUT;
+        }
+
+        try {
+            /** @var Payout $payout */
+            $payout = $this->payouts->find($payoutId);
+        } catch (RecordNotFoundException $e) {
+            return self::MISSING_PAYOUT;
+        }
+
+        return in_array($payout->getStatus(), self::UNSENT_STATUSES, true) ? self::UNSENT : self::SENT;
+    }
+
+    /**
+     * Whether the reward is committed: the money has gone out, or is on its
+     * way, or an admin marked the reward complete by hand without a payout,
+     * which is how a reward paid outside Siren is recorded. A committed
+     * reward is never rejected, reduced or taken back.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function isCommitted(Obligation $obligation): bool
+    {
+        $status = $obligation->getStatus();
+
+        // The retired `pending` status was payable. A pending reward a payout
+        // holds is treated as that payout's, like a complete one.
+        if ($status === 'pending') {
+            return $this->payoutStateOf($obligation) === self::SENT;
+        }
+
+        if ($status !== 'complete') {
+            return false;
+        }
+
+        return in_array($this->payoutStateOf($obligation), [self::NO_PAYOUT, self::SENT], true);
+    }
+
+    /**
+     * Sets an unsent payout's value to the sum of the obligations in it now,
+     * read fresh. A payout left with no obligation is deleted, and its
+     * fulfillment settled. Used after one obligation in it was replaced by
+     * another for a different amount.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function recompute(int $payoutId): void
+    {
+        try {
+            /** @var Payout $payout */
+            $payout = $this->payouts->find($payoutId);
+        } catch (RecordNotFoundException $e) {
+            return;
+        }
+
+        if (!in_array($payout->getStatus(), self::UNSENT_STATUSES, true)) {
+            return;
+        }
+
+        /** @var Obligation[] $inPayout */
+        $inPayout = $this->obligations->andWhere([
+            ['column' => 'payoutId', 'operator' => '=', 'value' => $payoutId],
+            ['column' => 'status', 'operator' => '=', 'value' => 'complete'],
+        ]);
+
+        if (empty($inPayout)) {
+            $this->payouts->delete($payoutId);
+            $this->settlement->settleAfterPayoutRemoved($payout->getFulfillmentId());
+
+            return;
+        }
+
+        $this->payouts->update($payoutId, [
+            'value' => array_sum(array_map(fn (Obligation $other) => $other->getValue(), $inPayout)),
+        ]);
+    }
 }

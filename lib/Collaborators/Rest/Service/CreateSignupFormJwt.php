@@ -33,7 +33,22 @@ use Siren\Collaborators\Service\Providers\CollaboratorsServiceConfigurationProvi
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
+use Siren\Vendor\PHPNomad\Rest\Middleware\CallbackMiddleware;
+use Siren\Users\Core\Enums\Capabilities;
+use Siren\Users\Core\Interfaces\PlanGate;
 
+/**
+ * Signs the settings of a registration form block: the programs a signup joins,
+ * and the distributors and collaborator groups, when the plan includes them.
+ *
+ * `distributorIds` and `groupIds` are optional. Naming any needs a plan with
+ * distributors or collaborator groups, and a plan without them is refused with
+ * the answer the distributor and group routes give. An empty list is always
+ * accepted, so the editor can clear a list. Each id must exist in the caller's
+ * scope, checked by the records' own domains
+ * ({@see \Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory}).
+ * A token with no distributor or group carries neither claim.
+ */
 class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, HasInterceptors
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
@@ -50,6 +65,13 @@ class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, 
 
     protected ReferencedRecordsMiddlewareFactory $references;
     protected ProgramDatastore $programs;
+    protected PlanGate $plan;
+
+    /** The lists a form may name only on a plan with the capability. */
+    protected const PLAN_GATED_LISTS = [
+        'distributorIds' => Capabilities::Distributors,
+        'groupIds' => Capabilities::CollaboratorGroups,
+    ];
 
     public function __construct(
         CollaboratorsServiceConfigurationProvider $config,
@@ -62,9 +84,11 @@ class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, 
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         SignupFormTenantBinding $tenantBinding,
         ReferencedRecordsMiddlewareFactory $references,
-        ProgramDatastore $programs
+        ProgramDatastore $programs,
+        PlanGate $plan
     )
     {
+        $this->plan = $plan;
         $this->references = $references;
         $this->programs = $programs;
         $this->jwtService = $jwtService;
@@ -87,6 +111,14 @@ class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, 
             ->set('approveExisting', $request->getParam('approveExisting'))
             ->set('statusOnSignup', $request->getParam('statusOnSignup'));
 
+        foreach (array_keys(self::PLAN_GATED_LISTS) as $claim) {
+            $ids = $request->getParam($claim);
+
+            if (is_array($ids) && $ids !== []) {
+                $tokenBuilder->set($claim, array_values(array_map('intval', $ids)));
+            }
+        }
+
         // On a multi-org platform the token must name the org it speaks for.
         foreach ($this->tenantBinding->getClaims() as $claim => $value) {
             $tokenBuilder->set($claim, $value);
@@ -107,6 +139,14 @@ class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, 
     {
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, Program::class),
+            // A list the plan leaves out is refused before it is checked.
+            new CallbackMiddleware(function (Request $request): void {
+                foreach (self::PLAN_GATED_LISTS as $param => $capability) {
+                    if ((array) ($request->getParam($param) ?? []) !== []) {
+                        $this->plan->middlewareFor($capability)->process($request);
+                    }
+                }
+            }),
             new ValidationMiddleware($this),
             // Every record this request names must exist in the caller's scope.
             $this->references->forSubject('signup-form', [
@@ -124,6 +164,8 @@ class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, 
     {
         return [
             'programIds' => (new ValidationSet())->setRequired()->addValidation(fn() => IsListOf::ofIds()),
+            'distributorIds' => (new ValidationSet())->addValidation(fn() => IsListOf::ofIds()),
+            'groupIds' => (new ValidationSet())->addValidation(fn() => IsListOf::ofIds()),
             'statusOnSignup' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsOneOf(['pending', 'active'])),
             'approveExisting' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsBoolean()),
         ];

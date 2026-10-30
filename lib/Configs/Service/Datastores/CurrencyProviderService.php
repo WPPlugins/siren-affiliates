@@ -30,6 +30,8 @@ use Siren\Configs\Service\Registries\CurrencyRegistry;
  * paying in points had its obligations issued in the default currency
  * instead. Custom currencies are an Essentials feature, so an edition
  * without them has none to add.
+ *
+ * @see docs/architecture/currency-formatting.md
  */
 class CurrencyProviderService implements CurrencyProviderServiceInterface
 {
@@ -85,6 +87,21 @@ class CurrencyProviderService implements CurrencyProviderServiceInterface
     /**
      * @inheritDoc
      */
+    public function resolveCurrency(?string $currencyCode): Currency
+    {
+        $code = strtoupper(trim((string) $currencyCode));
+
+        // Rows written before the API tracked a real code carry '' or 'currency'.
+        if ($code === '' || $code === 'CURRENCY') {
+            return $this->getDefaultCurrency() ?? new Currency('USD', '$', 'before', 'US Dollar');
+        }
+
+        return $this->getCurrencyFromCode($code) ?? new Currency($code, $code, 'after', $code);
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function getDefaultCurrency(): ?Currency
     {
         if ($this->unreadableDefault !== null) {
@@ -125,6 +142,14 @@ class CurrencyProviderService implements CurrencyProviderServiceInterface
     public function getCurrencyIdentifiers(): array
     {
         return array_map('strval', array_keys($this->getCurrencies()));
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getBuiltInCurrencyIdentifiers(): array
+    {
+        return array_map('strval', array_keys($this->initRegistry()->registry->getAll()));
     }
 
     /**

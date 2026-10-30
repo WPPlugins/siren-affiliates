@@ -30,9 +30,12 @@ export interface Transaction {
 
   // Extended fields - joined from TransactionDetail or computed
   details?: TransactionDetail[]
-  totalValue?: number
-  currency?: string
+  totalValue?: number | null
+  totalsByCurrency?: Record<string, number>
+  currency?: string | null
   conversionCount?: number
+  /** Whether an admin sent this sale as a test. */
+  isTest?: boolean | null
 
   // Computed totals (for receipt display)
   subtotal?: number
@@ -40,6 +43,36 @@ export interface Transaction {
   shippingTotal?: number
   discountTotal?: number
   feeTotal?: number
+
+  // Refunds written on the transaction as refund lines. refundedValue is
+  // positive, and null when the refunds are in more than one currency.
+  refunds?: TransactionRefund[] | null
+  refundedValue?: number | null
+}
+
+/**
+ * One refund written on a transaction. Siren makes up an id when the
+ * platform gave none, and refundIdFromPlatform is then false.
+ */
+export interface TransactionRefund {
+  refundId?: string | null
+  refundIdFromPlatform: boolean
+  refundedAt?: string | null
+  amount: number
+  currency: string
+  lines: TransactionRefundLine[]
+}
+
+/**
+ * One line a refund added. Its value is negative when money went back.
+ */
+export interface TransactionRefundLine {
+  id: number
+  refundOf?: number | null
+  name: string
+  value: number
+  quantity: number
+  currency: string
 }
 
 /**

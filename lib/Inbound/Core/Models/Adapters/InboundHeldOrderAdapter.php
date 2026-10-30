@@ -38,6 +38,8 @@ class InboundHeldOrderAdapter implements ModelAdapter
             'claimCurrency' => $model->getClaimCurrency(),
             'customerId' => $model->getCustomerId(),
             'orderLines' => $model->getOrderLines() === null ? null : json_encode($model->getOrderLines()),
+            'couponCodes' => $model->getCouponCodes() === [] ? null : json_encode($model->getCouponCodes()),
+            'propertyId' => $model->getPropertyId(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
         ];
     }
@@ -57,7 +59,9 @@ class InboundHeldOrderAdapter implements ModelAdapter
             self::nullableString(Arr::get($array, 'claimCurrency')),
             self::nullableString(Arr::get($array, 'customerId')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
-            self::lines(Arr::get($array, 'orderLines'))
+            self::lines(Arr::get($array, 'orderLines')),
+            self::codes(Arr::get($array, 'couponCodes')),
+            self::nullableInt(Arr::get($array, 'propertyId'))
         );
     }
 
@@ -88,6 +92,25 @@ class InboundHeldOrderAdapter implements ModelAdapter
         $decoded = json_decode($value, true);
 
         return is_array($decoded) && $decoded !== [] ? $decoded : null;
+    }
+
+    /**
+     * Decodes the stored coupon codes. A row held before codes were kept has none.
+     *
+     * @param mixed $value
+     * @return string[]
+     */
+    protected static function codes($value): array
+    {
+        if (is_string($value) && $value !== '') {
+            $value = json_decode($value, true);
+        }
+
+        if (!is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_filter($value, fn($code): bool => is_string($code) && $code !== ''));
     }
 
     /**

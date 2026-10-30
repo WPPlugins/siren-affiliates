@@ -8,7 +8,6 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Commerce\Models\Amount;
-use Siren\Commerce\Models\Currency;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
 use Siren\Transactions\Core\Models\Transaction;
 
@@ -39,7 +38,12 @@ class TransactionTotalService
             $details = [];
         }
 
-        $amounts = Arr::map($details, fn($detail) => new Amount(MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity()), new Currency($detail->getUnits(),$this->currencyProviderService->getCurrencyFromCode($detail->getUnits())->getSymbol())));
+        // resolveCurrency never returns null, so a line in a currency nobody
+        // registered no longer stops the total, and the line keeps its full definition.
+        $amounts = Arr::map($details, fn($detail) => new Amount(
+            MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity()),
+            $this->currencyProviderService->resolveCurrency($detail->getUnits())
+        ));
 
         return $this->totalCalculationService->getTotal($amounts);
     }

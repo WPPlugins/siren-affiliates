@@ -4,10 +4,13 @@ namespace Siren\Incentives\Engine\Service;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Conversions\Core\Events\ConversionRejected;
+use Siren\Incentives\Engine\Service\Listeners\RecalculateObligationsAfterRefund;
 use Siren\Incentives\Engine\Core\Handlers\RejectObligations;
+use Siren\Transactions\Core\Events\RefundRecorded;
 
 /**
- * The Incentives engine: rejecting a rejected conversion's obligations.
+ * The Incentives engine: rejecting a rejected conversion's obligations, and
+ * working a sale's rewards out again after a refund of part of it.
  */
 final class Initializer implements HasListeners
 {
@@ -18,6 +21,9 @@ final class Initializer implements HasListeners
     {
         return [
             ConversionRejected::class => RejectObligations::class,
+            RefundRecorded::class => RecalculateObligationsAfterRefund::class,
+            // A redelivered refund retries the work, in case it failed the first time.
+            \Siren\Transactions\Core\Events\RefundNotRecorded::class => RecalculateObligationsAfterRefund::class,
         ];
     }
 }

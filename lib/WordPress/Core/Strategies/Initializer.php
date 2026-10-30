@@ -85,9 +85,8 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
             NullTenantColumnProvider::class => TenantColumnProviderInterface::class,
             \Siren\Properties\Service\Providers\NullPropertyColumnProvider::class => \Siren\Properties\Core\Interfaces\PropertyColumnProvider::class,
             NullTenantScopingStrategy::class => TenantScopingStrategyInterface::class,
-            // Settings live in the merchant's own database on WordPress, so
-            // they are stored as they are. Cloud binds an encrypting one.
-            \Siren\Configs\Core\Services\PassthroughConfigValueProtector::class => \Siren\Configs\Core\Interfaces\ConfigValueProtector::class,
+            // WordPress signs no tracking values. Cloud signs the one it hands a connected site.
+            \Siren\Opportunities\Core\Providers\NoTrackingTokenSecrets::class => \Siren\Opportunities\Core\Interfaces\TrackingTokenSecretProvider::class,
         ];
 
         // POST /event/{slug} records sales and refunds, so every event on it

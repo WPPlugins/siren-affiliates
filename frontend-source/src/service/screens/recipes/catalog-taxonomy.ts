@@ -20,7 +20,7 @@ import type {
 } from '@service/api/catalog'
 import { cloudPlanBadge, cloudPlanLabel } from '@service/lib/cloudPlans'
 import type { RecipeData } from '@service/api/recipes'
-import { incentiveConfigToMajor } from '@core/utils/money'
+import { incentiveConfigAsNumbers } from '@core/utils/money'
 import { applyEnhancementPatch, type EnhancementKey } from '@service/recipes/enhancements'
 
 /**
@@ -38,13 +38,13 @@ export interface ClusterMeta {
 
 /** Program-type clusters, in display order. */
 export const CLUSTERS: ClusterMeta[] = [
-  { id: 'affiliate', label: 'Affiliate Programs', blurb: 'Partners share a link or code and earn on the sales they drive.', icon: Link2 },
-  { id: 'referral', label: 'Referral Programs', blurb: 'Reward customers and partners for sending new business your way.', icon: Share2 },
+  { id: 'affiliate', label: 'Affiliate Programs', blurb: 'Collaborators share a link or code and earn on the sales they drive.', icon: Link2 },
+  { id: 'referral', label: 'Referral Programs', blurb: 'Reward customers and collaborators for sending new business your way.', icon: Share2 },
   { id: 'loyalty', label: 'Customer Rewards', blurb: 'Give credit back on every purchase. No referral link required.', icon: Gift },
   { id: 'sales', label: 'Sales Team Commissions', blurb: 'Pay your own reps and managers on the deals they close.', icon: BadgeCheck },
   { id: 'partner', label: 'Partners & Revenue Share', blurb: 'Split revenue with vendors, resellers, and strategic partners.', icon: Handshake },
   { id: 'creator', label: 'Creators & Royalties', blurb: 'Pay creators, instructors, and authors when their work sells.', icon: Feather },
-  { id: 'leadgen', label: 'Lead Generation', blurb: 'Pay a flat bounty for every qualified lead a partner sends.', icon: Target },
+  { id: 'leadgen', label: 'Lead Generation', blurb: 'Pay a flat bounty for every qualified lead a collaborator sends.', icon: Target },
 ]
 
 const CLUSTER_BY_ID: Record<ClusterId, ClusterMeta> = CLUSTERS.reduce(
@@ -76,6 +76,11 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   subscription: 'Subscription support',
   course: 'Course support',
   form: 'Form support',
+}
+
+/** The capabilities a recipe needs that the store doesn't have. */
+export function missingCapabilities(recipe: CatalogRecipe, storeCapabilities: Capability[]): Capability[] {
+  return recipe.requiredFeatures.filter((capability) => !storeCapabilities.includes(capability))
 }
 
 /** Display order for the Required features facet. */
@@ -141,21 +146,28 @@ export function tierPlanName(tier: TierId, { isWordPress = true }: PlanLabelOpti
   return cloudPlanLabel(tier) ?? tier
 }
 
+/** The plan that governs whether this install can use the recipe. */
+export function recipePlanTier(recipe: Pick<CatalogRecipe, 'tier' | 'requiredPlan'>): TierId {
+  return recipe.requiredPlan ?? recipe.tier
+}
+
 /**
  * The plan pill on a recipe card or detail header, or null when none should
  * show.
  *
- * WordPress always names the recipe's tier. Siren Cloud names a plan only when
- * it matters to the org: the plan the server says the recipe needs, or a tier
- * above Essentials. Every Cloud plan includes Essentials, so a pill for it, or
- * for Lite, would say nothing.
+ * WordPress names the plan that governs this install, preferring the server's
+ * authoritative required plan over the catalog tier. Siren Cloud names a plan
+ * only when it matters to the org: the plan the server says the recipe needs,
+ * or a tier above Essentials. Every Cloud plan includes Essentials, so a pill
+ * for it, or for Lite, would say nothing.
  */
 export function recipePlanBadge(
   recipe: Pick<CatalogRecipe, 'tier' | 'requiredPlan'>,
   { isWordPress = true }: PlanLabelOptions = {},
 ): { tier: TierId; label: string } | null {
   if (isWordPress) {
-    return { tier: recipe.tier, label: TIER_LABELS[recipe.tier] ?? recipe.tier }
+    const tier = recipePlanTier(recipe)
+    return { tier, label: TIER_LABELS[tier] ?? tier }
   }
   if (recipe.requiredPlan) {
     return { tier: recipe.requiredPlan, label: cloudPlanLabel(recipe.requiredPlan) ?? recipe.requiredPlan }
@@ -282,14 +294,24 @@ function deriveConversionTypes(incentiveType?: string): string[] {
 }
 
 /**
- * Convert a program's incentiveArgs into the major-unit amounts the flow diagram
- * formats as currency. The payload stores fixed payouts in minor units (a $10
- * payout is 1000, see each recipe's customizableFields `multiplier: 100`), so
- * those are divided. The percentage field is left untouched.
+ * A program's incentiveArgs with its fixed payouts read as numbers. They stay
+ * stored amounts, as the recipe payload and the API hold them. The diagram is
+ * handed a formatter for the program's currency. The percentage field is left
+ * untouched.
  */
 function toDisplayConfig(args?: Record<string, number>): Record<string, number> | undefined {
   if (!args) return undefined
-  return incentiveConfigToMajor(args)
+  return incentiveConfigAsNumbers(args)
+}
+
+/** The symbol, or failing that the code, of a currency the recipe itself defines. */
+function recipeCurrencyLabel(units: string | undefined, currencies: Record<string, PayloadCurrency>): string | undefined {
+  if (!units) return undefined
+
+  const entry = Object.entries(currencies).find(([key, currency]) => (currency?.code ?? key) === units)
+  if (!entry) return undefined
+
+  return entry[1]?.symbol?.trim() || units
 }
 
 /** The props the program flow diagram needs, derived from a recipe program. */
@@ -300,6 +322,14 @@ export interface ProgramDiagramProps {
   transactionCompilers: string[]
   commissionConfig?: Record<string, number>
   conversionTypes: string[]
+  /** The currency code the program pays in. Missing means the org's default currency. */
+  units?: string
+  /**
+   * What to write beside a payout when the recipe brings its own currency,
+   * which the org does not have until the recipe is applied: its symbol, or
+   * its code.
+   */
+  unitsLabel?: string
 }
 
 /** The props the program-group flow diagram needs, derived from a recipe group. */
@@ -341,7 +371,9 @@ interface PayloadProgram {
   incentiveArgs?: Record<string, number>
   engagementTypes?: { type?: string }[]
   transactionCompilers?: string[]
+  units?: string
 }
+interface PayloadCurrency { code?: string; name?: string; symbol?: string }
 interface PayloadGroup { name?: string; description?: string; sorter?: string; programs?: string[] }
 interface PayloadDistributor {
   name?: string
@@ -401,6 +433,7 @@ export function parseRecipeConstructs(
   if (!payload) return []
   const notes = recipe.constructNotes ?? {}
   const programs = (payload.programs as Record<string, PayloadProgram>) ?? {}
+  const recipeCurrencies = (payload.currencies as Record<string, PayloadCurrency>) ?? {}
   const out: RecipeConstruct[] = []
 
   for (const p of Object.values(programs)) {
@@ -419,6 +452,8 @@ export function parseRecipeConstructs(
         transactionCompilers: p.transactionCompilers?.length ? p.transactionCompilers : ['includeLineItems'],
         commissionConfig: toDisplayConfig(p.incentiveArgs),
         conversionTypes: deriveConversionTypes(p.incentiveType),
+        units: p.units,
+        unitsLabel: recipeCurrencyLabel(p.units, recipeCurrencies),
       },
     })
   }

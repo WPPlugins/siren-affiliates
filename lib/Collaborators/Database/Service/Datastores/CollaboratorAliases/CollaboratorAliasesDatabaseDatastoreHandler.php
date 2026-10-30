@@ -63,7 +63,7 @@ class CollaboratorAliasesDatabaseDatastoreHandler extends TenantScopedDatabaseDa
         try {
             if ($this->countWhere([
                 ['type' => 'AND', 'clauses' => [['column' => 'code', 'operator' => '=', 'value' => $code]]],
-                ForwardedBinding::anyPropertyGroup('type', ForwardedBinding::unqualify($type)),
+                self::holderTypes($type),
             ]) > 0) {
                 throw new DuplicateEntryException('That code is already held for this type.');
             }
@@ -80,7 +80,32 @@ class CollaboratorAliasesDatabaseDatastoreHandler extends TenantScopedDatabaseDa
      */
     public static function holderLockKey(string $type, string $code): string
     {
-        return 'alias-holder:' . hash('sha256', ForwardedBinding::unqualify($type) . "\0" . mb_strtolower($code));
+        return 'alias-holder:' . hash('sha256', self::holderScope($type) . "\0" . mb_strtolower($code));
+    }
+
+    /**
+     * The type a code is held under. A code is held once across a type's
+     * namespaces, so a type loses its Property qualifier. A type that belongs
+     * to one inbound source on one Property is its own namespace, so the same
+     * code held under the same source on another Property is another record.
+     */
+    protected static function holderScope(string $type): string
+    {
+        return ForwardedBinding::isSourceScoped($type) ? $type : ForwardedBinding::unqualify($type);
+    }
+
+    /**
+     * The condition group that finds who holds a code under a type.
+     *
+     * @return array{type: string, clauses: array<int, array{column: string, operator: string, value: string}>}
+     */
+    protected static function holderTypes(string $type): array
+    {
+        if (ForwardedBinding::isSourceScoped($type)) {
+            return ['type' => 'AND', 'clauses' => [['column' => 'type', 'operator' => '=', 'value' => $type]]];
+        }
+
+        return ForwardedBinding::anyPropertyGroup('type', ForwardedBinding::unqualify($type));
     }
 
     /**

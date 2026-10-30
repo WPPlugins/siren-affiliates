@@ -102,6 +102,19 @@ final class ForwardedBinding
         return (int) $matches[1];
     }
 
+    /** What marks a type as one source's own, such as `coupon@source:shopify`. */
+    public const SOURCE_SEPARATOR = '@source:';
+
+    /**
+     * Whether a type belongs to one inbound source on one Property, such as
+     * `coupon@source:shopify@property:7`. Such a type is its own namespace: the
+     * same code under the same source on another Property is another record.
+     */
+    public static function isSourceScoped(string $type): bool
+    {
+        return str_contains($type, self::SOURCE_SEPARATOR);
+    }
+
     /**
      * A condition group that matches a plain type and that type qualified by
      * any Property, for lookups that span every namespace, such as finding a
@@ -118,6 +131,25 @@ final class ForwardedBinding
                 ['column' => $column, 'operator' => 'LIKE', 'value' => addcslashes($plainType, '%_\\') . self::PROPERTY_SEPARATOR . '%'],
             ],
         ];
+    }
+
+    /**
+     * Like {@see anyPropertyGroup()}, and also every source's namespace of the
+     * type: `coupon` matches `coupon`, `coupon@property:5`, `coupon@source:wc`
+     * and `coupon@source:wc@property:5`. A type that already names a source
+     * matches that source's namespace only.
+     *
+     * @return array{type: string, clauses: array<int, array{column: string, operator: string, value: string}>}
+     */
+    public static function anyNamespaceGroup(string $column, string $plainType): array
+    {
+        $group = self::anyPropertyGroup($column, $plainType);
+
+        if (!self::isSourceScoped($plainType)) {
+            $group['clauses'][] = ['column' => $column, 'operator' => 'LIKE', 'value' => addcslashes($plainType, '%_\\') . self::SOURCE_SEPARATOR . '%'];
+        }
+
+        return $group;
     }
 
     /**

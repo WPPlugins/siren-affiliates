@@ -33,6 +33,8 @@ use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 use Siren\Opportunities\Service\Providers\OpportunitiesServiceConfigurationProvider;
 use Siren\Opportunities\Service\Rest\Events\OpportunityActionEvent;
+use Siren\Users\Core\Enums\Capabilities;
+use Siren\Users\Service\Middleware\RequiresCapabilityMiddlewareFactory;
 
 /**
  * PUT endpoint for updating a single opportunity.
@@ -50,10 +52,14 @@ class UpdateOpportunity implements Controller, HasValidations, HasMiddleware, Ha
     use WithEndpointBase;
     use CanCreateAuthMiddlewareFromCurrentContext;
 
+    /** The Plus field that rewrites an opportunity's lifetime links. */
+    private const CUSTOMER_COLLABORATORS_FIELD = 'customerCollaborators';
+
     protected CurrentContextResolverStrategy $currentContextResolver;
     protected EventStrategy $event;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected RequiresCapabilityMiddlewareFactory $capabilityMiddleware;
 
     public function __construct(
         Response                                  $response,
@@ -65,8 +71,10 @@ class UpdateOpportunity implements Controller, HasValidations, HasMiddleware, Ha
         AuthPolicyEvaluatorService                $authPolicyEvaluatorService,
         CurrentContextResolverStrategy            $currentContextResolverStrategy,
         ResponseNormalizerInterceptor             $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor          $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor          $opportunityIdResponseInterceptor,
+        RequiresCapabilityMiddlewareFactory       $capabilityMiddleware
     ) {
+        $this->capabilityMiddleware = $capabilityMiddleware;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
         $this->response = $response;
@@ -142,10 +150,30 @@ class UpdateOpportunity implements Controller, HasValidations, HasMiddleware, Ha
     public function getMiddleware(Request $request): array
     {
         return [
+            // Lifetime links belong to Plus. Saving an opportunity stays open
+            // to every plan, so the gate applies only when the request sends
+            // the customerCollaborators list, even an empty one, because that
+            // list rewrites the links. Nothing else sends it, so an ordinary
+            // save never trips the gate. A value that is not a list is ignored
+            // by the save and passes. The gate reads the plan in force, which
+            // is also the build's tier on WordPress.
+            ...$this->customerLinkingGate($request),
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Update, Opportunity::class),
             new ValidationMiddleware($this),
             new RecordExistsMiddleware($this->datastore, 'id'),
         ];
+    }
+
+    /**
+     * @return array<int, \Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware>
+     */
+    protected function customerLinkingGate(Request $request): array
+    {
+        if (!is_array($request->getParam(self::CUSTOMER_COLLABORATORS_FIELD))) {
+            return [];
+        }
+
+        return [$this->capabilityMiddleware->forOrganization(Capabilities::CustomerLinking)];
     }
 
     public function getInterceptors(Request $request, Response $response): array

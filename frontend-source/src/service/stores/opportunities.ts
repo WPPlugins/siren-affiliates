@@ -8,8 +8,12 @@ interface OpportunitiesState {
   isLoading: boolean
   error: string | null
   fetchOwnedByCollaborator: (collaboratorId: number) => Promise<void>
-  /** Unbind a collaborator from a customer, then drop it from the owned list. */
-  removeOwner: (opportunityId: number, collaboratorId: number) => Promise<void>
+  /**
+   * Unbind a collaborator from a customer, then drop it from the owned list. With
+   * `rejectObligations`, the collaborator's draft and pending obligations from that customer
+   * are rejected in the same write.
+   */
+  removeOwner: (opportunityId: number, collaboratorId: number, rejectObligations?: boolean) => Promise<void>
   clear: () => void
 }
 
@@ -31,14 +35,17 @@ export const useOpportunitiesStore = create<OpportunitiesState>((set, get) => ({
     }
   },
 
-  removeOwner: async (opportunityId, collaboratorId) => {
+  removeOwner: async (opportunityId, collaboratorId, rejectObligations = false) => {
     const opportunity = get().ownedByCollaborator.find((o) => o.id === opportunityId)
     const remaining = (opportunity?.customerCollaborators ?? [])
       .map((c) => c.id)
       .filter((id) => id !== collaboratorId)
 
     try {
-      await opportunitiesApi.update(opportunityId, { customerCollaborators: remaining })
+      await opportunitiesApi.update(opportunityId, {
+        customerCollaborators: remaining,
+        ...(rejectObligations ? { cascadeRejectOnUnbind: [collaboratorId] } : {}),
+      })
       set({
         ownedByCollaborator: get().ownedByCollaborator.filter((o) => o.id !== opportunityId),
       })

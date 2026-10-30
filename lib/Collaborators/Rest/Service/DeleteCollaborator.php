@@ -24,11 +24,13 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Models\Adapters\CollaboratorAdapter;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Service\Providers\CollaboratorsServiceConfigurationProvider;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
+use Siren\Core\Service\Rest\ApiErrorCode;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 
 /**
@@ -94,7 +96,7 @@ class DeleteCollaborator implements Controller, HasMiddleware, HasValidations, H
      * removing the record from the database and returns 204 No Content.
      *
      * @param Request $request The HTTP request containing the 'id' parameter
-     * @return Response Response with status 200 (soft delete), 204 (permanent delete), or error status on failure
+     * @return Response Response with status 200 (soft delete), 204 (permanent delete), or error status on failure, 422 when a payout to the collaborator is still unpaid, processing or failed
      */
     public function getResponse(Request $request): Response
     {
@@ -116,6 +118,9 @@ class DeleteCollaborator implements Controller, HasMiddleware, HasValidations, H
             }
         } catch (RecordNotFoundException $e) {
             $this->response->setError('No record found with that ID.', 404);
+        } catch (CollaboratorDeletionRefusedException $e) {
+            // Money is still owed to them. Nothing was deleted.
+            ApiErrorCode::respond($this->response, $e->getMessage(), 422, ApiErrorCode::COLLABORATOR_DELETION_REFUSED);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             $this->response->setError('Something went wrong when trying to delete the collaborator.', 500);

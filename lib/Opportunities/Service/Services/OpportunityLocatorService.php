@@ -73,6 +73,12 @@ class OpportunityLocatorService implements OpportunityLocatorServiceInterface
                     /** @var Opportunity $opportunity */
                     $opportunity = $this->opportunities->find($opportunityId);
 
+                    // An erased shopper's opportunity is never found again,
+                    // so a cookie or header that still names it leads nowhere.
+                    if ($opportunity->isErased()) {
+                        continue;
+                    }
+
                     return $opportunity;
                 } catch (RecordNotFoundException $e) {
                     continue;

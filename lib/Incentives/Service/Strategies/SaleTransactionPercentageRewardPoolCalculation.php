@@ -91,18 +91,29 @@ class SaleTransactionPercentageRewardPoolCalculation
 
         $lines = $this->compileTransactionDetails($programId, $transaction, $conversion);
 
-        // A platform may leave lines out, such as lines in a currency the
-        // program does not pay in. See RevenueLinesSelected.
+        // Listeners see the lines first. A line in a currency the program
+        // does not pay in holds the reward for review. See RevenueLinesSelected.
         if ($this->events !== null && $lines !== []) {
             $selected = new RevenueLinesSelected(
                 $transaction,
                 RevenueLinesSelected::PAYER_PROGRAM,
                 $programId,
                 $currency->getId(),
-                $lines
+                $lines,
+                false,
+                $conversion->getId()
             );
             $this->events->broadcast($selected);
             $lines = $selected->getLines();
+        }
+
+        // A sale that is worth nothing, such as a free trial's first payment,
+        // still gives a pool of nothing. No obligation is made for it, but the
+        // winner is recorded, so the trial's renewals pay the collaborator.
+        // A program that pays nothing, or whose compilers chose no line, wins
+        // nothing at all.
+        if ($lines === [] || $rate <= 0) {
+            return null;
         }
 
         $transactionTotal = $this->totalOf($lines);

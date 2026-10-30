@@ -1,15 +1,15 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Link } from '@service/components/Link'
 import { ArrowLeft, Pencil } from 'lucide-react'
 import { usePlatform } from '@service/contexts/platform'
+import { ProgramPropertiesLine } from './ProgramPropertiesCard'
 import { useProgramsStore } from '@service/stores/programs'
 import { useConversionsStore } from '@service/stores/conversions'
 import { useEngagementsStore } from '@service/stores/engagements'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
-import { useRegistryStore } from '@service/stores/registries'
-import { incentiveConfigToMajor } from '@core/utils/money'
-import type { ProgramStatus, ProgramEngagementType } from '@core/types/program'
+import { incentiveConfigAsNumbers } from '@core/utils/money'
+import type { ProgramEngagementType } from '@core/types/program'
 
 /**
  * Normalize engagement types from API format.
@@ -42,16 +42,11 @@ import {
 } from '@service/components/ui'
 import { ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
+import { ProgramStatusBadge } from './ProgramStatusBadge'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
-
-const statusColors: Record<ProgramStatus, string> = {
-  active: 'status-badge status-green',
-  inactive: 'status-badge status-gray',
-  draft: 'status-badge status-yellow',
-  deleted: 'status-badge status-red',
-}
 
 const incentiveTypeLabels: Record<string, string> = {
   saleFixedPerTransaction: 'Fixed per Transaction',
@@ -91,17 +86,12 @@ const collaboratorStatusColors: Record<string, string> = {
 
 export function ProgramViewScreen() {
   const { translate } = useTranslation()
-  const { formatMoney, currencyName, currencySymbol: symbolFor } = useMoneyFormatter()
+  const { formatMoney, currencyName } = useMoneyFormatter()
 
-  const statusLabels: Record<ProgramStatus, string> = {
-  active: translate('Active'),
-  inactive: translate('Inactive'),
-  draft: translate('Draft'),
-  deleted: translate('Trashed'),
-}
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { isWordPress } = usePlatform()
+  const { isWordPress, extensions } = usePlatform()
+  const ApplicationForms = extensions.programApplicationForms
   const { current, isLoading, error, fetchOne, clearCurrent } = useProgramsStore()
 
   const {
@@ -122,8 +112,6 @@ export function ProgramViewScreen() {
     fetchList: fetchCollaborators,
   } = useCollaboratorsStore()
 
-  const { currencies, fetchCurrencies } = useRegistryStore()
-
   useEffect(() => {
     if (id) {
       const programId = parseInt(id)
@@ -133,19 +121,8 @@ export function ProgramViewScreen() {
       fetchEngagements({ programId, perPage: 10, status: 'active,complete,expired' })
       fetchCollaborators({ programId, perPage: 10, status: 'active,pending,inactive,rejected' })
     }
-    // Fetch currencies for symbol lookup
-    if (currencies.length === 0) {
-      fetchCurrencies()
-    }
     return () => clearCurrent()
-  }, [id, fetchOne, clearCurrent, fetchConversions, fetchEngagements, fetchCollaborators, currencies.length, fetchCurrencies])
-
-  // Get currency symbol from registry
-  const currencySymbol = useMemo(() => {
-    if (!current?.units) return '$'
-    const currency = currencies.find((c) => c.code === current.units)
-    return currency?.symbol || symbolFor(current.units)
-  }, [current?.units, currencies, symbolFor])
+  }, [id, fetchOne, clearCurrent, fetchConversions, fetchEngagements, fetchCollaborators])
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return '—'
@@ -296,9 +273,7 @@ export function ProgramViewScreen() {
         <div className="flex-1 min-w-[min(100%,14rem)]">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold">{current.name}</h1>
-            <span className={statusColors[current.status]}>
-              {statusLabels[current.status]}
-            </span>
+            <ProgramStatusBadge status={current.status} />
           </div>
           <p className="text-muted-foreground mt-1">{current.description}</p>
         </div>
@@ -333,12 +308,9 @@ export function ProgramViewScreen() {
                 }
               : undefined
           }
-          commissionConfig={
-            // The diagram prints major units. The API holds fixed payouts in minor units.
-            incentiveConfigToMajor(current.incentiveCalculation || current.incentiveConfig || {})
-          }
-          currency={current.units}
-          currencySymbol={currencySymbol}
+          commissionConfig={incentiveConfigAsNumbers(current.incentiveCalculation || current.incentiveConfig || {})}
+          // The diagram draws each payout the way the card beside it does.
+          formatAmount={(stored) => formatMoney(stored, current.units)}
           conversionTypes={current.incentiveCalculation?.activeConversionTypes || current.incentiveConfig?.activeConversionTypes}
           postConversionActions={current.postConversionActions}
           engagementFilters={current.engagementFilters}
@@ -371,6 +343,17 @@ export function ProgramViewScreen() {
                 <dl>
                   <dt className="text-sm text-muted-foreground">{translate('Engagement Expiration')}</dt>
                   <dd className="font-medium">{current.expirationDays} days</dd>
+                </dl>
+              )}
+              {!isWordPress && (
+                <dl className="min-w-0">
+                  <dt className="text-sm text-muted-foreground flex items-center">
+                    {translate('Runs on')}
+                    <HelpTooltip topic="program-properties" side="right" />
+                  </dt>
+                  <dd className="font-medium break-words">
+                    <ProgramPropertiesLine programId={current.id} />
+                  </dd>
                 </dl>
               )}
             </div>
@@ -473,6 +456,12 @@ export function ProgramViewScreen() {
           </CardContent>
         </Card>
       </div>
+
+      {ApplicationForms && current && (
+        <div className="mt-8">
+          <ApplicationForms programId={current.id} />
+        </div>
+      )}
 
       {/* Conversions Table */}
       <div className="mt-8">

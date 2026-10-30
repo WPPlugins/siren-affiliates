@@ -18,6 +18,12 @@ use Siren\Programs\Database\Service\Datastores\Program\ProgramDatabaseJunctionCo
 use Siren\Programs\Database\Service\Listeners\RegisterProgramsExpectedTables;
 use Siren\Programs\Database\Service\UpgradeRoutines\InstallProgramTransactionCompilerSupport;
 use Siren\Programs\Database\Service\UpgradeRoutines\MigrateEngagementValueToCalculation;
+use Siren\Programs\Database\Service\UpgradeRoutines\RepairLeadConversionTypes;
+use Siren\Programs\Database\Service\UpgradeRoutines\ReportFormerProgramGroups;
+use Siren\Programs\Database\Service\UpgradeRoutines\ReviewFixedAmounts;
+use Siren\Programs\Database\Service\UpgradeRoutines\StartExpiryGrace;
+use Siren\Core\Support\ShippedCode;
+use Siren\Programs\Service\Listeners\AddFormerProgramGroupsNotice;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
 /**
@@ -58,6 +64,17 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
         return [
             InstallProgramTransactionCompilerSupport::class,
             MigrateEngagementValueToCalculation::class,
+            // Fixed payouts the old editor may have saved 100 times too
+            // small, kept for a notice, and lead programs that credited
+            // sales only. Siren Cloud runs both per org on boot.
+            ReviewFixedAmounts::class,
+            RepairLeadConversionTypes::class,
+            // A free plugin store whose programs shared a program group
+            // on an older Lite build. Where groups ship, they still run.
+            ...(ShippedCode::has(AddFormerProgramGroupsNotice::PROGRAM_GROUPS) ? [] : [ReportFormerProgramGroups::class]),
+            // Expiries from before enforcement get one window before they
+            // end engagements. Siren Cloud starts it per org on boot.
+            StartExpiryGrace::class,
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\WooCommerce\Adapters;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
@@ -14,6 +15,8 @@ use WC_Subscriptions_Product;
 class OrderToTransactionDetailsAdapter
 {
     protected FloatToIntPriceAdapter $priceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. Without it prices are read in hundredths. */
+    protected ?CurrencyProviderService $currencies;
     protected MappingDatastore $mappings;
     protected LoggerStrategy $logger;
     protected TermProvider $termProvider;
@@ -22,13 +25,15 @@ class OrderToTransactionDetailsAdapter
         FloatToIntPriceAdapter $priceAdapter,
         MappingDatastore       $mappings,
         LoggerStrategy         $logger,
-        TermProvider           $termProvider
+        TermProvider           $termProvider,
+        ?CurrencyProviderService $currencies = null
     )
     {
         $this->mappings = $mappings;
         $this->priceAdapter = $priceAdapter;
         $this->logger = $logger;
         $this->termProvider = $termProvider;
+        $this->currencies = $currencies;
     }
 
 
@@ -41,9 +46,12 @@ class OrderToTransactionDetailsAdapter
     {
         $result = [];
         $currency = get_woocommerce_currency();
+        // Prices are stored through the store currency's own definition.
+        $definition = $this->currencies?->resolveCurrency((string) $currency);
 
-        $shippingTotal = $this->priceAdapter->toInt($order->get_shipping_total());
+        $shippingTotal = $this->priceAdapter->toInt($order->get_shipping_total(), $definition);
         if ($shippingTotal > 0) {
+            $shippingLineId = self::shippingLineId($order);
             $result[] = [
                 'name' => 'Shipping',
                 'description' => 'Shipping Fees',
@@ -51,11 +59,15 @@ class OrderToTransactionDetailsAdapter
                 'value' => $shippingTotal,
                 'quantity' => 1,
                 'units' => $currency,
-                'externalId' => null
-            ];
+                'externalId' => null,
+            ] + ($shippingLineId === null ? [] : [
+                // A refund of shipping names a shipping line by this id. See
+                // RefundTransformerService.
+                'attributes' => ['lineId' => $shippingLineId],
+            ]);
         }
 
-        $totalTax = $this->priceAdapter->toInt($order->get_total_tax());
+        $totalTax = $this->priceAdapter->toInt($order->get_total_tax(), $definition);
         if ($totalTax > 0) {
             $result[] = [
                 'name' => 'Taxes',
@@ -68,7 +80,7 @@ class OrderToTransactionDetailsAdapter
             ];
         }
 
-        $discount = $this->priceAdapter->toInt($order->get_discount_total());
+        $discount = $this->priceAdapter->toInt($order->get_discount_total(), $definition);
         if ($discount > 0) {
             $result[] = [
                 'name' => 'Discount',
@@ -87,7 +99,7 @@ class OrderToTransactionDetailsAdapter
             // Use pre-discount subtotal; the order-level discount is recorded
             // as a separate negative line above, so using post-discount totals
             // here would subtract the discount twice.
-            $total = $this->priceAdapter->toInt($item->get_subtotal());
+            $total = $this->priceAdapter->toInt($item->get_subtotal(), $definition);
             $product = $item->get_product();
             if ($product && $total > 0) {
                 $categories = $this->termProvider->getSlugs($item->get_product_id(), 'product_cat');
@@ -96,7 +108,11 @@ class OrderToTransactionDetailsAdapter
                 //TODO: MAYBE WE SHOULD REFACTOR THESE ARRAYS INTO PROPER OBJECTS. SEE TRANSACTION DETAIL FLOW.
                 $result[] = [
                     'name' => $item->get_name(),
-                    'externalId' => $product->get_id(),
+                    // Owners are kept for the product, never for a variation,
+                    // and a variation's line names the variation as its
+                    // product. The line carries the parent's id, as the
+                    // collaborators and categories below are read by it.
+                    'externalId' => $item->get_product_id() ?: $product->get_id(),
                     'description' => $item->get_quantity() . ' X Product ' . $item->get_name(),
                     'type' => $type,
                     'value' => $total / $item->get_quantity(),
@@ -105,7 +121,10 @@ class OrderToTransactionDetailsAdapter
                     'attributes' => [
                         'collaborators' => $this->getProductCollaborators($item->get_product_id()),
                         'categories' => $categories,
-                        'sku' => $product->get_sku() ? $product->get_sku() : null
+                        'sku' => $product->get_sku() ? $product->get_sku() : null,
+                        // The order line's own id, which a refund names the
+                        // line by. See RefundTransformerService.
+                        'lineId' => $item->get_id() ? (string) $item->get_id() : null,
                     ]
                 ];
             }
@@ -114,7 +133,7 @@ class OrderToTransactionDetailsAdapter
         $fees = $order->get_fees();
 
         foreach ($fees as $item) {
-            $total = $this->priceAdapter->toInt($item->get_total());
+            $total = $this->priceAdapter->toInt($item->get_total(), $definition);
             if ($total > 0) {
                 $result[] = [
                     'name' => $item->get_name(),
@@ -124,7 +143,10 @@ class OrderToTransactionDetailsAdapter
                     'quantity' => 1,
                     'units' => $currency,
                     'attributes' => [
-                        'sku' => null
+                        'sku' => null,
+                        // The fee line's own id, which a refund names the
+                        // fee by. See RefundTransformerService.
+                        'lineId' => $item->get_id() ? (string) $item->get_id() : null,
                     ]
                 ];
             }
@@ -139,7 +161,7 @@ class OrderToTransactionDetailsAdapter
                         $categories = $this->termProvider->getSlugs($item->get_product_id(), 'product_cat');
 
                         // Get the signup fee for the subscription product
-                        $signupFee = $this->priceAdapter->toInt(WC_Subscriptions_Product::get_sign_up_fee($product));
+                        $signupFee = $this->priceAdapter->toInt(WC_Subscriptions_Product::get_sign_up_fee($product), $definition);
                         if ($signupFee > 0) {
                             $result[] = [
                                 'name' => $product->get_name() . ' - Signup Fee',
@@ -181,5 +203,35 @@ class OrderToTransactionDetailsAdapter
             $this->logger->logException($e);
             return [];
         }
+    }
+
+    /**
+     * The id the order's shipping line is recorded under.
+     *
+     * Siren records an order's shipping as one line, whatever the number of
+     * shipping methods, so the line takes the id of the order's first shipping
+     * item. A refund of any of the order's shipping names that same id.
+     *
+     * @param object $order A WC_Order.
+     */
+    public static function shippingLineId(object $order): ?string
+    {
+        if (!method_exists($order, 'get_shipping_methods')) {
+            return null;
+        }
+
+        $methods = $order->get_shipping_methods();
+
+        if (!is_array($methods)) {
+            return null;
+        }
+
+        foreach ($methods as $method) {
+            if (is_object($method) && method_exists($method, 'get_id') && $method->get_id()) {
+                return (string) $method->get_id();
+            }
+        }
+
+        return null;
     }
 }

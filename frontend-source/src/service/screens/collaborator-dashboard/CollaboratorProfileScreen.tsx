@@ -23,10 +23,29 @@ import type { HelpTopic } from '@service/components/help/help-content'
 import type { CollaboratorProfileInput } from '@core/types/collaborator-dashboard'
 import { useTranslation } from '@service/i18n'
 
+/** Which payout cards the organization's plan includes. */
+export interface PayoutMethodsIncluded {
+  stripe: boolean
+  paypal: boolean
+}
+
+interface CollaboratorProfileScreenProps {
+  /**
+   * Which payout cards the organization's plan includes. Siren Cloud passes
+   * it, so the screen doesn't ask for an account the plan has none of. Left
+   * out, each card asks its own endpoint and hides on a 403 or 404, as on
+   * WordPress.
+   */
+  payoutMethods?: PayoutMethodsIncluded | null
+}
+
+/** The id of the payout setup cards, which payout emails and the dashboard link to. */
+export const PAYOUT_SETUP_ANCHOR = 'payouts'
+
 /**
  * Profile screen allowing collaborators to view and edit their profile.
  */
-export function CollaboratorProfileScreen() {
+export function CollaboratorProfileScreen({ payoutMethods }: CollaboratorProfileScreenProps = {}) {
   const { translate } = useTranslation()
   const {
     collaboratorId,
@@ -39,6 +58,16 @@ export function CollaboratorProfileScreen() {
   } = useCollaboratorDashboardStore()
 
   const [isEditing, setIsEditing] = useState(false)
+
+  // A payout email and the dashboard's waiting banner link here with
+  // #payouts. The cards render once the profile has loaded, so scroll to
+  // them then. The hash is read from the window because WordPress renders
+  // this screen outside a router too.
+  const profileLoaded = Boolean(profile)
+  useEffect(() => {
+    if (!profileLoaded || typeof window === 'undefined' || window.location.hash !== '#payouts') return
+    document.getElementById(PAYOUT_SETUP_ANCHOR)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [profileLoaded])
   const [formData, setFormData] = useState<CollaboratorProfileInput>({
     fullName: '',
     nickname: '',
@@ -231,15 +260,15 @@ export function CollaboratorProfileScreen() {
             <Label htmlFor="status">Account Status</Label>
             <div className="flex items-center gap-2">
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                className={
                   profile?.status === 'active'
-                    ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
+                    ? 'status-badge status-green'
                     : profile?.status === 'pending'
-                      ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400'
-                      : 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-400'
-                }`}
+                      ? 'status-badge status-yellow'
+                      : 'status-badge status-gray'
+                }
               >
-                {profile?.status || 'Unknown'}
+                {profile?.status ? profile.status.charAt(0).toUpperCase() + profile.status.slice(1) : 'Unknown'}
               </span>
             </div>
           </div>
@@ -274,13 +303,16 @@ export function CollaboratorProfileScreen() {
         </CardFooter>
       </Card>
 
-      {/* Stripe payout connection */}
-      {import.meta.env.FEATURE_STRIPE_CONNECT && (
-        <StripeConnectCard collaboratorId={collaboratorId} email={profile?.email || ''} />
-      )}
+      {/* Payout setup. Payout emails and the dashboard link here. */}
+      <div id={PAYOUT_SETUP_ANCHOR} className="space-y-6 scroll-mt-4">
+        {/* Stripe payout connection */}
+        {import.meta.env.FEATURE_STRIPE_CONNECT && payoutMethods?.stripe !== false && (
+          <StripeConnectCard collaboratorId={collaboratorId} email={profile?.email || ''} />
+        )}
 
-      {/* PayPal payout address. PayPal payouts ship with Plus and up. */}
-      {import.meta.env.FEATURE_PAYPAL_PAYOUTS && <PayPalReceiverCard collaboratorId={collaboratorId} audience="self" />}
+        {/* PayPal payout address. PayPal payouts ship with Plus and up. */}
+        {import.meta.env.FEATURE_PAYPAL_PAYOUTS && payoutMethods?.paypal !== false && <PayPalReceiverCard collaboratorId={collaboratorId} audience="self" />}
+      </div>
 
       {/* Referral Code Change Warning Dialog */}
       <Dialog open={showReferralWarning} onOpenChange={setShowReferralWarning}>
@@ -290,8 +322,7 @@ export function CollaboratorProfileScreen() {
               <AlertTriangle className="h-5 w-5" />
               Changing Referral Code
             </DialogTitle>
-            <DialogDescription className="pt-2 space-y-3">
-              <p>
+            <DialogDescription className="pt-2">
                 You are about to change your referral code from{' '}
                 <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-sm">
                   {profile?.referralCode}
@@ -300,7 +331,8 @@ export function CollaboratorProfileScreen() {
                 <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-sm">
                   {formData.referralCode}
                 </code>
-              </p>
+            </DialogDescription>
+          </DialogHeader>
               <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-800 dark:text-amber-200">
                 <p className="font-medium mb-2">Important:</p>
                 <ul className="list-disc list-inside space-y-1 text-amber-700 dark:text-amber-300">
@@ -310,8 +342,6 @@ export function CollaboratorProfileScreen() {
                   <li>This change cannot be automatically undone</li>
                 </ul>
               </div>
-            </DialogDescription>
-          </DialogHeader>
           <div className="flex items-start gap-3 py-2">
             <Checkbox
               id="acknowledge-risk"

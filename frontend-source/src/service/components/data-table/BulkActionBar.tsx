@@ -16,7 +16,15 @@ export interface BulkAction {
   onClick: () => void | Promise<void>
   variant?: 'default' | 'destructive' | 'outline'
   confirmMessage?: string
+  /**
+   * Names of the records the action will touch. Shown in the confirmation
+   * so the person can see which records are about to go, not only how many.
+   */
+  confirmItems?: string[]
 }
+
+/** How many names the confirmation lists before it says "and N more". */
+const MAX_CONFIRM_ITEMS = 8
 
 export interface BulkActionBarProps {
   selectedCount: number
@@ -34,12 +42,14 @@ export function BulkActionBar({
   const { translate } = useTranslation()
   const [confirmAction, setConfirmAction] = React.useState<BulkAction | null>(null)
   const [isExecuting, setIsExecuting] = React.useState(false)
+  const [confirmError, setConfirmError] = React.useState<string | null>(null)
 
   if (selectedCount === 0) {
     return null
   }
 
   const handleActionClick = (action: BulkAction) => {
+    setConfirmError(null)
     if (action.confirmMessage) {
       setConfirmAction(action)
     } else {
@@ -49,12 +59,26 @@ export function BulkActionBar({
 
   const executeAction = async (action: BulkAction) => {
     setIsExecuting(true)
+    setConfirmError(null)
     try {
       await action.onClick()
+      setConfirmAction(null)
+    } catch (err) {
+      // A refused action keeps its confirmation open and says why. Without
+      // this the dialog closed and the reason was only a passing toast. An
+      // action with no confirmation has no dialog to show it in, and its
+      // store already raised the toast.
+      if (action.confirmMessage) {
+        setConfirmError(err instanceof Error ? err.message : translate('The action did not go through.'))
+      }
     } finally {
       setIsExecuting(false)
-      setConfirmAction(null)
     }
+  }
+
+  const closeConfirm = () => {
+    setConfirmAction(null)
+    setConfirmError(null)
   }
 
   const handleConfirm = () => {
@@ -104,18 +128,39 @@ export function BulkActionBar({
         )}
       </div>
 
-      <Dialog open={confirmAction !== null} onOpenChange={() => setConfirmAction(null)}>
-        <DialogContent>
+      <Dialog open={confirmAction !== null} onOpenChange={closeConfirm}>
+        <DialogContent data-testid="bulk-confirm-dialog">
           <DialogHeader>
             <DialogTitle>{translate('Confirm Action')}</DialogTitle>
             <DialogDescription>
               {confirmAction?.confirmMessage}
             </DialogDescription>
           </DialogHeader>
+          {confirmAction?.confirmItems && confirmAction.confirmItems.length > 0 && (
+            <ul className="list-disc list-inside text-sm space-y-0.5" data-testid="bulk-confirm-items">
+              {confirmAction.confirmItems.slice(0, MAX_CONFIRM_ITEMS).map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+              {confirmAction.confirmItems.length > MAX_CONFIRM_ITEMS && (
+                <li className="list-none text-muted-foreground">
+                  {translate('and')} {confirmAction.confirmItems.length - MAX_CONFIRM_ITEMS} {translate('more')}
+                </li>
+              )}
+            </ul>
+          )}
+          {confirmError && (
+            <div
+              role="alert"
+              className="p-3 bg-destructive/10 text-destructive text-sm rounded-md"
+              data-testid="bulk-confirm-error"
+            >
+              {confirmError}
+            </div>
+          )}
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => setConfirmAction(null)}
+              onClick={closeConfirm}
               disabled={isExecuting}
             >
               {translate('Cancel')}

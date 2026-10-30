@@ -13,7 +13,7 @@ namespace Siren\Vendor\Stripe\Entitlements;
  * @property bool $livemode Has the value <code>true</code> if the object exists in live mode or the value <code>false</code> if the object exists in test mode.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class ActiveEntitlementSummary extends \Siren\Vendor\Stripe\ApiResource
 {

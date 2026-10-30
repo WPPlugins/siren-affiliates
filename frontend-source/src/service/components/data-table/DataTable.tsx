@@ -61,6 +61,13 @@ export interface DataTableProps<T extends { id: number }> {
   sortField?: string
   sortOrder?: 'asc' | 'desc'
   onSort?: (field: string) => void
+
+  /**
+   * Detail shown in a full-width row under a row, such as the items a payout
+   * paid. Return null for a row that shows none. The screen keeps which rows
+   * are open and gives each a button with aria-expanded to toggle it.
+   */
+  renderExpanded?: (item: T) => React.ReactNode
 }
 
 export function DataTable<T extends { id: number }>({
@@ -79,6 +86,7 @@ export function DataTable<T extends { id: number }>({
   sortField,
   sortOrder,
   onSort,
+  renderExpanded,
 }: DataTableProps<T>) {
   const hasHoverActions = !!(onEdit || onDelete)
   const selectableRows = isRowSelectable ? data.filter(isRowSelectable) : data
@@ -183,7 +191,9 @@ export function DataTable<T extends { id: number }>({
           {isLoading ? (
             <TableRow>
               <TableCell colSpan={totalColumns} className="text-center py-8">
-                <LoadingSpinner />
+                <div className="sticky left-0 w-[100cqw]">
+                  <LoadingSpinner />
+                </div>
               </TableCell>
             </TableRow>
           ) : data.length === 0 ? (
@@ -192,26 +202,38 @@ export function DataTable<T extends { id: number }>({
                 colSpan={totalColumns}
                 className="text-center py-8 text-muted-foreground"
               >
-                {emptyMessage}
+                {/* A wide table scrolls, so the message stays at the left edge and as wide as the box that scrolls. */}
+                <div className="sticky left-0 w-[100cqw] px-4">{emptyMessage}</div>
               </TableCell>
             </TableRow>
           ) : (
-            data.map((item) => (
-              <DataTableRow
-                key={item.id}
-                item={item}
-                columns={columns}
-                selectable={selectable}
-                canSelect={isRowSelectable ? isRowSelectable(item) : true}
-                isSelected={selectedIds.has(item.id)}
-                onSelect={(checked) => handleSelectRow(item.id, checked)}
-                rowLabel={getRowLabel(item)}
-                getRowHref={getRowHref}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                hasHoverActions={hasHoverActions}
-              />
-            ))
+            data.map((item) => {
+              const expanded = renderExpanded ? renderExpanded(item) : null
+              return (
+                <React.Fragment key={item.id}>
+                  <DataTableRow
+                    item={item}
+                    columns={columns}
+                    selectable={selectable}
+                    canSelect={isRowSelectable ? isRowSelectable(item) : true}
+                    isSelected={selectedIds.has(item.id)}
+                    onSelect={(checked) => handleSelectRow(item.id, checked)}
+                    rowLabel={getRowLabel(item)}
+                    getRowHref={getRowHref}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                    hasHoverActions={hasHoverActions}
+                  />
+                  {expanded !== null && expanded !== undefined && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell colSpan={totalColumns} className="bg-muted/30">
+                        {expanded}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </React.Fragment>
+              )
+            })
           )}
         </TableBody>
       </Table>

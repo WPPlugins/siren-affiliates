@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Rest\Service;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use InvalidArgumentException;
@@ -24,12 +25,14 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
+use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Services\Exceptions\SignupEmailFailedException;
 use Siren\Collaborators\Core\Services\CollaboratorBulkActionService;
 use Siren\Collaborators\Service\Providers\CollaboratorsServiceConfigurationProvider;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
+use Siren\Core\Service\Rest\ApiErrorCode;
 use Siren\Core\Service\Middlewares\OwnerAccessMiddlewareFactory;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 
@@ -40,7 +43,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * Request format:
  * {
- *   "action": "activate|deactivate|restore|delete|permanent_delete|addToProgram|removeFromProgram|sendSignupEmail",
+ *   "action": "activate|reject|deactivate|restore|delete|permanent_delete|addToProgram|removeFromProgram|sendSignupEmail",
  *   "ids": [1, 2, 3],
  *   "programId": 1  // Required for addToProgram/removeFromProgram
  * }
@@ -52,7 +55,8 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * }
  *
  * Actions:
- * - activate: Sets status to 'active'
+ * - activate: Sets status to 'active'. An applicant it approves gets the approved email.
+ * - reject: Sets status to 'rejected'. An applicant it declines gets the declined email.
  * - deactivate: Sets status to 'inactive'
  * - restore: Sets status to 'inactive' (restores from trash for review)
  * - delete: Sets status to 'deleted' (soft delete)
@@ -61,7 +65,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * - removeFromProgram: Removes collaborators from a program (requires programId)
  * - sendSignupEmail: Sends the signup/registration email to each collaborator
  *
- * Authorization is based on the action type: activate/deactivate/restore require Update permission,
+ * Authorization is based on the action type: activate/reject/deactivate/restore require Update permission,
  * delete and permanent_delete require Delete permission.
  *
  * @see \Siren\Collaborators\Rest\Service\DeleteCollaborator For single-item delete (with two-stage behavior)
@@ -73,6 +77,7 @@ class CollaboratorBulkAction implements Controller, HasMiddleware, HasValidation
 
     private const ACTION_AUTH_MAP = [
         'activate' => ActionTypes::Update,
+        'reject' => ActionTypes::Update,
         'deactivate' => ActionTypes::Update,
         'restore' => ActionTypes::Update,
         'delete' => ActionTypes::Delete,
@@ -150,9 +155,18 @@ class CollaboratorBulkAction implements Controller, HasMiddleware, HasValidation
                 (int) $request->getParam('programId'),
                 $request->getParams()
             );
+        } catch (DeletionBlockedException $e) {
+            // Nothing was deleted. The message says which records are in the
+            // way and why, so the person can act on it.
+            $this->response->setError($e->getMessage(), 409);
+            return $this->response;
         } catch (RecordNotFoundException $e) {
             $this->response->setError($e->getMessage(), 404);
             return $this->response;
+        } catch (CollaboratorDeletionRefusedException $e) {
+            // A permanent delete named a collaborator who is still owed a
+            // payout. Nothing in the list was deleted.
+            return ApiErrorCode::respond($this->response, $e->getMessage(), 422, ApiErrorCode::COLLABORATOR_DELETION_REFUSED);
         } catch (InvalidArgumentException $e) {
             $this->response->setError($e->getMessage(), 400);
             return $this->response;
@@ -244,7 +258,7 @@ class CollaboratorBulkAction implements Controller, HasMiddleware, HasValidation
     {
         return [
             'action' => (new ValidationSet())->setRequired()
-                ->addValidation(fn() => new IsAny(['activate', 'deactivate', 'restore', 'delete', 'permanent_delete', 'addToProgram', 'removeFromProgram', 'addToDistributor', 'removeFromDistributor', 'sendSignupEmail'])),
+                ->addValidation(fn() => new IsAny(['activate', 'reject', 'deactivate', 'restore', 'delete', 'permanent_delete', 'addToProgram', 'removeFromProgram', 'addToDistributor', 'removeFromDistributor', 'sendSignupEmail'])),
             'ids' => (new ValidationSet())->setRequired()
                 ->addValidation(fn() => new IsType(BasicTypes::Array)),
         ];

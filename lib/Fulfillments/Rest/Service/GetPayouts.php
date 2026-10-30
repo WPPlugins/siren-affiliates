@@ -23,6 +23,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Core\Service\Middlewares\AutoFilterByOwnerMiddleware;
 use Siren\Core\Service\Middlewares\FilterMiddleware;
@@ -58,7 +59,9 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Available fields (registered via field resolvers):
  * - Core: id, status, value, currency, collaboratorId, fulfillmentId, datePaid, dateCreated, dateModified, dateFailed
  * - Extended: collaboratorName, collaboratorEmail, failureReason (why the last automatic
- *   attempt failed, null unless the session sees the whole org)
+ *   attempt failed, null unless the session sees the whole org), waitingReason and
+ *   dateWaiting (why an unpaid payout waits on its collaborator's payout setup, and
+ *   since when, null for a payout that does not wait)
  *
  * Examples:
  * - GET /payouts
@@ -88,12 +91,15 @@ class GetPayouts implements Controller, HasMiddleware, HasValidations, HasInterc
         'dateModified',
         'failureReason',
         'dateFailed',
+        'waitingReason',
+        'dateWaiting',
     ];
 
     protected PayoutsServiceConfigurationProvider $config;
     protected CurrentContextResolverStrategy $currentContextResolver;
     protected PayoutDatastore $datastore;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected EventStrategy $event;
     protected Response $response;
@@ -111,7 +117,8 @@ class GetPayouts implements Controller, HasMiddleware, HasValidations, HasInterc
         CollaboratorAliasesDatastore          $aliasDatastore,
         CollaboratorDatastore                 $collaboratorDatastore,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        ?CouponCodeHolder $couponHolders = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -121,6 +128,7 @@ class GetPayouts implements Controller, HasMiddleware, HasValidations, HasInterc
         $this->fieldResolverRegistry = $fieldResolverRegistry;
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
@@ -204,7 +212,7 @@ class GetPayouts implements Controller, HasMiddleware, HasValidations, HasInterc
             // this is the portal's "did I get paid?" surface.
             new AutoFilterByOwnerMiddleware($this->collaboratorDatastore, 'collaboratorId', Payout::class),
             // Resolve collaborator aliases before filtering
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new FilterMiddleware(static::FILTERABLE_COLUMNS, static::SEARCHABLE_COLUMNS),
             new ValidationMiddleware($this),
             new FieldResolverMiddleware($this->fieldResolverRegistry),

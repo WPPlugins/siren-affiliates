@@ -1,6 +1,6 @@
 import { api } from './client'
 import type { ApiListResponse } from '@core/types/api'
-import type { Note } from '@core/types/note'
+import type { Note, NoteSourceType } from '@core/types/note'
 import { NoteSchema } from '@core/schemas/note.schema'
 import { createApiListResponseSchema } from '@core/schemas/api.schema'
 
@@ -28,7 +28,7 @@ export const notesApi = {
    * sourceType when sourceId is omitted (the zoomed-out "all X activity" feed).
    */
   listForSource: (
-    sourceType: string,
+    sourceType: NoteSourceType,
     sourceId: number | null | undefined,
     params?: ListNotesForSourceParams,
   ) => {
@@ -51,6 +51,6 @@ export const notesApi = {
   /**
    * Look up which page of a source's unfiltered timeline a note sits on.
    */
-  position: (noteId: number, sourceType: string, sourceId: number, order: 'asc' | 'desc' = 'desc') =>
+  position: (noteId: number, sourceType: NoteSourceType, sourceId: number, order: 'asc' | 'desc' = 'desc') =>
     api.get<NotePosition>(`/notes/${noteId}/position`, { sourceType, sourceId, order }),
 }

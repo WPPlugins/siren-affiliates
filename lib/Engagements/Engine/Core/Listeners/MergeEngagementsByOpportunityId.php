@@ -66,9 +66,10 @@ class MergeEngagementsByOpportunityId implements CanHandle
     }
 
     /**
-     * Handles opportunity model merges by consolidating related active engagements.
+     * Handles opportunity model merges by moving every engagement of the removed opportunities to the one that is left.
      *
-     * When multiple opportunities are merged, this listener retrieves all active engagements across the merged opportunity IDs, updates their opportunityId to the merged model's ID, groups them by collaboratorId and programId, then merges each group into a single engagement record.
+     * - Active engagements are consolidated: this listener retrieves all active engagements across the merged opportunity IDs, updates their opportunityId to the merged model's ID, groups them by collaboratorId and programId, then merges each group into a single engagement record.
+     * - Every other engagement, such as one that already earned its conversion, or one that ended or was cancelled, keeps its row, id, score, status and dates. Only its opportunityId changes. Conversions name the engagement they came from, so these are never merged or deleted, and no event is raised for them, so nothing is scored or sent again. The merger deletes the removed opportunities, and without this they would point at an opportunity that no longer exists.
      *
      * @param ModelsMerged $event The event containing the merged opportunity model and removed models.
      * @return void
@@ -79,7 +80,10 @@ class MergeEngagementsByOpportunityId implements CanHandle
     {
         $model = $event->getMergedModel();
         if($model instanceof Opportunity){
-            $opportunityIds = Arr::pluck($event->getRemovedModels(),'id');
+            $removedIds = Arr::pluck($event->getRemovedModels(),'id');
+            $this->moveInactiveEngagements($removedIds, $model->getId());
+
+            $opportunityIds = $removedIds;
             $opportunityIds[] = $model->getId();
             try {
                 $engagements = $this->engagements->andWhere([
@@ -105,6 +109,34 @@ class MergeEngagementsByOpportunityId implements CanHandle
             foreach($engagementGroups as $group){
                 $this->engagementMergerService->mergeEngagements(...$group);
             }
+        }
+    }
+
+    /**
+     * Points every engagement on the removed opportunities that is not active at the opportunity that is left.
+     *
+     * @param array<int|string> $removedIds
+     */
+    protected function moveInactiveEngagements(array $removedIds, int $survivorId): void
+    {
+        $removedIds = array_values(array_filter(array_map('intval', $removedIds), fn(int $id) => $id > 0 && $id !== $survivorId));
+
+        if ($removedIds === []) {
+            return;
+        }
+
+        try {
+            /** @var Engagement[] $engagements */
+            $engagements = $this->engagements->andWhere([
+                ['column' => 'opportunityId', 'operator' => 'IN', 'value' => $removedIds],
+                ['column' => 'status', 'operator' => '!=', 'value' => 'active']
+            ]);
+
+            foreach ($engagements as $engagement) {
+                $this->engagements->update($engagement->getId(), ['opportunityId' => $survivorId]);
+            }
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
         }
     }
 }

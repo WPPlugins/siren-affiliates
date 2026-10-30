@@ -7,6 +7,8 @@ use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Properties\Service\Datastores\ConnectedSiteState\ConnectedSiteStatesTable;
+use Siren\Properties\Service\Datastores\ConnectedStoreProduct\ConnectedStoreProductsTable;
+use Siren\Properties\Service\Datastores\CustomCurrencyProperty\CustomCurrencyPropertiesTable;
 use Siren\Properties\Service\Datastores\MigrationWindow\MigrationWindowsTable;
 use Siren\Properties\Service\Datastores\StoreCollaborator\StoreCollaboratorsTable;
 use Siren\Properties\Service\Datastores\ProgramProperty\ProgramPropertiesTable;
@@ -29,6 +31,8 @@ class Installer implements CanSetContainer, Loadable
             ProgramPropertiesTable::class,
             ConnectedSiteStatesTable::class,
             MigrationWindowsTable::class,
+            CustomCurrencyPropertiesTable::class,
+            ConnectedStoreProductsTable::class,
             StoreCollaboratorsTable::class,
         ];
     }

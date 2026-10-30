@@ -14,7 +14,7 @@ use Siren\Vendor\PHPNomad\Enum\Traits\Enum;
  * Anything that needs to know whether a string is an obligation status reads
  * it here.
  *
- * Which of these fulfillment generation pays is not decided here.
+ * Fulfillment generation pays `approved` obligations and no other status.
  *
  * @see \Siren\Obligations\Core\Services\ObligationBulkActionService
  * @see \Siren\Obligations\Rest\Service\CreateNewObligation
@@ -27,10 +27,11 @@ class ObligationStatuses
     /** Calculated for a conversion that is still waiting for approval. */
     public const Draft = 'draft';
 
-    /** Its conversion was approved. Waiting for a fulfillment run. */
-    public const Pending = 'pending';
-
-    /** Approved by hand through the bulk action. */
+    /**
+     * Owed. Its conversion was approved, or a merchant approved it by hand
+     * from the Obligations screen. Waiting for a fulfillment. The one status
+     * fulfillment generation pays.
+     */
     public const Approved = 'approved';
 
     /** Denied. Never paid. */
@@ -58,7 +59,6 @@ class ObligationStatuses
     {
         return [
             self::Draft,
-            self::Pending,
             self::Approved,
             self::Rejected,
             self::Complete,

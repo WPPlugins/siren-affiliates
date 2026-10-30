@@ -12,6 +12,7 @@ use Siren\Programs\Core\Services\ProgramsFromConversionTypeService;
 use Siren\Conversions\Core\Events\ConversionInitialized;
 use Siren\Conversions\Core\Interfaces\ConversionAwardStrategy;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
+use Siren\Obligations\Core\Services\RewardEarnedAnnouncer;
 use Siren\Transactions\Core\Exceptions\TransactionAlreadyRecorded;
 use Siren\Transactions\Core\Services\TransactionCreateService;
 
@@ -25,15 +26,18 @@ class BuildConversions implements CanHandle
     protected IncentiveStorageService $incentiveStorageService;
     protected TransactionCreateService $transactionCreateService;
     protected ConversionAwardStrategy $conversionAwardStrategy;
+    protected RewardEarnedAnnouncer $rewards;
 
     public function __construct(
         ProgramsFromConversionTypeService $programsFromConversionTypeService,
         IncentiveStorageService $incentiveStorageService,
         LoggerStrategy $logger,
         TransactionCreateService $transactionCreateService,
-        ConversionAwardStrategy $conversionAwardStrategy
+        ConversionAwardStrategy $conversionAwardStrategy,
+        RewardEarnedAnnouncer $rewards
     )
     {
+        $this->rewards = $rewards;
         $this->transactionCreateService = $transactionCreateService;
         $this->incentiveStorageService = $incentiveStorageService;
         $this->programsFromConversionTypeService = $programsFromConversionTypeService;
@@ -71,8 +75,13 @@ class BuildConversions implements CanHandle
                 $transaction = $this->transactionCreateService->maybeCreateTransaction($event->getTransactionDetails(), $event->getBindingId(), $event->getBindingDataType());
             }
 
-            // Delegate to the strategy to award conversions
-            $this->conversionAwardStrategy->awardConversions($programs, $event, $transaction);
+            // Delegate to the strategy to award conversions. The rewards the
+            // sale earns across programs are announced once per collaborator.
+            $this->rewards->forSale(
+                $transaction?->getId(),
+                $event->getOpportunityId(),
+                fn() => $this->conversionAwardStrategy->awardConversions($programs, $event, $transaction)
+            );
         } catch (TransactionAlreadyRecorded $e) {
             // Another delivery of this order recorded it while this one was
             // in flight. That delivery awards the conversions. Awarding them

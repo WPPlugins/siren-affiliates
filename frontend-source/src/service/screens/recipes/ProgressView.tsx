@@ -42,6 +42,7 @@ export function ProgressView({ snapshot }: { snapshot: ImportJobSnapshot }) {
     'mappings',
     'tracking',
     'commerce',
+    'notifications',
   ]
 
   const rows = ordered

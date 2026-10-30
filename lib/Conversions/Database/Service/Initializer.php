@@ -4,9 +4,11 @@ namespace Siren\Conversions\Database\Service;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
+use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastoreHandler;
 use Siren\Conversions\Database\Service\Datastores\Conversion\ConversionDatabaseDatastoreHandler;
 use Siren\Conversions\Database\Service\Listeners\RegisterConversionsExpectedTables;
+use Siren\Conversions\Database\Service\UpgradeRoutines\AddWonZeroRewardToConversions;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
 /**
@@ -15,7 +17,7 @@ use Siren\Utilities\Core\Events\ExpectedTablesRequested;
  * The table itself is created by {@see Installer}, which runs at install
  * time rather than on every boot.
  */
-final class Initializer implements HasClassDefinitions, HasListeners
+final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
 {
     public function getClassDefinitions(): array
     {
@@ -33,6 +35,13 @@ final class Initializer implements HasClassDefinitions, HasListeners
             ExpectedTablesRequested::class => [
                 RegisterConversionsExpectedTables::class,
             ],
+        ];
+    }
+
+    public function getRoutines(): array
+    {
+        return [
+            AddWonZeroRewardToConversions::class,
         ];
     }
 }

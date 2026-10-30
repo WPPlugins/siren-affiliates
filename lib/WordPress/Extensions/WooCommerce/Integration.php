@@ -2,6 +2,8 @@
 
 namespace Siren\WordPress\Extensions\WooCommerce;
 
+use Siren\Products\Core\Interfaces\HasProductRecords;
+use Siren\WordPress\Extensions\WooCommerce\Services\WooCommerceProducts;
 use Siren\Vendor\PHPNomad\Core\Events\ItemLogged;
 use Siren\Vendor\PHPNomad\Core\Facades\Logger;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
@@ -15,6 +17,13 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Collaborators\Core\Facades\Collaborators;
 use Siren\Commerce\Events\CouponApplied;
+use Siren\Commerce\Events\CouponCreated;
+use Siren\Commerce\Events\CouponDeleted;
+use Siren\Commerce\Events\CouponUpdated;
+use Siren\Coupons\Core\Interfaces\HasCouponRecords;
+use Siren\WordPress\Extensions\WooCommerce\Services\CouponRecordTransformerService;
+use Siren\WordPress\Integration\Services\PostCouponRecords;
+use Siren\Commerce\Events\PartialRefundReceived;
 use Siren\Commerce\Events\RefundTriggered;
 use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
@@ -32,8 +41,11 @@ use Siren\WordPress\Extensions\WooCommerce\Services\CouponAdminService;
 use Siren\WordPress\Extensions\WooCommerce\Services\CouponTransformerService;
 use Siren\WordPress\Extensions\WooCommerce\Services\ProductAdminService;
 use Siren\WordPress\Extensions\WooCommerce\Services\RenewalTransformerService;
+use Siren\WordPress\Extensions\WooCommerce\Services\RefundTransformerService;
 use Siren\WordPress\Extensions\WooCommerce\Services\TransactionLocatorService;
 use Siren\WordPress\Extensions\WooCommerce\Services\TransactionTransformerService;
+use Siren\Configs\Core\Events\CurrencyRegistryInitiated;
+use Siren\WordPress\Extensions\WooCommerce\Listeners\RegisterWooCommerceStoreCurrency;
 use WC_Subscription;
 
 /**
@@ -43,7 +55,7 @@ use WC_Subscription;
  * {@see \Siren\WordPress\Extensions\WooCommerce\StoreCredit\StoreCreditAddOn}
  * on the editions that ship it.
  */
-class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasListeners, HasClassDefinitions, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
+class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasListeners, HasClassDefinitions, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources, HasCouponRecords, HasProductRecords
 {
     use HasSettableContainer;
     use ShowsStoreFeatures;
@@ -66,6 +78,11 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
 
         $refundTransformerCallback = fn($orderId) => $this->container->get(TransactionLocatorService::class)->createRefundEventForOrder($orderId);
 
+        $partialRefundTransformerCallback = fn($orderId, $refundId) => $this->container->get(RefundTransformerService::class)->getPartialRefundEvent($orderId, $refundId);
+
+        $customerTransformerCallback = fn($order) => $this->container->get(\Siren\WordPress\Extensions\WooCommerce\Services\CustomerTransformerService::class)->getCustomerIdentifiedEvent($order);
+        $coupons = fn(): CouponRecordTransformerService => $this->container->get(CouponRecordTransformerService::class);
+
         $triggers = [
             SaleTriggered::class => [
                 ['action' => 'woocommerce_new_order', 'transformer' => $saleTransformerCallback],
@@ -74,6 +91,26 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
             ],
             CouponApplied::class => [
                 ['action' => 'woocommerce_applied_coupon', 'transformer' => $couponTransformerCallback]
+            ],
+            // The shopper behind a checkout, in their own checkout request:
+            // the classic checkout, and the block checkout.
+            \Siren\Commerce\Events\CustomerIdentified::class => [
+                ['action' => 'woocommerce_checkout_order_processed', 'transformer' => $customerTransformerCallback],
+                ['action' => 'woocommerce_store_api_checkout_order_processed', 'transformer' => $customerTransformerCallback],
+            ],
+            // Every coupon WooCommerce saves, however it was made, so Siren's
+            // coupon records list it and follow its renames and deletes.
+            CouponCreated::class => [
+                ['action' => 'woocommerce_new_coupon', 'transformer' => fn($couponId, $coupon) => $coupons()->created($couponId, $coupon)],
+            ],
+            CouponUpdated::class => [
+                ['action' => 'woocommerce_update_coupon', 'transformer' => fn($couponId, $coupon) => $coupons()->updated($couponId, $coupon)],
+                ['action' => 'untrashed_post', 'transformer' => fn($postId) => $coupons()->restoredPost($postId)],
+            ],
+            CouponDeleted::class => [
+                ['action' => 'woocommerce_trash_coupon', 'transformer' => fn($couponId) => $coupons()->deleted($couponId)],
+                ['action' => 'woocommerce_delete_coupon', 'transformer' => fn($couponId) => $coupons()->deleted($couponId)],
+                ['action' => 'trashed_post', 'transformer' => fn($postId) => $coupons()->trashedPost($postId)],
             ],
             TransactionCompleted::class => [
                 ['action' => 'woocommerce_order_status_completed', 'transformer' => $transactionCompletedTransformer],
@@ -86,7 +123,13 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
                 ['action' => 'wc-pending_to_trash', 'transformer' => $refundTransformerCallback],
                 ['action' => 'wc-processing_to_trash', 'transformer' => $refundTransformerCallback],
                 ['action' => 'wc-on-hold_to_trash', 'transformer' => $refundTransformerCallback],
-            ]
+            ],
+            // A refund that leaves part of the order. The refund of what is
+            // left fires woocommerce_order_fully_refunded instead and moves
+            // the order to refunded, which the status hooks above handle.
+            PartialRefundReceived::class => [
+                ['action' => 'woocommerce_order_partially_refunded', 'transformer' => $partialRefundTransformerCallback],
+            ],
         ];
 
         // Add Subscription support, if enabled.
@@ -96,13 +139,15 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
             ];
         }
 
-        return $triggers;
+        return [...$triggers, ...$this->productRecords()->bindings()];
     }
 
     /** @inheritDoc */
     public function getListeners(): array
     {
         return [
+            // The store's own symbol, position and decimals become the currency's definition.
+            CurrencyRegistryInitiated::class => RegisterWooCommerceStoreCurrency::class,
             ItemLogged::class => LogToWooCommerceLogger::class,
         ];
     }
@@ -162,7 +207,10 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
     {
         $supports = [
             Features::Coupons,
+            // Each sale names its customer, by account or billing email.
+            Features::Customers,
             Features::ManualOrdering,
+            Features::Products,
         ];
 
         if(class_exists('WC_Subscriptions')){
@@ -175,6 +223,17 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
     public function getIsActive(): bool
     {
         return $this->isActive;
+    }
+
+    public function getCouponIntegration(): string
+    {
+        return CouponRecordTransformerService::INTEGRATION;
+    }
+
+    /** @inheritDoc */
+    public function listCoupons(int $offset, int $limit): array
+    {
+        return $this->container->get(PostCouponRecords::class)->page(CouponRecordTransformerService::POST_TYPE, $offset, $limit);
     }
 
     /**
@@ -197,5 +256,29 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
     public function getRootPath(): string
     {
         return SIREN_WOOCOMMERCE_ROOT;
+    }
+
+    /**
+     * The store's products, recorded from WooCommerce's own product hooks.
+     */
+    protected function productRecords(): WooCommerceProducts
+    {
+        return new WooCommerceProducts();
+    }
+
+    public function getProductIntegration(): string
+    {
+        return WooCommerceProducts::INTEGRATION;
+    }
+
+    public function countProductRecords(): int
+    {
+        return $this->productRecords()->count();
+    }
+
+    /** @inheritDoc */
+    public function getProductRecords(int $offset, int $limit): array
+    {
+        return $this->productRecords()->page($offset, $limit);
     }
 }

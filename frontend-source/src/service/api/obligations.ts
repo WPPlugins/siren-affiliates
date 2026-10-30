@@ -48,6 +48,9 @@ const DETAIL_FIELDS = [
   'fulfillmentId',
   'payoutStatus',
   'payoutDate',
+  'supersededBy',
+  'supersedes',
+  'isTest',
 ].join(',')
 
 export const obligationsApi = {
@@ -69,7 +72,7 @@ export const obligationsApi = {
       payoutId: params?.payoutId,
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: 'id,collaboratorId,collaboratorName,collaboratorEmail,status,awardType,value,payoutId,dateCreated,dateModified',
+      fields: 'id,collaboratorId,collaboratorName,collaboratorEmail,status,awardType,value,payoutId,dateCreated,dateModified,isTest',
     }).then(response => obligationListResponse.parse(response) as ApiListResponse<Obligation>)
   },
 
@@ -89,7 +92,7 @@ export const obligationsApi = {
   /**
    * Perform bulk action on multiple obligations.
    */
-  bulk: (action: 'approve' | 'reject' | 'markComplete' | 'markPending' | 'delete' | 'permanent_delete', ids: number[]) =>
+  bulk: (action: 'approve' | 'reject' | 'markComplete' | 'restore' | 'delete' | 'permanent_delete', ids: number[]) =>
     api.post<{ success: boolean; affected: number }>('/obligations/bulk', { action, ids }),
 
   /**

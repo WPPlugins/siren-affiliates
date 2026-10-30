@@ -4,13 +4,9 @@ import { Card } from '@service/components/ui'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
 import { usePlatform } from '@service/contexts/platform'
-import { recipeCluster } from '@service/stores/recipeCatalog'
-import {
-  DIFFICULTY_LABELS,
-  CAPABILITY_LABELS,
-  recipePlanBadge,
-  tierBadgeClass,
-} from './catalog-taxonomy'
+import { recipeCluster, useRecipeCatalogStore } from '@service/stores/recipeCatalog'
+import { DIFFICULTY_LABELS, missingCapabilities, recipePlanBadge, tierBadgeClass } from './catalog-taxonomy'
+import { CapabilityHint } from './CapabilityHint'
 
 const difficultyDotColor: Record<string, string> = {
   beginner: 'bg-emerald-500',
@@ -35,11 +31,14 @@ export function RecipeCard({
   const cluster = recipeCluster(recipe)
   const Icon = cluster.icon
   const excerpt = recipe.cardDescription || recipe.description
-  // WordPress names the recipe's tier. Siren Cloud names a plan only when it
-  // is above Essentials, the plan every Cloud org has.
+  // WordPress names the plan this install needs. Siren Cloud names a plan only
+  // when it is above Essentials, the plan every Cloud org has.
   const planBadge = recipePlanBadge(recipe, { isWordPress })
   const difficultyLabel = DIFFICULTY_LABELS[recipe.difficulty] ?? recipe.difficulty
-  const missingFeature = recipe.requiredFeatures[0]
+  // Name a capability only when the store really lacks it. A recipe can miss
+  // for another reason, and the recipe page says which.
+  const storeCapabilities = useRecipeCatalogStore((s) => s.store.capabilities)
+  const missingFeature = missingCapabilities(recipe, storeCapabilities)[0]
   // The server already decided this, from what the recipe uses rather than
   // from the tier the catalog markets it as.
   const exceedsPlan = recipe.requiredPlan !== undefined
@@ -97,10 +96,12 @@ export function RecipeCard({
             <Check className="h-3 w-3" aria-hidden="true" />
             {translate('Works with your setup')}
           </span>
+        ) : missingFeature ? (
+          <CapabilityHint capability={missingFeature} className="text-xs text-muted-foreground" />
         ) : (
-          missingFeature && (
+          !exceedsPlan && (
             <span className="inline-flex items-center text-xs text-muted-foreground">
-              {translate('Needs')} {translate(CAPABILITY_LABELS[missingFeature] ?? missingFeature)}
+              {translate('Needs setup. Open the recipe to see what.')}
             </span>
           )
         )}

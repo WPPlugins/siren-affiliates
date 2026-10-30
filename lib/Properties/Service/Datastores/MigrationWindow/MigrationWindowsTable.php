@@ -37,6 +37,9 @@ class MigrationWindowsTable extends Table
             new Column('openedAt', 'DATETIME', null, 'NOT NULL'),
             new Column('closesAt', 'DATETIME', null, 'NOT NULL'),
             new Column('closedAt', 'DATETIME', null, 'DEFAULT NULL'),
+            // What the merchant chose for each of the store's currencies whose
+            // code the org already had, as JSON. NULL until they choose.
+            new Column('currencyResolutions', 'TEXT', null, 'NULL'),
         ];
     }
 

@@ -11,6 +11,7 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Events\ConversionPending;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
+use Siren\Obligations\Core\Enums\ObligationStatuses;
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Obligations\Core\Services\ObligationStatusBroadcaster;
 
@@ -18,19 +19,19 @@ use Siren\Obligations\Core\Services\ObligationStatusBroadcaster;
  * Demotes a conversion's obligation back to `draft` when the conversion is
  * moved off `complete` (approved) and back to `pending`.
  *
- * This is the exact inverse of {@see MarkObligationsAsPending}, which promotes
- * the obligation `draft` → `pending` (payable) on {@see ConversionApproved}.
+ * This is the exact inverse of {@see MarkObligationsAsApproved}, which promotes
+ * the obligation `draft` → `approved` (payable) on {@see ConversionApproved}.
  * Without this cascade, un-approving a conversion left its obligation in the
- * `pending` state, and {@see \Siren\Fulfillments\Service\Services\FulfillmentGenerationService}
- * selects obligations by `status = 'pending'` — so fulfillment generation would
+ * `approved` state, and {@see \Siren\Fulfillments\Service\Services\FulfillmentGenerationService}
+ * selects obligations by `status = 'approved'` — so fulfillment generation would
  * pay out money for a conversion that is no longer approved.
  *
- * Only a `pending` obligation is demoted. Obligations already `unpaid`,
+ * Only an `approved` obligation with no payout is demoted. Obligations already
  * `complete`, `rejected`, or `cancelled` are left alone: those are terminal or
  * in-flight states that a re-review of the conversion must not silently rewind.
  *
  * @implements CanHandle<ConversionPending>
- * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsPending
+ * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsApproved
  * @see \Siren\Incentives\Engine\Core\Handlers\RejectObligations
  */
 class DemoteObligationOnConversionPending implements CanHandle
@@ -73,8 +74,8 @@ class DemoteObligationOnConversionPending implements CanHandle
             $obligation = $this->obligations->find($obligationId);
             $previousStatus = $obligation->getStatus();
 
-            // Only a payable (pending) obligation is rolled back to draft.
-            if ($previousStatus !== 'pending') {
+            // Only a payable (approved) obligation that is in no payout is rolled back to draft.
+            if ($previousStatus !== ObligationStatuses::Approved || (int) $obligation->getPayoutId() !== 0) {
                 return;
             }
 

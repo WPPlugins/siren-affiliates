@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Utilities\Service\Datastores\LogEntry\LogEntriesTable;
 use Siren\Utilities\Service\Datastores\Lock\LocksTable;
+use Siren\Utilities\Service\Datastores\Moment\MomentsTable;
 
 /**
  * Schema installer for the Utilities domain.
@@ -27,6 +28,8 @@ class Installer implements CanSetContainer, Loadable
     protected function getTablesToInstall(): array
     {
         return [
+            // First, so the tables after Utilities' keep their place in the install order.
+            MomentsTable::class,
             LogEntriesTable::class,
             LocksTable::class,
         ];

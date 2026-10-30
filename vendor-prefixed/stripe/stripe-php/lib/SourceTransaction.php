@@ -26,7 +26,7 @@ namespace Siren\Vendor\Stripe;
  * @property string $type The type of source this transaction is attached to.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class SourceTransaction extends ApiResource
 {

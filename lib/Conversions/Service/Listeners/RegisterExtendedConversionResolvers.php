@@ -2,6 +2,7 @@
 
 namespace Siren\Conversions\Service\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
@@ -26,6 +27,7 @@ class RegisterExtendedConversionResolvers implements CanHandle
     protected TransactionDatastore $transactionDatastore;
     protected TransactionDetailDatastore $transactionDetailDatastore;
     protected MappingDatastore $mappingDatastore;
+    protected CollaboratorLabelService $collaboratorLabels;
     protected ProgramDatastore $programDatastore;
 
     public function __construct(
@@ -34,8 +36,10 @@ class RegisterExtendedConversionResolvers implements CanHandle
         TransactionDatastore $transactionDatastore,
         TransactionDetailDatastore $transactionDetailDatastore,
         MappingDatastore $mappingDatastore,
-        ProgramDatastore $programDatastore
+        ProgramDatastore $programDatastore,
+        CollaboratorLabelService $collaboratorLabels
     ) {
+        $this->collaboratorLabels = $collaboratorLabels;
         $this->engagementDatastore = $engagementDatastore;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->transactionDatastore = $transactionDatastore;
@@ -106,9 +110,13 @@ class RegisterExtendedConversionResolvers implements CanHandle
             return $collaboratorCache[$collaboratorId];
         };
 
-        $event->addResolver('collaboratorName', function (Conversion $conversion) use ($getCollaborator) {
-            $collaborator = $getCollaborator($conversion);
-            return $collaborator ? $collaborator->getFullName() : null;
+        $event->addResolver('collaboratorName', function (Conversion $conversion) use ($getCollaborator, $getEngagement) {
+            // A trashed collaborator keeps the name with a marker. A deleted
+            // one has no name, which the screens show as "Deleted collaborator".
+            return $this->collaboratorLabels->label(
+                $getCollaborator($conversion),
+                $getEngagement($conversion)?->getCollaboratorId()
+            );
         });
 
         // The program the engagement belongs to. Null when the program is gone,

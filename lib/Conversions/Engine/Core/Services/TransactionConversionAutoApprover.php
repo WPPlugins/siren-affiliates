@@ -11,6 +11,8 @@ use Siren\Conversions\Core\Services\ConversionApproveService;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
 use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
+use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
+use Siren\Obligations\Core\Models\Obligation;
 use Siren\Transactions\Core\Models\Transaction;
 
 /**
@@ -23,9 +25,16 @@ use Siren\Transactions\Core\Models\Transaction;
  * ({@see ManualAttributionService}).
  *
  * A conversion that is already approved is left alone, so running this twice
- * for one transaction is safe. Approving it again would broadcast
- * ConversionApproved a second time, which moves an obligation that was already
- * paid back to pending.
+ * for one transaction is safe. {@see ConversionApproveService} skips approved
+ * conversions as well. Filtering them here first also spares the engagement
+ * lookup for them.
+ *
+ * A conversion whose reward the engine held for review is left alone too,
+ * such as a reward paid on lines in a currency its program does not pay in
+ * ({@see \Siren\Obligations\Core\Enums\ObligationHoldReasons}). An admin
+ * approves or rejects it. When the rewards cannot be read, no conversion is
+ * approved, so a held reward is never paid by mistake. The next approval
+ * action, or the admin, approves the rest.
  */
 class TransactionConversionAutoApprover
 {
@@ -36,12 +45,16 @@ class TransactionConversionAutoApprover
      */
     private const APPROVED = 'complete';
 
+    /**
+     * @param ObligationDatastore|null $obligations Reads the rewards a hold may keep from approval. The container always supplies it.
+     */
     public function __construct(
         protected LoggerStrategy $logger,
         protected IncentiveConfigDatastore $config,
         protected ConversionDatastore $conversions,
         protected ConversionApproveService $approveService,
-        protected EngagementDatastore $engagements
+        protected EngagementDatastore $engagements,
+        protected ?ObligationDatastore $obligations = null
     ) {
     }
 
@@ -101,12 +114,18 @@ class TransactionConversionAutoApprover
             return [];
         }
 
+        $held = $this->heldConversionIds($conversions);
+
+        if ($held === null) {
+            return [];
+        }
+
         $result = [];
         foreach ($conversions as $conversion) {
             /** @var ?Engagement $engagement */
             $engagement = Arr::find($engagements, fn(Engagement $engagement) => $engagement->getId() === $conversion->getEngagementId());
 
-            if (!$engagement) {
+            if (!$engagement || isset($held[$conversion->getId()])) {
                 continue;
             }
 
@@ -116,5 +135,52 @@ class TransactionConversionAutoApprover
         }
 
         return $result;
+    }
+
+    /**
+     * The conversions whose reward is held for an admin's review, keyed by
+     * conversion id, or null when the rewards cannot be read.
+     *
+     * @param Conversion[] $conversions
+     * @return array<int, true>|null
+     */
+    protected function heldConversionIds(array $conversions): ?array
+    {
+        if ($this->obligations === null) {
+            return [];
+        }
+
+        $byObligation = [];
+
+        foreach ($conversions as $conversion) {
+            if ($conversion->getObligationId() !== null) {
+                $byObligation[$conversion->getObligationId()] = $conversion->getId();
+            }
+        }
+
+        if ($byObligation === []) {
+            return [];
+        }
+
+        try {
+            /** @var Obligation[] $obligations */
+            $obligations = $this->obligations->findMultiple(array_keys($byObligation));
+        } catch (DatastoreErrorException $e) {
+            // Approving without knowing which rewards are held could pay one
+            // that waits for an admin. Approve nothing this time.
+            $this->logger->logException($e);
+
+            return null;
+        }
+
+        $held = [];
+
+        foreach ($obligations as $obligation) {
+            if ($obligation->isHeldForReview()) {
+                $held[$byObligation[$obligation->getId()]] = true;
+            }
+        }
+
+        return $held;
     }
 }

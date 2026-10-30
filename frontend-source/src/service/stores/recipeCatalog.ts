@@ -14,6 +14,7 @@ import {
   GOAL_ORDER,
   CAPABILITY_ORDER,
   clusterMeta,
+  recipePlanTier,
   tierOrder,
 } from '@service/screens/recipes/catalog-taxonomy'
 
@@ -274,7 +275,7 @@ function passesGroup(
     case 'compatibleOnly':
       return !facets.compatibleOnly || recipe.fits
     case 'inPlanOnly':
-      return !facets.inPlanOnly || tierOrder(recipe.tier) <= planOrder
+      return !facets.inPlanOnly || tierOrder(recipePlanTier(recipe)) <= planOrder
     case 'types':
       return facets.types.length === 0 || facets.types.includes(recipe.type)
     case 'goals':
@@ -432,7 +433,7 @@ export function selectCatalogView(
       key: 'inPlanOnly',
       label: 'Included in my plan',
       checked: facets.inPlanOnly,
-      count: countFor('inPlanOnly', (r) => tierOrder(r.tier) <= planOrder),
+      count: countFor('inPlanOnly', (r) => tierOrder(recipePlanTier(r)) <= planOrder),
     },
   ]
 

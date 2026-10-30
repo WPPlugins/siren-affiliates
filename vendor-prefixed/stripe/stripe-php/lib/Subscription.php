@@ -57,7 +57,7 @@ namespace Siren\Vendor\Stripe;
  * @property null|int $trial_start If the subscription has a trial, the beginning of that trial.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Subscription extends ApiResource
 {

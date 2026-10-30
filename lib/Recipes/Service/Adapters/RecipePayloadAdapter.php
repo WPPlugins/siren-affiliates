@@ -104,6 +104,15 @@ class RecipePayloadAdapter
             }
         }
 
+        $notifications = $data['notifications'] ?? [];
+        if (is_array($notifications)) {
+            foreach ($notifications as $key => $notificationData) {
+                if (is_array($notificationData)) {
+                    $builder->addNotification((string) $key, $notificationData);
+                }
+            }
+        }
+
         return $builder->build();
     }
 }

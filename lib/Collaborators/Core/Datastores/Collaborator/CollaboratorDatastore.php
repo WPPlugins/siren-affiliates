@@ -17,8 +17,10 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorJunctionContextProvider;
 use Siren\Collaborators\Core\Datastores\Junction\CollaboratorsProgramsJunctionDataHandler;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore as BaseCollaboratorDatastore;
+use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Events\CollaboratorDeleted;
 use Siren\Collaborators\Core\Events\CollaboratorDeleting;
+use Siren\Collaborators\Core\Services\CollaboratorDeletionGuard;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\EventForwarding\Core\Services\ForwardedBinding;
@@ -65,11 +67,17 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
      * collaborator group memberships, on {@see CollaboratorDeleted}.
      *
      * @param int $id The collaborator ID to delete.
+     * Asks first whether anything is still owed to the collaborator, such as
+     * an unpaid payout, and refuses before it removes anything.
+     *
      * @return void
+     * @throws CollaboratorDeletionRefusedException When something owed to the collaborator must be settled first.
      * @throws DatastoreErrorException
      */
     public function delete($id): void
     {
+        (new CollaboratorDeletionGuard($this->events))->assertCanDelete((int) $id);
+
         $this->collaboratorsPrograms->deleteWhere([
             ['column' => 'collaboratorId', 'operator' => '=', 'value' => $id]
         ]);

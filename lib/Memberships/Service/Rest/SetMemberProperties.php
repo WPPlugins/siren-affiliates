@@ -4,6 +4,7 @@ namespace Siren\Memberships\Service\Rest;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
@@ -17,6 +18,8 @@ use Siren\Memberships\Core\Datastores\Membership\Interfaces\MembershipDatastore;
 use Siren\Memberships\Core\Interfaces\AdminAuthMiddleware;
 use Siren\Memberships\Service\Services\MembershipPropertyService;
 use Siren\Organizations\Core\Interfaces\TenantContextProvider;
+use Siren\Properties\Core\Events\MemberPropertyAccessGranted;
+use Siren\Properties\Core\Events\MemberPropertyAccessRemoved;
 use Siren\Properties\Core\Services\PropertyService;
 use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
 use Siren\Users\Service\Providers\AuthServiceConfigurationProvider;
@@ -31,6 +34,12 @@ use Siren\Users\Service\Providers\AuthServiceConfigurationProvider;
  * validated to belong to the current org. The membership is resolved by
  * (userId, org), so an admin can only ever regrant their own org's members.
  * Admin-only — this is the property-level authorization boundary.
+ *
+ * Each Property the member gains or loses is announced after the write
+ * ({@see MemberPropertyAccessGranted}, {@see MemberPropertyAccessRemoved}).
+ * The change is worked out from the Properties the member could reach before
+ * and after, since an empty set reaches every Property. Limiting an
+ * unrestricted member to one Property removes all the others.
  */
 class SetMemberProperties implements Controller, HasMiddleware, HasInterceptors
 {
@@ -45,6 +54,7 @@ class SetMemberProperties implements Controller, HasMiddleware, HasInterceptors
     protected SessionAuthMiddleware $jwtAuth;
     protected AdminAuthMiddleware $requiresAdmin;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
+    protected ?EventStrategy $events;
 
     public function __construct(
         Response                         $response,
@@ -56,8 +66,10 @@ class SetMemberProperties implements Controller, HasMiddleware, HasInterceptors
         LoggerStrategy                   $logger,
         SessionAuthMiddleware            $jwtAuth,
         AdminAuthMiddleware              $requiresAdmin,
-        ResponseNormalizerInterceptor    $responseNormalizerInterceptor
+        ResponseNormalizerInterceptor    $responseNormalizerInterceptor,
+        ?EventStrategy                   $events = null
     ) {
+        $this->events = $events;
         $this->endpointBaseConfigProvider = $config;
         $this->response = $response;
         $this->memberships = $memberships;
@@ -113,9 +125,16 @@ class SetMemberProperties implements Controller, HasMiddleware, HasInterceptors
                 }
             }
 
+            $before = $this->events === null ? null : $this->reachable($this->grants->accessibleFor($membership->getId()));
             $this->grants->setFor($membership->getId(), $propertyIds);
+            $accessible = $this->grants->accessibleFor($membership->getId());
+
+            if ($before !== null) {
+                $this->announce($membership->getUserId(), $before, $this->reachable($accessible));
+            }
+
             $this->response->setJson([
-                'propertyIds' => $this->grants->accessibleFor($membership->getId()),
+                'propertyIds' => $accessible,
             ])->setStatus(200);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
@@ -123,6 +142,35 @@ class SetMemberProperties implements Controller, HasMiddleware, HasInterceptors
         }
 
         return $this->response;
+    }
+
+    /**
+     * The Properties of the org a grant set reaches. No grants reach them all.
+     *
+     * @param int[]|null $accessible
+     * @return int[]
+     * @throws DatastoreErrorException
+     */
+    protected function reachable(?array $accessible): array
+    {
+        $all = array_map(static fn($property): int => $property->getId(), $this->properties->all());
+
+        return $accessible === null ? $all : array_values(array_intersect($all, $accessible));
+    }
+
+    /**
+     * @param int[] $before
+     * @param int[] $after
+     */
+    protected function announce(int $userId, array $before, array $after): void
+    {
+        foreach (array_diff($after, $before) as $propertyId) {
+            $this->events?->broadcast(new MemberPropertyAccessGranted($userId, $propertyId));
+        }
+
+        foreach (array_diff($before, $after) as $propertyId) {
+            $this->events?->broadcast(new MemberPropertyAccessRemoved($userId, $propertyId));
+        }
     }
 
     public function getMethod(): string

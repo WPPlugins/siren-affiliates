@@ -26,7 +26,7 @@ namespace Siren\Vendor\Stripe\Tax;
  * @property int $tax_date Timestamp of date at which the tax rules and rates in effect applies for the calculation.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Calculation extends \Siren\Vendor\Stripe\ApiResource
 {

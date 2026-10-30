@@ -25,4 +25,13 @@ interface UniqueIndexSyncStrategy
      * @return void
      */
     public function addUniqueIndexIfMissing(string $tableName, string $indexName, array $columns): void;
+
+    /**
+     * Whether the table has an index of that name. False when the platform
+     * has no database connection available.
+     *
+     * @param string $tableName Fully-prefixed table name.
+     * @param string $indexName The index's name.
+     */
+    public function hasIndex(string $tableName, string $indexName): bool;
 }

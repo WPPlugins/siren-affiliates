@@ -1,7 +1,7 @@
 import { createRequestSequence } from './request-sequence'
 import { create } from 'zustand'
 import { toast } from 'sonner'
-import type { Fulfillment } from '@core/types/fulfillment'
+import type { AutofulfillResult, Fulfillment } from '@core/types/fulfillment'
 import { fulfillmentsApi, type ListFulfillmentsParams } from '@service/api/fulfillments'
 
 interface FulfillmentsState {
@@ -35,6 +35,13 @@ interface FulfillmentsState {
   exportPayouts: (payoutIds: number[], markAsPaid?: boolean) => Promise<void>
   bulkPayouts: (fulfillmentId: number, action: 'markPaid' | 'markUnpaid', payoutIds: number[]) => Promise<void>
   retryPayout: (fulfillmentId: number, payoutId: number) => Promise<void>
+  /**
+   * Send the unpaid and failed payouts of the given fulfillments through
+   * their currency's autofulfiller. Refreshes the open fulfillment when its
+   * id is given, the list otherwise. Resolves to the server's answer, or to
+   * null when the request failed, which a toast already reported.
+   */
+  autofulfill: (fulfillmentIds: number[], openFulfillmentId?: number) => Promise<AutofulfillResult | null>
   clearCurrent: () => void
   clearError: () => void
 }
@@ -204,7 +211,6 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
 
       set({ isSubmitting: false })
       toast.success(`${result.exported} payout(s) exported, ${result.marked} marked as paid`)
-      if (result.held?.length) toast.warning(`${result.held.length} payout(s) left out. ${result.heldReason ?? ''}`.trim())
       get().fetchOne(fulfillmentId)
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fulfill payouts'
@@ -237,7 +243,6 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
         ? `${result.exported} payout(s) exported, ${result.marked} marked as paid`
         : `${result.exported} payout(s) exported`
       toast.success(message)
-      if (result.held?.length) toast.warning(`${result.held.length} payout(s) left out. ${result.heldReason ?? ''}`.trim())
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to export payouts'
       set({ error: message, isSubmitting: false })
@@ -249,12 +254,10 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
   bulkPayouts: async (fulfillmentId, action, payoutIds) => {
     set({ isSubmitting: true, error: null })
     try {
-      const result = await fulfillmentsApi.bulkPayouts(action, payoutIds)
+      await fulfillmentsApi.bulkPayouts(action, payoutIds)
       set({ isSubmitting: false })
       const actionLabel = action === 'markPaid' ? 'marked as paid' : 'marked as unpaid'
-      const heldCount = result?.held?.length ?? 0
-      toast.success(`${payoutIds.length - heldCount} payout(s) ${actionLabel}`)
-      if (heldCount > 0) toast.warning(`${heldCount} payout(s) left out. ${result?.heldReason ?? ''}`.trim())
+      toast.success(`${payoutIds.length} payout(s) ${actionLabel}`)
       get().fetchOne(fulfillmentId)
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to update payouts'
@@ -283,6 +286,26 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
       const message = err instanceof Error ? err.message : 'Failed to retry payout'
       set({ isSubmitting: false })
       toast.error(message)
+    }
+  },
+
+  autofulfill: async (fulfillmentIds, openFulfillmentId) => {
+    set({ isSubmitting: true })
+    try {
+      const result = await fulfillmentsApi.autofulfill(fulfillmentIds)
+      set({ isSubmitting: false })
+      if (openFulfillmentId !== undefined) {
+        get().fetchOne(openFulfillmentId)
+      } else {
+        get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+      }
+      return result
+    } catch (err) {
+      // Not stored as the screen error, which would replace the screen.
+      const message = err instanceof Error ? err.message : 'Failed to send payouts'
+      set({ isSubmitting: false })
+      toast.error(message)
+      return null
     }
   },
 

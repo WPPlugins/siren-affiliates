@@ -69,9 +69,12 @@ class ProgramsFromConversionTypeService
             ->programDatastore
             ->andWhere([['column' => 'incentiveType', 'operator' => 'IN', 'value' => $incentiveTypes]]);
 
+        // A program in the trash keeps its settings so it can be restored,
+        // but it must not credit anything while it is there.
         return Arr::filter(
             $programs,
-            fn(Program $program) => $this->isConversionTypeSelected($program, $conversionType)
+            fn(Program $program) => $program->getStatus() !== ProgramAvailabilityService::TRASHED
+                && $this->isConversionTypeSelected($program, $conversionType)
         );
     }
 }

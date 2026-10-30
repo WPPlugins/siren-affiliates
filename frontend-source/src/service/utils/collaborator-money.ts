@@ -1,7 +1,7 @@
 /**
  * What a collaborator's rewards mean to the collaborator.
  *
- * The backend tracks an obligation through draft, pending, approved, complete and
+ * The backend tracks an obligation through draft, approved, complete and
  * rejected, and a payout through unpaid and paid. A collaborator cares about three
  * things only: money waiting on a decision, money owed to them, and money they have
  * been paid. Every label and every sum on the collaborator portal goes through
@@ -32,8 +32,8 @@ export interface MoneyPayout {
  * what the collaborator should be told.
  *
  * - draft: the reward exists but its conversion has not been approved. Awaiting approval.
- * - pending: the conversion was approved and the next fulfillment run pays it. Payable.
- * - approved: an admin approved the obligation directly. Payable.
+ * - approved: the conversion was approved, or an admin approved the obligation by hand, and
+ *   the next fulfillment pays it. Payable.
  * - complete: the obligation was put in a payout. It is paid once that payout is paid
  *   and still payable until then. An obligation an admin marked complete by hand has
  *   no payout, and counts as paid because the admin settled it outside a payout.
@@ -47,7 +47,6 @@ export function moneyStateFor(obligationStatus: string, payoutStatus?: string | 
   switch (obligationStatus) {
     case 'draft':
       return 'awaiting'
-    case 'pending':
     case 'approved':
       return 'payable'
     case 'complete':
@@ -99,9 +98,16 @@ export function rewardStatusBadge(obligationStatus: string, payoutStatus?: strin
   return obligationStatus === 'rejected' ? 'status-badge status-red' : 'status-badge status-gray'
 }
 
-/** The currency an obligation is paid in. Old rows carry the literal "currency". */
+/** What an obligation with no real currency code is grouped under. */
+export const UNSET_CURRENCY = 'currency'
+
+/**
+ * The currency an obligation is paid in. Old rows carry no code, or the
+ * literal "currency". They are grouped under that marker, which the money
+ * formatter reads as the org's default currency. Nothing here names one.
+ */
 export function currencyOf(obligation: Pick<MoneyObligation, 'awardType'>): string {
-  return !obligation.awardType || obligation.awardType === 'currency' ? 'USD' : obligation.awardType
+  return obligation.awardType || UNSET_CURRENCY
 }
 
 /** Indexes payout statuses by payout id, for {@link payoutStatusOf}. */

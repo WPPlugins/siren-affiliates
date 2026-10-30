@@ -100,15 +100,7 @@ class PayoutBulkAction implements Controller, HasMiddleware, HasValidations, Has
             $request->getParam('ids') ?? []
         );
 
-        $body = ['success' => true, 'affected' => $affected];
-        $held = $this->bulkActionService->skippedHeld();
-
-        if ($held !== []) {
-            $body['held'] = $held;
-            $body['heldReason'] = 'These payouts came with a store\'s migration and wait for an org admin to approve that store\'s imported store credit under Connected sites, so they were not marked paid.';
-        }
-
-        $this->response->setJson($body)->setStatus(200);
+        $this->response->setJson(['success' => true, 'affected' => $affected])->setStatus(200);
 
         return $this->response;
     }

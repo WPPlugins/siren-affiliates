@@ -58,6 +58,12 @@ class DefaultPropertyContextProvider implements PropertyContextProvider, RecordR
             : array_values(array_map('intval', $propertyIds));
     }
 
+    /** @return int[]|null */
+    public function getAccessiblePropertyIds(): ?array
+    {
+        return $this->accessiblePropertyIds;
+    }
+
     public function setSelectedPropertyId(?int $propertyId): void
     {
         $this->selectedPropertyId = $propertyId;

@@ -15,15 +15,19 @@ use Siren\Memberships\Core\Enums\Roles;
 use Siren\Memberships\Core\Models\Membership;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastore;
+use Siren\Users\Core\Enums\EmailConfirmationOutcome;
 use Siren\Users\Core\Enums\EntitlementStatus;
 use Siren\Users\Core\Enums\IdentityOutcome;
+use Siren\Users\Core\Enums\ProvisionOutcome;
 use Siren\Users\Core\Interfaces\EntitlementProvider;
 use Siren\Users\Core\Interfaces\IdentityProvider;
 use Siren\Users\Core\Interfaces\IdentityProvisioner;
 use Siren\Users\Core\Interfaces\PasswordHasher;
 use Siren\Users\Core\Events\UserAuthenticated;
 use Siren\Users\Core\Models\User;
+use Siren\Users\Service\Exceptions\EmailConfirmationRequiredException;
 use Siren\Users\Service\Exceptions\EntitlementException;
+use Siren\Users\Service\Exceptions\InvalidConfirmationCodeException;
 use Siren\Users\Service\Exceptions\InvalidCredentialsException;
 use Siren\Users\Service\Exceptions\SignInRefusedException;
 use Siren\Users\Service\Exceptions\PasswordRejectedException;
@@ -62,6 +66,12 @@ class AuthService
      * Verification token TTL in seconds (5 minutes).
      */
     protected const VERIFICATION_TOKEN_TTL = 300;
+
+    /**
+     * Email confirmation token TTL in seconds (1 hour), as long as the code
+     * the identity authority emails stays good.
+     */
+    protected const CONFIRMATION_TOKEN_TTL = 3600;
 
     public function __construct(
         UserDatastore       $userDatastore,
@@ -136,6 +146,109 @@ class AuthService
     }
 
     /**
+     * Checks the password against an identity-authority account that existed
+     * before this registration, the way {@see verifyIdentity()} checks one
+     * for a local user.
+     *
+     * @throws InvalidCredentialsException When the password is not that account's.
+     * @throws ProvisioningException When the identity authority could not be asked.
+     */
+    protected function confirmExistingIdentity(string $email, string $password): void
+    {
+        $verification = $this->identityProvider->verifyCredentials($email, $password);
+
+        if ($verification->isVerified()) {
+            return;
+        }
+
+        if ($verification->getOutcome() === IdentityOutcome::Unavailable) {
+            throw new ProvisioningException();
+        }
+
+        throw new InvalidCredentialsException();
+    }
+
+    /**
+     * Refuses a session to an account whose email address nobody has confirmed.
+     *
+     * Runs after the password check, so only someone who knew the password
+     * learns that the address is unconfirmed. They get a confirmation token
+     * to send a new code and to confirm one, and the sign-in finishes then.
+     *
+     * Applies to addresses someone typed in: self-serve signup, a purchase,
+     * and accounts made before confirmation was required. An invitation or a
+     * collaborator invite confirms the address when the account is made, and
+     * a sign-in through Google or GitHub never comes here.
+     *
+     * With no identity authority (dev, tests, WordPress) there is nothing to
+     * confirm. An authority that cannot be asked refuses the sign-in, as a
+     * password check it cannot answer does.
+     *
+     * @param User $user The account whose password was just verified.
+     * @param int|null $orgId The org the sign-in asked for, if any. The token carries it.
+     * @throws EmailConfirmationRequiredException When the address is not confirmed.
+     * @throws SignInRefusedException When the identity authority could not be asked.
+     */
+    protected function requireConfirmedEmail(User $user, ?int $orgId): void
+    {
+        if (!$this->identityProvisioner->isAuthoritative()) {
+            return;
+        }
+
+        $confirmation = $this->identityProvisioner->emailConfirmation($user->getEmail());
+
+        if ($confirmation->isConfirmed()) {
+            return;
+        }
+
+        if ($confirmation->getOutcome() === EmailConfirmationOutcome::Unavailable) {
+            throw new SignInRefusedException('Authentication service is unavailable. Please try again shortly.', SignInRefusedException::REASON_PROVIDER_UNAVAILABLE);
+        }
+
+        // Unconfirmed, or the authority holds no account with exactly this
+        // address, so nothing proves the person reads mail there.
+        throw new EmailConfirmationRequiredException(\esc_html($this->buildConfirmationToken($user, $orgId)), $user->getEmail());
+    }
+
+    /**
+     * Whether a session may be issued to this account without asking the
+     * person to confirm the address first.
+     *
+     * @param User $user
+     * @param string|null $provisionOutcome What creating the identity-authority
+     *        account reported, when this call created or found it.
+     */
+    protected function addressIsConfirmed(User $user, ?string $provisionOutcome): bool
+    {
+        if (!$this->identityProvisioner->isAuthoritative()) {
+            return true;
+        }
+
+        // Just created with an unconfirmed address. Asking again could miss
+        // an account the authority's search has not indexed yet.
+        if ($provisionOutcome === ProvisionOutcome::Created) {
+            return false;
+        }
+
+        return $this->identityProvisioner->emailConfirmation($user->getEmail())->isConfirmed();
+    }
+
+    /**
+     * What an account creation returns in place of a session while the
+     * address waits to be confirmed.
+     *
+     * @return array{user: array<string, mixed>, emailConfirmationRequired: true, confirmationToken: string}
+     */
+    protected function pendingConfirmation(User $user, int $orgId, string $role): array
+    {
+        return [
+            'user' => $this->userPayload($user, $role),
+            'emailConfirmationRequired' => true,
+            'confirmationToken' => $this->buildConfirmationToken($user, $orgId),
+        ];
+    }
+
+    /**
      * The hash to store for a local user row.
      *
      * Only platforms WITHOUT an authoritative identity provider (local dev,
@@ -153,27 +266,26 @@ class AuthService
     }
 
     /**
-     * Enforces the subscription entitlement gate for an account.
+     * Resolves the entitlements an account's session carries.
      *
-     * Runs AFTER identity is verified — a caller with wrong credentials must
-     * never learn anything about an account's subscription state. Only an
-     * Active entitlement proceeds. Unavailable fails CLOSED: access is
-     * license-gated, so an entitlement-authority outage must not grant
-     * access.
+     * Runs AFTER identity is verified, so a caller with wrong credentials
+     * never learns anything about an account's subscription state. Having an
+     * account is enough to sign in. An account with no plan, a lapsed plan or
+     * an ended trial gets a session with no capabilities (an empty list), and
+     * the paid screens decline on their own. Unavailable still fails CLOSED:
+     * an entitlement-authority outage must not hand out a session whose
+     * capabilities nobody could check.
      *
-     * With no entitlement authority configured (NullEntitlementProvider —
-     * dev, tests, WordPress builds), the check always reports Active and the
-     * gate never blocks.
+     * With no entitlement authority configured (NullEntitlementProvider:
+     * dev, tests, WordPress builds), the check always reports Active and
+     * the session stays unrestricted, so those environments don't change.
      *
-     * On success, returns the granular capability tokens the account holds
-     * when the authority is authoritative, or null when it is not (the null
-     * default — dev, tests, WordPress) so the session stays unrestricted. The
-     * value threads into the issued access token as the `entitlements` claim.
+     * On an Active check, returns the capability tokens the account holds
+     * when the authority is authoritative, or null when it is not.
      *
      * @param string $email The verified account email.
-     * @return string[]|null Capability tokens, or null for an unrestricted session.
-     * @throws EntitlementException When no active subscription exists or the
-     *                              entitlement authority is unreachable.
+     * @return string[]|null Capability tokens, [] for a session with none, or null for an unrestricted session.
+     * @throws EntitlementException When the entitlement authority is unreachable.
      *
      * @see \Siren\Users\Core\Interfaces\EntitlementProvider
      */
@@ -185,27 +297,12 @@ class AuthService
             return $this->entitlementProvider->isAuthoritative() ? $check->getEntitlements() : null;
         }
 
-        if ($check->getStatus() === EntitlementStatus::None) {
-            throw new EntitlementException(
-                'No active Siren subscription was found for this account.',
-                EntitlementException::CODE_NO_ENTITLEMENT
-            );
-        }
+        $status = $check->getStatus();
 
-        if ($check->getStatus() === EntitlementStatus::Lapsed) {
-            // A pure trial lapse routes to plans, not billing: the person
-            // never paid, so there is nothing to "manage".
-            if ($check->isTrialLapse()) {
-                throw new EntitlementException(
-                    'Your free trial has ended.',
-                    EntitlementException::CODE_TRIAL_ENDED
-                );
-            }
-
-            throw new EntitlementException(
-                'Your Siren subscription has lapsed.',
-                EntitlementException::CODE_ENTITLEMENT_LAPSED
-            );
+        // No plan, a lapsed plan and an ended trial all sign in with no
+        // capabilities. The account upgrades when the store moves to Cloud.
+        if ($status === EntitlementStatus::None || $status === EntitlementStatus::Lapsed) {
+            return [];
         }
 
         // Unavailable (or anything unexpected) — FAIL CLOSED.
@@ -263,6 +360,7 @@ class AuthService
         }
 
         $this->verifyIdentity($user, $password);
+        $this->requireConfirmedEmail($user, $orgId);
 
         return $this->completeLogin($user, $orgId);
     }
@@ -329,19 +427,39 @@ class AuthService
      * already exists (joining a second site), the password must match. A new
      * membership is always created for the site.
      *
+     * The same holds when only the identity authority has an account for the
+     * address, such as one a website purchase created. Its password must
+     * match too, so typing someone else's address never attaches their
+     * account here.
+     *
+     * A new identity-authority account records the address as unconfirmed
+     * unless `$emailConfirmed` says the person already proved they own it.
+     * Only pass true after the person used something sent to that address,
+     * such as an invitation token.
+     *
+     * When the address is not confirmed, the account and membership are made
+     * but no session is issued. The result then has no tokens. It says
+     * `emailConfirmationRequired` and carries a `confirmationToken` for
+     * {@see confirmEmail()}, which issues the session once the address is
+     * confirmed.
+     *
      * @param string $email
      * @param string $password
      * @param int $orgId
      * @param string $role
-     * @return array{accessToken: string, refreshToken: string, user: array}
+     * @param bool $emailConfirmed Whether the person proved they read mail at this address.
+     * @return array{accessToken?: string, refreshToken?: string, user: array<string, mixed>, emailConfirmationRequired?: true, confirmationToken?: string}
      * @throws InvalidCredentialsException If existing user's password doesn't match.
      * @throws PasswordRejectedException If the identity authority refuses the password.
+     * @throws ProvisioningException If the identity authority is unavailable.
      * @throws DuplicateEntryException If membership already exists for this user+site, or
      *                                   another account's address only looks like this one.
      * @throws DatastoreErrorException
      */
-    public function register(string $email, string $password, int $orgId, string $role = 'admin'): array
+    public function register(string $email, string $password, int $orgId, string $role = 'admin', bool $emailConfirmed = false): array
     {
+        $provisionOutcome = null;
+
         try {
             $user = $this->userDatastore->getByEmail($email);
             // User exists — verify credentials (they're joining a new site).
@@ -355,7 +473,9 @@ class AuthService
             // when an authoritative provider (Zitadel) owns login the account
             // can actually authenticate afterward. A provisioning outage must
             // not leave behind a local user that can never log in.
-            $provision = $this->identityProvisioner->provisionUser($email, $password);
+            $provision = $emailConfirmed
+                ? $this->identityProvisioner->provisionUserWithConfirmedEmail($email, $password)
+                : $this->identityProvisioner->provisionUser($email, $password);
             if ($provision->wasRejected()) {
                 // The authority has its own password rules. Pass its reason
                 // on so the person can choose a password it will take.
@@ -363,6 +483,15 @@ class AuthService
             }
             if (!$provision->canProceed()) {
                 throw new ProvisioningException();
+            }
+
+            $provisionOutcome = $provision->getOutcome();
+
+            // The authority already had an account for this address, made by
+            // another flow, and left it unchanged. Only someone who can sign
+            // in to that account may attach it to a Siren account.
+            if ($provision->getOutcome() === ProvisionOutcome::AlreadyExists) {
+                $this->confirmExistingIdentity($email, $password);
             }
 
             // New user — create the local record. The stored hash is only a
@@ -390,6 +519,11 @@ class AuthService
             'role' => $role,
             'status' => 'active',
         ]);
+
+        // A typed-in address gets no session until its owner confirms it.
+        if (!$emailConfirmed && !$this->addressIsConfirmed($user, $provisionOutcome)) {
+            return $this->pendingConfirmation($user, $orgId, $role);
+        }
 
         // Signup itself grants NOTHING. A freshly-created org has no
         // subscription, so its session is RESTRICTED (empty entitlements)
@@ -485,11 +619,16 @@ class AuthService
      * The identity authority is still asserted FIRST (idempotent: AlreadyExists
      * proceeds) so a local user is never created that could not log in.
      *
+     * A purchase only names an address, so the result carries a session only
+     * when the address is already confirmed. Otherwise it has no tokens and
+     * says `emailConfirmationRequired`, and the owner gets the plan once they
+     * confirm the address at their first sign-in.
+     *
      * @param string $email
      * @param string $password Throwaway; seeds the identity/local hash on first creation only.
      * @param int $orgId
      * @param string $role
-     * @return array{accessToken: string, refreshToken: string, user: array<string, mixed>}
+     * @return array{accessToken?: string, refreshToken?: string, user: array<string, mixed>, emailConfirmationRequired?: true}
      * @throws ProvisioningException When the identity authority is unavailable.
      * @throws DuplicateEntryException When another account's address only looks like this one.
      * @throws DatastoreErrorException
@@ -545,6 +684,13 @@ class AuthService
             $membership = $this->membershipDatastore->getByUserAndOrg($user->getId(), $orgId);
         }
 
+        if (!$this->addressIsConfirmed($user, $provision->getOutcome())) {
+            return [
+                'user' => $this->userPayload($user, $membership->getRole()),
+                'emailConfirmationRequired' => true,
+            ];
+        }
+
         return $this->buildTokenResponse($user, $orgId, $membership->getRole());
     }
 
@@ -586,6 +732,95 @@ class AuthService
             $this->userDatastore->getByEmail($email);
         } catch (RecordNotFoundException $e) {
             throw new DuplicateEntryException('Another account already uses an address the database treats as this one.', 0, $e);
+        }
+    }
+
+    /**
+     * The address a confirmation token was issued for, so a caller can count
+     * attempts against that account before trying a code.
+     *
+     * @throws InvalidCredentialsException When the token is not a live confirmation token.
+     * @throws DatastoreErrorException
+     */
+    public function confirmationEmail(string $confirmationToken): string
+    {
+        return $this->decodeConfirmationToken($confirmationToken)['user']->getEmail();
+    }
+
+    /**
+     * Emails a new confirmation code to the account a confirmation token was
+     * issued for. The new code replaces the earlier one.
+     *
+     * @return bool True when a code was sent, false when the address is
+     *              already confirmed and nothing needed sending.
+     * @throws InvalidCredentialsException When the token is not a live confirmation token.
+     * @throws ProvisioningException When the identity authority could not send it.
+     * @throws DatastoreErrorException
+     */
+    public function sendEmailConfirmationCode(string $confirmationToken): bool
+    {
+        $user = $this->decodeConfirmationToken($confirmationToken)['user'];
+        $result = $this->identityProvisioner->sendEmailConfirmationCode($user->getEmail());
+
+        return match ($result->getOutcome()) {
+            EmailConfirmationOutcome::Sent => true,
+            EmailConfirmationOutcome::Confirmed => false,
+            default => throw new ProvisioningException('We could not send a code right now. Please try again shortly.'),
+        };
+    }
+
+    /**
+     * Confirms the address of the account a confirmation token was issued
+     * for, then finishes the sign-in the token stands for.
+     *
+     * An address already confirmed, such as through the link in the email,
+     * finishes the sign-in whatever the code. The result is the same as
+     * {@see login()} when the token names an org, and as {@see authenticate()}
+     * when it does not.
+     *
+     * @return array<string, mixed>
+     * @throws InvalidCredentialsException When the token is not a live confirmation token.
+     * @throws InvalidConfirmationCodeException When the code is wrong, replaced, expired or spent.
+     * @throws ProvisioningException When the identity authority could not be asked.
+     * @throws EntitlementException When the entitlement authority is unreachable.
+     * @throws DatastoreErrorException
+     */
+    public function confirmEmail(string $confirmationToken, string $code): array
+    {
+        ['user' => $user, 'orgId' => $orgId] = $this->decodeConfirmationToken($confirmationToken);
+
+        $result = $this->identityProvisioner->confirmEmail($user->getEmail(), $code);
+
+        if ($result->getOutcome() === EmailConfirmationOutcome::Unavailable) {
+            throw new ProvisioningException('We could not check the code right now. Please try again shortly.');
+        }
+
+        if (!$result->isConfirmed()) {
+            throw new InvalidConfirmationCodeException();
+        }
+
+        return $orgId !== null ? $this->completeLogin($user, $orgId) : $this->completeAuthentication($user);
+    }
+
+    /**
+     * Confirms an address from the link in the confirmation email, which names
+     * the identity authority's account and carries the code. Holding the code
+     * proves the person reads that mail. It issues no session, because nobody
+     * has given a password. The person signs in afterwards.
+     *
+     * @throws InvalidConfirmationCodeException When the link's code is wrong, replaced, expired or spent.
+     * @throws ProvisioningException When the identity authority could not be asked.
+     */
+    public function confirmEmailFromLink(string $accountId, string $code): void
+    {
+        $result = $this->identityProvisioner->confirmEmailForAccount($accountId, $code);
+
+        if ($result->getOutcome() === EmailConfirmationOutcome::Unavailable) {
+            throw new ProvisioningException('We could not check the link right now. Please try again shortly.');
+        }
+
+        if (!$result->isConfirmed()) {
+            throw new InvalidConfirmationCodeException('This link did not work. It may be out of date. Sign in and choose Send a new code.');
         }
     }
 
@@ -635,6 +870,12 @@ class AuthService
             $membership = $this->membershipDatastore->getByUserAndOrg($user->getId(), $payload['orgId']);
         } catch (RecordNotFoundException $e) {
             throw new InvalidCredentialsException('Membership not found.');
+        }
+
+        // A membership that was suspended or deactivated after the session
+        // began must not keep renewing it. Sign-in already checks this.
+        if ($membership->getStatus() !== 'active') {
+            throw new InvalidCredentialsException('Membership is not active.');
         }
 
         // Re-resolve entitlements on every refresh so capabilities stay current
@@ -740,6 +981,7 @@ class AuthService
         }
 
         $this->verifyIdentity($user, $password);
+        $this->requireConfirmedEmail($user, null);
 
         return $this->completeAuthentication($user);
     }
@@ -967,6 +1209,70 @@ class AuthService
     }
 
     /**
+     * Builds the short-lived token that sends and checks email confirmation
+     * codes for one account. Minted only after its password was verified or
+     * set, so holding it stands in for the password until the address is
+     * confirmed.
+     *
+     * @param User $user
+     * @param int|null $orgId The org the sign-in asked for, finished after confirming.
+     * @return string
+     */
+    protected function buildConfirmationToken(User $user, ?int $orgId): string
+    {
+        $now = time();
+        $claims = [
+            'type' => 'email_confirmation',
+            'jti' => bin2hex(random_bytes(16)),
+            'userId' => $user->getId(),
+            'iat' => $now,
+            'exp' => $now + self::CONFIRMATION_TOKEN_TTL,
+        ];
+
+        if ($orgId !== null) {
+            $claims['orgId'] = $orgId;
+        }
+
+        return $this->jwtStrategy->encode($claims, $this->secretProvider->getSecret());
+    }
+
+    /**
+     * Reads a confirmation token back.
+     *
+     * @return array{user: User, orgId: int|null}
+     * @throws InvalidCredentialsException When the token is not a live confirmation token.
+     * @throws DatastoreErrorException
+     */
+    protected function decodeConfirmationToken(string $confirmationToken): array
+    {
+        $expired = 'This sign-in has expired. Sign in again to confirm your email.';
+
+        try {
+            $payload = $this->jwtStrategy->decode($confirmationToken, $this->secretProvider->getSecret());
+        } catch (JwtException $e) {
+            throw new InvalidCredentialsException(\esc_html($expired));
+        }
+
+        if (($payload['type'] ?? '') !== 'email_confirmation' || (isset($payload['exp']) && $payload['exp'] < time())) {
+            throw new InvalidCredentialsException(\esc_html($expired));
+        }
+
+        try {
+            $user = $this->userDatastore->find((int) ($payload['userId'] ?? 0));
+        } catch (RecordNotFoundException $e) {
+            throw new InvalidCredentialsException(\esc_html($expired));
+        }
+
+        if (!$user instanceof User) {
+            throw new InvalidCredentialsException(\esc_html($expired));
+        }
+
+        $orgId = $payload['orgId'] ?? null;
+
+        return ['user' => $user, 'orgId' => is_numeric($orgId) ? (int) $orgId : null];
+    }
+
+    /**
      * Builds the memberships array with org details for API responses.
      *
      * @param \Siren\Memberships\Core\Models\Membership[] $memberships
@@ -1038,12 +1344,22 @@ class AuthService
         return [
             'accessToken' => $accessToken,
             'refreshToken' => $refreshToken,
-            'user' => [
-                'id' => $user->getId(),
-                'email' => $user->getEmail(),
-                'role' => $role,
-                'status' => $user->getStatus(),
-            ],
+            'user' => $this->userPayload($user, $role),
+        ];
+    }
+
+    /**
+     * The account as auth responses describe it.
+     *
+     * @return array{id: int, email: string, role: string, status: string}
+     */
+    protected function userPayload(User $user, string $role): array
+    {
+        return [
+            'id' => $user->getId(),
+            'email' => $user->getEmail(),
+            'role' => $role,
+            'status' => $user->getStatus(),
         ];
     }
 }

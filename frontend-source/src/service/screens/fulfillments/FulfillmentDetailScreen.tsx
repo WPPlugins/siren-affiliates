@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { ArrowLeft, RotateCw } from 'lucide-react'
+import { ArrowLeft, RotateCw, Send } from 'lucide-react'
 import { usePlatform } from '@service/contexts/platform'
 import { useFulfillmentsStore } from '@service/stores/fulfillments'
-import type { Payout, PayoutStatus } from '@core/types/fulfillment'
+import { useAutofulfillersStore } from '@service/stores/autofulfillers'
+import type { AutofulfillResult, Payout, PayoutStatus } from '@core/types/fulfillment'
+import type { FulfillmentMethod } from '@core/types/autofulfiller'
 import { DataTable, BulkActionBar } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { isWaitingOnCollaborator, waitingMethodName } from '@service/utils/payout-waiting'
 import {
   Button,
   Dialog,
@@ -21,6 +24,7 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { AutofulfillResultNotice } from './AutofulfillResultNotice'
 
 const statusColors: Record<PayoutStatus, string> = {
   paid: 'status-badge status-green',
@@ -30,8 +34,8 @@ const statusColors: Record<PayoutStatus, string> = {
 }
 
 export function FulfillmentDetailScreen() {
-  const { translate } = useTranslation()
-  const { formatMoney } = useMoneyFormatter()
+  const { translate, translatePlural } = useTranslation()
+  const { formatMoney, definitionFor } = useMoneyFormatter()
 
   const statusLabels: Record<PayoutStatus, string> = {
   paid: translate('Paid'),
@@ -53,10 +57,31 @@ export function FulfillmentDetailScreen() {
     fulfillPayouts,
     bulkPayouts,
     retryPayout,
+    autofulfill,
   } = useFulfillmentsStore()
+  const {
+    items: autofulfillers,
+    methods: fulfillmentMethods,
+    fetchAll: fetchAutofulfillers,
+    fetchMethods: fetchFulfillmentMethods,
+  } = useAutofulfillersStore()
 
   const [selectedPayoutIds, setSelectedPayoutIds] = useState<Set<number>>(new Set())
   const [showFulfillConfirm, setShowFulfillConfirm] = useState(false)
+  const [showAutofulfillConfirm, setShowAutofulfillConfirm] = useState(false)
+  const [autofulfillResult, setAutofulfillResult] = useState<AutofulfillResult | null>(null)
+
+  // Which currencies pay automatically, and through what. Automatic payouts
+  // ship with Essentials and up.
+  useEffect(() => {
+    if (!import.meta.env.FEATURE_AUTOFULFILLERS) return
+    fetchAutofulfillers()
+    fetchFulfillmentMethods()
+  }, [fetchAutofulfillers, fetchFulfillmentMethods])
+
+  useEffect(() => {
+    setAutofulfillResult(null)
+  }, [id])
 
   useEffect(() => {
     if (id) {
@@ -103,6 +128,14 @@ export function FulfillmentDetailScreen() {
     const payoutIds = selectedPayoutIds.size > 0 ? Array.from(selectedPayoutIds) : undefined
     await fulfillPayouts(parseInt(id), payoutIds)
     setSelectedPayoutIds(new Set())
+  }
+
+  const handleAutofulfill = async () => {
+    if (!id) return
+    const result = await autofulfill([parseInt(id)], parseInt(id))
+    if (result) {
+      setAutofulfillResult(result)
+    }
   }
 
   const handleBulkMarkPaid = async () => {
@@ -156,7 +189,9 @@ export function FulfillmentDetailScreen() {
   }
 
   const payouts = current.payouts || []
-  const fulfillmentCurrency = current.currency || payouts[0]?.currency || 'USD'
+  // No code on the fulfillment or its payouts means the org's default currency.
+  const fulfillmentCode = current.currency || payouts[0]?.currency || ''
+  const fulfillmentCurrency = definitionFor(fulfillmentCode)?.code ?? fulfillmentCode
   const totals = payouts.reduce(
     (acc, payout) => {
       acc.total += payout.value
@@ -169,6 +204,11 @@ export function FulfillmentDetailScreen() {
     },
     { total: 0, paid: 0, unpaid: 0 }
   )
+
+  // A payout that waits on its collaborator's payout setup is an automatic
+  // payout, so it shows only where automatic payouts ship.
+  const waitingOn = (payout: Payout) => Boolean(import.meta.env.FEATURE_AUTOFULFILLERS) && isWaitingOnCollaborator(payout)
+  const waitingCount = payouts.filter(waitingOn).length
 
   const columns: ColumnDef<Payout>[] = [
     {
@@ -201,21 +241,15 @@ export function FulfillmentDetailScreen() {
       cell: (payout) => (
         <div>
           <span className={statusColors[payout.status]}>
-            {statusLabels[payout.status]}
+            {waitingOn(payout) ? translate('Waiting') : statusLabels[payout.status]}
           </span>
-          {payout.heldForProperty ? (
-            <span
-              className="status-badge status-gray ml-1"
-              data-testid={`payout-held-${payout.id}`}
-              title={translate(
-                payout.heldForProperty > 0
-                  ? "A store's migration brought this store credit payout. It can't be sent, exported for payment or marked paid until an org admin approves that store's imported store credit under Connected sites."
-                  : "An org admin rejected the imported store credit of the store whose migration brought this payout, so it is never paid."
-              )}
-            >
-              {payout.heldForProperty > 0 ? translate('Held for approval') : translate('Imported, rejected')}
-            </span>
-          ) : null}
+          {waitingOn(payout) && (
+            <p className="mt-1 max-w-md text-sm text-muted-foreground break-words" data-testid={`payout-waiting-${payout.id}`}>
+              {translate('Waiting for %1$s to set up %2$s')
+                .replace('%1$s', linkedRecordName(payout.collaboratorName, 'collaborator', translate))
+                .replace('%2$s', waitingMethodName(payout.waitingReason))}
+            </p>
+          )}
           {import.meta.env.FEATURE_AUTOFULFILLERS && payout.status === 'failed' && (
             <div className="mt-1 max-w-md" data-testid={`payout-failure-${payout.id}`}>
               <p className="text-sm text-destructive break-words">
@@ -276,6 +310,38 @@ export function FulfillmentDetailScreen() {
     })
   }
 
+  /**
+   * The payout method that sends a currency automatically, the way the
+   * server decides it: an autofulfiller for the currency, a method that is
+   * installed, and a plan that includes it.
+   */
+  const methodFor = (currency: string): FulfillmentMethod | null => {
+    const autofulfiller = autofulfillers.find(
+      (candidate) => candidate.currency.toUpperCase() === currency.toUpperCase()
+    )
+    if (!autofulfiller) return null
+    const method = fulfillmentMethods.find((candidate) => candidate.id === autofulfiller.method)
+    if (!method || method.entitled === false) return null
+    return method
+  }
+
+  // The payouts the primary action would send: unpaid ones, and failed ones,
+  // which it retries, in a currency that pays automatically.
+  const automaticPayouts = import.meta.env.FEATURE_AUTOFULFILLERS
+    ? payouts.filter((payout) => (payout.status === 'unpaid' || payout.status === 'failed') && methodFor(payout.currency) !== null)
+    : []
+  const automaticUnpaidCount = automaticPayouts.filter((payout) => payout.status === 'unpaid').length
+  const automaticMethodNames = Array.from(
+    new Set(automaticPayouts.map((payout) => methodFor(payout.currency)?.name ?? ''))
+  ).filter((name) => name !== '')
+  const automaticLabel = automaticMethodNames.length === 1
+    ? translate('Send with %s').replace('%s', automaticMethodNames[0])
+    : translate('Send automatically')
+  const manualPayoutCount = payouts.filter(
+    (payout) => (payout.status === 'unpaid' || payout.status === 'failed') && methodFor(payout.currency) === null
+  ).length
+  const sendsAutomatically = automaticUnpaidCount > 0
+
   const bulkActions = [
     {
       label: translate('Mark Paid'),
@@ -296,12 +362,25 @@ export function FulfillmentDetailScreen() {
           </Button>
         )}
         <h1 className="text-2xl font-semibold">Fulfillment {current.id}</h1>
+        {sendsAutomatically && (
+          <Button
+            onClick={() => setShowAutofulfillConfirm(true)}
+            disabled={isSubmitting}
+          >
+            <Send className="h-4 w-4 mr-2" />
+            {automaticLabel}
+          </Button>
+        )}
         <Button
           variant="outline"
           onClick={() => setShowFulfillConfirm(true)}
           disabled={isSubmitting}
         >
-          {isSubmitting ? 'Processing...' : 'Fulfill Payouts'}
+          {isSubmitting
+            ? 'Processing...'
+            : sendsAutomatically
+              ? translate('Export CSV')
+              : 'Fulfill Payouts'}
         </Button>
         <span className="ml-auto text-sm text-muted-foreground">
           {payouts.length} item{payouts.length !== 1 ? 's' : ''}
@@ -331,6 +410,19 @@ export function FulfillmentDetailScreen() {
           <div className="text-lg font-semibold">{formatAmount(totals.unpaid, fulfillmentCurrency)}</div>
         </div>
       </div>
+
+      {autofulfillResult && (
+        <AutofulfillResultNotice result={autofulfillResult} onDismiss={() => setAutofulfillResult(null)} />
+      )}
+
+      {waitingCount > 0 && (
+        <div role="status" className="mb-4 p-4 bg-muted/50 rounded-md text-sm" data-testid="payouts-waiting-notice">
+          {waitingCount === 1
+            ? translate('1 automatic payout is waiting for its collaborator to set up Stripe or PayPal.')
+            : translate('%d automatic payouts are waiting for their collaborators to set up Stripe or PayPal.').replace('%d', String(waitingCount))}{' '}
+          {translate('Siren sends each one as soon as its collaborator finishes.')}
+        </div>
+      )}
 
       {failedCount > 0 && (
         <div role="alert" className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
@@ -375,6 +467,11 @@ export function FulfillmentDetailScreen() {
               <p>
                 If you prefer to pay individually, select payouts and use “Mark Paid” instead.
               </p>
+              {sendsAutomatically && (
+                <p>
+                  {translate('Payouts in a currency with an automatic payout method can be sent with it instead. Exporting marks them paid without sending money.')}
+                </p>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -388,6 +485,53 @@ export function FulfillmentDetailScreen() {
               }}
             >
               {translate('Export & Mark Paid')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showAutofulfillConfirm} onOpenChange={setShowAutofulfillConfirm}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{automaticLabel}</DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-3 pt-2">
+                <p>
+                  {translatePlural(
+                    'This sends %d payout through your automatic payout method now.',
+                    'This sends %d payouts through your automatic payout method now.',
+                    automaticPayouts.length
+                  ).replace('%d', String(automaticPayouts.length))}
+                  {automaticPayouts.length > automaticUnpaidCount &&
+                    ` ${translate('Payouts that failed before are tried again.')}`}
+                </p>
+                {manualPayoutCount > 0 && (
+                  <p>
+                    {translatePlural(
+                      '%d payout is in a currency with no automatic payout method. It is left unpaid. Pay it with the CSV export.',
+                      '%d payouts are in a currency with no automatic payout method. They are left unpaid. Pay them with the CSV export.',
+                      manualPayoutCount
+                    ).replace('%d', String(manualPayoutCount))}
+                  </p>
+                )}
+                {selectedPayoutIds.size > 0 && (
+                  <p>{translate('This sends every payout in the fulfillment that can go automatically, not only the selected ones.')}</p>
+                )}
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAutofulfillConfirm(false)}>
+              {translate('Cancel')}
+            </Button>
+            <Button
+              disabled={isSubmitting}
+              onClick={async () => {
+                setShowAutofulfillConfirm(false)
+                await handleAutofulfill()
+              }}
+            >
+              {automaticLabel}
             </Button>
           </DialogFooter>
         </DialogContent>

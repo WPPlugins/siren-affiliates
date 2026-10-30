@@ -54,11 +54,11 @@ export function SirenCloudCallToAction({
           <section className="space-y-2">
             <h3 className="font-semibold">{translate('How to switch')}</h3>
             <ol className="list-decimal space-y-1 pl-5">
-              <li>{translate('Sign in to Siren Cloud, or create an account.')}</li>
+              <li>{translate('Sign in to Siren Cloud, or create an account. An account is all you need to get the connector.')}</li>
               <li>{translate('In Siren Cloud, open Settings, then Integrations, and choose Get the connector.')}</li>
               <li>
                 {translate(
-                  'Install the connector on this site. It moves your programs, collaborators and history to Siren Cloud, then takes over from this plugin.'
+                  'Install the connector on this site. It moves your programs, collaborators and history to Siren Cloud, then takes over from this plugin. The move starts a free Pro trial.'
                 )}
               </li>
             </ol>

@@ -10,8 +10,13 @@ use Siren\Conversions\Core\Models\Conversion;
 
 /**
  * Updates a batch of conversions to `complete` and broadcasts {@see ConversionApproved} per
- * record so listeners (notably {@see \Siren\Incentives\Core\Listeners\MarkObligationsAsPending})
+ * record so listeners (notably {@see \Siren\Incentives\Core\Listeners\MarkObligationsAsApproved})
  * transition the obligation chain.
+ *
+ * One call is one approval action. The conversions it moves to `complete`
+ * are then announced as one {@see \Siren\Conversions\Core\Events\RewardApproved}
+ * per collaborator, so a bulk approval of fifty conversions for one
+ * collaborator raises one.
  *
  * Differs from {@see ConversionRejectService} on error semantics: this service aborts the
  * batch on the first datastore error (the inner `setStatus` loop has no per-record try/catch),
@@ -22,11 +27,16 @@ use Siren\Conversions\Core\Models\Conversion;
  */
 class ConversionApproveService
 {
+    /** The stored status of an approved conversion. */
+    public const APPROVED = 'complete';
+
     protected ConversionDatastore $conversions;
     protected EventStrategy $event;
+    protected RewardApprovedAnnouncer $rewards;
 
-    public function __construct(ConversionDatastore $conversions, EventStrategy $event)
+    public function __construct(ConversionDatastore $conversions, EventStrategy $event, RewardApprovedAnnouncer $rewards)
     {
+        $this->rewards = $rewards;
         $this->event = $event;
         $this->conversions = $conversions;
     }
@@ -41,19 +51,36 @@ class ConversionApproveService
     /**
      * Approves multiple conversions by marking them as complete and broadcasting approval events.
      *
+     * A conversion that is approved already is left as it is: its status is
+     * not written again and no {@see ConversionApproved} is broadcast for it.
+     * Approving it again would tell every listener the conversion was just
+     * approved, and the listener that makes its reward payable would act on
+     * a reward that may already be paid.
+     *
      * @param Conversion ...$conversions The conversion models to approve.
      * @return void
      * @see ConversionApproved
      */
     public function approveConversions(Conversion ...$conversions)
     {
+        $conversions = array_values(array_filter(
+            $conversions,
+            fn(Conversion $conversion) => $conversion->getStatus() !== self::APPROVED
+        ));
+
         $ids = Arr::pluck($conversions, 'id');
-        $this->setStatus($ids, 'complete');
+        $this->setStatus($ids, self::APPROVED);
+
+        $approved = [];
 
         foreach($conversions as $model) {
             /** @var Conversion $model */
             $model = $this->conversions->find($model->getId());
             $this->event->broadcast(new ConversionApproved($model));
+            $approved[] = $model;
         }
+
+        // The rewards this action approved, once per collaborator.
+        $this->rewards->announce($approved);
     }
 }

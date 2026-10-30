@@ -4,7 +4,6 @@ namespace Siren\Notes\Engine\Service;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Commerce\Events\CouponApplied;
-use Siren\Commerce\Events\PartialRefundReceived;
 use Siren\Commerce\Events\RefundTriggered;
 use Siren\Conversions\Core\Events\ConversionApproved;
 use Siren\Conversions\Core\Events\ConversionRejected;
@@ -29,15 +28,23 @@ use Siren\Notes\Engine\Service\Listeners\CreateNoteForManualAttributionRequested
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForObligationCompleted;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForObligationIssued;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForObligationStatusChanged;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForRewardHeldForReview;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForOpportunityInvalidated;
-use Siren\Notes\Engine\Service\Listeners\CreateNoteForPartialRefundReceived;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForPayoutCreated;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForPayoutPaid;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForRefundAfterPayout;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForRefundNotRecorded;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForRefundRecorded;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForRefundTriggered;
+use Siren\Notes\Engine\Service\Listeners\CreateNotesForObligationsRecalculated;
+use Siren\Obligations\Core\Events\ObligationsRecalculated;
+use Siren\Transactions\Core\Events\RefundNotRecorded;
+use Siren\Transactions\Core\Events\RefundRecorded;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForRenewedConversionsAwarded;
 use Siren\Obligations\Core\Events\ObligationCompleted;
 use Siren\Obligations\Core\Events\ObligationIssued;
 use Siren\Obligations\Core\Events\ObligationStatusChanged;
+use Siren\Obligations\Core\Events\RewardHeldForReview;
 use Siren\Opportunities\Core\Events\OpportunityInvalidated;
 
 /**
@@ -67,9 +74,14 @@ final class Initializer implements HasListeners
             RenewedConversionsAwarded::class => CreateNoteForRenewedConversionsAwarded::class,
             EngagementAwarded::class => CreateNoteForEngagementAwarded::class,
             RefundTriggered::class => CreateNoteForRefundTriggered::class,
-            PartialRefundReceived::class => CreateNoteForPartialRefundReceived::class,
+            // A refund is noted when it is written on its transaction, with
+            // what it gave back, and again on each reward it changed.
+            RefundRecorded::class => [CreateNoteForRefundRecorded::class, CreateNoteForRefundAfterPayout::class],
+            RefundNotRecorded::class => CreateNoteForRefundNotRecorded::class,
+            ObligationsRecalculated::class => CreateNotesForObligationsRecalculated::class,
             CouponApplied::class => CreateNoteForCouponApplied::class,
             ObligationStatusChanged::class => CreateNoteForObligationStatusChanged::class,
+            RewardHeldForReview::class => CreateNoteForRewardHeldForReview::class,
         ];
     }
 }

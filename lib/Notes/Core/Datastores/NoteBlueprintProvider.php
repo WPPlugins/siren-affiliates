@@ -10,6 +10,7 @@ use Siren\Notes\Core\Datastores\Note\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
 use Siren\Notes\Core\Registries\NoteBlueprintRegistry;
+use Siren\Notes\Core\Support\NoteDetails;
 
 class NoteBlueprintProvider
 {
@@ -51,13 +52,14 @@ class NoteBlueprintProvider
     }
 
     /**
-     * Locate the note blueprint by the key.
+     * Locate the note blueprint by the key, or by stored content that carries
+     * details after its key ({@see NoteDetails}).
      *
      * @return (callable(array<string, mixed>): string)|null
      */
     public function getNoteBlueprint(string $key): ?callable
     {
-        return $this->initRegistry()->registry->get($key);
+        return $this->initRegistry()->registry->get(NoteDetails::keyOf($key));
     }
 
     /**
@@ -67,7 +69,7 @@ class NoteBlueprintProvider
      */
     public function getTemplate(string $key): ?string
     {
-        $handler = $this->initRegistry()->registry->get($key);
+        $handler = $this->initRegistry()->registry->get(NoteDetails::keyOf($key));
 
         if (!$handler) {
             return null;
@@ -82,7 +84,11 @@ class NoteBlueprintProvider
      * This method is intended for runtime display of notes. The actual data should
      * already be stored in the database (e.g., in `notes` and `note_sources` tables).
      *
-     * @param string $blueprintKey
+     * Stored content may carry details after its key ({@see NoteDetails}).
+     * They fill any placeholder the data left empty, and never replace a
+     * value the data holds.
+     *
+     * @param string $blueprintKey The blueprint key, or a note's stored content.
      * @param array<string, mixed> $data
      * @return string
      *
@@ -90,11 +96,14 @@ class NoteBlueprintProvider
      */
     public function processNoteContent(string $blueprintKey, array $data): string
     {
-        $handler = $this->initRegistry()->registry->get($blueprintKey);
+        $key = NoteDetails::keyOf($blueprintKey);
+        $handler = $this->initRegistry()->registry->get($key);
 
         if (!$handler) {
-            throw new \InvalidArgumentException(\esc_html("No handler registered for key '{$blueprintKey}'."));
+            throw new \InvalidArgumentException(\esc_html("No handler registered for key '{$key}'."));
         }
+
+        $data += NoteDetails::detailsOf($blueprintKey);
 
         $template = $handler($data);
 

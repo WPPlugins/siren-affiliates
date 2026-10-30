@@ -26,7 +26,7 @@ class NewestBindingWins implements IncentiveResolver, CanRenew
     }
 
     /** @inheritDoc */
-    public function getRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction): Amount
+    public function getRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction): ?Amount
     {
         try {
             /** @var Engagement $currentEngagement */
@@ -34,34 +34,34 @@ class NewestBindingWins implements IncentiveResolver, CanRenew
 
             $newestBinding = $this->engagements->getNewestBinding($currentEngagement->getOpportunityId(), $currentEngagement->getProgramId());
         } catch (RecordNotFoundException $e) {
-            return new Amount(0, $rewardPool->getCurrency());
+            return null;
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
-            return new Amount(0, $rewardPool->getCurrency());
+            return null;
         }
 
         if ($currentEngagement->getId() !== $newestBinding->getId()) {
-            return new Amount(0, $rewardPool->getCurrency());
+            return null;
         }
 
         return $rewardPool;
     }
 
     /** @inheritDoc */
-    public function getRenewalRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction, array $engagements): Amount
+    public function getRenewalRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction, array $engagements): ?Amount
     {
         /** @var Engagement $currentEngagement */
         $currentEngagement = Arr::find($engagements, fn(Engagement $engagement) => $engagement->getId() === $conversion->getEngagementId());
         $engagements = Arr::filter($engagements, fn(Engagement $engagement) => $engagement->getId() !== $conversion->getEngagementId());
 
         if(!$currentEngagement){
-            return new Amount(0, $rewardPool->getCurrency());
+            return null;
         }
 
         /** @var Engagement $engagement */
         foreach ($engagements as $engagement) {
             if ($currentEngagement->getCreatedDate() < $engagement->getCreatedDate()) {
-                return new Amount(0, $rewardPool->getCurrency());
+                return null;
             }
         }
 

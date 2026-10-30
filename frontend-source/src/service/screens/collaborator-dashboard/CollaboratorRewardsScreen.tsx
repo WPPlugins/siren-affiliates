@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react'
-import { ChevronDown, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
+import { useState, useMemo, useEffect } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { AreaChart } from '@service/components/charts'
 import {
   Button,
@@ -20,6 +20,7 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help/HelpTooltip'
+import { DataTable, type ColumnDef } from '@service/components/data-table'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import { useTranslation } from '@service/i18n'
@@ -29,6 +30,7 @@ import type { Payout } from '@core/types/fulfillment'
 import { useCollaboratorDashboardStore } from '@service/stores/collaborator-dashboard'
 import {
   currencyOf,
+  UNSET_CURRENCY,
   earningsOverTime,
   indexPayoutStatuses,
   moneyStateFor,
@@ -65,6 +67,8 @@ interface CommissionItem {
   id: number
   orderId: string
   orderTotal: number
+  /** The currency the order total is read in. */
+  orderCurrency: string
   commission: number
   currency: string
   // What the collaborator is told about this reward, and the key the status filter
@@ -109,6 +113,10 @@ function toCommissionItem(obligation: Obligation, payoutStatuses: Map<number, st
     id: obligation.id,
     orderId: obligation.conversionId ? `#${obligation.conversionId}` : `#${obligation.id}`,
     orderTotal: obligation.conversionAmount ?? obligation.value,
+    // The order was paid in the sale's currency, which the reward does not
+    // carry. It is read in the org's default currency. Only when there is no
+    // order amount does the column repeat the reward, in the reward's currency.
+    orderCurrency: obligation.conversionAmount != null ? UNSET_CURRENCY : currencyOf(obligation),
     commission: obligation.value,
     currency: currencyOf(obligation),
     statusKey: moneyStateFor(obligation.status, payoutStatus) ?? obligation.status,
@@ -173,41 +181,6 @@ function formatDate(dateString: string) {
 
 type SortField = 'date' | 'orderTotal' | 'commission' | 'status'
 type SortOrder = 'asc' | 'desc'
-
-interface SortableHeaderProps {
-  label: string
-  field: SortField
-  currentField: SortField | null
-  currentOrder: SortOrder
-  onSort: (field: SortField) => void
-  align?: 'left' | 'right'
-  helpTopic?: HelpTopic
-  onLearnMore?: (topic: HelpTopic) => void
-}
-
-function SortableHeader({ label, field, currentField, currentOrder, onSort, align = 'left', helpTopic, onLearnMore }: SortableHeaderProps) {
-  const isActive = currentField === field
-  return (
-    <th className={`py-3 px-4 text-sm font-medium text-muted-foreground ${align === 'right' ? 'text-right' : 'text-left'}`}>
-      {/* The help tooltip is itself a <button>; keep it a sibling of the sort
-          control rather than nesting a button inside a button (invalid DOM). */}
-      <span className={`inline-flex items-center gap-1 ${align === 'right' ? 'flex-row-reverse' : ''}`}>
-        <button
-          onClick={() => onSort(field)}
-          className={`inline-flex items-center gap-1 hover:text-foreground ${align === 'right' ? 'flex-row-reverse' : ''}`}
-        >
-          {label}
-          {isActive ? (
-            currentOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
-          ) : (
-            <ArrowUpDown className="h-4 w-4 opacity-50" />
-          )}
-        </button>
-        {helpTopic && onLearnMore && <HelpTooltip topic={helpTopic} onLearnMore={onLearnMore} />}
-      </span>
-    </th>
-  )
-}
 
 interface CommissionsTableProps {
   data: CommissionItem[]
@@ -275,6 +248,47 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
   const totalPages = Math.ceil(processedData.length / perPage)
   const paginatedData = processedData.slice((page - 1) * perPage, page * perPage)
 
+  const columns: ColumnDef<CommissionItem>[] = [
+    {
+      id: 'date',
+      header: translate('Date'),
+      sortable: true,
+      cell: (item) => <span className="text-sm text-muted-foreground">{formatDate(item.date)}</span>,
+    },
+    {
+      id: 'order',
+      header: translate('Order'),
+      cell: (item) => (
+        <>
+          <span className="font-mono text-sm">{item.orderId}</span>
+          {item.programName && <span className="block text-xs text-muted-foreground">{item.programName}</span>}
+        </>
+      ),
+    },
+    {
+      id: 'orderTotal',
+      header: translate('Order Total'),
+      sortable: true,
+      className: 'text-right',
+      cell: (item) => <span className="text-sm">{formatMoney(item.orderTotal, item.orderCurrency)}</span>,
+    },
+    {
+      id: 'commission',
+      header: translate('Your Commission'),
+      sortable: true,
+      className: 'text-right',
+      headerAdornment: <HelpTooltip topic="collab-earnings-commission-amount" onLearnMore={onLearnMore} />,
+      cell: (item) => <span className="font-medium">{formatMoney(item.commission, item.currency)}</span>,
+    },
+    {
+      id: 'status',
+      header: translate('Status'),
+      sortable: true,
+      headerAdornment: <HelpTooltip topic="collab-earnings-status" onLearnMore={onLearnMore} />,
+      cell: (item) => <span className={item.statusBadge}>{item.statusLabel}</span>,
+    },
+  ]
+
   return (
     <Card>
       <CardHeader>
@@ -301,59 +315,15 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
         </div>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <SortableHeader label="Date" field="date" currentField={sortField} currentOrder={sortOrder} onSort={handleSort} />
-                <th className="text-left py-3 px-4 text-sm font-medium text-muted-foreground">Order</th>
-                <SortableHeader label="Order Total" field="orderTotal" currentField={sortField} currentOrder={sortOrder} onSort={handleSort} align="right" />
-                <SortableHeader label="Your Commission" field="commission" currentField={sortField} currentOrder={sortOrder} onSort={handleSort} align="right" helpTopic="collab-earnings-commission-amount" onLearnMore={onLearnMore} />
-                <SortableHeader label="Status" field="status" currentField={sortField} currentOrder={sortOrder} onSort={handleSort} helpTopic="collab-earnings-status" onLearnMore={onLearnMore} />
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center">
-                    <LoadingSpinner />
-                  </td>
-                </tr>
-              ) : paginatedData.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                    No commissions found.
-                  </td>
-                </tr>
-              ) : (
-                paginatedData.map((item) => (
-                  <tr key={item.id} className="border-b last:border-0 hover:bg-muted/50">
-                    <td className="py-3 px-4 text-sm text-muted-foreground">
-                      {formatDate(item.date)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="font-mono text-sm">{item.orderId}</span>
-                      {item.programName && (
-                        <span className="block text-xs text-muted-foreground">{item.programName}</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right text-sm">
-                      {formatMoney(item.orderTotal, item.currency)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-medium">
-                      {formatMoney(item.commission, item.currency)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className={item.statusBadge}>
-                        {item.statusLabel}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={paginatedData}
+          isLoading={isLoading}
+          emptyMessage={translate('No commissions found.')}
+          sortField={sortField ?? undefined}
+          sortOrder={sortOrder}
+          onSort={(field) => handleSort(field as SortField)}
+        />
 
         {/* Pagination */}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
@@ -475,24 +445,74 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
   const totalPages = Math.ceil(processedData.length / perPage)
   const paginatedData = processedData.slice((page - 1) * perPage, page * perPage)
 
-  const PaymentSortableHeader = ({ label, field, align = 'left' }: { label: string; field: PaymentSortField; align?: 'left' | 'right' }) => {
-    const isActive = sortField === field
-    return (
-      <th className={`py-3 px-4 text-sm font-medium text-muted-foreground ${align === 'right' ? 'text-right' : 'text-left'}`}>
-        <button
-          onClick={() => handleSort(field)}
-          className={`inline-flex items-center gap-1 hover:text-foreground ${align === 'right' ? 'flex-row-reverse' : ''}`}
-        >
-          {label}
-          {isActive ? (
-            sortOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
-          ) : (
-            <ArrowUpDown className="h-4 w-4 opacity-50" />
-          )}
-        </button>
-      </th>
-    )
-  }
+  const columns: ColumnDef<PayoutItem>[] = [
+    {
+      id: 'expand',
+      header: () => <span className="sr-only">{translate('Details')}</span>,
+      className: 'w-8 px-2',
+      cell: (payout) =>
+        payout.items.length > 0 ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={() => toggleExpanded(payout.id)}
+            aria-expanded={expandedId === payout.id}
+            aria-label={translate('What this payment included')}
+          >
+            {expandedId === payout.id ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </Button>
+        ) : null,
+    },
+    {
+      id: 'date',
+      header: translate('Date'),
+      sortable: true,
+      cell: (payout) => <span className="text-sm">{formatDate(payout.date)}</span>,
+    },
+    {
+      id: 'amount',
+      header: translate('Amount'),
+      sortable: true,
+      className: 'text-right',
+      cell: (payout) => <span className="font-medium">{formatMoney(payout.amount, payout.currency)}</span>,
+    },
+    {
+      id: 'itemCount',
+      header: translate('Items'),
+      sortable: true,
+      className: 'text-right',
+      cell: (payout) => (
+        <span className="text-sm text-muted-foreground">
+          {payout.itemCount} {payout.itemCount === 1 ? 'item' : 'items'}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: translate('Status'),
+      sortable: true,
+      cell: (payout) => <span className={payoutStatusColors[payout.status]}>{payoutStatusLabels[payout.status]}</span>,
+    },
+  ]
+
+  const renderIncluded = (payout: PayoutItem) =>
+    expandedId === payout.id && payout.items.length > 0 ? (
+      <div className="text-sm">
+        <p className="font-medium mb-2 text-muted-foreground">Included in this payment:</p>
+        <div className="space-y-1">
+          {payout.items.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-1 px-2 rounded hover:bg-muted/50">
+              <div className="flex flex-wrap items-center gap-x-4">
+                <span className="text-sm">{item.description}</span>
+                <span className="text-muted-foreground text-xs">{formatDate(item.date)}</span>
+              </div>
+              <span className="font-medium">{formatMoney(item.amount, payout.currency)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : null
 
   return (
     <Card>
@@ -503,7 +523,7 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
               Payment History
               <HelpTooltip topic="collab-earnings-payments" onLearnMore={onLearnMore} />
             </CardTitle>
-            <CardDescription>Your payout history - click a row to see what was included</CardDescription>
+            <CardDescription>Your payout history. Open a payment to see what it included.</CardDescription>
           </div>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
             <SelectTrigger aria-label={translate('Filter by status')} className="w-[160px]">
@@ -519,85 +539,16 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <th className="w-8"></th>
-                <PaymentSortableHeader label="Date" field="date" />
-                <PaymentSortableHeader label="Amount" field="amount" align="right" />
-                <PaymentSortableHeader label="Items" field="itemCount" align="right" />
-                <PaymentSortableHeader label="Status" field="status" />
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center">
-                    <LoadingSpinner />
-                  </td>
-                </tr>
-              ) : paginatedData.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                    No payments found.
-                  </td>
-                </tr>
-              ) : (
-                paginatedData.map((payout) => (
-                  <React.Fragment key={payout.id}>
-                    <tr
-                      className={`border-b hover:bg-muted/50 ${payout.items.length > 0 ? 'cursor-pointer' : ''}`}
-                      onClick={() => payout.items.length > 0 && toggleExpanded(payout.id)}
-                    >
-                      <td className="py-3 px-2 text-muted-foreground">
-                        {payout.items.length > 0 && (
-                          expandedId === payout.id
-                            ? <ChevronDown className="h-4 w-4" />
-                            : <ChevronRight className="h-4 w-4" />
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-sm">
-                        {formatDate(payout.date)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-medium">
-                        {formatMoney(payout.amount, payout.currency)}
-                      </td>
-                      <td className="py-3 px-4 text-right text-sm text-muted-foreground">
-                        {payout.itemCount} {payout.itemCount === 1 ? 'item' : 'items'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={payoutStatusColors[payout.status]}>
-                          {payoutStatusLabels[payout.status]}
-                        </span>
-                      </td>
-                    </tr>
-                    {expandedId === payout.id && payout.items.length > 0 && (
-                      <tr key={`${payout.id}-details`}>
-                        <td colSpan={5} className="bg-muted/30 px-4 py-3">
-                          <div className="text-sm">
-                            <p className="font-medium mb-2 text-muted-foreground">Included in this payment:</p>
-                            <div className="space-y-1">
-                              {payout.items.map((item) => (
-                                <div key={item.id} className="flex items-center justify-between py-1 px-2 rounded hover:bg-muted/50">
-                                  <div className="flex items-center gap-4">
-                                    <span className="text-sm">{item.description}</span>
-                                    <span className="text-muted-foreground text-xs">{formatDate(item.date)}</span>
-                                  </div>
-                                  <span className="font-medium">{formatMoney(item.amount, payout.currency)}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={paginatedData}
+          isLoading={isLoading}
+          emptyMessage={translate('No payments found.')}
+          sortField={sortField ?? undefined}
+          sortOrder={sortOrder}
+          onSort={(field) => handleSort(field as PaymentSortField)}
+          renderExpanded={renderIncluded}
+        />
 
         {/* Pagination */}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
@@ -682,7 +633,7 @@ function MultiCurrencyAmount({
  */
 export function CollaboratorRewardsScreen() {
   const { translate } = useTranslation()
-  const { formatMoney, formatCompactMoney } = usePortalMoney()
+  const { formatMoney, formatCompactMoney, currencyName } = usePortalMoney()
   const {
     collaboratorId,
     balanceSummary,
@@ -715,7 +666,7 @@ export function CollaboratorRewardsScreen() {
   const currencies = balanceSummary.map((b) => b.currency)
   const chartSeries = currencies.map((currency, i) => ({
     dataKey: currency,
-    name: currency,
+    name: currencyName(currency),
     color: CHART_COLORS[i % CHART_COLORS.length],
     formatValue: (v: number) => formatCompactMoney(v, currency),
   }))
@@ -838,7 +789,10 @@ export function CollaboratorRewardsScreen() {
                   data={earningsChartData}
                   height={280}
                   series={chartSeries}
-                  formatValue={(v) => formatCompactMoney(v)}
+                  // One axis cannot speak for two currencies. With one series the
+                  // axis is in that currency. With several, each series tooltip
+                  // carries its own amount and the axis stays unlabeled.
+                  formatValue={(v) => (currencies.length === 1 ? formatCompactMoney(v, currencies[0]) : '')}
                   showGrid
                   showLegend
                 />

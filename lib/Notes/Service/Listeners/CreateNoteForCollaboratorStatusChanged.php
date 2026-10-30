@@ -26,6 +26,7 @@ class CreateNoteForCollaboratorStatusChanged implements CanHandle
      */
     private const STATUS_ACTIONS = [
         'activate' => 'active',
+        'reject' => 'rejected',
         'deactivate' => 'inactive',
         'restore' => 'inactive',
         'delete' => 'deleted',

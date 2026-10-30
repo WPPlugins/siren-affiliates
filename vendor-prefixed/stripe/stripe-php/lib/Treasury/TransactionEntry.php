@@ -22,7 +22,7 @@ namespace Siren\Vendor\Stripe\Treasury;
  * @property string $type The specific money movement that generated the TransactionEntry.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class TransactionEntry extends \Siren\Vendor\Stripe\ApiResource
 {

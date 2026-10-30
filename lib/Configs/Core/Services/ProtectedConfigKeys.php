@@ -51,6 +51,8 @@ final class ProtectedConfigKeys
         ['type' => 'inbound', 'subtype' => null, 'configKey' => 'testSigningSecret'],
         // Server-side secret that signs storefront visit tokens (Shopify).
         ['type' => 'inbound', 'subtype' => null, 'configKey' => 'storefrontSecret'],
+        // The keys customer emails are hashed under, one subtype per key.
+        ['type' => 'customerEmailKey', 'subtype' => null, 'configKey' => 'secret'],
     ];
 
     /**

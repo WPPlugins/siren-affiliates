@@ -27,6 +27,10 @@ class RegisterCoreNoteBlueprints implements CanHandle
         // Obligation lifecycle
         $event->addNote('obligation_issued', fn(array $data) => 'Obligation #{obligationId} issued for {collaboratorName}');
         $event->addNote('obligation_completed', fn(array $data) => 'Obligation #{obligationId} completed in payout #{payoutId}');
+        // A reward the engine held for an admin's review. See
+        // CreateNoteForRewardHeldForReview.
+        $event->addNote('reward_held_for_currency_review', fn(array $data) => 'Obligation #{obligationId} is held for review. Transaction #{transactionId} is in {saleCurrency} and {programName} pays in {programCurrency}. Siren does not convert currencies, so the reward reads the sale at face value. Approve or reject conversion #{conversionId} to settle it.');
+        $event->addNote('reward_held_for_review', fn(array $data) => 'Obligation #{obligationId} is held for review. Approve or reject conversion #{conversionId} to settle it.');
 
         // Conversion lifecycle
         $event->addNote('conversion_awarded', fn(array $data) => 'Conversion #{conversionId} awarded — {conversionType}');
@@ -46,6 +50,7 @@ class RegisterCoreNoteBlueprints implements CanHandle
         $event->addNote('collaborator_submission_complete', fn(array $data) => 'Application submitted via {source}');
         $event->addNote('collaborator_added_to_program', fn(array $data) => '{collaboratorName} added to {programName}');
         $event->addNote('collaborator_removed_from_program', fn(array $data) => '{collaboratorName} removed from {programName}');
+        $event->addNote('collaborator_added_to_distributor', fn(array $data) => '{collaboratorName} added to {distributorName}');
 
         // Opportunity lifecycle
         $event->addNote('opportunity_invalidated', fn(array $data) => 'Opportunity #{opportunityId} invalidated');
@@ -65,7 +70,24 @@ class RegisterCoreNoteBlueprints implements CanHandle
 
         // Commerce events
         $event->addNote('refund_triggered', fn(array $data) => 'Refund triggered for transaction #{transactionId}');
+        // Written before partial refunds adjusted rewards. Kept so those
+        // older notes still read as they did when they were written.
         $event->addNote('partial_refund_received', fn(array $data) => 'Partial refund received for transaction #{transactionId}. The commission was left in place.');
+        // A refund written on its transaction as refund lines. See
+        // CreateNoteForRefundRecorded and CreateNoteForRefundNotRecorded.
+        $event->addNote('refund_recorded_partial', fn(array $data) => 'Siren recorded {refundId} for {refundAmount} on transaction #{transactionId}. It refunds part of the order and gives back {refundLines}.');
+        $event->addNote('refund_recorded_whole', fn(array $data) => 'Siren recorded {refundId} for {refundAmount} on transaction #{transactionId}. It refunds the whole order and gives back {refundLines}.');
+        $event->addNote('refund_not_recorded_amount_unknown', fn(array $data) => 'Siren received {refundId} for part of transaction #{transactionId}, but it did not say how much was refunded, so Siren changed nothing.');
+        $event->addNote('refund_not_recorded_nothing_left', fn(array $data) => 'Siren received {refundId} for part of transaction #{transactionId}, but the order had nothing left to refund, so Siren changed nothing.');
+        // Rewards worked out again after a refund of part of a sale. See
+        // CreateNotesForObligationsRecalculated and CreateNoteForRefundAfterPayout.
+        $event->addNote('obligation_superseded_after_refund', fn(array $data) => 'Siren rejected obligation #{obligationId} because {refundId} on {changeDate} gave back part of transaction #{transactionId}. Obligation #{replacementId} replaces it.');
+        $event->addNote('obligation_superseded_after_refund_without_replacement', fn(array $data) => 'Siren rejected obligation #{obligationId} because {refundId} on {changeDate} gave back part of transaction #{transactionId}. Nothing replaces it, because the reward now comes to nothing.');
+        $event->addNote('obligation_supersedes_after_refund', fn(array $data) => 'Obligation #{obligationId} replaces obligation #{supersededId}, which Siren rejected because {refundId} on {changeDate} gave back part of transaction #{transactionId}.');
+        $event->addNote('obligations_recalculated_after_refund', fn(array $data) => 'Siren recalculated the rewards on transaction #{transactionId} after {refundId}. It rejected obligation {rejectedIds} and created obligation {createdIds} in their place.');
+        $event->addNote('obligations_rejected_after_refund', fn(array $data) => 'Siren recalculated the rewards on transaction #{transactionId} after {refundId}. It rejected obligation {rejectedIds} and created none in their place, because the rewards now come to nothing.');
+        $event->addNote('obligations_unchanged_after_refund', fn(array $data) => 'Siren recalculated the rewards on transaction #{transactionId} after {refundId}. The rewards in obligation {unchangedIds} came to the same amounts, so Siren left them as they are.');
+        $event->addNote('refund_after_payout', fn(array $data) => 'Siren recorded {refundId} on transaction #{transactionId} after obligation {paidIds} was paid {paidWhere}, so it left those rewards as they are.');
         $event->addNote('coupon_applied', fn(array $data) => 'Coupon "{couponCode}" applied to opportunity #{opportunityId}');
 
         // Distribution lifecycle
@@ -74,5 +96,7 @@ class RegisterCoreNoteBlueprints implements CanHandle
 
         // Organization lifecycle
         $event->addNote('org_created', fn(array $data) => 'Organization {orgName} created');
+        // Both names are kept with the note. See CreateNoteForOrgRenamed.
+        $event->addNote('org_renamed', fn(array $data) => 'Organization renamed from "{previousName}" to "{newName}" by {memberEmail}');
     }
 }

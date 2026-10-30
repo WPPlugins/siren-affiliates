@@ -27,7 +27,11 @@ final class Conversion implements DataModel, HasSingleIntIdentity
     protected ?int $transactionId;
     protected string $status;
     protected ?int $obligationId;
+    protected bool $wonZeroReward;
 
+    /**
+     * @param bool $wonZeroReward Whether the engagement won this conversion's reward and the reward came to nothing. See {@see wonZeroReward()}.
+     */
     public function __construct(
         int       $id,
         int       $engagementId,
@@ -36,10 +40,12 @@ final class Conversion implements DataModel, HasSingleIntIdentity
         string    $type,
         string    $status,
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        bool      $wonZeroReward = false
     )
     {
         $this->id = $id;
+        $this->wonZeroReward = $wonZeroReward;
         // The conversions table has no dateModified column, so hydration never
         // supplies $modifiedDate. Defaulting it to `new DateTime()` re-stamped
         // "modified = now" on every read (two reads seconds apart disagreed).
@@ -80,6 +86,32 @@ final class Conversion implements DataModel, HasSingleIntIdentity
     public function getObligationId(): ?int
     {
         return $this->obligationId;
+    }
+
+    /**
+     * Whether the engagement won this conversion's reward, and the reward
+     * came to nothing, such as a share of a free trial's $0 first payment.
+     *
+     * The engine creates no obligation for a reward of nothing, so this is
+     * what records the win. A reward worth something is recorded by its
+     * obligation instead, and this stays false.
+     */
+    public function wonZeroReward(): bool
+    {
+        return $this->wonZeroReward;
+    }
+
+    /**
+     * Whether the engagement won this conversion's reward, however much it
+     * came to.
+     *
+     * A single-winner program, such as "newest engagement wins", gives every
+     * other engagement on the sale a conversion that won nothing. Those have
+     * no obligation and never won a reward of nothing.
+     */
+    public function hasWon(): bool
+    {
+        return $this->obligationId !== null || $this->wonZeroReward;
     }
 
     /**

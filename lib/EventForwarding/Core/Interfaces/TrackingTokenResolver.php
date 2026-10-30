@@ -10,10 +10,11 @@ namespace Siren\EventForwarding\Core\Interfaces;
  * referral visit and forwards it untouched, as `trackingToken`, in sales,
  * leads and coupon uses. The site cannot verify the value, so it never turns
  * it into an opportunity id itself. The receiving side decides here, with the
- * same check sale ingestion applies to a `trackingId`.
+ * checks described on the bound resolver.
  *
- * A token is a bare opportunity id, such as `318`, or a signed one, such as
- * `318.4f2a9c0b7e1d5a3f6c8b2e90`.
+ * A token is a signed opportunity id, such as `318.4f2a9c0b7e1d5a3f6c8b2e90`,
+ * or a bare one, such as `318`, from a connector that stored the id before
+ * Cloud signed it.
  */
 interface TrackingTokenResolver
 {

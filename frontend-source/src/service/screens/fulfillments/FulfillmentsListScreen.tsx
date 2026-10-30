@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Settings2, Sparkles } from 'lucide-react'
 import { Link } from '@service/components/Link'
 import { useFulfillmentsStore } from '@service/stores/fulfillments'
-import type { Fulfillment } from '@core/types/fulfillment'
-import { DataTable } from '@service/components/data-table'
+import type { AutofulfillResult, Fulfillment } from '@core/types/fulfillment'
+import { DataTable, BulkActionBar } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
 import {
   Button,
@@ -18,6 +18,7 @@ import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
 import { AutofulfillersModal } from './AutofulfillersModal'
+import { AutofulfillResultNotice } from './AutofulfillResultNotice'
 
 type SortField = 'dateCreated'
 type SortOrder = 'asc' | 'desc'
@@ -43,8 +44,10 @@ export function FulfillmentsListScreen() {
     perPage,
     totalPages,
     isLoading,
+    isSubmitting,
     error,
     fetchList,
+    autofulfill,
   } = useFulfillmentsStore()
 
   const [localPerPage, setLocalPerPage] = useState(10)
@@ -54,9 +57,27 @@ export function FulfillmentsListScreen() {
   // which opens the payout methods straight away.
   const [searchParams] = useSearchParams()
   const [showAutofulfillers, setShowAutofulfillers] = useState(() => searchParams.get('setup') === 'payouts')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  // A failed payout's notice and email link here with ?filter=attention,
+  // which opens the list on the payouts that need attention.
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
+    searchParams.get('filter') === 'attention' ? 'attention' : 'all',
+  )
+  // Rows picked for sending automatically. Only automatic payouts act on a
+  // selection here, and they ship with Essentials and up.
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [autofulfillResult, setAutofulfillResult] = useState<AutofulfillResult | null>(null)
+
+  const handleAutofulfill = async () => {
+    const result = await autofulfill(Array.from(selectedIds))
+    if (result) {
+      setAutofulfillResult(result)
+      setSelectedIds(new Set())
+    }
+  }
 
   useEffect(() => {
+    // A selection only holds rows the admin can see.
+    setSelectedIds(new Set())
     fetchList({
       page: 1,
       perPage: localPerPage,
@@ -80,6 +101,7 @@ export function FulfillmentsListScreen() {
   })
 
   const handlePageChange = (newPage: number) => {
+    setSelectedIds(new Set())
     fetchList(buildParams({ page: newPage }))
   }
 
@@ -226,14 +248,41 @@ export function FulfillmentsListScreen() {
         </Select>
       </div>
 
+      {autofulfillResult && (
+        <AutofulfillResultNotice result={autofulfillResult} onDismiss={() => setAutofulfillResult(null)} />
+      )}
+
+      {import.meta.env.FEATURE_AUTOFULFILLERS && (
+        <BulkActionBar
+          selectedCount={selectedIds.size}
+          actions={[
+            {
+              label: translate('Send automatically'),
+              onClick: handleAutofulfill,
+              confirmItems: Array.from(selectedIds).map((id) => `${translate('Fulfillment')} #${id}`),
+              confirmMessage: translate(
+                'This sends the unpaid and failed payouts of the selected fulfillments through the automatic payout method set for each currency. Payouts in a currency without one are left unpaid.'
+              ),
+            },
+          ]}
+          onClear={() => setSelectedIds(new Set())}
+          isProcessing={isSubmitting}
+        />
+      )}
+
       <DataTable
         columns={columns}
         data={items}
         isLoading={isLoading}
+        selectable={import.meta.env.FEATURE_AUTOFULFILLERS}
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
         emptyMessage={
           statusFilter === 'attention'
             ? translate('No fulfillments need attention.')
-            : translate('No fulfillments found.')
+            : statusFilter === 'all'
+              ? translate('No fulfillments yet. To pay collaborators, select obligations on the Obligations screen and choose Create Fulfillments.')
+              : translate('No fulfillments found.')
         }
         sortField={sortField}
         sortOrder={sortOrder}

@@ -15,8 +15,8 @@ use Siren\Obligations\Core\Events\ObligationStatusChanged;
  *
  * @see \Siren\Obligations\Rest\Service\UpdateObligation
  * @see \Siren\Obligations\Rest\Service\ObligationBulkAction
- * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsPending
- * @see \Siren\Distributions\Engine\Core\Handlers\MarkAllocationObligationAsPending
+ * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsApproved
+ * @see \Siren\Distributions\Engine\Core\Handlers\MarkAllocationObligationAsApproved
  * @see \Siren\Incentives\Engine\Core\Handlers\RejectObligations
  */
 class ObligationStatusBroadcaster

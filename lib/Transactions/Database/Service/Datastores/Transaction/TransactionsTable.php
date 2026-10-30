@@ -52,7 +52,7 @@ class TransactionsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '5';
+        return '6';
     }
 
     /** @inheritDoc */
@@ -61,6 +61,8 @@ class TransactionsTable extends Table
         return $this->mergeTenantColumns($this->mergePropertyColumns([
             (new PrimaryKeyFactory())->toColumn(),
             new Column('status', 'VARCHAR', [255]),
+            // Whether an admin sent the sale as a test. See TestSaleContext.
+            new Column('isTest', 'TINYINT', [1], 'NOT NULL DEFAULT 0'),
             (new DateCreatedFactory())->toColumn()
         ]));
     }

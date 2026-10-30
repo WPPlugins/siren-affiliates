@@ -33,7 +33,7 @@ namespace Siren\Vendor\Stripe\Identity;
  * @property null|string $verification_session ID of the VerificationSession that created this report.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class VerificationReport extends \Siren\Vendor\Stripe\ApiResource
 {

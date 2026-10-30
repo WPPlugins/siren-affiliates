@@ -1,6 +1,6 @@
 import { api } from './client'
 import type { ApiListResponse } from '@core/types/api'
-import type { Fulfillment, Payout } from '@core/types/fulfillment'
+import type { AutofulfillResult, Fulfillment, Payout, WaitingPayoutPreview } from '@core/types/fulfillment'
 import { FulfillmentSchema, PayoutSchema } from '@core/schemas/fulfillment.schema'
 import { createApiListResponseSchema } from '@core/schemas/api.schema'
 import { unshipped } from './unshipped'
@@ -29,9 +29,6 @@ export interface PayoutExport {
   filename: string
   exported: number
   marked: number
-  /** Payouts left out because a store's migration brought them and its imported store credit waits for approval. */
-  held?: number[]
-  heldReason?: string
 }
 
 export interface ListFulfillmentsParams {
@@ -120,10 +117,6 @@ export const fulfillmentsApi = {
       }
       whole.exported += part.exported ?? 0
       whole.marked += part.marked ?? 0
-      if (part.held?.length) {
-        whole.held = [...(whole.held ?? []), ...part.held]
-        whole.heldReason = part.heldReason
-      }
     }
 
     whole.filename = whole.filename || 'payouts_export.csv'
@@ -139,23 +132,14 @@ export const fulfillmentsApi = {
     // takes at most BULK_IDS_PER_REQUEST ids per call, so a long selection
     // goes up in several requests, one after the other.
     let affected = 0
-    let held: number[] = []
-    let heldReason: string | undefined
     for (let start = 0; start < ids.length; start += BULK_IDS_PER_REQUEST) {
-      const result = await api.post<{ success: boolean; affected: number; held?: number[]; heldReason?: string }>(
-        '/payouts/bulk',
-        {
-          action,
-          ids: ids.slice(start, start + BULK_IDS_PER_REQUEST),
-        }
-      )
+      const result = await api.post<{ success: boolean; affected: number }>('/payouts/bulk', {
+        action,
+        ids: ids.slice(start, start + BULK_IDS_PER_REQUEST),
+      })
       affected += result?.affected ?? 0
-      if (result?.held?.length) {
-        held = [...held, ...result.held]
-        heldReason = result.heldReason
-      }
     }
-    return held.length > 0 ? { success: true, affected, held, heldReason } : { success: true, affected }
+    return { success: true, affected }
   },
 
   /**
@@ -167,6 +151,51 @@ export const fulfillmentsApi = {
   retryPayout: import.meta.env.FEATURE_AUTOFULFILLERS
     ? (id: number) => api.post<{ id: number; status: string }>(`/payouts/${id}/retry`, {})
     : /* @__PURE__ */ unshipped<{ retryPayout: (id: number) => Promise<{ id: number; status: string }> }>('Automatic payouts').retryPayout,
+
+  /**
+   * Send the unpaid and failed payouts of the given fulfillments through
+   * each payout's currency's autofulfiller. Payouts the server leaves alone
+   * come back with the reason. The attempts run in the background, so the
+   * payouts read as unpaid for a moment. Automatic payouts ship with
+   * Essentials and up, and so does this route.
+   *
+   * At most BULK_IDS_PER_REQUEST fulfillments go in one request. A longer
+   * selection goes up in several, and the answers are added up into one.
+   */
+  autofulfill: import.meta.env.FEATURE_AUTOFULFILLERS
+    ? async (fulfillmentIds: number[]): Promise<AutofulfillResult> => {
+        const whole: AutofulfillResult = { dispatched: 0, dispatchedIds: [], skipped: [], skippedCounts: {} }
+
+        for (let start = 0; start < fulfillmentIds.length; start += BULK_IDS_PER_REQUEST) {
+          const part = await api.post<AutofulfillResult>('/payouts/autofulfill', {
+            fulfillmentIds: fulfillmentIds.slice(start, start + BULK_IDS_PER_REQUEST),
+          })
+
+          whole.dispatched += part?.dispatched ?? 0
+          whole.dispatchedIds.push(...(part?.dispatchedIds ?? []))
+          whole.skipped.push(...(part?.skipped ?? []))
+          for (const [reason, count] of Object.entries(part?.skippedCounts ?? {})) {
+            const key = reason as keyof AutofulfillResult['skippedCounts']
+            whole.skippedCounts[key] = (whole.skippedCounts[key] ?? 0) + (count ?? 0)
+          }
+        }
+
+        return whole
+      }
+    : /* @__PURE__ */ unshipped<{ autofulfill: (fulfillmentIds: number[]) => Promise<AutofulfillResult> }>('Automatic payouts').autofulfill,
+
+  /**
+   * Which payouts a fulfillment made from these obligations would leave
+   * waiting on their collaborators' Stripe or PayPal setup. Nothing is
+   * created. Automatic payouts ship with Essentials and up, and so does
+   * this route.
+   */
+  previewWaitingPayouts: import.meta.env.FEATURE_AUTOFULFILLERS
+    ? (obligationIds: number[]) =>
+        api.post<{ count: number; waiting: WaitingPayoutPreview[] }>('/payouts/waiting-preview', { obligationIds })
+    : /* @__PURE__ */ unshipped<{
+        previewWaitingPayouts: (obligationIds: number[]) => Promise<{ count: number; waiting: WaitingPayoutPreview[] }>
+      }>('Automatic payouts').previewWaitingPayouts,
 
   /**
    * List payouts with optional filtering by collaborator.

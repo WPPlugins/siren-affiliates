@@ -88,7 +88,7 @@ export function TransactionDetailScreen() {
     })
   }
 
-  const formatAmount = (amount: number | undefined, units?: string) => formatMoney(amount, units)
+  const formatAmount = (amount: number | null | undefined, units?: string | null) => formatMoney(amount, units)
 
   const conversionColumns: ColumnDef<Conversion>[] = [
     {
@@ -153,14 +153,23 @@ export function TransactionDetailScreen() {
   }
 
   // Calculate totals from details if not provided
-  const subtotal = current.subtotal ?? current.details?.reduce((sum, d) =>
-    d.type === 'line_item' || d.type === 'product' ? sum + d.value * d.quantity : sum, 0) ?? 0
-  const taxTotal = current.taxTotal ?? current.details?.reduce((sum, d) =>
-    d.type === 'tax' ? sum + d.value : sum, 0) ?? 0
-  const shippingTotal = current.shippingTotal ?? current.details?.reduce((sum, d) =>
-    d.type === 'shipping' ? sum + d.value : sum, 0) ?? 0
-  const discountTotal = current.discountTotal ?? current.details?.reduce((sum, d) =>
-    d.type === 'discount' ? sum + Math.abs(d.value) : sum, 0) ?? 0
+  const detailTotals = (types: string[], absolute = false): Array<[string, number]> => {
+    const totals = new Map<string, number>()
+    current.details?.filter((detail) => types.includes(detail.type)).forEach((detail) => {
+      const currency = detail.units || current.currency || ''
+      const value = detail.value * (detail.quantity || 1)
+      totals.set(currency, (totals.get(currency) ?? 0) + (absolute ? Math.abs(value) : value))
+    })
+    return Array.from(totals.entries())
+  }
+  const subtotals = current.subtotal === undefined ? detailTotals(['line_item', 'product']) : [[current.currency || '', current.subtotal] as [string, number]]
+  const taxes = current.taxTotal === undefined ? detailTotals(['tax']) : [[current.currency || '', current.taxTotal] as [string, number]]
+  const shipping = current.shippingTotal === undefined ? detailTotals(['shipping']) : [[current.currency || '', current.shippingTotal] as [string, number]]
+  const discounts = current.discountTotal === undefined ? detailTotals(['discount'], true) : [[current.currency || '', current.discountTotal] as [string, number]]
+  // Refund lines carry negative values, so the refunded amount is their
+  // total turned positive.
+  const refunded = detailTotals(['refund']).map(([currency, value]) => [currency, -value] as [string, number])
+  const refunds = current.refunds ?? []
 
   return (
     <div className="max-w-3xl">
@@ -231,7 +240,7 @@ export function TransactionDetailScreen() {
                 {/* Line items */}
                 <div className="space-y-2">
                   {current.details
-                    .filter((d) => d.type === 'line_item' || d.type === 'product' || !['tax', 'shipping', 'discount', 'fee'].includes(d.type))
+                    .filter((d) => d.type === 'line_item' || d.type === 'product' || !['tax', 'shipping', 'discount', 'fee', 'refund'].includes(d.type))
                     .map((detail) => (
                       <div key={detail.id} className="flex justify-between items-start py-2 border-b last:border-b-0">
                         <div className="flex-1">
@@ -252,33 +261,43 @@ export function TransactionDetailScreen() {
 
                 {/* Totals section */}
                 <div className="pt-4 border-t space-y-2">
-                  {subtotal > 0 && (
-                    <div className="flex justify-between text-sm">
+                  {subtotals.map(([currency, subtotal]) => subtotal > 0 && (
+                    <div key={'subtotals-' + currency} className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Subtotal</span>
-                      <span>{formatAmount(subtotal, current.currency)}</span>
+                      <span>{formatAmount(subtotal, currency)}</span>
                     </div>
-                  )}
-                  {discountTotal > 0 && (
-                    <div className="flex justify-between text-sm text-green-600">
+                  ))}
+                  {discounts.map(([currency, discountTotal]) => discountTotal > 0 && (
+                    <div key={'discounts-' + currency} className="flex justify-between text-sm text-green-600">
                       <span>Discount</span>
-                      <span>-{formatAmount(discountTotal, current.currency)}</span>
+                      <span>-{formatAmount(discountTotal, currency)}</span>
                     </div>
-                  )}
-                  {shippingTotal > 0 && (
-                    <div className="flex justify-between text-sm">
+                  ))}
+                  {shipping.map(([currency, shippingTotal]) => shippingTotal > 0 && (
+                    <div key={'shipping-' + currency} className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Shipping</span>
-                      <span>{formatAmount(shippingTotal, current.currency)}</span>
+                      <span>{formatAmount(shippingTotal, currency)}</span>
                     </div>
-                  )}
-                  {taxTotal > 0 && (
-                    <div className="flex justify-between text-sm">
+                  ))}
+                  {taxes.map(([currency, taxTotal]) => taxTotal > 0 && (
+                    <div key={'taxes-' + currency} className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Tax</span>
-                      <span>{formatAmount(taxTotal, current.currency)}</span>
+                      <span>{formatAmount(taxTotal, currency)}</span>
                     </div>
-                  )}
+                  ))}
+                  {refunded.map(([currency, refundedTotal]) => refundedTotal > 0 && (
+                    <div key={'refunded-' + currency} className="flex justify-between text-sm text-destructive">
+                      <span>{translate('Refunded')}</span>
+                      <span>-{formatAmount(refundedTotal, currency)}</span>
+                    </div>
+                  ))}
                   <div className="flex justify-between pt-2 border-t font-semibold text-lg">
                     <span>Total</span>
-                    <span>{formatAmount(current.totalValue, current.currency)}</span>
+                    <span>{current.totalsByCurrency
+                      ? Object.entries(current.totalsByCurrency).map(([currency, value]) => (
+                        <span key={currency} className="block">{formatAmount(value, currency)}</span>
+                      ))
+                      : formatAmount(current.totalValue, current.currency)}</span>
                   </div>
                 </div>
               </div>
@@ -287,6 +306,49 @@ export function TransactionDetailScreen() {
             )}
           </CardContent>
         </Card>
+
+        {/* Refunds written on the transaction */}
+        {refunds.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>{translate('Refunds')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {refunds.map((refund, index) => (
+                  <div key={(refund.refundId ?? '') + '-' + index} className="border-b last:border-b-0 pb-4 last:pb-0" data-testid="transaction-refund">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <div className="font-medium">
+                          {refund.refundIdFromPlatform && refund.refundId
+                            ? <span className="font-mono">{refund.refundId}</span>
+                            : translate('No id from the platform')}
+                        </div>
+                        {refund.refundedAt && (
+                          <p className="text-sm text-muted-foreground">{formatDate(refund.refundedAt)}</p>
+                        )}
+                      </div>
+                      <div className="font-medium text-right">-{formatAmount(refund.amount, refund.currency)}</div>
+                    </div>
+                    {refund.lines.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {refund.lines.map((line) => (
+                          <li key={line.id} className="flex justify-between text-sm text-muted-foreground">
+                            <span>
+                              {line.name.replace(/^Refund: /, '')}
+                              {line.quantity > 0 && ` × ${line.quantity}`}
+                            </span>
+                            <span>{formatAmount(line.value, line.currency)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Conversions Table */}
         <Card>

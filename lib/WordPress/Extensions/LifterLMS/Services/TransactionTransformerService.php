@@ -6,6 +6,7 @@ use LLMS_Order;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\CouponApplied;
+use Siren\Engagements\Core\Services\CouponAliasType;
 use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
@@ -74,7 +75,7 @@ class TransactionTransformerService
     protected function maybeFireCouponAppliedEvent($order, Opportunity $opportunity): void
     {
         if (isset($order->coupon_code)) {
-            $this->event->broadcast(new CouponApplied($order->coupon_code, $opportunity));
+            $this->event->broadcast(new CouponApplied($order->coupon_code, $opportunity, CouponAliasType::LIFTERLMS));
         }
     }
 
@@ -103,7 +104,9 @@ class TransactionTransformerService
             $this->transactionDetailAdapter->toArray($order->id),
             'llms',
             (string) $order->id,
-            'llms_order'
+            'llms_order',
+            // The order's coupon, so Siren links the sale to its use.
+            isset($order->coupon_code) ? [(string) $order->coupon_code] : []
         );
     }
 }

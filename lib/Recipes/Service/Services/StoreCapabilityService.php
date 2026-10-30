@@ -75,12 +75,28 @@ class StoreCapabilityService
      */
     public function getCapabilities(): array
     {
-        $capabilities = [];
+        $features = [];
         foreach ($this->extensions->query((new ExtensionQueryBuilder())->isActive()) as $extension) {
-            foreach ($extension->getSupports() as $feature) {
-                foreach (self::FEATURE_CAPABILITY_MAP[$feature] ?? [] as $capability) {
-                    $capabilities[$capability] = true;
-                }
+            array_push($features, ...$extension->getSupports());
+        }
+
+        return self::capabilitiesForFeatures($features);
+    }
+
+    /**
+     * The capabilities a set of Siren features provides, deduplicated and in
+     * {@see self::CAPABILITIES} order. Siren Cloud's WordPress card reads a
+     * connected site's reported features through this.
+     *
+     * @param string[] $features Feature values, such as `coupons`.
+     * @return list<string> Subset of {@see self::CAPABILITIES}.
+     */
+    public static function capabilitiesForFeatures(array $features): array
+    {
+        $capabilities = [];
+        foreach ($features as $feature) {
+            foreach (self::FEATURE_CAPABILITY_MAP[$feature] ?? [] as $capability) {
+                $capabilities[$capability] = true;
             }
         }
 

@@ -18,7 +18,7 @@ namespace Siren\Vendor\Stripe;
  * @property int $version Version of this template; version increases by one when an update on the template changes any field that controls invoice rendering
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class InvoiceRenderingTemplate extends ApiResource
 {

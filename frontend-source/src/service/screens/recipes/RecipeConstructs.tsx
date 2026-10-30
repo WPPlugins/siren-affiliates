@@ -6,6 +6,8 @@ import { useTranslation } from '@service/i18n'
 import { ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
 import { ProgramGroupFlowDiagram } from '@service/components/help/ProgramGroupFlowDiagram'
 import { parseRecipeConstructs, type RecipeConstruct } from './catalog-taxonomy'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { findCurrencyDefinition } from '@core/utils/currency'
 
 const KIND_ICON = {
   Program: Layers,
@@ -21,10 +23,20 @@ const KIND_ICON = {
  */
 function ConstructDetail({ construct }: { construct: RecipeConstruct }) {
   const { translate } = useTranslation()
+  const { formatMoney, definitions } = useMoneyFormatter()
 
   if (construct.kind === 'Program') {
+    const { units, unitsLabel } = construct.program
+    // A currency the recipe brings with it is not in the org's registry until
+    // the recipe is applied. Recipes create those as whole-unit currencies, so
+    // the stored number is the number to show, beside the recipe's own symbol.
+    const recipeOwned = Boolean(units && unitsLabel && !findCurrencyDefinition(units, definitions))
+    const formatAmount = (stored: number) =>
+      recipeOwned ? `${stored.toLocaleString('en-US')} ${unitsLabel}` : formatMoney(stored, units)
+
     return (
       <ProgramFlowDiagram
+        formatAmount={formatAmount}
         engagementTypes={construct.program.engagementTypes}
         resolverType={construct.program.resolverType}
         incentiveType={construct.program.incentiveType}

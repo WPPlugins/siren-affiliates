@@ -5,18 +5,20 @@ namespace Siren\Engagements\Core\Locators;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
-use Siren\Collaborators\Core\Interfaces\CollaboratorLocator;
+use Siren\Engagements\Core\Interfaces\CouponCodeLocator;
 use Siren\Collaborators\Core\Models\Alias;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Engagements\Core\Interfaces\CouponAliasScope;
 
 /**
  * Finds the collaborator a coupon code belongs to, through the code's coupon
- * alias under the types the scope allows ({@see CouponAliasScope}).
+ * alias under the types the scope allows ({@see CouponAliasScope}) for the
+ * integration the coupon use came from.
  */
-class CollaboratorFromAlias implements CollaboratorLocator
+class CollaboratorFromAlias implements CouponCodeLocator
 {
     protected string $alias;
+    protected ?string $source = null;
     protected CollaboratorDatastore $collaborators;
     protected CollaboratorAliasesDatastore $collaboratorAliases;
     protected CouponAliasScope $scope;
@@ -29,12 +31,14 @@ class CollaboratorFromAlias implements CollaboratorLocator
     }
 
     /**
-     * @param string $alias
+     * @param string $alias The coupon code.
+     * @param string|null $source The integration the coupon use came from, such as `wc` or `shopify`, or null when unknown.
      * @return $this
      */
-    public function setAlias(string $alias)
+    public function setAlias(string $alias, ?string $source = null): static
     {
         $this->alias = $alias;
+        $this->source = $source;
 
         return $this;
     }
@@ -65,7 +69,7 @@ class CollaboratorFromAlias implements CollaboratorLocator
      */
     protected function findAlias(): ?Alias
     {
-        $types = $this->scope->getCouponAliasTypes();
+        $types = $this->scope->getCouponAliasTypes($this->source);
 
         if ($types === null) {
             return $this->collaboratorAliases->getAliasByCode($this->alias, 'coupon');

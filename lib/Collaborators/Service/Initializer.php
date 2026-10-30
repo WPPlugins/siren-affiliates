@@ -2,6 +2,9 @@
 
 namespace Siren\Collaborators\Service;
 
+use Siren\Collaborators\Core\Events\CollaboratorDeletionRequested;
+use Siren\Collaborators\Service\Listeners\RefuseDeletionWhileMoneyIsOwed;
+use Siren\Collaborators\Service\Listeners\RemoveDeletedCollaboratorAliases;
 use Siren\Vendor\PHPNomad\Datastore\Events\RecordCreated;
 use Siren\Vendor\PHPNomad\Datastore\Events\RecordDeleted;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
@@ -23,6 +26,8 @@ use Siren\Collaborators\Service\Providers\CollaboratorStatusProvider;
 use Siren\Collaborators\Service\Senders\UnavailableCollaboratorInviteSender;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore as CollaboratorsProgramsDatastoreInterface;
 use Siren\Collaborators\Core\Services\CollaboratorAliasGenerateService;
+use Siren\Collaborators\Service\Listeners\AnnounceJoinedOnApprovedRequest;
+use Siren\Collaborators\Service\Listeners\AnnounceJoinedOnSignup;
 use Siren\Collaborators\Service\Listeners\CompleteCollaboratorSubmission;
 use Siren\Collaborators\Service\Listeners\GenerateCollaboratorTrackingAlias;
 use Siren\Collaborators\Service\Listeners\HandleCollaboratorSubmission;
@@ -30,12 +35,19 @@ use Siren\Collaborators\Service\Listeners\RegisterCollaboratorNoteSearcher;
 use Siren\Notes\Core\Events\NoteSearchRegistryInitiated;
 use Siren\Collaborators\Service\Listeners\MapUserToCollaborator;
 use Siren\Collaborators\Service\Listeners\RegisterExtendedCollaboratorResolvers;
+use Siren\Collaborators\Service\Listeners\ErasePersonalDataOfDeletedCollaborator;
 use Siren\Collaborators\Service\Listeners\RemoveDeletedUserMappings;
 use Siren\Collaborators\Service\Listeners\SetupApprovedCollaboratorAccount;
+use Siren\Collaborators\Service\Listeners\QueueApplicationDecisionEmails;
+use Siren\Collaborators\Core\Events\CollaboratorAccountReady;
+use Siren\Collaborators\Core\Events\CollaboratorApplicationDeclined;
+use Siren\Collaborators\Service\Listeners\RegisterSignupEmailComposers;
 use Siren\Collaborators\Service\Listeners\ValidateNewCollaborator;
+use Siren\Jobs\Core\Events\EmailComposerRegistryInitiated;
 use Siren\Collaborators\Service\Handlers\Interceptors\SaveCollaboratorTrackingAlias;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
 use Siren\Core\Support\ShippedCode;
+use Siren\Collaborators\Core\Events\CollaboratorDeleted;
 use Siren\Collaborators\Core\Events\CollaboratorDeleting;
 use Siren\Collaborators\Service\Listeners\RemoveReleasedDistributorMemberships;
 use Siren\Distributions\Core\Listeners\RemoveDeletedCollaboratorFromDistributors;
@@ -64,6 +76,9 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // none. Each platform overrides it: WordPress in the WordPress
             // loader, the SaaS in its own Application.
             UnavailableCollaboratorInviteSender::class => CollaboratorInviteSender::class,
+            // "Send Signup Email" sends the invitation. Siren Cloud sends the
+            // approved email instead, bound in its notifications initializer.
+            \Siren\Collaborators\Service\Senders\InviteSignupEmailSender::class => \Siren\Collaborators\Core\Interfaces\SignupEmailSender::class,
 
             // The signup flow's emails, from the Lite module's templates. The
             // SaaS binds its own copies over this in its collaborator
@@ -74,6 +89,16 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // so it adds nothing. The SaaS binds an envelope that names the
             // org and sets a reply-to, in the same initializer.
             \Siren\Collaborators\Service\Services\SiteSignupEmailEnvelope::class => \Siren\Collaborators\Core\Interfaces\SignupEmailEnvelope::class,
+
+            // The approved email's account links. Each platform binds its
+            // own: WordPress in its platform overrides, the SaaS in its
+            // collaborator initializer.
+            \Siren\Collaborators\Core\Services\NoCollaboratorAccountLinks::class => \Siren\Collaborators\Core\Interfaces\CollaboratorAccountLinks::class,
+
+            // The approved and declined emails always send with Siren's
+            // wording. Siren Cloud binds the merchant's notification
+            // settings over this in its notifications initializer.
+            \Siren\Collaborators\Core\Services\FixedApplicationEmailCopy::class => \Siren\Collaborators\Core\Interfaces\ApplicationEmailCopy::class,
 
             // A create makes a new collaborator. Siren Cloud holds a store's
             // record for someone the organization already has, in its
@@ -110,6 +135,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
     {
         return [
             RecordDeleted::class => RemoveDeletedUserMappings::class,
+            // The one guard for money still owed before a permanent delete or an erasure.
+            CollaboratorDeletionRequested::class => RefuseDeletionWhileMoneyIsOwed::class,
             RecordCreated::class => [
                 MapUserToCollaborator::class,
                 GenerateCollaboratorTrackingAlias::class,
@@ -117,10 +144,24 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             CollaboratorResolverRegistryInitiated::class => RegisterExtendedCollaboratorResolvers::class,
             TokenActionSubmitted::class => [
                 SetupApprovedCollaboratorAccount::class,
-                ValidateNewCollaborator::class
+                ValidateNewCollaborator::class,
+                QueueApplicationDecisionEmails::class,
+                // An approved request for more is announced as joined, once.
+                AnnounceJoinedOnApprovedRequest::class,
             ],
+            // The applicant hears the decision on their application, from
+            // every path that makes it.
+            CollaboratorAccountReady::class => QueueApplicationDecisionEmails::class,
+            CollaboratorApplicationDeclined::class => QueueApplicationDecisionEmails::class,
             CollaboratorSubmissionReceived::class => HandleCollaboratorSubmission::class,
-            CollaboratorSubmissionComplete::class => CompleteCollaboratorSubmission::class,
+            CollaboratorSubmissionComplete::class => [
+                CompleteCollaboratorSubmission::class,
+                // An existing collaborator who joined programs by signing up again.
+                AnnounceJoinedOnSignup::class,
+            ],
+            // The signup flow's emails are sent by the email job, which
+            // renders them through these.
+            EmailComposerRegistryInitiated::class => RegisterSignupEmailComposers::class,
             CollaboratorActionEvent::class => SaveCollaboratorTrackingAlias::class,
             NoteSearchRegistryInitiated::class => RegisterCollaboratorNoteSearcher::class,
             UtilitiesInfoRequested::class => [
@@ -132,12 +173,23 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             RecipePreviewRequested::class => [
                 AddCollaboratorsToRecipePreview::class,
             ],
+            // Everything kept about a deleted collaborator outside their own
+            // record goes with them: codes, payout accounts, linked accounts.
+            CollaboratorDeleted::class => [
+                ErasePersonalDataOfDeletedCollaborator::class,
+                RemoveDeletedCollaboratorAliases::class,
+            ],
             // Where distributors don't ship, a released Lite build's
             // membership rows still have to go before their collaborator.
             // Where they ship, the Distributions domain removes them.
             CollaboratorDeleting::class => ShippedCode::has(RemoveDeletedCollaboratorFromDistributors::class)
                 ? []
                 : [RemoveReleasedDistributorMemberships::class],
+            // Codes two collaborators hold today, which keep the
+            // one-holder-per-code index off until they are settled.
+            \Siren\Utilities\Core\Events\AdminNoticesRequested::class => [
+                \Siren\Collaborators\Service\Listeners\AddSharedTrackingCodesNotice::class,
+            ],
         ];
     }
 

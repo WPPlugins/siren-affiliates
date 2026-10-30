@@ -19,7 +19,7 @@ namespace Siren\Vendor\Stripe\Billing;
  * @property null|string $type The type of credit balance transaction (credit or debit).
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class CreditBalanceTransaction extends \Siren\Vendor\Stripe\ApiResource
 {

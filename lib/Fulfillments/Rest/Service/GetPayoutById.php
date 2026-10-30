@@ -44,7 +44,9 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Available fields (registered via field resolvers):
  * - Core: id, status, value, currency, collaboratorId, fulfillmentId, datePaid, dateCreated, dateModified, dateFailed
  * - Extended: collaboratorName, collaboratorEmail, failureReason (why the last automatic
- *   attempt failed, null unless the session sees the whole org)
+ *   attempt failed, null unless the session sees the whole org), waitingReason and
+ *   dateWaiting (why an unpaid payout waits on its collaborator's payout setup, and
+ *   since when, null for a payout that does not wait)
  *
  * Examples:
  * - GET /payouts/1 (returns default fields)
@@ -71,6 +73,8 @@ class GetPayoutById implements Controller, HasMiddleware, HasValidations, HasInt
         'dateModified',
         'failureReason',
         'dateFailed',
+        'waitingReason',
+        'dateWaiting',
     ];
 
     protected PayoutsServiceConfigurationProvider $config;

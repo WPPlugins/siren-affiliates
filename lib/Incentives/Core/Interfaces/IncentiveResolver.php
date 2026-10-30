@@ -13,12 +13,17 @@ interface IncentiveResolver
     /**
      * Resolves the actual reward amount.
      *
+     * Null means this engagement did not win the reward (e.g. a single-winner
+     * resolver's loser), which must create no obligation. An Amount, even a
+     * zero one, means this engagement won, however little the reward comes
+     * to, so it still earns a renewal on this subscription.
+     *
      * @param Amount $rewardPool
      * @param Conversion $conversion
      * @param Transaction|null $transaction
-     * @return Amount
+     * @return Amount|null
      */
-    public function getRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction): Amount;
+    public function getRewardAmount(Amount $rewardPool, Conversion $conversion, ?Transaction $transaction): ?Amount;
 
     /**
      * Returns the unique identifier for this incentive resolver type.

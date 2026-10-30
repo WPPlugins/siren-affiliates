@@ -15,7 +15,6 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Vendor\PHPNomad\Loader\Traits\CanLoadInitializers;
 use Siren\Vendor\PHPNomad\Update\Interfaces\StoredVersionDatastore;
-use Siren\Collaborators\Core\Events\CollaboratorAccountReady;
 use Siren\Collaborators\Core\Listeners\SetupCollaboratorAdmin;
 use Siren\Docs\Core\Interfaces\DocumentationHttpClient;
 use Siren\Http\Core\Interfaces\HttpRequestContext;
@@ -28,7 +27,6 @@ use Siren\WordPress\Docs\Strategies\WordPressDocumentationHttpClient;
 use Siren\WordPress\Integration\Listeners\EnqueueSubmitFormScripts;
 use Siren\WordPress\Integration\Listeners\RegisterBlocks;
 use Siren\WordPress\Integration\Listeners\RegisterRoles;
-use Siren\WordPress\Integration\Listeners\SendCollaboratorRegistrationForm;
 use Siren\WordPress\Integration\Listeners\SetUserPermissions;
 use Siren\WordPress\Integration\Listeners\EnqueueReactAdminAssets;
 use Siren\WordPress\Integration\Listeners\StripRestRouteParamFromSirenRequests;
@@ -80,6 +78,12 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
                 ShippedCode::only([\Siren\Distributions\WordPress\Initializer::class])
             ),
             new RecipesWordPressInitializer(),
+            // Settings: the payout credentials, encrypted with keys kept in
+            // wp-config.php.
+            new \Siren\WordPress\Configs\Initializer(),
+            // WordPress accounts as customer events: sign-in, registration,
+            // profile changes and deletion.
+            new \Siren\WordPress\Integration\Customers\Initializer(),
             // The connection to Siren Cloud: the wire format the store
             // forwards events in, the option stores and transport, and
             // connected mode.
@@ -110,10 +114,13 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
                 SetupCollaboratorAdmin::class,
                 EnqueueReactAdminAssets::class,
                 StripRestRouteParamFromSirenRequests::class,
-                // Hands the store to the Siren Cloud connector once this
-                // edition finished its queued engine work. A no-op unless the
-                // connector waits on this edition.
-                \Siren\WordPress\Handoff\Listeners\HandOverToConnector::class,
+                // WordPress's personal data export and erase tools, and the
+                // suggested privacy policy text.
+                \Siren\WordPress\Integration\Listeners\RegisterCustomerPrivacyTools::class,
+                // The Customers screen, where customers are provided or kept.
+                \Siren\WordPress\Integration\Listeners\RegisterCustomersAdminScreen::class,
+                // The daily sweep of old finished jobs.
+                \Siren\WordPress\Integration\Listeners\ScheduleJobPruning::class,
             ],
             ScriptsInit::class => [
                 EnqueueSubmitFormScripts::class
@@ -121,9 +128,6 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             UserPermissionsInitialized::class => [
                 RegisterRoles::class,
                 SetUserPermissions::class
-            ],
-            CollaboratorAccountReady::class => [
-                SendCollaboratorRegistrationForm::class
             ],
             \Siren\Utilities\Core\Events\UtilitiesInfoRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressUtilitiesContributor::class,
             \Siren\Utilities\Core\Events\StatusReportRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressStatusContributors::class,
@@ -145,7 +149,23 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
         // currency. An edition without custom currencies turns them off and
         // says so, rather than pay in another currency.
         if (!ShippedCode::has('Siren\Configs\Service\Datastores\CustomCurrency\StoredCustomCurrencies')) {
-            $listeners[\Siren\WordPress\Core\Events\AdminReady::class] = \Siren\WordPress\Integration\Listeners\TurnOffProgramsInUnknownCurrencies::class;
+            $listeners[\Siren\WordPress\Core\Events\AdminReady::class][] = \Siren\WordPress\Integration\Listeners\TurnOffProgramsInUnknownCurrencies::class;
+        }
+
+        // An edition keeps its records in its own tables, so it shows what
+        // an upgrade found in them, and retries the tracking code index
+        // until it is added. The connector's records are in Siren Cloud,
+        // which shows the same notices.
+        if ($this->clearsConnectedModeSchedules) {
+            $listeners[\Siren\WordPress\Core\Events\AdminReady::class][] = \Siren\WordPress\Integration\Listeners\RetryTrackingCodeIndex::class;
+            $listeners[\Siren\WordPress\Core\Events\AdminReady::class][] = \Siren\WordPress\Integration\Listeners\ShowAdminNotices::class;
+        }
+
+        // An edition that pays out automatically tells its admins when an
+        // automatic payout fails, until every failed payout is dealt with.
+        if (ShippedCode::has(\Siren\Fulfillments\Core\Events\PayoutFailed::class)) {
+            $listeners[\Siren\Fulfillments\Core\Events\PayoutFailed::class] = \Siren\WordPress\Integration\Listeners\RememberFailedPayouts::class;
+            $listeners[\Siren\WordPress\Core\Events\AdminReady::class][] = \Siren\WordPress\Integration\Listeners\ShowFailedPayoutsNotice::class;
         }
 
         return $listeners;
@@ -167,9 +187,6 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             // on every order save, and those extensions ship on the free
             // tier too.
             WordPressTermProvider::class => TermProvider::class,
-            // The engine work this store queued and hasn't finished, which an
-            // edition finishes before the Siren Cloud connector takes over.
-            \Siren\WordPress\Handoff\ActionSchedulerQueuedEngineWork::class => \Siren\Core\Interfaces\QueuedEngineWork::class,
             // The integrations find an order's transaction, its sale and the
             // shopper's opportunity in the store's own records. The Siren
             // Cloud connector's connection replaces all three, since Siren
@@ -182,6 +199,25 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             // WordPress owns the database connection and its transactions, so
             // a unit of work runs its writes directly here, as they always ran.
             \Siren\Core\Services\PassthroughUnitOfWork::class => \Siren\Core\Interfaces\UnitOfWork::class,
+            // The whole install is one store, and its active extensions say
+            // which kinds of store records it provides. It has no
+            // integration preview.
+            \Siren\StoreRecords\Service\Services\ActiveExtensionFeatures::class => [\Siren\StoreRecords\Core\Interfaces\PropertyFeatureSource::class, \Siren\StoreRecords\Core\Interfaces\StoreIntegrationSource::class],
+            \Siren\StoreRecords\Service\Services\NoIntegrationPreview::class => \Siren\StoreRecords\Core\Interfaces\IntegrationPreview::class,
+            \Siren\StoreRecords\Service\Services\EveryPropertyReachable::class => \Siren\StoreRecords\Core\Interfaces\ReachableProperties::class,
+            // No API keys here, and the coupon routes ask for an admin.
+            \Siren\Coupons\Service\Services\AnyCallerReadsStoreCreditCodes::class => \Siren\Coupons\Core\Interfaces\StoreCreditCodeAccess::class,
+            \Siren\StoreRecords\Service\Services\SingleStoreNames::class => \Siren\StoreRecords\Core\Interfaces\StoreNames::class,
+            // One store, so every product is visible and no request is pinned.
+            \Siren\Products\Service\Services\UnscopedProductProperties::class => \Siren\Products\Core\Interfaces\ProductPropertyScope::class,
+            // One store, so its Property scope stays as it starts: no
+            // Property to stamp and every row readable. Core services that
+            // also run in Siren Cloud still need one, such as the one that
+            // records customers from account and store events.
+            \Siren\Properties\Service\Providers\DefaultPropertyContextProvider::class => [
+                \Siren\Properties\Core\Interfaces\PropertyContextProvider::class,
+                \Siren\Properties\Core\Interfaces\RecordReadRestrictions::class,
+            ],
             // Datastores read through this service. With a persistent object
             // cache, an entry can be dropped by another request between the
             // "is it cached" check and the read. This treats that as a miss.

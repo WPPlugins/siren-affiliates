@@ -4,6 +4,17 @@ interface ImportMetaEnv {
   /** Public self-serve SaaS signup; enabled only by the deployment build. */
   readonly VITE_SAAS_SIGNUP_ENABLED?: string
 
+  /** Siren Cloud legal pages. Empty uses the page on the public website. */
+  readonly VITE_TERMS_URL?: string
+  readonly VITE_PRIVACY_URL?: string
+  readonly VITE_REFUNDS_URL?: string
+
+  /**
+   * The Siren website's origin, for sign-in shared with it. Empty keeps
+   * sign-in to the app alone. The server must also have the handoff secret.
+   */
+  readonly VITE_SIREN_WEBSITE_URL?: string
+
   /** Core tracking features */
   readonly FEATURE_PROGRAMS: boolean
   readonly FEATURE_COLLABORATORS: boolean
@@ -35,6 +46,7 @@ interface ImportMetaEnv {
 
   /** Collaborator-owned customers / lifetime attribution (Plus tier) */
   readonly FEATURE_CUSTOMER_OWNERSHIP: boolean
+  readonly FEATURE_CUSTOMER_OWNERSHIP_PROMPT: boolean
 
   /** Licensed tiers (essentials/pro): render the License tab */
   readonly FEATURE_LICENSING: boolean

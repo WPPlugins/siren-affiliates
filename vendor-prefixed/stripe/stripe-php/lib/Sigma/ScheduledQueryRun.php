@@ -23,7 +23,7 @@ namespace Siren\Vendor\Stripe\Sigma;
  * @property string $title Title of the query.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class ScheduledQueryRun extends \Siren\Vendor\Stripe\ApiResource
 {

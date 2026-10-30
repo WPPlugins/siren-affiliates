@@ -72,6 +72,11 @@ class LeadRewardPoolCalculationService
         $programId = $binding->getProgramId();
         $pool = (int) $this->incentiveConfigDatastore->getConfig($programId, 'payoutPerLead', 0);
 
+        // A program that pays nothing earns nothing, so it records no win.
+        if ($pool <= 0) {
+            return null;
+        }
+
         $currency = $this->currencyProvider->buildCurrency($programId);
 
         return $currency === null ? null : new Amount($pool, $currency);

@@ -31,6 +31,16 @@ final class Opportunity implements DataModel, HasSingleIntIdentity
     /** Owned by {@see \Siren\Opportunities\Core\Services\OpportunityInvalidationService}; never operator-settable. */
     public const STATUS_INVALID = 'invalid';
 
+    /**
+     * The shopper's data was erased at the merchant's request. The record stays,
+     * because the merchant's sales and commissions point at it, but nothing
+     * finds it again: a browser that still holds its cookie or token starts a
+     * new opportunity, so the erased shopper is never linked back to it.
+     *
+     * Set only by erasure ({@see \Siren\Customers\Core\Interfaces\CustomerDataRequests}). Never operator-settable.
+     */
+    public const STATUS_ERASED = 'erased';
+
     protected string $status;
     protected DateTime $lastTriggered;
 
@@ -59,6 +69,14 @@ final class Opportunity implements DataModel, HasSingleIntIdentity
         return $this->status;
     }
 
+
+    /**
+     * Whether the shopper's data was erased, so nothing may find or extend this opportunity.
+     */
+    public function isErased(): bool
+    {
+        return $this->status === self::STATUS_ERASED;
+    }
 
     public function getLastTriggered(): DateTime
     {

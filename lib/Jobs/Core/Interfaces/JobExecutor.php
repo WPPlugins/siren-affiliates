@@ -60,6 +60,10 @@ interface JobExecutor
      *  - Return normally (without continueAs) to mark the job complete.
      *  - Throw any \Throwable to mark the job failed; the message
      *    lands in Job::errorMessage.
+     *  - An executor that also implements {@see RetriesFailedJobs} may
+     *    throw {@see \Siren\Jobs\Core\Exceptions\RetryableJobException}
+     *    for a failure that may clear, and the job is tried again later
+     *    with the same payload.
      */
     public function execute(Job $job, JobContext $context): void;
 }

@@ -20,5 +20,7 @@ class RegisterCoreTransactionResolvers implements CanHandle
         $event->addResolver('id', fn(Transaction $transaction) => $transaction->getId());
         $event->addResolver('status', fn(Transaction $transaction) => $transaction->getStatus());
         $event->addResolver('dateCreated', fn(Transaction $transaction) => $transaction->getCreatedDate());
+        // Whether an admin sent the sale as a test. Lists mark it.
+        $event->addResolver('isTest', fn(Transaction $transaction) => $transaction->isTest());
     }
 }

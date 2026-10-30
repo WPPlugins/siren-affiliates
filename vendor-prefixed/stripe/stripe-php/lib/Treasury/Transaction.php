@@ -24,7 +24,7 @@ namespace Siren\Vendor\Stripe\Treasury;
  * @property \Siren\Vendor\Stripe\StripeObject $status_transitions
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Transaction extends \Siren\Vendor\Stripe\ApiResource
 {

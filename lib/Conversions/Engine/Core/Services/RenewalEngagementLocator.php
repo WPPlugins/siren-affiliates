@@ -21,15 +21,16 @@ use Siren\Transactions\Core\Models\Transaction;
  * stood. Clicks after the sale, and later sales, change nothing.
  *
  * 1. The earners are the engagements whose conversion on the original sale
- *    won. A winning conversion has an obligation: the engine issues one only
- *    for a reward above zero, so a single-winner resolver such as
- *    "newest engagement wins" leaves its losers a conversion with no
- *    obligation. Winning is decided when the sale is recorded, so what
- *    happens to the conversion afterwards doesn't change it. A refund, or a
- *    merchant rejecting the conversion or its obligation, leaves the
- *    obligation's id on the conversion, and the collaborator keeps the
- *    subscription. Only a deleted conversion stops earning: the merchant
- *    removed the record, not just its payment.
+ *    won ({@see Conversion::hasWon()}). A win worth something has an
+ *    obligation. A win worth nothing, such as a free trial's $0 first
+ *    payment, has no obligation and is marked on the conversion instead. A
+ *    single-winner resolver such as "newest engagement wins" leaves its
+ *    losers a conversion with neither. Winning is decided when the sale is
+ *    recorded, so what happens to the conversion afterwards doesn't change
+ *    it. A refund, or a merchant rejecting the conversion or its
+ *    obligation, leaves the win on the conversion, and the collaborator
+ *    keeps the subscription. Only a deleted conversion stops earning: the
+ *    merchant removed the record, not just its payment.
  * 2. Each earner renews in its own program. Whether that program pays
  *    renewals is decided later, in {@see \Siren\Conversions\Engine\Core\Listeners\RenewConversions}.
  * 3. A program that pays only renewals has no conversion on the sale. An
@@ -117,7 +118,7 @@ class RenewalEngagementLocator
 
             $decided[$engagement->getOpportunityId()][$engagement->getProgramId()] = true;
 
-            if (!in_array($conversion->getStatus(), self::VOID_STATUSES, true) && $conversion->getObligationId() !== null) {
+            if (!in_array($conversion->getStatus(), self::VOID_STATUSES, true) && $conversion->hasWon()) {
                 $earners[$engagement->getId()] = $engagement;
             }
         }

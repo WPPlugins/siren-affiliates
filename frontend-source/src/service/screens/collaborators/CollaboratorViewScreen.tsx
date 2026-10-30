@@ -16,7 +16,7 @@ import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
-import { formatCreditBalance } from '@service/utils/currency-formatter'
+import { amountInputStep, toStoredAmount } from '@core/utils/currency'
 import { creditsApi } from '@service/api/credits'
 import { toast } from 'sonner'
 import {
@@ -33,7 +33,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -42,8 +41,13 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { FormField } from '@service/components/form-field'
 import { PayPalReceiverCard } from '@service/components/payouts/PayPalReceiverCard'
-import { CollaboratorStoresCard } from './CollaboratorStoresCard'
+import { StripeConnectCard } from '@service/screens/collaborator-dashboard/StripeConnectCard'
+import { CollaboratorPropertiesCard } from './CollaboratorPropertiesCard'
+import { CollaboratorCouponsCard } from '@service/screens/coupons/CollaboratorCouponsCard'
+import { CollaboratorProductsCard } from '@service/screens/products/CollaboratorProductsCard'
+import { LifetimeAttributionCard } from './LifetimeAttributionCard'
 
 const statusColors: Record<CollaboratorStatus, string> = {
   active: 'status-badge status-green',
@@ -62,7 +66,6 @@ const conversionStatusColors: Record<string, string> = {
 }
 
 const obligationStatusColors: Record<string, string> = {
-  pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
   complete: 'status-badge status-green',
   rejected: 'status-badge status-red',
@@ -71,7 +74,7 @@ const obligationStatusColors: Record<string, string> = {
 
 export function CollaboratorViewScreen() {
   const { translate } = useTranslation()
-  const { formatMoney } = useMoneyFormatter()
+  const { formatMoney, formatShownMoney, definitionFor } = useMoneyFormatter()
 
   const statusLabels: Record<CollaboratorStatus, string> = {
   active: translate('Active'),
@@ -82,7 +85,8 @@ export function CollaboratorViewScreen() {
 }
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { isWordPress } = usePlatform()
+  const { isWordPress, extensions, planAllows } = usePlatform()
+  const Applications = extensions.collaboratorApplications
   const { current, isLoading, error, fetchOne, clearCurrent } = useCollaboratorsStore()
 
   // Credit adjustment dialog state
@@ -91,11 +95,31 @@ export function CollaboratorViewScreen() {
   const [adjustAmount, setAdjustAmount] = useState('')
   const [adjustDescription, setAdjustDescription] = useState('')
   const [adjustSubmitting, setAdjustSubmitting] = useState(false)
+  const [adjustError, setAdjustError] = useState<string | undefined>(undefined)
+
+  const adjustDefinition = adjustCurrency ? definitionFor(adjustCurrency) : undefined
+  const adjustTyped = Number(adjustAmount)
+  const adjustStoredAmount =
+    adjustDefinition && adjustAmount !== '' && Number.isFinite(adjustTyped)
+      ? toStoredAmount(adjustTyped, adjustDefinition)
+      : 0
+
+  /** Says what the adjustment will do, in the words the balance card uses. */
+  const adjustHelp = (() => {
+    if (!adjustDefinition) return translate('Choose a currency first.')
+    if (adjustStoredAmount > 0) return `${translate('Adds')} ${formatMoney(adjustStoredAmount, adjustCurrency)}.`
+    if (adjustStoredAmount < 0) return `${translate('Deducts')} ${formatMoney(-adjustStoredAmount, adjustCurrency)}.`
+
+    return `${translate('Type the amount as the balance shows it. 5 means')} ${formatShownMoney(5, adjustCurrency)}.`
+  })()
 
   const handleAdjustSubmit = async () => {
     if (!id || !adjustCurrency || !adjustAmount) return
-    const amount = parseInt(adjustAmount, 10)
-    if (isNaN(amount) || amount === 0) return
+    // The person types the amount as the balance shows it. The API takes the
+    // stored amount, which the currency's own definition converts to.
+    const amount = adjustStoredAmount
+    if (amount === 0) return
+    setAdjustError(undefined)
 
     setAdjustSubmitting(true)
     try {
@@ -105,14 +129,14 @@ export function CollaboratorViewScreen() {
         amount,
         description: adjustDescription || undefined,
       })
-      toast.success(amount > 0 ? 'Credits issued' : 'Credits deducted')
+      toast.success(amount > 0 ? translate('Credits issued') : translate('Credits deducted'))
       setAdjustOpen(false)
       setAdjustAmount('')
       setAdjustDescription('')
       setAdjustCurrency('')
       fetchOne(parseInt(id))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to adjust balance')
+      toast.error(err instanceof Error ? err.message : translate('Failed to adjust balance'))
     } finally {
       setAdjustSubmitting(false)
     }
@@ -145,7 +169,7 @@ export function CollaboratorViewScreen() {
       // Conversions have no collaboratorId column. The API resolves this filter through
       // the engagement each conversion belongs to.
       fetchConversions({ collaboratorId, perPage: 10, status: 'pending,approved,complete,rejected' })
-      fetchObligations({ collaboratorId, perPage: 10, status: 'pending,approved,complete,rejected' })
+      fetchObligations({ collaboratorId, perPage: 10, status: 'approved,complete,rejected' })
       if (supports.customerOwnership) {
         fetchOwnedByCollaborator(collaboratorId)
       }
@@ -305,7 +329,17 @@ export function CollaboratorViewScreen() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {!isWordPress && <CollaboratorStoresCard collaboratorId={current.id} />}
+        {Applications && (
+          <Applications
+            collaboratorId={current.id}
+            status={current.status}
+            name={current.fullName || current.email}
+            onChanged={() => fetchOne(current.id)}
+          />
+        )}
+        {!isWordPress && <CollaboratorPropertiesCard collaboratorId={current.id} />}
+        <CollaboratorCouponsCard collaboratorId={current.id} name={current.fullName || current.email} />
+        {!isWordPress && <CollaboratorProductsCard collaboratorId={current.id} />}
         <Card>
           <CardHeader>
             <CardTitle>{translate('Profile')}</CardTitle>
@@ -349,10 +383,10 @@ export function CollaboratorViewScreen() {
               <dt className="text-sm text-muted-foreground">{translate('Unfulfilled Rewards')}</dt>
               <dd className="font-medium">
                 <Link
-                  to={`/obligations?collaboratorId=${current.id}&status=pending`}
+                  to={`/obligations?collaboratorId=${current.id}&status=approved`}
                   className="text-primary hover:underline"
                 >
-                  {current.unfulfilledObligationCount ?? 0} pending
+                  {current.unfulfilledObligationCount ?? 0} approved
                 </Link>
               </dd>
             </dl>
@@ -385,7 +419,7 @@ export function CollaboratorViewScreen() {
         {import.meta.env.FEATURE_STORE_CREDIT && current.creditBalances && current.creditBalances.length > 0 && (
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <Coins className="h-4 w-4" />
@@ -405,8 +439,8 @@ export function CollaboratorViewScreen() {
                   <dt className="text-sm text-muted-foreground">{cb.name}</dt>
                   <dd className="font-medium">
                     {cb.onHold && cb.onHold > 0
-                      ? `${formatCreditBalance(cb.available ?? 0, cb)} ${translate('available')} · ${formatCreditBalance(cb.onHold, cb)} ${translate('on hold')}`
-                      : formatCreditBalance(cb.balance, cb)}
+                      ? `${formatMoney(cb.available ?? 0, cb.currency)} ${translate('available')} · ${formatMoney(cb.onHold, cb.currency)} ${translate('on hold')}`
+                      : formatMoney(cb.balance, cb.currency)}
                   </dd>
                 </dl>
               ))}
@@ -424,10 +458,9 @@ export function CollaboratorViewScreen() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
-              <div>
-                <Label>{translate('Currency')}</Label>
+              <FormField label={translate('Currency')} htmlFor="adjust-currency" required>
                 <Select value={adjustCurrency} onValueChange={setAdjustCurrency}>
-                  <SelectTrigger aria-label={translate('Select currency')}>
+                  <SelectTrigger id="adjust-currency">
                     <SelectValue placeholder={translate('Select currency')} />
                   </SelectTrigger>
                   <SelectContent>
@@ -438,35 +471,40 @@ export function CollaboratorViewScreen() {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>{translate('Amount')}</Label>
+              </FormField>
+              <FormField
+                label={translate('Amount')}
+                htmlFor="adjust-amount"
+                required
+                error={adjustError}
+                description={adjustHelp}
+              >
                 <Input
+                  id="adjust-amount"
                   type="number"
+                  step={amountInputStep(adjustDefinition)}
                   value={adjustAmount}
+                  disabled={!adjustDefinition}
                   onChange={(e) => setAdjustAmount(e.target.value)}
-                  placeholder={translate('e.g. 500 to credit, -500 to deduct')}
+                  placeholder={translate('e.g. 5 to credit, -5 to deduct')}
                 />
-                <p className="text-xs text-muted-foreground mt-1">
-                  {translate('In minor units (e.g. 500 = 5.00 display units)')}
-                </p>
-              </div>
-              <div>
-                <Label>{translate('Description')}</Label>
+              </FormField>
+              <FormField label={translate('Description')} htmlFor="adjust-description">
                 <Input
+                  id="adjust-description"
                   value={adjustDescription}
                   onChange={(e) => setAdjustDescription(e.target.value)}
                   placeholder={translate('Reason for adjustment')}
                 />
-              </div>
+              </FormField>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setAdjustOpen(false)}>
+              <Button variant="outline" onClick={() => setAdjustOpen(false)} disabled={adjustSubmitting}>
                 {translate('Cancel')}
               </Button>
               <Button
                 onClick={handleAdjustSubmit}
-                disabled={adjustSubmitting || !adjustCurrency || !adjustAmount}
+                disabled={adjustSubmitting || !adjustCurrency || adjustStoredAmount === 0}
               >
                 {adjustSubmitting ? translate('Submitting...') : translate('Submit')}
               </Button>
@@ -551,39 +589,19 @@ export function CollaboratorViewScreen() {
         {/* Where PayPal payouts go. PayPal payouts ship with Plus and up. */}
         {import.meta.env.FEATURE_PAYPAL_PAYOUTS && <PayPalReceiverCard collaboratorId={current.id} audience="admin" />}
 
+        {/* Stripe Connect status. Collaborators complete onboarding from their own dashboard. */}
+        {import.meta.env.FEATURE_STRIPE_CONNECT && (
+          <StripeConnectCard collaboratorId={current.id} email={current.email} audience="admin" />
+        )}
+
         {supports.customerOwnership && (
-          <Card>
-            <CardHeader>
-              <CardTitle>{translate('Lifetime Attribution')}</CardTitle>
-              <CardDescription>
-                {translate('Customers credited to this collaborator on every future purchase, even without a referral click')}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {ownedCustomersLoading ? (
-                <p className="text-muted-foreground text-sm">{translate('Loading…')}</p>
-              ) : ownedByCollaborator.length > 0 ? (
-                <ul className="space-y-2">
-                  {ownedByCollaborator.map((customer) => (
-                    <li key={customer.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate">
-                        {customer.displayLabel || `Customer #${customer.id}`}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => removeOwner(customer.id, current.id)}
-                      >
-                        {translate('Remove')}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-muted-foreground text-sm">{translate('No customers attributed to this collaborator yet')}</p>
-              )}
-            </CardContent>
-          </Card>
+          <LifetimeAttributionCard
+            collaboratorId={current.id}
+            customers={ownedByCollaborator}
+            isLoading={ownedCustomersLoading}
+            canRemove={planAllows('customer-linking')}
+            onRemove={removeOwner}
+          />
         )}
       </div>
 

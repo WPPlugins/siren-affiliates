@@ -25,7 +25,11 @@ class CurrencyAdapter implements ModelAdapter
         return [
             'id' => $model->getId(),
             'symbol' => $model->getSymbol(),
-            'position' => $model->getPosition()
+            'position' => $model->getPosition(),
+            'name' => $model->getName(),
+            'scale' => $model->getScale(),
+            'decimalPlaces' => $model->getDecimalPlaces(),
+            'type' => $model->getType(),
         ];
     }
 
@@ -37,10 +41,17 @@ class CurrencyAdapter implements ModelAdapter
      */
     public function toModel(array $array): Currency
     {
+        $scale = Arr::get($array, 'scale');
+        $decimalPlaces = Arr::get($array, 'decimalPlaces');
+
         return new Currency(
             Arr::get($array, 'id'),
             Arr::get($array, 'symbol'),
-            Arr::get($array, 'position')
+            Arr::get($array, 'position') ?? 'before',
+            Arr::get($array, 'name'),
+            is_numeric($scale) ? (int) $scale : Currency::DEFAULT_SCALE,
+            is_numeric($decimalPlaces) ? (int) $decimalPlaces : null,
+            Arr::get($array, 'type') ?? Currency::TYPE_MONETARY
         );
     }
 }

@@ -20,9 +20,9 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * @see \Siren\Obligations\Service\Rest\Events\ObligationActionEvent
  * @see \Siren\Obligations\Rest\Service\UpdateObligation
  * @see \Siren\Obligations\Rest\Service\ObligationBulkAction
- * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsPending
+ * @see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsApproved
  * @see \Siren\Incentives\Engine\Core\Handlers\RejectObligations
- * @see \Siren\Distributions\Engine\Core\Handlers\MarkAllocationObligationAsPending
+ * @see \Siren\Distributions\Engine\Core\Handlers\MarkAllocationObligationAsApproved
  */
 class ObligationStatusChanged implements Event
 {

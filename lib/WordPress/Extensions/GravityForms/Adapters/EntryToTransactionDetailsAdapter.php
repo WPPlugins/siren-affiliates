@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\GravityForms\Adapters;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Gravity_Forms\Gravity_Forms\Orders\Factories\GF_Order_Factory;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -14,6 +15,8 @@ use Siren\WordPress\Extensions\GravityForms\Adapters\GravityFormsFieldIdAdapter;
 class EntryToTransactionDetailsAdapter
 {
     protected FloatToIntPriceAdapter $floatPriceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. */
+    protected CurrencyProviderService $currencies;
     protected StringToIntPriceAdapter $stringPriceAdapter;
     protected MappingDatastore $mappings;
     protected LoggerStrategy $logger;
@@ -24,7 +27,8 @@ class EntryToTransactionDetailsAdapter
         StringToIntPriceAdapter $stringPriceAdapter,
         MappingDatastore        $mappings,
         GravityFormsFieldIdAdapter $fieldIdAdapter,
-        LoggerStrategy          $logger
+        LoggerStrategy          $logger,
+        CurrencyProviderService $currencies
     )
     {
         $this->mappings = $mappings;
@@ -32,6 +36,7 @@ class EntryToTransactionDetailsAdapter
         $this->stringPriceAdapter = $stringPriceAdapter;
         $this->fieldIdAdapter = $fieldIdAdapter;
         $this->logger = $logger;
+        $this->currencies = $currencies;
     }
 
     /**
@@ -85,9 +90,12 @@ class EntryToTransactionDetailsAdapter
         $price = $item->price ?? 0;
         $quantity = $item->quantity ?? 1;
 
+        // Stored through the definition of the currency the entry was paid in.
+        $definition = $this->currencies->resolveCurrency($currency);
+
         $priceInCents = is_string($price)
-            ? $this->stringPriceAdapter->toInt($price)
-            : $this->floatPriceAdapter->toInt($price);
+            ? $this->stringPriceAdapter->toInt($price, $definition)
+            : $this->floatPriceAdapter->toInt($price, $definition);
 
         $externalId = $this->fieldIdAdapter->toString($formId, $item->get_id());
 

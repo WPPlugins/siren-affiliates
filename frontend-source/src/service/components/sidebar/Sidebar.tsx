@@ -1,35 +1,23 @@
 import { useState, useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
-  ChevronLeft,
-  ChevronRight,
-  Users,
   UsersRound,
-  Waypoints,
-  FileText,
-  Target,
-  Activity,
-  Wallet,
+  Building2,
+  Bell,
   CreditCard,
-  UserPlus,
-  Receipt,
-  Layers,
   Moon,
   Sun,
   ChevronsUpDown,
   LogOut,
-  Key,
-  Webhook,
-  Upload,
+  Code,
+  ArrowLeftRight,
   Plug,
   Globe,
-  Download,
-  Wrench,
-  ScrollText,
-  Package,
+  Coins,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { supports } from '@core/constants/features'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
 import {
@@ -40,13 +28,22 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from '@service/components/ui'
 import { SIDEBAR_ID } from './constants'
+import { visibleGroups } from './groups'
+import { GroupNav, type NavBadges } from './GroupNav'
 import sirenLogoDark from '@/assets/siren-logo.svg'
 import sirenLogoLight from '@/assets/siren-logo-light-mode.svg'
 
 /** Below this width the sidebar is a drawer. Matches Tailwind's md breakpoint. */
 const NARROW_QUERY = '(max-width: 767px)'
+
+/** Where the browser keeps whether the person collapsed the sidebar to icons. */
+export const COLLAPSED_STORAGE_KEY = 'siren_sidebar_collapsed'
 
 /** True while the viewport is narrower than the md breakpoint. */
 function useIsNarrowViewport(): boolean {
@@ -70,6 +67,32 @@ function useIsNarrowViewport(): boolean {
 }
 
 /**
+ * The person's choice to collapse the sidebar to icons, kept for their next
+ * visit. A browser that refuses storage, such as a private window, keeps it
+ * for this page only.
+ */
+function useCollapsedPreference(): [boolean, (value: boolean) => void] {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const remember = (value: boolean) => {
+    setCollapsed(value)
+    try {
+      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, value ? '1' : '0')
+    } catch {
+      // Kept for this page only.
+    }
+  }
+
+  return [collapsed, remember]
+}
+
+/**
  * An organization the current user belongs to, as shown in the org
  * switcher. Owned by the service layer — platform auth modules (SaaS)
  * import this shape rather than the sidebar depending on a platform.
@@ -81,18 +104,6 @@ export interface OrgMembership {
   role: string
 }
 
-interface NavItem {
-  to: string
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-  enabled: boolean
-}
-
-interface NavCategory {
-  label: string
-  items: NavItem[]
-}
-
 export interface SidebarProps {
   currentOrgName?: string
   currentOrgSlug?: string
@@ -100,33 +111,67 @@ export interface SidebarProps {
   memberships?: OrgMembership[]
   onSwitchOrg?: (orgId: number) => void
   onSignOut?: () => void
-  /** Optional badges to show next to nav items, keyed by route path */
-  navBadges?: Record<string, string>
+  /**
+   * Badges beside pages, keyed by route path. A number is a count, such as
+   * how many applications wait. A closed group adds up its pages' counts,
+   * and the collapsed rail shows a dot. Text is a label, such as the plan a
+   * page needs in the demo.
+   */
+  navBadges?: NavBadges
   /** Hide the account/org switcher section */
   hideAccount?: boolean
-  /** Extra content rendered in the bottom section, above the theme toggle */
+  /** Extra content rendered in the bottom section, above the account menu */
   footerContent?: React.ReactNode
   /**
-   * Optional runtime gate applied on top of each item's build-time `enabled`
-   * flag, keyed by route path. Lets a platform hide items the current session
+   * Optional runtime gate applied on top of each page's build-time flag,
+   * keyed by route path. Lets a platform hide pages the current session
    * isn't entitled to (SaaS entitlements) without the shared sidebar knowing
-   * anything about entitlements. Absent → every built item shows.
+   * anything about entitlements. Absent → every built page shows.
    */
   navItemFilter?: (to: string) => boolean
   /**
-   * Show the Connected sites link in the account menu. On by default, as the
-   * demo app expects. Siren Cloud shows it to org admins only.
+   * Show Properties in the account menu. Siren Cloud turns it on. The other
+   * apps have no Properties, so it is off by default.
    */
-  canManageConnectedSites?: boolean
+  showProperties?: boolean
+  /**
+   * Show Products and Coupon codes under Track. They
+   * list every Property's products and codes, with a filter for each
+   * Property. Siren Cloud turns on the ones the person may open.
+   */
+  showCouponCodes?: boolean
+  showProductOwners?: boolean
+  /**
+   * Show Customers under Track. The platform turns it on where an active
+   * integration provides customers, or customers are kept from before.
+   */
+  showCustomers?: boolean
+  /**
+   * Show Application forms under Create, after Distributors. Siren Cloud
+   * turns it on where the forms route exists. The other apps have none.
+   */
+  showApplicationForms?: boolean
+  /**
+   * Show Applications under Manage, after Collaborators. The platform
+   * turns it on where the applications inbox exists, and passes how many
+   * wait as a count in `navBadges` under `/applications`.
+   */
+  showApplications?: boolean
+  /**
+   * Show Currencies in the account menu. Siren Cloud turns it on
+   * where custom currencies are built, and its `navItemFilter` hides it on a
+   * plan without them. WordPress manages currencies from a dialog instead.
+   */
+  showCurrencies?: boolean
   /** Show the org member-management link in the account menu (admins only). */
   canManageMembers?: boolean
+  /** Show the Organization link, where the org is renamed, in the account menu (Siren Cloud admins only). */
+  canManageOrganization?: boolean
+  /** Show the Notifications link in the account menu (Siren Cloud admins only). */
+  canManageNotifications?: boolean
   /** Show the usage-billing settings link in the account menu (SaaS admins only). */
   canManageBilling?: boolean
-  /** Show the hosted affiliate application page settings in the account menu (SaaS admins only). */
-  canManageApplications?: boolean
-  /** Show the Product owners link in the account menu (SaaS admins on a plan with product ownership). */
-  canManageProductOwners?: boolean
-  /** Show the Export, Utilities and Logs links in the account menu (admins only). */
+  /** Show the Export tab of Import & Export and the Logs tab of Developer (admins and platform managers). */
   canUseSiteTools?: boolean
   /**
    * Show the API keys link in the account menu. On by default, since most
@@ -134,6 +179,14 @@ export interface SidebarProps {
    * who is not an org admin.
    */
   canManageApiKeys?: boolean
+  /** Show the Webhooks tab of Developer. On by default. */
+  canManageWebhooks?: boolean
+  /**
+   * Limits the sidebar to Integrations, Properties, Billing & Usage and a "Choose a plan"
+   * link that opens this address. Siren Cloud sets it for an admin whose org
+   * has no plan, since the rest of the app is locked for that session.
+   */
+  choosePlanUrl?: string
   /**
    * Whether the drawer is open. Only read below the md breakpoint, and only
    * when `onMobileClose` is passed.
@@ -147,85 +200,63 @@ export interface SidebarProps {
   onMobileClose?: () => void
 }
 
-const navCategories: NavCategory[] = [
-  {
-    label: 'Create',
-    items: [
-      { to: '/programs', label: 'Programs', icon: FileText, enabled: supports.programs },
-      { to: '/program-groups', label: 'Program Groups', icon: Layers, enabled: supports.programGroups },
-      { to: '/distributors', label: 'Distributors', icon: Waypoints, enabled: supports.distributors },
-    ],
-  },
-  {
-    label: 'Manage',
-    items: [
-      { to: '/collaborators', label: 'Collaborators', icon: Users, enabled: supports.collaborators },
-      { to: '/collaborator-groups', label: 'Collaborator Groups', icon: UsersRound, enabled: supports.collaboratorGroups },
-      { to: '/transactions', label: 'Transactions', icon: CreditCard, enabled: supports.transactions },
-    ],
-  },
-  {
-    label: 'Track',
-    items: [
-      { to: '/conversions', label: 'Conversions', icon: Target, enabled: supports.conversions },
-      { to: '/engagements', label: 'Engagements', icon: Activity, enabled: supports.engagements },
-    ],
-  },
-  {
-    label: 'Reward',
-    items: [
-      { to: '/obligations', label: 'Obligations', icon: Receipt, enabled: supports.obligations },
-      { to: '/fulfillments', label: 'Fulfillments', icon: Wallet, enabled: supports.fulfillments },
-    ],
-  },
-]
-
 function useTheme() {
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('theme')
-      if (stored) return stored === 'dark'
-      return window.matchMedia('(prefers-color-scheme: dark)').matches
+      try {
+        const stored = window.localStorage.getItem('theme')
+        if (stored) return stored === 'dark'
+      } catch {
+        // Fall back to the system's choice.
+      }
+      return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
     }
     return false
   })
 
   useEffect(() => {
-    const root = document.documentElement
-    if (isDark) {
-      root.classList.add('dark')
-      localStorage.setItem('theme', 'dark')
-    } else {
-      root.classList.remove('dark')
-      localStorage.setItem('theme', 'light')
+    document.documentElement.classList.toggle('dark', isDark)
+    try {
+      window.localStorage.setItem('theme', isDark ? 'dark' : 'light')
+    } catch {
+      // Kept for this page only.
     }
   }, [isDark])
 
   return { isDark, setIsDark }
 }
 
+/** A label for a control on the collapsed rail, where its text is hidden. */
+function RailTooltip({ label, show, children }: { label: string; show: boolean; children: React.ReactElement }) {
+  if (!show) return children
+
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The theme switch, for an app with no account menu to hold it. */
 function ThemeToggle({ isCollapsed, isDark, setIsDark }: { isCollapsed: boolean; isDark: boolean; setIsDark: (value: boolean) => void }) {
   const { translate } = useTranslation()
+  const label = isDark ? translate('Light mode') : translate('Dark mode')
+  const Icon = isDark ? Sun : Moon
+
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={() => setIsDark(!isDark)}
-      className={cn('w-full', isCollapsed ? 'justify-center' : 'justify-start')}
-      title={isCollapsed ? (isDark ? translate('Light mode') : translate('Dark mode')) : undefined}
-    >
-      {isDark ? (
-        <>
-          <Sun className="h-4 w-4" />
-          {!isCollapsed && <span className="ml-2">{translate('Light Mode')}</span>}
-        </>
-      ) : (
-        <>
-          <Moon className="h-4 w-4" />
-          {!isCollapsed && <span className="ml-2">{translate('Dark Mode')}</span>}
-        </>
-      )}
-    </Button>
+    <RailTooltip label={label} show={isCollapsed}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setIsDark(!isDark)}
+        aria-label={isCollapsed ? label : undefined}
+        className={cn('h-8 w-full text-[13px] font-normal text-muted-foreground', isCollapsed ? 'justify-center px-0' : 'justify-start px-2.5')}
+      >
+        <Icon className="h-4 w-4" />
+        {!isCollapsed && <span className="ml-1">{label}</span>}
+      </Button>
+    </RailTooltip>
   )
 }
 
@@ -238,12 +269,18 @@ function OrgSwitcher({
   onSwitchOrg,
   onSignOut,
   canManageMembers,
+  canManageOrganization,
+  canManageNotifications,
   canManageBilling,
   canManageApiKeys = true,
-  canManageConnectedSites = true,
-  canManageApplications,
-  canManageProductOwners,
+  canManageWebhooks = true,
   canUseSiteTools,
+  choosePlanUrl,
+  showProperties,
+  showCurrencies,
+  navItemFilter,
+  isDark,
+  setIsDark,
 }: {
   isCollapsed: boolean
   currentOrgName?: string
@@ -253,38 +290,53 @@ function OrgSwitcher({
   onSwitchOrg?: (orgId: number) => void
   onSignOut?: () => void
   canManageMembers?: boolean
+  canManageOrganization?: boolean
+  canManageNotifications?: boolean
   canManageBilling?: boolean
   canManageApiKeys?: boolean
-  canManageConnectedSites?: boolean
-  canManageApplications?: boolean
-  canManageProductOwners?: boolean
+  canManageWebhooks?: boolean
   canUseSiteTools?: boolean
+  choosePlanUrl?: string
+  showProperties?: boolean
+  showCurrencies?: boolean
+  navItemFilter?: (to: string) => boolean
+  isDark: boolean
+  setIsDark: (value: boolean) => void
 }) {
   const navigate = useNavigate()
   const { translate } = useTranslation()
+  // Developer holds API keys, Webhooks and Logs. It shows while the person may open one of them.
+  const showDeveloper = canManageApiKeys || canManageWebhooks || canUseSiteTools
   const otherOrgs = (memberships ?? []).filter((m) => m.orgSlug !== currentOrgSlug)
+  const accountName = currentOrgName ?? translate('Account')
+  // Properties and Currencies are settings, so they sit here with the rest.
+  const allowed = (to: string) => (navItemFilter ? navItemFilter(to) : true)
+  const showPropertiesLink = showProperties === true && allowed('/properties')
+  const showCurrenciesLink = showCurrencies === true && allowed('/currencies')
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('w-full', isCollapsed ? 'justify-center' : 'justify-between')}
-          title={isCollapsed ? (currentOrgName ?? 'Account') : undefined}
-        >
-          <span className={cn('flex items-center gap-2 truncate', isCollapsed && 'justify-center')}>
-            <span className="flex h-5 w-5 items-center justify-center rounded bg-primary/10 text-[10px] font-bold text-primary flex-shrink-0">
-              {(currentOrgName ?? 'S')[0].toUpperCase()}
+      <RailTooltip label={accountName} show={isCollapsed}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={isCollapsed ? accountName : undefined}
+            className={cn('h-9 w-full', isCollapsed ? 'justify-center px-0' : 'justify-between px-2.5')}
+          >
+            <span className={cn('flex items-center gap-2 truncate', isCollapsed && 'justify-center')}>
+              <span className="flex h-5 w-5 items-center justify-center rounded bg-primary/10 text-[10px] font-bold text-primary flex-shrink-0">
+                {(currentOrgName ?? 'S')[0].toUpperCase()}
+              </span>
+              {!isCollapsed && (
+                <span className="truncate text-[13px]">{accountName}</span>
+              )}
             </span>
-            {!isCollapsed && (
-              <span className="truncate text-sm">{currentOrgName ?? 'Account'}</span>
-            )}
-          </span>
-          {!isCollapsed && <ChevronsUpDown className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-56">
+            {!isCollapsed && <ChevronsUpDown className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />}
+          </Button>
+        </DropdownMenuTrigger>
+      </RailTooltip>
+      <DropdownMenuContent side={isCollapsed ? 'right' : 'top'} align={isCollapsed ? 'end' : 'start'} className="w-56">
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
             <p className="text-sm font-medium leading-none">{currentOrgName ?? 'Siren'}</p>
@@ -319,24 +371,53 @@ function OrgSwitcher({
         <DropdownMenuLabel className="text-xs text-muted-foreground">
           {translate('Settings')}
         </DropdownMenuLabel>
-        {canManageApiKeys && (
-          <DropdownMenuItem onClick={() => navigate('/settings/api-keys')} className="cursor-pointer">
-            <Key className="h-4 w-4" />
-            <span className="ml-2">{translate('API Keys')}</span>
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={() => navigate('/settings/webhooks')} className="cursor-pointer">
-          <Webhook className="h-4 w-4" />
-          <span className="ml-2">{translate('Webhooks')}</span>
-        </DropdownMenuItem>
+        {choosePlanUrl ? (
+          <>
+            <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer">
+              <Plug className="h-4 w-4" />
+              <span className="ml-2">{translate('Integrations')}</span>
+            </DropdownMenuItem>
+            {showProperties && (
+              <DropdownMenuItem onClick={() => navigate('/properties')} className="cursor-pointer">
+                <Globe className="h-4 w-4" />
+                <span className="ml-2">{translate('Properties')}</span>
+              </DropdownMenuItem>
+            )}
+            {canManageBilling && (
+              <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer">
+                <CreditCard className="h-4 w-4" />
+                <span className="ml-2">{translate('Billing & Usage')}</span>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem asChild className="cursor-pointer">
+              <a href={choosePlanUrl} target="_blank" rel="noreferrer">
+                <CreditCard className="h-4 w-4" />
+                <span className="ml-2">{translate('Choose a plan')}</span>
+              </a>
+            </DropdownMenuItem>
+          </>
+        ) : (
+          <>
         <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer">
           <Plug className="h-4 w-4" />
           <span className="ml-2">{translate('Integrations')}</span>
         </DropdownMenuItem>
-        {canManageConnectedSites && (
-          <DropdownMenuItem onClick={() => navigate('/settings/connected-sites')} className="cursor-pointer">
+        {showPropertiesLink && (
+          <DropdownMenuItem onClick={() => navigate('/properties')} className="cursor-pointer">
             <Globe className="h-4 w-4" />
-            <span className="ml-2">{translate('Connected sites')}</span>
+            <span className="ml-2">{translate('Properties')}</span>
+          </DropdownMenuItem>
+        )}
+        {showCurrenciesLink && (
+          <DropdownMenuItem onClick={() => navigate('/currencies')} className="cursor-pointer">
+            <Coins className="h-4 w-4" />
+            <span className="ml-2">{translate('Currencies')}</span>
+          </DropdownMenuItem>
+        )}
+        {canManageOrganization && (
+          <DropdownMenuItem onClick={() => navigate('/settings/organization')} className="cursor-pointer">
+            <Building2 className="h-4 w-4" />
+            <span className="ml-2">{translate('Organization')}</span>
           </DropdownMenuItem>
         )}
         {canManageMembers && (
@@ -345,45 +426,36 @@ function OrgSwitcher({
             <span className="ml-2">{translate('Members')}</span>
           </DropdownMenuItem>
         )}
+        {canManageNotifications && (
+          <DropdownMenuItem onClick={() => navigate('/settings/notifications')} className="cursor-pointer">
+            <Bell className="h-4 w-4" />
+            <span className="ml-2">{translate('Notifications')}</span>
+          </DropdownMenuItem>
+        )}
         {canManageBilling && (
           <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer">
             <CreditCard className="h-4 w-4" />
             <span className="ml-2">{translate('Billing & Usage')}</span>
           </DropdownMenuItem>
         )}
-        {canManageApplications && (
-          <DropdownMenuItem onClick={() => navigate('/settings/applications')} className="cursor-pointer">
-            <UserPlus className="h-4 w-4" />
-            <span className="ml-2">{translate('Affiliate applications')}</span>
+        {showDeveloper && (
+          <DropdownMenuItem onClick={() => navigate('/settings/developer')} className="cursor-pointer">
+            <Code className="h-4 w-4" />
+            <span className="ml-2">{translate('Developer')}</span>
           </DropdownMenuItem>
-        )}
-        {canManageProductOwners && (
-          <DropdownMenuItem onClick={() => navigate('/settings/product-owners')} className="cursor-pointer">
-            <Package className="h-4 w-4" />
-            <span className="ml-2">{translate('Product owners')}</span>
-          </DropdownMenuItem>
-        )}
-        {canUseSiteTools && (
-          <>
-            <DropdownMenuItem onClick={() => navigate('/settings/export')} className="cursor-pointer">
-              <Download className="h-4 w-4" />
-              <span className="ml-2">{translate('Export')}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate('/settings/utilities')} className="cursor-pointer">
-              <Wrench className="h-4 w-4" />
-              <span className="ml-2">{translate('Utilities')}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate('/settings/logs')} className="cursor-pointer">
-              <ScrollText className="h-4 w-4" />
-              <span className="ml-2">{translate('Logs')}</span>
-            </DropdownMenuItem>
-          </>
         )}
         <DropdownMenuItem onClick={() => navigate('/import')} className="cursor-pointer">
-          <Upload className="h-4 w-4" />
-          <span className="ml-2">{translate('Import recipe')}</span>
+          <ArrowLeftRight className="h-4 w-4" />
+          <span className="ml-2">{translate('Import & Export')}</span>
         </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuSeparator />
+        {/* The menu stays open, so the switch can be tried both ways. */}
+        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setIsDark(!isDark) }} className="cursor-pointer">
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          <span className="ml-2">{isDark ? translate('Light mode') : translate('Dark mode')}</span>
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSignOut?.()} className="cursor-pointer text-destructive focus:text-destructive">
           <LogOut className="h-4 w-4" />
           <span className="ml-2">{translate('Sign out')}</span>
@@ -405,16 +477,24 @@ export function Sidebar({
   footerContent,
   navItemFilter,
   canManageMembers,
+  canManageOrganization,
+  canManageNotifications,
   canManageBilling,
   canManageApiKeys,
-  canManageConnectedSites,
-  canManageApplications,
-  canManageProductOwners,
+  canManageWebhooks,
+  showProperties,
+  showCouponCodes,
+  showProductOwners,
+  showCustomers,
+  showApplicationForms,
+  showApplications,
+  showCurrencies,
   canUseSiteTools,
+  choosePlanUrl,
   mobileOpen = false,
   onMobileClose,
 }: SidebarProps) {
-  const [collapsedPreference, setIsCollapsed] = useState(false)
+  const [collapsedPreference, setIsCollapsed] = useCollapsedPreference()
   const { isDark, setIsDark } = useTheme()
   const { translate } = useTranslation()
   const location = useLocation()
@@ -448,8 +528,24 @@ export function Sidebar({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [isDrawer, mobileOpen])
 
+  const groups = choosePlanUrl
+    ? []
+    : visibleGroups(
+        {
+          showProperties: showProperties === true,
+          showCouponCodes: showCouponCodes === true,
+          showProductOwners: showProductOwners === true,
+          showCustomers: showCustomers === true,
+          showApplicationForms: showApplicationForms === true,
+          showApplications: showApplications === true,
+          showCurrencies: showCurrencies === true,
+        },
+        navItemFilter
+      )
+  const collapseLabel = isCollapsed ? translate('Expand sidebar') : translate('Collapse sidebar')
+
   return (
-    <>
+    <TooltipProvider>
     {isDrawer && mobileOpen && (
       <div
         className="fixed inset-0 z-40 bg-black/50 md:hidden"
@@ -476,79 +572,111 @@ export function Sidebar({
           : cn('h-screen sticky top-0 transition-all duration-300', isCollapsed ? 'w-16' : 'w-56')
       )}
     >
-      {/* Logo */}
+      {/* Logo, and the button that collapses the sidebar to icons */}
       <div className={cn(
-        'h-14 flex items-center border-b px-4',
+        'h-12 flex flex-shrink-0 items-center border-b px-3',
         isCollapsed ? 'justify-center' : 'gap-2'
       )}>
-        <img
-          src={isDark ? sirenLogoDark : sirenLogoLight}
-          alt="Siren"
-          className="h-6 w-6 flex-shrink-0"
-        />
-        {!isCollapsed && (
-          <span className="font-semibold text-foreground">Siren</span>
+        {isCollapsed ? (
+          <RailTooltip label={collapseLabel} show>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setIsCollapsed(false)}
+              aria-label={collapseLabel}
+              className="h-8 w-8 text-muted-foreground"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </Button>
+          </RailTooltip>
+        ) : (
+          <>
+            <img
+              src={isDark ? sirenLogoDark : sirenLogoLight}
+              alt="Siren"
+              className="h-6 w-6 flex-shrink-0"
+            />
+            <span className="font-semibold text-foreground">Siren</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setIsCollapsed(true)}
+              aria-label={collapseLabel}
+              className={cn(
+                'ml-auto h-7 w-7 text-muted-foreground',
+                // A drawer is opened and closed, not collapsed to icons.
+                isDrawerCapable && 'hidden md:inline-flex'
+              )}
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </Button>
+          </>
         )}
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-2">
-        {navCategories.map((category) => {
-          const enabledItems = category.items.filter(
-            (item) => item.enabled && (navItemFilter ? navItemFilter(item.to) : true)
-          )
-          if (enabledItems.length === 0) return null
-
-          return (
-            <div key={category.label} className="mb-2">
-              {!isCollapsed && (
-                <div className="px-4 py-1.5">
-                  <span className="text-[10px] font-normal text-muted-foreground uppercase tracking-widest">
-                    {category.label}
-                  </span>
-                </div>
-              )}
-              <ul className="space-y-1 px-2">
-                {enabledItems.map((item) => (
-                  <li key={item.to}>
+      <nav className="flex-1 overflow-y-auto pt-2 pb-2">
+        {choosePlanUrl ? (
+          <ul className="space-y-px px-2" data-testid="limited-nav">
+            {[
+              { to: '/settings/integrations', label: translate('Integrations'), icon: Plug, show: true },
+              { to: '/properties', label: translate('Properties'), icon: Globe, show: showProperties === true },
+              { to: '/settings/billing', label: translate('Billing & Usage'), icon: CreditCard, show: canManageBilling === true },
+            ]
+              .filter((item) => item.show)
+              .map((item) => (
+                <li key={item.to}>
+                  <RailTooltip label={item.label} show={isCollapsed}>
                     <NavLink
                       to={item.to}
-                      end={item.to === '/'}
+                      aria-label={isCollapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         cn(
-                          'flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors',
+                          'flex items-center gap-2.5 rounded-md px-2.5 transition-colors',
+                          isDrawer ? 'h-10 text-[15px]' : 'h-8 text-[13px]',
                           'hover:bg-accent hover:text-accent-foreground',
-                          isActive
-                            ? 'bg-accent text-accent-foreground font-medium'
-                            : 'text-muted-foreground',
-                          isCollapsed && 'justify-center'
+                          isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground',
+                          isCollapsed && 'justify-center px-0'
                         )
                       }
-                      title={isCollapsed ? item.label : undefined}
                     >
                       <item.icon className="h-4 w-4 flex-shrink-0" />
                       {!isCollapsed && <span>{item.label}</span>}
-                      {!isCollapsed && navBadges?.[item.to] && (
-                        <span className="ml-auto flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-400 font-medium">
-                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456z" />
-                          </svg>
-                          {navBadges[item.to]}
-                        </span>
-                      )}
                     </NavLink>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )
-        })}
+                  </RailTooltip>
+                </li>
+              ))}
+            <li>
+              <RailTooltip label={translate('Choose a plan')} show={isCollapsed}>
+                <a
+                  href={choosePlanUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={isCollapsed ? translate('Choose a plan') : undefined}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-md px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
+                    isDrawer ? 'h-10 text-[15px]' : 'h-8 text-[13px]',
+                    isCollapsed && 'justify-center px-0'
+                  )}
+                >
+                  <CreditCard className="h-4 w-4 flex-shrink-0" />
+                  {!isCollapsed && <span>{translate('Choose a plan')}</span>}
+                </a>
+              </RailTooltip>
+            </li>
+          </ul>
+        ) : (
+          <GroupNav groups={groups} isCollapsed={isCollapsed} isDrawer={isDrawer} navBadges={navBadges} />
+        )}
       </nav>
 
-      {/* Bottom Section */}
+      {/* Bottom: the org and account menu, which holds settings and the theme */}
       <div className="border-t p-2 space-y-1">
-        {/* Org Switcher */}
-        {!hideAccount && (
+        {footerContent}
+
+        {hideAccount ? (
+          <ThemeToggle isCollapsed={isCollapsed} isDark={isDark} setIsDark={setIsDark} />
+        ) : (
           <OrgSwitcher
             isCollapsed={isCollapsed}
             currentOrgName={currentOrgName}
@@ -558,45 +686,22 @@ export function Sidebar({
             onSwitchOrg={onSwitchOrg}
             onSignOut={onSignOut}
             canManageMembers={canManageMembers}
+            canManageOrganization={canManageOrganization}
+            canManageNotifications={canManageNotifications}
             canManageBilling={canManageBilling}
             canManageApiKeys={canManageApiKeys}
-            canManageConnectedSites={canManageConnectedSites}
-            canManageApplications={canManageApplications}
-            canManageProductOwners={canManageProductOwners}
+            canManageWebhooks={canManageWebhooks}
+            showProperties={showProperties}
+            showCurrencies={showCurrencies}
+            navItemFilter={navItemFilter}
             canUseSiteTools={canUseSiteTools}
+            choosePlanUrl={choosePlanUrl}
+            isDark={isDark}
+            setIsDark={setIsDark}
           />
         )}
-
-        {/* Extra content */}
-        {footerContent}
-
-        {/* Theme Toggle */}
-        <ThemeToggle isCollapsed={isCollapsed} isDark={isDark} setIsDark={setIsDark} />
-
-        {/* Collapse Toggle */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          className={cn(
-            'w-full',
-            isCollapsed ? 'justify-center' : 'justify-start',
-            // A drawer is opened and closed, not collapsed to icons.
-            isDrawerCapable && 'hidden md:inline-flex'
-          )}
-          title={isCollapsed ? translate('Expand') : undefined}
-        >
-          {isCollapsed ? (
-            <ChevronRight className="h-4 w-4" />
-          ) : (
-            <>
-              <ChevronLeft className="h-4 w-4" />
-              <span className="ml-2">{translate('Collapse')}</span>
-            </>
-          )}
-        </Button>
       </div>
     </aside>
-    </>
+    </TooltipProvider>
   )
 }

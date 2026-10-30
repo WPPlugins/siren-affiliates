@@ -5,88 +5,198 @@ namespace Siren\WordPress\Extensions\LearnDash\Services;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Mappings\Core\Services\MappingSetService;
+use Siren\Mappings\Core\Services\ProductOwnerService;
+use Siren\WordPress\Integration\Services\ProductOwnersPanel;
+use Siren\WordPress\Integration\Traits\ProvidesAdminFormAllowedHtml;
 
 /**
- * Syncs LearnDash course authors with Siren collaborator mappings.
+ * The product owners box on LearnDash's course and group screens.
  *
- * When a LearnDash course is saved, the course post author is looked up in the
- * user-to-collaborator mapping table and linked to the course. This enables
- * instructor royalty programs where the course creator earns commissions on sales.
+ * A LearnDash transaction sells a course or a group, so each is a product
+ * whose owners are kept under `ld_product`. The box is the field every
+ * product screen shows ({@see ProductOwnersPanel}): up to ten collaborators,
+ * saved with the course or group, and cleared when it is deleted for good.
+ *
+ * The author is the default owner, when they are a collaborator. It applies
+ * only while the product has no owners and nobody has chosen its owners in
+ * the box: the box offers the author until someone saves a choice, and a
+ * save that does not come from the box, such as an import, sets the author
+ * as the owner. Once a person saves the box, even with no owners, the author
+ * is never set over their choice.
  *
  * @see \Siren\WordPress\Extensions\LifterLMS\Services\CourseAdminService
  */
 class CourseAdminService
 {
-    protected CollaboratorDatastore $collaborators;
-    protected MappingDatastore $mappings;
-    protected MappingSetService $mappingSet;
-    protected LoggerStrategy $logger;
+    use ProvidesAdminFormAllowedHtml;
+
+    public const PLATFORM = 'ld';
+
+    /** The course and group post types, LearnDash's products. */
+    public const POST_TYPES = ['sfwd-courses', 'groups'];
+
+    /** The id of the box on the course and group screens. */
+    public const META_BOX_ID = 'ld_siren_product_owners';
+
+    /** Post meta set once a person saves the box, so the default never overwrites their choice. */
+    public const CHOSEN_META = '_siren_product_owners_chosen';
 
     public function __construct(
-        CollaboratorDatastore $collaborators,
-        MappingDatastore      $mappings,
-        MappingSetService     $mappingSet,
-        LoggerStrategy        $loggerStrategy
+        protected ProductOwnersPanel $panel,
+        protected ProductOwnerService $owners,
+        protected MappingDatastore $mappings,
+        protected LoggerStrategy $logger
     ) {
-        $this->logger = $loggerStrategy;
-        $this->mappings = $mappings;
-        $this->mappingSet = $mappingSet;
-        $this->collaborators = $collaborators;
     }
 
     /**
-     * Syncs the course author as the linked collaborator for the given course.
-     *
-     * @param int $postId The LearnDash course post ID.
-     * @return void
+     * Adds the box to the course and group screens.
      */
-    protected function handleSave(int $postId): void
+    protected function addMetaBoxes(): void
     {
+        add_meta_box(
+            self::META_BOX_ID,
+            __('Product owners', 'siren-affiliates'),
+            [$this, 'renderMetaBox'],
+            self::POST_TYPES,
+            'normal',
+            'default'
+        );
+    }
+
+    /**
+     * The box's content: the product owners field, offering the author while
+     * no owners have been chosen.
+     *
+     * @param mixed $post
+     */
+    public function renderMetaBox($post = null): void
+    {
+        $postId = is_object($post) && isset($post->ID) ? (int) $post->ID : (int) get_the_ID();
+        $defaults = $this->hasChosenOwners($postId) ? [] : $this->authorCollaboratorIds($postId);
+
+        echo wp_kses(
+            '<div id="siren_collaborator_data">' . $this->panel->render(self::PLATFORM, $postId, $defaults) . '</div>',
+            $this->getAdminFormAllowedHtml()
+        );
+    }
+
+    /**
+     * A course or group was saved. A save from the box keeps the owners the
+     * person chose. Any other save sets the author as the owner, but only
+     * while there are no owners and nobody has chosen them.
+     *
+     * @param mixed $postId
+     */
+    public function handleSave($postId): void
+    {
+        $postId = is_numeric($postId) ? (int) $postId : 0;
+
+        if ($postId <= 0 || (function_exists('wp_is_post_revision') && wp_is_post_revision($postId))) {
+            return;
+        }
+
+        // The nonce is checked before the owners are read.
+        if ($this->panel->wasSent($_POST)) {
+            if (current_user_can('edit_post', $postId) && $this->panel->save(self::PLATFORM, $postId, $_POST)) {
+                update_post_meta($postId, self::CHOSEN_META, '1');
+            }
+
+            return;
+        }
+
+        $this->applyDefaultOwner($postId);
+    }
+
+    /**
+     * Sets the author as the owner of a course or group that has no owners
+     * and whose owners nobody chose.
+     */
+    public function applyDefaultOwner(int $postId): void
+    {
+        // Owners that can't be read are never taken for none.
+        if ($this->hasChosenOwners($postId) || $this->panel->ownerIds(self::PLATFORM, $postId) !== []) {
+            return;
+        }
+
+        $defaults = $this->authorCollaboratorIds($postId);
+
+        if ($defaults === []) {
+            return;
+        }
+
         try {
-            $course = get_post($postId);
-
-            if (!$course || $course->post_type !== 'sfwd-courses') {
-                return;
-            }
-
-            $authorId = (int) $course->post_author;
-
-            if (!$authorId) {
-                return;
-            }
-
-            $newMapping = [];
-            try {
-                $mapping = $this->mappings->getByExternalId($authorId, 'user', 'collaborator');
-                $newMapping = [[
-                    'externalId' => $postId,
-                    'externalType' => 'ld_course',
-                    'localType' => 'collaborator',
-                    'localId' => $mapping->getLocalId(),
-                ]];
-            } catch (RecordNotFoundException $e) {
-                // Course author is not (or no longer is) a Siren collaborator — fall through to
-                // replaceSet([]) below, which clears any prior mapping for this course.
-            }
-
-            $this->mappingSet->replaceSet(
-                [
-                    ['column' => 'externalId', 'operator' => '=', 'value' => $postId],
-                    ['column' => 'externalType', 'operator' => '=', 'value' => 'ld_course'],
-                    ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ],
-                $newMapping
-            );
+            $this->owners->replace(ProductOwnerService::typeFor(self::PLATFORM), (string) $postId, $defaults);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }
     }
 
+    /**
+     * Whether a person saved the box for this course or group.
+     */
+    public function hasChosenOwners(int $postId): bool
+    {
+        return $postId > 0 && get_post_meta($postId, self::CHOSEN_META, true) === '1';
+    }
+
+    /**
+     * The collaborator the author is, as a list of one, or none when the
+     * course has no author or the author is no collaborator.
+     *
+     * @return list<int>
+     */
+    public function authorCollaboratorIds(int $postId): array
+    {
+        $post = $postId > 0 ? get_post($postId) : null;
+        $userId = $post instanceof \WP_Post ? (int) $post->post_author : 0;
+
+        if ($userId <= 0) {
+            return [];
+        }
+
+        try {
+            return [$this->mappings->getByExternalId($userId, 'user', 'collaborator')->getLocalId()];
+        } catch (RecordNotFoundException $e) {
+            return [];
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+
+            return [];
+        }
+    }
+
+    /**
+     * Removes the owners of a course or group deleted for good.
+     *
+     * @param mixed $postId
+     */
+    protected function handleDelete($postId): void
+    {
+        if (is_numeric($postId) && in_array(get_post_type((int) $postId), self::POST_TYPES, true)) {
+            $this->panel->forget(self::PLATFORM, (int) $postId);
+        }
+    }
+
+    protected function enqueueScripts(): void
+    {
+        $screen = get_current_screen();
+
+        if (isset($screen->post_type) && in_array($screen->post_type, self::POST_TYPES, true)) {
+            $this->panel->enqueue();
+        }
+    }
+
     public function init(): void
     {
-        add_action('save_post_sfwd-courses', fn(int $postId) => $this->handleSave($postId));
+        add_action('add_meta_boxes', fn() => $this->addMetaBoxes());
+        add_action('admin_enqueue_scripts', fn() => $this->enqueueScripts());
+
+        foreach (self::POST_TYPES as $postType) {
+            add_action('save_post_' . $postType, fn($postId) => $this->handleSave($postId));
+        }
+
+        add_action('before_delete_post', fn($postId) => $this->handleDelete($postId));
     }
 }

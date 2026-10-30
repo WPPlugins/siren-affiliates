@@ -10,6 +10,7 @@ use Siren\Core\Support\DuplicateKeyError;
 use Siren\EngineActivity\Core\Events\EngineActivityRecorded;
 use Siren\EngineActivity\Core\Interfaces\EngineActivityPeriodDatastore;
 use Siren\EngineActivity\Core\Models\EngineActivityPeriod;
+use Siren\Transactions\Core\Services\TestSaleContext;
 
 /**
  * Records billable engine activity into the current org's monthly aggregate.
@@ -37,7 +38,10 @@ class EngineActivityRecorderService
     protected EngineActivityPeriodDatastore $datastore;
     protected EventStrategy $events;
 
-    public function __construct(EngineActivityPeriodDatastore $datastore, EventStrategy $events)
+    /**
+     * @param TestSaleContext|null $testSales Whether a test sale is being recorded. The container always supplies it.
+     */
+    public function __construct(EngineActivityPeriodDatastore $datastore, EventStrategy $events, protected ?TestSaleContext $testSales = null)
     {
         $this->datastore = $datastore;
         $this->events = $events;
@@ -53,7 +57,8 @@ class EngineActivityRecorderService
      */
     public function record(string $activityType, int $count, ?DateTime $when = null): void
     {
-        if ($count <= 0) {
+        // A test sale an admin sent is not billed.
+        if ($count <= 0 || $this->testSales?->isActive()) {
             return;
         }
 

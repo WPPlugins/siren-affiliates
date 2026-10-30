@@ -3,18 +3,22 @@
 namespace Siren\Inbound\Core\Models;
 
 /**
- * What a test-mode delivery would have done on a live connection.
+ * What a test-mode delivery does, read from the payload alone.
  *
- * Built by a source's dry run ({@see \Siren\Inbound\Core\Interfaces\SupportsTestMode::previewTestEvent()})
- * from the payload alone. It carries no Siren records, only the values the
- * live path would have read: the outcome, the amount, the order and customer
- * ids, and the tracking id used for attribution.
+ * Built by a source's preview ({@see \Siren\Inbound\Core\Interfaces\SupportsTestMode::previewTestEvent()})
+ * before the delivery is recorded. It carries no Siren records, only the
+ * values the live path reads: the outcome, the amount, the order and
+ * customer ids, and the tracking id used for attribution.
  */
 final class InboundTestPreview
 {
     public const OUTCOME_SALE = 'sale';
     public const OUTCOME_RENEWAL = 'renewal';
     public const OUTCOME_REFUND = 'refund';
+    /** A store product made, changed or deleted. */
+    public const OUTCOME_PRODUCT = 'product';
+    /** A store coupon or promotion code made or changed. */
+    public const OUTCOME_COUPON = 'coupon';
     public const OUTCOME_IGNORED = 'ignored';
 
     protected string $outcome;

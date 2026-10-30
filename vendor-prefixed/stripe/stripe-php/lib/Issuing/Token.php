@@ -21,7 +21,7 @@ namespace Siren\Vendor\Stripe\Issuing;
  * @property null|string $wallet_provider The digital wallet for this token, if one was used.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Token extends \Siren\Vendor\Stripe\ApiResource
 {

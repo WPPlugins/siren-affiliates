@@ -2,6 +2,7 @@
 
 namespace Siren\Transactions\Rest\Service;
 
+use Siren\Commerce\Services\CurrencyAmountService;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Validations\Core\IsListOf;
 use Siren\Validations\Core\IsText;
@@ -181,8 +182,12 @@ class CreateTransaction implements Controller, HasMiddleware, HasValidations, Ha
             'details' => (new ValidationSet())
                 ->setRequired()
                 ->addValidation(fn() => (new IsListOf([TransactionDetailChecks::class, 'detail'], TransactionDetailChecks::MAX_DETAILS, 1))
-                    ->withListCheck(fn(array $details) => TransactionDetailChecks::total($details)
-                        ?? TransactionDetailChecks::units($details, $this->currencies->getCurrencyIdentifiers()))),
+                    // Currencies first, so each amount is then checked against a real currency's limit.
+                    ->withListCheck(fn(array $details) => TransactionDetailChecks::units($details, $this->currencies->getCurrencyIdentifiers())
+                        ?? TransactionDetailChecks::amounts(
+                            $details,
+                            fn(string $units) => (new CurrencyAmountService())->maxStored($this->currencies->resolveCurrency($units))
+                        ))),
             // The id of the order in the system the sale came from, and the
             // kind of id it is. Together they are the transaction's mapping.
             'bindingId' => (new ValidationSet())

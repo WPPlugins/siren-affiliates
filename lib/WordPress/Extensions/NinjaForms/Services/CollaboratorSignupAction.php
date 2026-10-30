@@ -7,6 +7,7 @@ use Siren\Collaborators\Core\Events\CollaboratorSubmissionReceived;
 use Siren\Collaborators\Core\Factories\CollaboratorSubmissionConfigurationFactory;
 use Siren\Collaborators\Core\Models\Builder\CollaboratorBuilder;
 use Siren\Collaborators\Core\Services\CollaboratorSubmissionService;
+use Siren\Collaborators\Service\Services\SignupMembershipChoices;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 
 /**
@@ -38,14 +39,18 @@ class CollaboratorSignupAction extends NF_Abstracts_Action
 
     protected ProgramDatastore $programDatastore;
 
+    protected SignupMembershipChoices $membershipChoices;
+
     public function __construct(
         CollaboratorSubmissionService $submissionService,
-        ProgramDatastore $programDatastore
+        ProgramDatastore $programDatastore,
+        SignupMembershipChoices $membershipChoices
     ) {
         parent::__construct();
 
         $this->submissionService = $submissionService;
         $this->programDatastore  = $programDatastore;
+        $this->membershipChoices = $membershipChoices;
 
         $this->_name     = self::ACTION_NAME;
         $this->_timing   = 'normal';
@@ -103,6 +108,12 @@ class CollaboratorSignupAction extends NF_Abstracts_Action
         $programId  = (int) ($action_settings['siren_program'] ?? 0);
         $programIds = $programId > 0 ? [$programId] : [];
 
+        // Like the program, one distributor and one group. The plan decides
+        // whether they join, so an action saved on a higher plan is harmless
+        // after a downgrade.
+        $distributorId  = (int) ($action_settings['siren_distributor'] ?? 0);
+        $groupId        = (int) ($action_settings['siren_group'] ?? 0);
+
         $status          = ($action_settings['siren_status'] ?? 'pending') === 'active' ? 'active' : 'pending';
         $approveExisting = (bool) ($action_settings['siren_approve_existing'] ?? false);
 
@@ -115,7 +126,13 @@ class CollaboratorSignupAction extends NF_Abstracts_Action
         $this->submissionService->submitCollaboratorRequest(
             new CollaboratorSubmissionReceived(
                 $collaboratorBuilder,
-                new CollaboratorSubmissionConfigurationFactory($programIds, $approveExisting),
+                new CollaboratorSubmissionConfigurationFactory(
+                    $programIds,
+                    $approveExisting,
+                    null,
+                    $distributorId > 0 ? [$distributorId] : [],
+                    $groupId > 0 ? [$groupId] : []
+                ),
                 'ninja_forms'
             )
         );
@@ -140,6 +157,7 @@ class CollaboratorSignupAction extends NF_Abstracts_Action
                 'width'   => 'full',
                 'value'   => '',
             ],
+            ...$this->buildMembershipSettings(),
             'siren_status' => [
                 'name'    => 'siren_status',
                 'type'    => 'select',
@@ -190,6 +208,60 @@ class CollaboratorSignupAction extends NF_Abstracts_Action
                 'value'          => '',
             ],
         ];
+    }
+
+    /**
+     * The distributor and collaborator group dropdowns, each only while the
+     * plan includes it and there is something to choose.
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    protected function buildMembershipSettings(): array
+    {
+        $settings = [];
+
+        $distributors = $this->membershipChoices->distributors();
+        if ($distributors !== []) {
+            $settings['siren_distributor'] = [
+                'name'    => 'siren_distributor',
+                'type'    => 'select',
+                'group'   => 'primary',
+                'label'   => esc_html__('Distributor', 'siren-affiliates'),
+                'options' => $this->membershipOptions(esc_html__('— No distributor —', 'siren-affiliates'), $distributors),
+                'width'   => 'full',
+                'value'   => '',
+            ];
+        }
+
+        $groups = $this->membershipChoices->groups();
+        if ($groups !== []) {
+            $settings['siren_group'] = [
+                'name'    => 'siren_group',
+                'type'    => 'select',
+                'group'   => 'primary',
+                'label'   => esc_html__('Collaborator group', 'siren-affiliates'),
+                'options' => $this->membershipOptions(esc_html__('— No collaborator group —', 'siren-affiliates'), $groups),
+                'width'   => 'full',
+                'value'   => '',
+            ];
+        }
+
+        return $settings;
+    }
+
+    /**
+     * @param list<array{id: int, name: string}> $records
+     * @return array<int,array<string,string>>
+     */
+    protected function membershipOptions(string $none, array $records): array
+    {
+        $options = [['label' => $none, 'value' => '']];
+
+        foreach ($records as $record) {
+            $options[] = ['label' => $record['name'], 'value' => (string) $record['id']];
+        }
+
+        return $options;
     }
 
     /**

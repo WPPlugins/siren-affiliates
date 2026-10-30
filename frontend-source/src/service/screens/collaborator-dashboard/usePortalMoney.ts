@@ -1,45 +1,23 @@
-import { useCallback, useMemo } from 'react'
-import { formatMoney, formatCompactMoney } from '@core/utils/currency'
-import type { CurrencyDefinition } from '@core/utils/currency'
-import { useCollaboratorDashboardStore } from '@service/stores/collaborator-dashboard'
+import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 
 export interface PortalMoney {
-  /** Formats an amount from the API, held in the currency's smallest unit. */
+  /** Formats a stored amount from the API through its currency's definition. */
   formatMoney: (amount: number | string | null | undefined, code?: string | null) => string
   /** A short amount for a chart axis. */
   formatCompactMoney: (amount: number | null | undefined, code?: string | null) => string
+  /** The name to show for a currency, such as "US Dollar" or an org's "Fizz Points". */
+  currencyName: (code?: string | null) => string
 }
 
 /**
  * Formats amounts on the collaborator portal.
  *
- * A collaborator may not read the org's currency list. Their own record
- * already names every credit currency they can hold, with its symbol, so the
- * portal draws custom currencies from that.
+ * A collaborator may read the currency registry, so the portal formats
+ * through the same definitions as the admin. An amount cannot read one way
+ * to the collaborator and another way to the staff who pay it.
  */
 export function usePortalMoney(): PortalMoney {
-  const balances = useCollaboratorDashboardStore((state) => state.profile?.creditBalances)
+  const { formatMoney, formatCompactMoney, currencyName } = useMoneyFormatter()
 
-  const definitions = useMemo<CurrencyDefinition[]>(
-    () =>
-      (balances ?? []).map((balance) => ({
-        code: balance.currency,
-        name: balance.name,
-        symbol: balance.symbol,
-        symbolPosition: balance.symbolPosition,
-        type: 'internal',
-      })),
-    [balances]
-  )
-
-  const format = useCallback<PortalMoney['formatMoney']>(
-    (amount, code) => formatMoney(amount, code, { definitions }),
-    [definitions]
-  )
-  const compact = useCallback<PortalMoney['formatCompactMoney']>(
-    (amount, code) => formatCompactMoney(amount, code, definitions),
-    [definitions]
-  )
-
-  return { formatMoney: format, formatCompactMoney: compact }
+  return { formatMoney, formatCompactMoney, currencyName }
 }

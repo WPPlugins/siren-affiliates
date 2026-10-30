@@ -20,7 +20,7 @@ namespace Siren\Vendor\Stripe;
  * @property int $timestamp The timestamp when this usage occurred.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class UsageRecord extends ApiResource
 {

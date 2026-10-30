@@ -24,14 +24,30 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * Endpoint: GET /registries/currencies
  *
- * Returns an array of currency options with:
- * - code: The currency code (e.g., 'USD', 'EUR')
- * - label: Human-readable label (same as code)
+ * Returns every registered currency with the definition a client needs to
+ * convert and format its amounts. Clients hold no currency rules of their own.
+ *
+ * - code: The currency code (e.g., 'USD', or an org's own 'POINTS')
+ * - label: Same as code. Kept for older clients.
+ * - name: The name a person reads (e.g., 'US Dollar')
  * - symbol: The currency symbol (e.g., '$', '€')
+ * - symbolPosition: 'before' or 'after' the number
+ * - scale: Digits of a stored amount after the decimal point. A stored
+ *   amount is the shown amount times ten to the power of the scale.
+ * - decimalPlaces: Digits shown and typed. Never more than scale.
+ * - type: 'monetary' for money, 'internal' for a ledger unit such as points
+ * - isDefault: True on the org's default currency, which amounts with no
+ *   code are read in.
  *
  * Example:
  * - GET /registries/currencies
- *   Response: [{ "code": "USD", "label": "USD", "symbol": "$" }, ...]
+ *   Response: [{ "code": "USD", "label": "USD", "name": "US Dollar", "symbol": "$",
+ *     "symbolPosition": "before", "scale": 2, "decimalPlaces": 2,
+ *     "type": "monetary", "isDefault": true }, ...]
+ *
+ * A collaborator session may read this endpoint. It carries no exchange rate.
+ *
+ * @see docs/architecture/currency-formatting.md
  */
 class GetCurrencies implements Controller, HasMiddleware, HasInterceptors
 {
@@ -73,11 +89,20 @@ class GetCurrencies implements Controller, HasMiddleware, HasInterceptors
         /** @var Currency[] $currencies */
         $currencies = $this->currencyProvider->getCurrencies();
 
-        $result = array_map(function (Currency $currency) {
+        $default = $this->currencyProvider->getDefaultCurrency();
+        $defaultCode = $default ? $default->getId() : null;
+
+        $result = array_map(function (Currency $currency) use ($defaultCode) {
             return [
                 'code' => $currency->getId(),
                 'label' => $currency->getId(),
+                'name' => $currency->getName(),
                 'symbol' => $currency->getSymbol(),
+                'symbolPosition' => $currency->getPosition(),
+                'scale' => $currency->getScale(),
+                'decimalPlaces' => $currency->getDecimalPlaces(),
+                'type' => $currency->getType(),
+                'isDefault' => $currency->getId() === $defaultCode,
             ];
         }, $currencies);
 

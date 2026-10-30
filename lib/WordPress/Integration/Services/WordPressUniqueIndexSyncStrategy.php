@@ -18,25 +18,35 @@ class WordPressUniqueIndexSyncStrategy implements UniqueIndexSyncStrategy
     }
 
     /** @inheritDoc */
+    public function hasIndex(string $tableName, string $indexName): bool
+    {
+        $wpdb = $this->wpdb();
+
+        if ($wpdb === null) {
+            return false;
+        }
+
+        return (int) $wpdb->get_var(
+            $wpdb->prepare(
+                'SELECT COUNT(1) FROM INFORMATION_SCHEMA.STATISTICS '
+                . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND INDEX_NAME = %s',
+                $tableName,
+                $indexName
+            )
+        ) > 0;
+    }
+
+    /** @inheritDoc */
     public function addUniqueIndexIfMissing(string $tableName, string $indexName, array $columns): void
     {
-        global $wpdb;
+        $wpdb = $this->wpdb();
 
-        if (!isset($wpdb)) {
+        if ($wpdb === null) {
             return;
         }
 
         try {
-            $existing = $wpdb->get_var(
-                $wpdb->prepare(
-                    'SELECT COUNT(1) FROM INFORMATION_SCHEMA.STATISTICS '
-                    . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND INDEX_NAME = %s',
-                    $tableName,
-                    $indexName
-                )
-            );
-
-            if ((int) $existing > 0) {
+            if ($this->hasIndex($tableName, $indexName)) {
                 return;
             }
 
@@ -51,5 +61,15 @@ class WordPressUniqueIndexSyncStrategy implements UniqueIndexSyncStrategy
         } catch (\Exception $e) {
             $this->logger->logException($e, "Failed to add unique index {$indexName} to {$tableName}");
         }
+    }
+
+    /**
+     * WordPress's database connection, or null outside WordPress.
+     */
+    protected function wpdb(): ?\wpdb
+    {
+        global $wpdb;
+
+        return isset($wpdb) && $wpdb instanceof \wpdb ? $wpdb : null;
     }
 }

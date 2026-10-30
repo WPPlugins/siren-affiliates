@@ -10,6 +10,9 @@ use Siren\Commerce\Service\Initializer as CommerceService;
 use Siren\Configs\Package as Configs;
 use Siren\Collaborators\Package as Collaborators;
 use Siren\Conversions\Package as Conversions;
+use Siren\Coupons\Package as Coupons;
+use Siren\Customers\Package as Customers;
+use Siren\Products\Package as Products;
 use Siren\Engagements\Package as Engagements;
 use Siren\Fulfillments\Package as Fulfillments;
 use Siren\Notes\Package as Notes;
@@ -117,6 +120,16 @@ class Loader implements CanSetContainer, Loadable
             ...$packages->forDomain(Incentives::DOMAIN, PackageSlot::Core),
             ...$packages->forDomain(Incentives::DOMAIN, PackageSlot::Service),
             new ValidationService(),
+            // The parts every kind of store record shares, then Siren's own
+            // coupon records, the first kind.
+            // @phpstan-ignore phpnomad.stackElevator.coreDependsOnService
+            new \Siren\StoreRecords\Service\Initializer(),
+            ...$packages->forDomain(Coupons::DOMAIN, PackageSlot::Service),
+            // A shopper's export and erasure, over every place Siren keeps
+            // something about them.
+            ...$packages->forDomain(Customers::DOMAIN, PackageSlot::Service),
+            // Siren's own product records. Nothing reads or writes them yet.
+            ...$packages->forDomain(Products::DOMAIN, PackageSlot::Service),
             new ComponentService(),
             new DocsCore(),
             new DocsService(),
@@ -128,6 +141,9 @@ class Loader implements CanSetContainer, Loadable
             ...$packages->forDomain(self::QUEUES, PackageSlot::Service),
             new RecipeCore(),
             new RecipeService(),
+            // The moments announced once, such as a payout sent.
+            // @phpstan-ignore phpnomad.stackElevator.coreDependsOnService
+            new \Siren\Utilities\Service\MomentInitializer(),
             new UtilitiesService(),
             // The connection to Siren Cloud, where the build chose it. The
             // platform layer binds its storage and transport seams.

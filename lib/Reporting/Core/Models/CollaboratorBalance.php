@@ -62,7 +62,7 @@ final class CollaboratorBalance implements DataModel, HasSingleIntIdentity
     }
 
     /**
-     * Get the obligation status ('pending', 'approved', 'complete').
+     * Get the obligation status ('draft', 'approved', 'complete').
      *
      * @return string
      */

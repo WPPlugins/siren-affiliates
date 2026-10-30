@@ -56,6 +56,7 @@ class CollaboratorAccountService
         protected TenantContextProvider $tenantContext,
         protected LoggerStrategy $logger,
         protected LockService $locks,
+        protected CollaboratorPortalAccessService $portalAccess,
     ) {
     }
 
@@ -168,6 +169,17 @@ class CollaboratorAccountService
     }
 
     /**
+     * Whether a collaborator in the current org is already linked to an
+     * account.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function hasAccount(int $collaboratorId): bool
+    {
+        return $this->accountOf($collaboratorId) !== null;
+    }
+
+    /**
      * Unlinks the account's collaborator in an org.
      *
      * The mapping goes, so nothing in that org resolves the account to the
@@ -247,10 +259,27 @@ class CollaboratorAccountService
     {
         try {
             $status = $this->locked(function () use ($userId, $orgId, $collaboratorId): string {
+                // A collaborator in the trash gets no portal access. Do not
+                // attach the account, and suspend a sign-in it already had.
+                // Restoring the collaborator reverses it on the next link.
+                $collaborator = $this->collaborators->find($collaboratorId);
+
+                if ($collaborator instanceof Collaborator && $this->portalAccess->isTrashed($collaborator)) {
+                    $this->portalAccess->sync($collaborator);
+
+                    return CollaboratorLinkOutcome::TRASHED;
+                }
+
                 $status = $this->ensureMapping($userId, $collaboratorId);
 
                 if ($status === CollaboratorLinkOutcome::LINKED || $status === CollaboratorLinkOutcome::ALREADY_LINKED) {
                     $this->ensureMembership($userId, $orgId);
+
+                    // Reactivates a sign-in that was suspended while this
+                    // collaborator sat in the trash.
+                    if ($collaborator instanceof Collaborator) {
+                        $this->portalAccess->sync($collaborator);
+                    }
                 }
 
                 return $status;

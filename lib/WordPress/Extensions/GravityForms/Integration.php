@@ -2,6 +2,8 @@
 
 namespace Siren\WordPress\Extensions\GravityForms;
 
+use Siren\Products\Core\Interfaces\HasProductRecords;
+use Siren\WordPress\Extensions\GravityForms\Services\GravityFormsProducts;
 use Siren\Vendor\PHPNomad\Core\Events\Ready;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
@@ -22,7 +24,7 @@ use Siren\WordPress\Extensions\GravityForms\Services\SirenMergeTagProvider;
 use Siren\WordPress\Extensions\GravityForms\Transformers\LeadTriggeredTransformer;
 use Siren\WordPress\Extensions\GravityForms\Transformers\SaleTriggeredTransformer;
 
-class Integration implements Extension, HasEventBindings, HasListeners, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
+class Integration implements Extension, HasEventBindings, HasListeners, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources, HasProductRecords
 {
     use HasSettableContainer;
     use ShowsStoreFeatures;
@@ -46,7 +48,7 @@ class Integration implements Extension, HasEventBindings, HasListeners, HasLoadC
 
     public function getSupports(): array
     {
-        return [Features::Forms];
+        return [Features::Forms, Features::Products];
     }
 
     public function getEventBindings(): array
@@ -112,6 +114,10 @@ class Integration implements Extension, HasEventBindings, HasListeners, HasLoadC
 
         // Initialize merge tag provider for Gravity Forms notifications
         add_action('plugins_loaded', fn() => $this->container->get(SirenMergeTagProvider::class)->init());
+
+        // A form save can change several product fields at once, so the form
+        // hooks raise one product event for each.
+        $this->productRecords()->hook();
     }
 
     public static function getId(): string
@@ -122,5 +128,29 @@ class Integration implements Extension, HasEventBindings, HasListeners, HasLoadC
     public function getRootPath(): string
     {
         return SIREN_GRAVITYFORMS_ROOT;
+    }
+
+    /**
+     * The store's product fields. Their form hooks raise the product events.
+     */
+    protected function productRecords(): GravityFormsProducts
+    {
+        return $this->container->get(GravityFormsProducts::class);
+    }
+
+    public function getProductIntegration(): string
+    {
+        return GravityFormsProducts::INTEGRATION;
+    }
+
+    public function countProductRecords(): int
+    {
+        return $this->productRecords()->count();
+    }
+
+    /** @inheritDoc */
+    public function getProductRecords(int $offset, int $limit): array
+    {
+        return $this->productRecords()->page($offset, $limit);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Siren\Transactions\Rest\Service\Services;
 
+use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Transactions\Core\Models\TransactionDetail;
 use Siren\Transactions\Core\Models\TransactionDetailAttribute;
 use Siren\Validations\Core\IsWholeNumber;
@@ -49,10 +50,11 @@ class TransactionDetailChecks
         if (!array_key_exists('value', $detail)) {
             $failures[] = ['field' => 'value', 'message' => 'is required'];
         } else {
-            $value = IsWholeNumber::parse($detail['value']);
-
-            if ($value === null || abs($value) > Limits::MAX_MONEY_MINOR) {
-                $failures[] = ['field' => 'value', 'message' => 'must be a whole number of minor units from -' . Limits::MAX_MONEY_MINOR . ' to ' . Limits::MAX_MONEY_MINOR];
+            // The size of the amount depends on the line's currency, and
+            // {@see self::amounts()} checks it once the lines are known to be
+            // well formed. Here it only has to be a whole number.
+            if (IsWholeNumber::parse($detail['value']) === null) {
+                $failures[] = ['field' => 'value', 'message' => 'must be a whole number'];
             }
         }
 
@@ -104,21 +106,40 @@ class TransactionDetailChecks
     }
 
     /**
-     * Checks that the lines add up to an amount inside the limit.
+     * Checks each line, and the lines of each currency together, against the
+     * limit of that currency.
+     *
+     * A `value` is a stored amount. The limit is the same number of whole
+     * units in every currency, so the largest stored amount differs: cents
+     * for dollars reach 99,999,999,999 and whole points reach 999,999,999.
+     * The caller supplies that ceiling for a currency code, from
+     * {@see \Siren\Commerce\Services\CurrencyAmountService::maxStored()}.
      *
      * @param array<int, array<string, mixed>> $details
+     * @param callable(string): int $maxStoredFor The largest stored amount for a currency code. '' is the default currency.
      */
-    public static function total(array $details): ?string
+    public static function amounts(array $details, callable $maxStoredFor): ?string
     {
-        $total = 0;
+        $totals = [];
 
         foreach ($details as $detail) {
-            $total += abs((int) IsWholeNumber::parse($detail['value'])) * max(1, (int) IsWholeNumber::parse($detail['quantity'] ?? 1));
+            $units = is_string($detail['units'] ?? null) ? strtoupper(trim($detail['units'])) : '';
+            $max = $maxStoredFor($units);
+            $value = abs((int) IsWholeNumber::parse($detail['value']));
+
+            if ($value > $max) {
+                return 'must hold values from -' . $max . ' to ' . $max . ($units !== '' ? ' in ' . $units : '');
+            }
+
+            $line = MoneyMath::lineTotal($value, max(1, (int) IsWholeNumber::parse($detail['quantity'] ?? 1)));
+            $totals[$units] = MoneyMath::add($totals[$units] ?? 0, $line);
+
+            if ($totals[$units] > $max) {
+                return 'must add up to no more than ' . $max . ($units !== '' ? ' in ' . $units : '') . ' across all lines';
+            }
         }
 
-        return $total > Limits::MAX_MONEY_MINOR
-            ? 'must add up to no more than ' . Limits::MAX_MONEY_MINOR . ' minor units across all lines'
-            : null;
+        return null;
     }
 
     /**

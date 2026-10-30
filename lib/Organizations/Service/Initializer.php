@@ -6,10 +6,12 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
 use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
+use Siren\Organizations\Core\Events\OrgRenamed;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore as OrgDatastoreInterface;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastoreHandler;
 use Siren\Organizations\Core\Datastores\Org\OrgDatastore;
 use Siren\Organizations\Service\Datastores\Org\OrgDatabaseDatastoreHandler;
+use Siren\Organizations\Service\Listeners\CreateNoteForOrgRenamed;
 use Siren\Organizations\Service\Listeners\RegisterOrgNoteSourceDataResolver;
 use Siren\Organizations\Service\Rest\GetOrgById;
 use Siren\Organizations\Service\Rest\GetOrgs;
@@ -51,6 +53,8 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
             // registered here so WordPress builds (which don't load this
             // initializer) never try to autowire OrgDatastore.
             NoteSourceDataResolverRegistryInitiated::class => RegisterOrgNoteSourceDataResolver::class,
+            // An admin renamed the org. The note keeps both names and who did it.
+            OrgRenamed::class => CreateNoteForOrgRenamed::class,
         ];
     }
 }

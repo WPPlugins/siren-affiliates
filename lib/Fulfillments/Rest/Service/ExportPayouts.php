@@ -2,6 +2,7 @@
 
 namespace Siren\Fulfillments\Rest\Service;
 
+use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
@@ -20,7 +21,8 @@ use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
+use Siren\Commerce\Interfaces\CurrencyProviderService;
+use Siren\Commerce\Services\CurrencyAmountService;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Fulfillments\Core\Models\Payout;
 use Siren\Fulfillments\Core\Services\PayoutBulkActionService;
@@ -74,30 +76,36 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
     protected CurrentContextResolverStrategy $currentContextResolver;
     protected PayoutDatastore $payoutDatastore;
     protected CollaboratorDatastore $collaboratorDatastore;
-    protected FloatToIntPriceAdapter $priceAdapter;
+    protected CurrencyAmountService $amounts;
+    protected CurrencyProviderService $currencies;
     protected PayoutBulkActionService $bulkActionService;
     protected Response $response;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected CollaboratorLabelService $collaboratorLabels;
 
     public function __construct(
         Response                              $response,
         PayoutsServiceConfigurationProvider   $config,
         PayoutDatastore                       $payoutDatastore,
         CollaboratorDatastore                 $collaboratorDatastore,
-        FloatToIntPriceAdapter                $priceAdapter,
+        CurrencyAmountService                 $amounts,
+        CurrencyProviderService               $currencies,
         PayoutBulkActionService               $bulkActionService,
         AuthPolicyEvaluatorService            $authPolicyEvaluatorService,
         CurrentContextResolverStrategy        $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        CollaboratorLabelService $collaboratorLabels
     ) {
+        $this->collaboratorLabels = $collaboratorLabels;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->response = $response;
         $this->config = $config;
         $this->payoutDatastore = $payoutDatastore;
         $this->collaboratorDatastore = $collaboratorDatastore;
-        $this->priceAdapter = $priceAdapter;
+        $this->amounts = $amounts;
+        $this->currencies = $currencies;
         $this->bulkActionService = $bulkActionService;
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
@@ -140,7 +148,6 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
         fwrite($csv, $writer->row(self::CSV_HEADER));
 
         $exportedIds = [];
-        $heldIds = [];
 
         try {
             foreach (array_chunk($ids, self::BATCH_SIZE) as $batch) {
@@ -150,15 +157,6 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
                     // A collaborator session exports only its own payouts. Someone
                     // else's id is skipped exactly like an id that does not exist.
                     if ($user === null || !$ownerScope->ownsRecordOf($user, $payout->getCollaboratorId())) {
-                        continue;
-                    }
-
-                    // A store credit payout a store's migration brought
-                    // waits for an org admin to approve the store's imported
-                    // store credit. It is never exported for payment or
-                    // marked paid before.
-                    if ($payout->getHeldForProperty() !== null) {
-                        $heldIds[] = $payout->getId();
                         continue;
                     }
 
@@ -189,7 +187,7 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
                 'filename' => 'payouts_export.csv',
                 'exported' => 0,
                 'marked' => 0,
-            ] + $this->heldNotice($heldIds))->setStatus(200);
+            ])->setStatus(200);
 
             return $this->response;
         }
@@ -214,27 +212,9 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
             'filename' => 'payouts_export_' . gmdate('Y-m-d_His') . '.csv',
             'exported' => count($exportedIds),
             'marked' => $marked,
-        ] + $this->heldNotice($heldIds))->setStatus(200);
+        ])->setStatus(200);
 
         return $this->response;
-    }
-
-    /**
-     * Which payouts were left out because they are held, and why.
-     *
-     * @param int[] $heldIds
-     * @return array<string, mixed>
-     */
-    protected function heldNotice(array $heldIds): array
-    {
-        if ($heldIds === []) {
-            return [];
-        }
-
-        return [
-            'held' => $heldIds,
-            'heldReason' => 'These payouts came with a store\'s migration and wait for an org admin to approve that store\'s imported store credit under Connected sites, so they were not exported or marked paid.',
-        ];
     }
 
     /**
@@ -322,7 +302,7 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
      *
      * @param Payout $payout The payout model
      * @param Collaborator|null $collaborator Its collaborator, or null when that record is gone
-     * @return array<string|int|float|null> CSV row data
+     * @return array<int, string|int|null> CSV row data
      */
     protected function buildPayoutRow(Payout $payout, ?Collaborator $collaborator): array
     {
@@ -333,18 +313,32 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
                 '<deleted>',
                 $payout->getCollaboratorId(),
                 $payout->getCurrency(),
-                $this->priceAdapter->toFloat($payout->getValue()),
+                $this->formatValue($payout),
             ];
         }
 
         return [
             $payout->getId(),
             $collaborator->getEmail(),
-            $collaborator->getFullName(),
+            // A trashed collaborator keeps the real name, with a marker.
+            $this->collaboratorLabels->label($collaborator, $collaborator->getId()),
             $collaborator->getId(),
             $payout->getCurrency(),
-            $this->priceAdapter->toFloat($payout->getValue()),
+            $this->formatValue($payout),
         ];
+    }
+
+    /**
+     * The payout's amount as a plain decimal in its own currency: "5.00" for
+     * 500 stored in USD, "500" for 500 points. No symbol and no grouping, so
+     * a spreadsheet or a bank upload reads it as a number.
+     */
+    protected function formatValue(Payout $payout): string
+    {
+        return $this->amounts->toDecimalString(
+            $payout->getValue(),
+            $this->currencies->resolveCurrency($payout->getCurrency())
+        );
     }
 
     /**

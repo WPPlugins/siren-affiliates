@@ -2,11 +2,13 @@
 
 namespace Siren\WordPress\Extensions\LearnDash\Factories;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Services\ProductOwnerService;
 use Siren\WordPress\Terms\Interfaces\TermProvider;
 
 
@@ -18,21 +20,26 @@ use Siren\WordPress\Terms\Interfaces\TermProvider;
 class LearnDashCourseToTransactionDetailFactory
 {
     protected FloatToIntPriceAdapter $priceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. */
+    protected CurrencyProviderService $currencies;
     protected MappingDatastore $mappings;
     protected LoggerStrategy $logger;
     protected TermProvider $termProvider;
 
-    public function __construct(FloatToIntPriceAdapter $adapter, MappingDatastore $mappings, LoggerStrategy $logger, TermProvider $termProvider)
+    public function __construct(FloatToIntPriceAdapter $adapter, MappingDatastore $mappings, LoggerStrategy $logger, TermProvider $termProvider,
+        CurrencyProviderService $currencies)
     {
         $this->logger = $logger;
         $this->mappings = $mappings;
         $this->priceAdapter = $adapter;
         $this->termProvider = $termProvider;
+        $this->currencies = $currencies;
     }
 
 
     /**
-     * Gets the collaborators linked to the specified LearnDash course.
+     * The owners of the course or group, kept under `ld_product` as every
+     * platform's product owners are ({@see ProductOwnerService}).
      *
      * @param int $courseId
      * @return array
@@ -43,7 +50,7 @@ class LearnDashCourseToTransactionDetailFactory
             return Arr::pluck($this->mappings->andWhere([
                 ['column' => 'externalId', 'operator' => '=', 'value' => $courseId],
                 ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'ld_course'],
+                ['column' => 'externalType', 'operator' => '=', 'value' => ProductOwnerService::typeFor('ld')],
             ]), 'localId');
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
@@ -133,7 +140,11 @@ class LearnDashCourseToTransactionDetailFactory
                 'description' => 'Paid enrollment in LearnDash course',
                 'externalId' => $courseId,
                 'type' => 'product',
-                'value' => $this->priceAdapter->toInt($this->getPrice($transactionId)),
+                // Stored through the definition of the currency the course was sold in.
+                'value' => $this->priceAdapter->toInt(
+                    $this->getPrice($transactionId),
+                    $this->currencies->resolveCurrency($this->getCurrency($transactionId))
+                ),
                 'quantity' => 1,
                 'units' => $this->getCurrency($transactionId),
                 'attributes' => [

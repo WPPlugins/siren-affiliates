@@ -2,6 +2,8 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
+use Siren\Core\Core\Models\PermanentDeletePolicy;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
@@ -127,12 +129,21 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
         // 'permanent_delete' hard-deletes; the ACTION_STATUS_MAP actions write a
         // status. The shared service owns the iterate/try-catch/count loop; the
         // action set is already constrained by getValidations().
-        $affected = $this->statusBulkActions->apply(
-            $this->datastore,
-            (string) $request->getParam('action'),
-            $request->getParam('ids') ?? [],
-            self::ACTION_STATUS_MAP
-        );
+        try {
+            $affected = $this->statusBulkActions->apply(
+                $this->datastore,
+                (string) $request->getParam('action'),
+                $request->getParam('ids') ?? [],
+                self::ACTION_STATUS_MAP,
+                ['permanent_delete'],
+                new PermanentDeletePolicy('program', [self::ACTION_STATUS_MAP['delete']], Program::class)
+            );
+        } catch (DeletionBlockedException $e) {
+            // Nothing was deleted. The message says which records are in the
+            // way and why.
+            $this->response->setError($e->getMessage(), 409);
+            return $this->response;
+        }
 
         $this->response->setJson(['success' => true, 'affected' => $affected])->setStatus(200);
         return $this->response;

@@ -30,6 +30,8 @@ final class InboundTestDelivery implements DataModel, HasSingleIntIdentity
     public const OUTCOME_SALE = InboundTestPreview::OUTCOME_SALE;
     public const OUTCOME_RENEWAL = InboundTestPreview::OUTCOME_RENEWAL;
     public const OUTCOME_REFUND = InboundTestPreview::OUTCOME_REFUND;
+    public const OUTCOME_PRODUCT = InboundTestPreview::OUTCOME_PRODUCT;
+    public const OUTCOME_COUPON = InboundTestPreview::OUTCOME_COUPON;
     public const OUTCOME_IGNORED = InboundTestPreview::OUTCOME_IGNORED;
     public const OUTCOME_REFUSED = 'refused';
 
@@ -43,12 +45,14 @@ final class InboundTestDelivery implements DataModel, HasSingleIntIdentity
     protected ?string $externalId;
     protected ?string $customerId;
     protected ?int $opportunityId;
+    protected ?int $transactionId;
 
     /** @var list<array{collaboratorId: int, collaboratorName: string, programId: int, programName: string}> */
     protected array $credits;
 
     /**
      * @param list<array{collaboratorId: int, collaboratorName: string, programId: int, programName: string}> $credits
+     * @param int|null $transactionId The test transaction the delivery recorded or refunded, 0 once it is deleted, or null when it recorded none.
      */
     public function __construct(
         int       $id,
@@ -63,8 +67,10 @@ final class InboundTestDelivery implements DataModel, HasSingleIntIdentity
         ?string   $customerId = null,
         ?int      $opportunityId = null,
         array     $credits = [],
-        ?DateTime $createdDate = null
+        ?DateTime $createdDate = null,
+        ?int      $transactionId = null
     ) {
+        $this->transactionId = $transactionId;
         $this->id = $id;
         $this->sourceSlug = $sourceSlug;
         $this->outcome = $outcome;
@@ -128,6 +134,25 @@ final class InboundTestDelivery implements DataModel, HasSingleIntIdentity
     public function getOpportunityId(): ?int
     {
         return $this->opportunityId;
+    }
+
+    /**
+     * The test transaction the delivery recorded, renewed or refunded, or
+     * null when it recorded none. Zero when it recorded one that was deleted
+     * since, so the log can still say it was recorded.
+     */
+    public function getTransactionId(): ?int
+    {
+        return $this->transactionId;
+    }
+
+    /**
+     * Whether the delivery recorded a test transaction, kept or deleted since.
+     * Rows logged before test-mode deliveries were recorded never did.
+     */
+    public function recordedTransaction(): bool
+    {
+        return $this->transactionId !== null;
     }
 
     /**

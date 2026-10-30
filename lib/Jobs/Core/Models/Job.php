@@ -18,7 +18,14 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
  * represents one attempt from enqueue to terminal state, driven by a
  * {@see \Siren\Jobs\Core\Interfaces\JobExecutor} matched on {@see getType()}.
  *
- * Lifecycle: queued → running → complete | failed.
+ * Lifecycle: queued → running → complete | failed. A job whose executor
+ * retries ({@see \Siren\Jobs\Core\Interfaces\RetriesFailedJobs}) goes
+ * back to queued after a failure that may clear, with `attempts` counting
+ * the failed tries and `nextAttemptDate` saying when the next one is due.
+ *
+ * `idempotencyKey` is an optional caller-built key. Enqueuing a key that
+ * already names a live or complete job returns that job instead of a new
+ * one, so the same piece of work is queued once.
  *
  * `payload` is the executor's input (request body, next-phase cursor,
  * etc.) and gets rewritten by the framework on every continueAs() call.
@@ -59,6 +66,9 @@ final class Job implements DataModel, HasSingleIntIdentity
 
     protected ?string $errorMessage;
     protected ?DateTime $completedDate;
+    protected int $attempts;
+    protected ?DateTime $nextAttemptDate;
+    protected ?string $idempotencyKey;
 
     /**
      * @param array<string, mixed> $payload
@@ -81,7 +91,10 @@ final class Job implements DataModel, HasSingleIntIdentity
         ?string   $errorMessage = null,
         ?DateTime $createdDate = null,
         ?DateTime $modifiedDate = null,
-        ?DateTime $completedDate = null
+        ?DateTime $completedDate = null,
+        int       $attempts = 0,
+        ?DateTime $nextAttemptDate = null,
+        ?string   $idempotencyKey = null
     ) {
         $this->id = $id;
         $this->orgId = $orgId;
@@ -99,6 +112,9 @@ final class Job implements DataModel, HasSingleIntIdentity
         $this->modifiedDate = $modifiedDate ?? new DateTime();
         $this->createdDate = $createdDate ?? clone $this->modifiedDate;
         $this->completedDate = $completedDate;
+        $this->attempts = $attempts;
+        $this->nextAttemptDate = $nextAttemptDate;
+        $this->idempotencyKey = $idempotencyKey;
     }
 
     public function getOrgId(): int
@@ -167,6 +183,28 @@ final class Job implements DataModel, HasSingleIntIdentity
     public function getCompletedDate(): ?DateTime
     {
         return $this->completedDate;
+    }
+
+    /**
+     * How many tries have failed so far. Only a retrying executor's jobs
+     * count them.
+     */
+    public function getAttempts(): int
+    {
+        return $this->attempts;
+    }
+
+    /**
+     * When the next try is due, while the job waits after a failed try.
+     */
+    public function getNextAttemptDate(): ?DateTime
+    {
+        return $this->nextAttemptDate;
+    }
+
+    public function getIdempotencyKey(): ?string
+    {
+        return $this->idempotencyKey;
     }
 
     public function isTerminal(): bool

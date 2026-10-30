@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\NinjaForms\Factories;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
 use Siren\Commerce\Adapters\StringToIntPriceAdapter;
@@ -10,6 +11,8 @@ use Siren\WordPress\Extensions\NinjaForms\Adapters\NinjaFormsFieldIdAdapter;
 class SubToTransactionDetailsFactory
 {
     protected FloatToIntPriceAdapter $floatPriceAdapter;
+    /** Resolves the store currency's definition, which the prices are stored through. */
+    protected CurrencyProviderService $currencies;
     protected StringToIntPriceAdapter $stringPriceAdapter;
     protected NinjaFormsFieldIdAdapter $fieldIdAdapter;
     protected LoggerStrategy $logger;
@@ -18,13 +21,15 @@ class SubToTransactionDetailsFactory
         FloatToIntPriceAdapter   $floatPriceAdapter,
         StringToIntPriceAdapter  $stringPriceAdapter,
         NinjaFormsFieldIdAdapter $fieldIdAdapter,
-        LoggerStrategy           $logger
+        LoggerStrategy           $logger,
+        CurrencyProviderService $currencies
     )
     {
         $this->floatPriceAdapter = $floatPriceAdapter;
         $this->stringPriceAdapter = $stringPriceAdapter;
         $this->fieldIdAdapter = $fieldIdAdapter;
         $this->logger = $logger;
+        $this->currencies = $currencies;
     }
 
     /**
@@ -50,7 +55,8 @@ class SubToTransactionDetailsFactory
             return [];
         }
 
-        $priceInCents = $this->stringPriceAdapter->toInt((string)$total);
+        // Stored through the definition of the currency the form charged in.
+        $priceInCents = $this->stringPriceAdapter->toInt((string)$total, $this->currencies->resolveCurrency($currency));
 
         $formId = $sub->get_form_id();
         $subId = $sub->get_id();

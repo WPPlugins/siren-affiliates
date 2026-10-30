@@ -3,12 +3,16 @@
 namespace Siren\EventForwarding\Core\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\EventForwarding\Core\Interfaces\TrackingTokenResolver;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Mappings\Core\Models\Mapping;
+use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
+use Siren\Opportunities\Core\Models\Opportunity;
 
 /**
- * Resolves a tracking token, and follows it to the opportunity it was merged
+ * Resolves a tracking token by its signature (see
+ * {@see SignedTrackingTokenResolver}), and follows it to the opportunity it was merged
  * into for the store that sent it.
  *
  * On a site that runs Siren itself, signing in merges the visitor's
@@ -22,6 +26,10 @@ use Siren\Mappings\Core\Models\Mapping;
  *
  * Only the Property that made the merge follows it. A token from any other
  * sender resolves as it did before.
+ *
+ * A token whose opportunity was retired because the shopper's data was erased
+ * resolves to nothing, so the store's old cookie never links the erased
+ * shopper back to their sales.
  */
 class MergeFollowingTrackingTokenResolver implements TrackingTokenResolver
 {
@@ -31,13 +39,42 @@ class MergeFollowingTrackingTokenResolver implements TrackingTokenResolver
     /** The most merges followed for one token, so a bad record can never loop. */
     public const MAX_HOPS = 10;
 
+    /**
+     * @param OpportunityDatastore|null $opportunities Finds erased opportunities. The container always supplies it.
+     */
     public function __construct(
-        protected LeadingIdTrackingTokenResolver $tokens,
-        protected MappingDatastore $mappings
+        protected SignedTrackingTokenResolver $tokens,
+        protected MappingDatastore $mappings,
+        protected ?OpportunityDatastore $opportunities = null
     ) {
     }
 
     public function resolveOpportunityId(string $token, ?int $propertyId = null): ?int
+    {
+        $opportunityId = $this->followMerges($token, $propertyId);
+
+        return $opportunityId !== null && $this->isErased($opportunityId) ? null : $opportunityId;
+    }
+
+    /**
+     * Whether the opportunity was retired when its shopper's data was erased.
+     */
+    protected function isErased(int $opportunityId): bool
+    {
+        if ($this->opportunities === null) {
+            return false;
+        }
+
+        try {
+            $opportunity = $this->opportunities->find($opportunityId);
+        } catch (RecordNotFoundException | DatastoreErrorException $e) {
+            return false;
+        }
+
+        return $opportunity instanceof Opportunity && $opportunity->isErased();
+    }
+
+    protected function followMerges(string $token, ?int $propertyId): ?int
     {
         $opportunityId = $this->tokens->resolveOpportunityId($token, $propertyId);
 

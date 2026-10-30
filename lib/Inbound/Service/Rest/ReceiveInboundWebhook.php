@@ -3,12 +3,19 @@
 namespace Siren\Inbound\Service\Rest;
 
 use Siren\Core\Interfaces\RunsInUnitOfWork;
+use Siren\Core\Interfaces\UnitOfWork;
+use Siren\Inbound\Service\Services\InboundCouponStore;
+use Siren\Inbound\Service\Services\OrderCouponService;
+use Siren\Commerce\Events\PartialRefundReceived;
+use Siren\Commerce\Events\RefundTriggered;
 use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Inbound\Core\Models\InboundWebhookResult;
 use Siren\Transactions\Core\Services\TransactionCompletionService;
 use Siren\Conversions\Core\Interfaces\SaleIngestion;
+use Siren\Commerce\Interfaces\CurrencyProviderService;
+use Siren\Commerce\Services\CurrencyAmountService;
 use Siren\Validations\Core\SaleLineLimits;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
@@ -16,6 +23,7 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
+use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\EngineActivity\Core\Exceptions\PausedIngestRefusedException;
 use Siren\EngineActivity\Core\Interfaces\EngineGate;
 use Siren\EngineActivity\Core\Interfaces\PausedIngestQueue;
@@ -24,11 +32,14 @@ use Siren\EngineActivity\Core\Models\PausedIngest;
 use Siren\EngineActivity\Core\Support\ReplayedRequest;
 use Siren\Inbound\Core\Interfaces\InboundSourceStrategy;
 use Siren\Inbound\Core\Models\InboundConnection;
+use Siren\Inbound\Core\Models\InboundTestDelivery;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
 use Siren\Inbound\Core\Interfaces\InboundRequestAuthMiddleware;
 use Siren\Inbound\Core\Interfaces\SupportsTestMode;
 use Siren\Inbound\Service\Services\InboundConnectionService;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
 use Siren\Inbound\Service\Services\InboundTestModeService;
+use Siren\Transactions\Core\Services\TestSaleContext;
 
 /**
  * POST /inbound/{sourceSlug}/{token} — receives webhooks pushed by external platforms.
@@ -58,14 +69,30 @@ use Siren\Inbound\Service\Services\InboundTestModeService;
  * second connection with its own {token} and secret. The token says which
  * connection a delivery reached, and the payload's own mode flag must agree:
  *
- * - A test delivery on the test connection is a dry run. It is previewed
- *   and recorded as a test event, and nothing else is written or raised, so
- *   it never reaches sales, conversions, obligations, payouts, reports, or
- *   usage.
+ * - A test delivery on the test connection is recorded as a test, the way
+ *   an admin's test sale is ({@see TestSaleContext}). It takes the live
+ *   path, so a sale, renewal or refund makes a transaction, conversions and
+ *   rewards, and a product or promotion code makes a store record. All of it
+ *   is marked as a test: the rewards are held and never paid, and nothing
+ *   counts toward usage or reports or leaves Siren as a webhook or an email.
+ *   Its orders, customers, products and codes are kept under the source's
+ *   test integration, such as `stripe_test`, so a test order never meets a
+ *   live one with the same id and a live renewal never finds a test sale.
+ *   The delivery is also logged on the Test mode tab, linked to what it
+ *   recorded. A test delivery is always answered with 200.
  * - A test delivery on the live connection is refused with 200 and nothing
  *   recorded as a sale. The refusal shows in the test-mode log.
  * - A live delivery on the test connection is refused the same way, so a
  *   real sale is never filed as a test.
+ *
+ * Coupons. A sale that carries coupon codes raises each one as a coupon use
+ * on its opportunity before the sale is ingested, as WordPress raises a
+ * coupon applied at checkout. Those uses, and an opportunity the source
+ * opened for a collaborator's coupon, are written in a unit of work of their
+ * own. It is undone when another delivery recorded the order first, and,
+ * for an opportunity opened for the coupon, when nothing was recorded on it,
+ * so a repeat never engages anyone twice
+ * ({@see OrderCouponService::keepsCouponUses()}).
  *
  * Paused engine. While the org's engine is paused, a verified delivery is
  * queued and answered with 200 and `queued: true`, so the platform does not
@@ -87,14 +114,21 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
     protected InboundRequestAuthMiddleware $authMiddleware;
     protected EngineGate $engineGate;
     protected SaleIngestion $sales;
+    protected ?CurrencyProviderService $currencies;
+    protected CurrencyAmountService $amounts;
     protected InboundTestModeService $testMode;
     protected PausedIngestQueue $pausedEvents;
     protected ?CommerceMappingService $commerce;
     protected ?TransactionCompletionService $completion;
+    protected ?UnitOfWork $unitOfWork;
+    protected ?InboundCouponStore $couponStore;
 
     /**
      * @param CommerceMappingService|null $commerce Remembers a sale under its subscription id. The container always supplies it.
      * @param TransactionCompletionService|null $completion Completes a recorded renewal. The container always supplies it.
+     * @param UnitOfWork|null $unitOfWork Undoes a repeat's coupon uses. The container always supplies it. Without it they are kept.
+     * @param InboundCouponStore|null $couponStore Keeps coupon lookups to the delivery's store. The container always supplies it.
+     * @param TestSaleContext|null $testSales Records a test-mode delivery as a test. The container always supplies it. Without it a test delivery is only logged.
      */
     public function __construct(
         Response                     $response,
@@ -107,8 +141,18 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
         InboundTestModeService       $testMode,
         PausedIngestQueue             $pausedEvents,
         ?CommerceMappingService       $commerce = null,
-        ?TransactionCompletionService $completion = null
+        ?TransactionCompletionService $completion = null,
+        ?UnitOfWork                   $unitOfWork = null,
+        ?InboundCouponStore           $couponStore = null,
+        protected ?InboundPropertyContext $propertyContext = null,
+        ?CurrencyProviderService      $currencies = null,
+        ?CurrencyAmountService        $amounts = null,
+        protected ?TestSaleContext    $testSales = null
     ) {
+        $this->currencies = $currencies;
+        $this->amounts = $amounts ?? new CurrencyAmountService();
+        $this->couponStore = $couponStore;
+        $this->unitOfWork = $unitOfWork;
         $this->commerce = $commerce;
         $this->completion = $completion;
         $this->pausedEvents = $pausedEvents;
@@ -189,6 +233,22 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
      */
     public function replayPausedIngest(PausedIngest $event): void
     {
+        // The worker replays many orgs' deliveries in one process. The
+        // Property this delivery names must not outlive it.
+        if ($this->propertyContext !== null) {
+            $this->propertyContext->runFor(null, fn() => $this->replay($event));
+
+            return;
+        }
+
+        $this->replay($event);
+    }
+
+    /**
+     * @throws PausedIngestRefusedException
+     */
+    protected function replay(PausedIngest $event): void
+    {
         $request = ReplayedRequest::fromPausedEvent($event);
         $slug = (string) $request->getParam('sourceSlug');
         $strategy = $this->sources->get($slug);
@@ -206,8 +266,12 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
     }
 
     /**
-     * The connection a delivery reached: the one its token names for a source
-     * with test mode, else the source's only connection.
+     * The connection a delivery reached: the one its token names. A source
+     * without test mode only ever matches its live connection.
+     *
+     * The connection's Property becomes the Property of the rest of the
+     * delivery. The auth middleware has already said so for a live request. A
+     * replay of a delivery that was queued runs without that middleware.
      *
      * @param string $slug The source slug.
      * @param InboundSourceStrategy $strategy The source.
@@ -216,9 +280,17 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
      */
     protected function connectionFor(string $slug, InboundSourceStrategy $strategy, Request $request): ?InboundConnection
     {
-        return $strategy instanceof SupportsTestMode && $strategy->supportsTestMode()
-            ? $this->connections->getConnectionForToken($slug, (string) $request->getParam('token'), true)
-            : $this->connections->getConnection($slug);
+        $connection = $this->connections->getConnectionForToken(
+            $slug,
+            (string) $request->getParam('token'),
+            $strategy instanceof SupportsTestMode && $strategy->supportsTestMode()
+        );
+
+        if ($connection !== null) {
+            $this->propertyContext?->set($connection->getPropertyId());
+        }
+
+        return $connection;
     }
 
     /**
@@ -249,7 +321,67 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             }
         }
 
+        // Coupon codes on the order are looked up as this store's only.
+        $record = fn(): array => $this->couponStore === null
+            ? $this->record($strategy, $request)
+            : $this->couponStore->runFor($slug, fn(): array => $this->record($strategy, $request));
+
+        if ($this->unitOfWork === null) {
+            return $record()['response'];
+        }
+
+        return $this->unitOfWork->run(
+            $record,
+            fn(array $recorded): bool => $this->keeps($recorded)
+        )['response'];
+    }
+
+    /**
+     * Maps a verified live delivery to events, records them, and answers the platform.
+     *
+     * @param InboundSourceStrategy $strategy The source.
+     * @param Request $request The delivery.
+     * @return array{response: Response, result: InboundWebhookResult|null, saleStatus: string|null}
+     */
+    protected function record(InboundSourceStrategy $strategy, Request $request): array
+    {
+        $recorded = $this->recordEvents($strategy, $request);
+
+        if ($recorded['refusal'] !== null) {
+            return [
+                'response' => $this->response->setError($recorded['refusal'], 400),
+                'result' => $recorded['result'],
+                'saleStatus' => null,
+            ];
+        }
+
+        return [
+            'response' => $this->response->setJson([
+                'received' => true,
+                'events' => count($recorded['result']->getEvents()),
+            ])->setStatus(200),
+            'result' => $recorded['result'],
+            'saleStatus' => $recorded['saleStatus'],
+        ];
+    }
+
+    /**
+     * Maps a verified delivery to events and records them.
+     *
+     * Says what was recorded, so a test delivery's log can link to it: the
+     * transaction a sale or renewal recorded, or the one a refund reversed.
+     *
+     * @param InboundSourceStrategy $strategy The source.
+     * @param Request $request The delivery.
+     * @return array{refusal: string|null, result: InboundWebhookResult, saleStatus: string|null, transactionId: int|null, outcome: string|null, message: string|null}
+     */
+    protected function recordEvents(InboundSourceStrategy $strategy, Request $request): array
+    {
         $result = $strategy->mapToEvents($request);
+        $saleStatus = null;
+        $transactionId = null;
+        $outcome = null;
+        $message = $result->getEvents() === [] ? $result->getNote() : null;
 
         // The same limits the event route puts on a sale. The amounts here
         // come from another platform's payload, and a number too large for
@@ -257,10 +389,25 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
         // before anything is raised, so nothing is written.
         foreach ($result->getEvents() as $event) {
             if ($event instanceof SaleTriggered || $event instanceof RenewalTriggered) {
-                $problem = SaleLineLimits::problemWith($event->getTransactionDetails());
+                // Each line is held to the limit of its own currency, as on
+                // the event route. A line that names none is in the org's
+                // default currency.
+                $problem = SaleLineLimits::problemWith(
+                    $event->getTransactionDetails(),
+                    $this->currencies === null
+                        ? null
+                        : fn(string $units) => $this->amounts->maxStored($this->currencies->resolveCurrency($units))
+                );
 
                 if ($problem !== null) {
-                    return $this->response->setError($problem . ' Nothing was recorded.', 400);
+                    return [
+                        'refusal' => $problem . ' Nothing was recorded.',
+                        'result' => $result,
+                        'saleStatus' => null,
+                        'transactionId' => null,
+                        'outcome' => null,
+                        'message' => $problem . ' Nothing was recorded.',
+                    ];
                 }
             }
         }
@@ -279,24 +426,69 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             // transaction.completed webhook.
             if ($event instanceof SaleTriggered) {
                 $ingested = $this->sales->ingest($event);
-                $this->rememberSale($result, $ingested['transactionId'] ?? null);
+                $saleStatus = $ingested['status'];
+                $transactionId = $ingested['transactionId'] ?? null;
+                $outcome = InboundTestDelivery::OUTCOME_SALE;
+                // Anything but an awarded conversion says what came of it.
+                $said = Arr::get($ingested, 'message');
+                $message = $saleStatus === SaleIngestion::STATUS_CREATED || !is_string($said) ? null : $said;
+                $this->rememberSale($result, $transactionId);
 
                 continue;
             }
 
             if ($event instanceof RenewalTriggered) {
-                $this->renew($event);
+                $transactionId = $this->renew($event);
+                $outcome = InboundTestDelivery::OUTCOME_RENEWAL;
 
                 continue;
+            }
+
+            if ($event instanceof RefundTriggered || $event instanceof PartialRefundReceived) {
+                $transactionId = $event->getTransaction()->getId();
+                $outcome = InboundTestDelivery::OUTCOME_REFUND;
             }
 
             $this->eventStrategy->broadcast($event);
         }
 
-        return $this->response->setJson([
-            'received' => true,
-            'events' => count($result->getEvents()),
-        ])->setStatus(200);
+        return [
+            'refusal' => null,
+            'result' => $result,
+            'saleStatus' => $saleStatus,
+            'transactionId' => $transactionId,
+            'outcome' => $outcome,
+            'message' => $message,
+        ];
+    }
+
+    /**
+     * Whether a recorded delivery's writes are kept.
+     *
+     * An error answer keeps nothing, as the request's own unit of work
+     * would. A delivery that raised coupon uses keeps them only with its sale
+     * ({@see OrderCouponService::keepsCouponUses()}). Any other delivery is
+     * kept as it always was.
+     *
+     * @param array{response: Response, result: InboundWebhookResult|null, saleStatus: string|null} $recorded
+     */
+    protected function keeps(array $recorded): bool
+    {
+        return $recorded['response']->getStatus() < 400
+            && self::keepsCouponUses($recorded['result'], $recorded['saleStatus']);
+    }
+
+    /**
+     * Whether a delivery that recorded without an error keeps its writes:
+     * always, unless it raised coupon uses, which stay only with their sale.
+     */
+    protected static function keepsCouponUses(?InboundWebhookResult $result, ?string $saleStatus): bool
+    {
+        if ($result === null || !$result->appliesCoupons()) {
+            return true;
+        }
+
+        return OrderCouponService::keepsCouponUses($saleStatus, $result->isOpenedForCoupon());
     }
 
     /**
@@ -324,30 +516,36 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
      * applies a program's auto-approval to the renewal's commission and fires
      * the `transaction.completed` webhook. A renewal another delivery already
      * recorded is not completed a second time.
+     *
+     * @return int|null The renewal's transaction, when it can be read.
      */
-    protected function renew(RenewalTriggered $renewal): void
+    protected function renew(RenewalTriggered $renewal): ?int
     {
         $recordedBefore = $this->completion?->findByBinding($renewal->getBindingId(), $renewal->getBindingDataType());
 
         $this->eventStrategy->broadcast($renewal);
 
-        if ($this->completion === null || $recordedBefore !== null) {
-            return;
+        if ($this->completion === null) {
+            return null;
         }
 
-        $this->completion->completeForBinding($renewal->getBindingId(), $renewal->getBindingDataType());
+        if ($recordedBefore !== null) {
+            return $recordedBefore->getId();
+        }
+
+        return $this->completion->completeForBinding($renewal->getBindingId(), $renewal->getBindingDataType())?->getId();
     }
 
     /**
-     * Handles a delivery on the test connection: a dry run, or a refusal.
+     * Handles a delivery on the test connection: recorded as a test, or refused.
      *
      * @param string $slug The source slug.
-     * @param SupportsTestMode $strategy The source.
+     * @param InboundSourceStrategy&SupportsTestMode $strategy The source.
      * @param Request $request The verified request.
      * @param bool|null $live The payload's mode flag.
      * @return Response
      */
-    protected function receiveTest(string $slug, SupportsTestMode $strategy, Request $request, ?bool $live): Response
+    protected function receiveTest(string $slug, InboundSourceStrategy&SupportsTestMode $strategy, Request $request, ?bool $live): Response
     {
         // Only a delivery that says it is a test is treated as one. A live
         // event, or one that does not say, is refused rather than guessed at.
@@ -360,7 +558,13 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             );
         }
 
-        $event = $this->testMode->record($slug, $strategy, $request);
+        $testSales = $this->testSales;
+        $event = $this->testMode->record(
+            $slug,
+            $strategy,
+            $request,
+            $testSales === null ? null : fn(): array => $testSales->run(fn(): array => $this->recordTest($slug, $strategy, $request))
+        );
 
         return $this->response->setJson([
             'received' => true,
@@ -368,6 +572,41 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             'test' => true,
             'outcome' => $event->getOutcome(),
         ])->setStatus(200);
+    }
+
+    /**
+     * Records a test delivery the way a live one is recorded. The caller runs
+     * it as a test, so every record it makes is marked as one and kept under
+     * the source's test integration.
+     *
+     * Its writes are undone, as a live delivery's are, when it is refused or
+     * its coupon uses belong to no sale. The delivery is still logged.
+     *
+     * @return array{transactionId: int|null, outcome: string|null, note: string|null}
+     */
+    protected function recordTest(string $slug, InboundSourceStrategy $strategy, Request $request): array
+    {
+        $store = TestSaleContext::testIntegration($slug);
+        $record = fn(): array => $this->couponStore === null
+            ? $this->recordEvents($strategy, $request)
+            : $this->couponStore->runFor($store, fn(): array => $this->recordEvents($strategy, $request));
+
+        $recorded = $this->unitOfWork === null
+            ? $record()
+            : $this->unitOfWork->run(
+                $record,
+                fn(array $recorded): bool => $recorded['refusal'] === null && self::keepsCouponUses($recorded['result'], $recorded['saleStatus'])
+            );
+
+        if ($recorded['refusal'] !== null) {
+            return ['transactionId' => null, 'outcome' => null, 'note' => $recorded['refusal']];
+        }
+
+        return [
+            'transactionId' => $recorded['transactionId'],
+            'outcome' => $recorded['outcome'],
+            'note' => $recorded['message'],
+        ];
     }
 
     /**

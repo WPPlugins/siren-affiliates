@@ -13,6 +13,7 @@ use Siren\Core\Service\Rest\AdapterListController;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Mappings\Core\Models\Adapters\MappingAdapter;
 use Siren\Mappings\Core\Models\Mapping;
+use Siren\Products\Service\Services\ProductMappingUse;
 
 /**
  * GET /mappings: links between a Siren record and a record outside Siren,
@@ -35,9 +36,21 @@ class GetMappings extends AdapterListController
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
         CurrentContextResolverStrategy $currentContextResolver,
         protected MappingDatastore $mappings,
-        protected MappingAdapter $adapter
+        protected MappingAdapter $adapter,
+        protected ?ProductMappingUse $productUse = null
     ) {
         parent::__construct($response, $authPolicyEvaluatorService, $currentContextResolver);
+    }
+
+    public function getInterceptors(Request $request, Response $response): array
+    {
+        $interceptors = parent::getInterceptors($request, $response);
+
+        if ($this->productUse !== null) {
+            $interceptors[] = $this->productUse->interceptorFor('GET /mappings');
+        }
+
+        return $interceptors;
     }
 
     public function getEndpoint(): string

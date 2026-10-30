@@ -31,6 +31,7 @@ class ConversionAdapter implements ModelAdapter
             'type' => $model->getType(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
             'dateModified' => $this->dateFormatterService->getDateStringOrNull($model->getModifiedDate()),
+            'wonZeroReward' => $model instanceof Conversion && $model->wonZeroReward() ? 1 : 0,
         ];
     }
 
@@ -48,6 +49,9 @@ class ConversionAdapter implements ModelAdapter
             Arr::get($array, 'status'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
+            // A record read from somewhere that does not carry the column,
+            // such as a connected site's copy, reads as no win of nothing.
+            (bool) (int) (Arr::get($array, 'wonZeroReward') ?? 0),
         );
     }
 }

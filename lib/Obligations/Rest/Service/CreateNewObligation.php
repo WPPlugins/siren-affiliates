@@ -2,6 +2,7 @@
 
 namespace Siren\Obligations\Rest\Service;
 
+use Siren\Validations\Core\IsStoredAmount;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
@@ -36,6 +37,7 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Models\Adapters\ObligationAdapter;
 use Siren\Obligations\Core\Enums\ObligationStatuses;
@@ -62,7 +64,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * POST /obligations
  * {
  *   "collaboratorId": 1,
- *   "status": "pending",
+ *   "status": "approved",
  *   "awardType": "commission",
  *   "value": 100
  * }
@@ -80,6 +82,7 @@ class CreateNewObligation implements Controller, HasValidations, HasMiddleware, 
     protected EventStrategy $event;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
 
@@ -102,7 +105,8 @@ class CreateNewObligation implements Controller, HasValidations, HasMiddleware, 
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ReferencedRecordsMiddlewareFactory $references,
         PayoutDatastore $payouts,
-        CurrencyProviderService $currencies
+        CurrencyProviderService $currencies,
+        ?CouponCodeHolder $couponHolders = null
     ) {
         $this->references = $references;
         $this->payouts = $payouts;
@@ -118,6 +122,7 @@ class CreateNewObligation implements Controller, HasValidations, HasMiddleware, 
         $this->logger = $logger;
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
     }
@@ -138,10 +143,16 @@ class CreateNewObligation implements Controller, HasValidations, HasMiddleware, 
             'awardType' => (new ValidationSet())->setRequired()
                 // The award type is the currency the obligation is owed in.
                 ->addValidation(fn() => new IsKnownCurrency($this->currencies)),
-            // In minor units. A negative value is allowed, for an obligation
-            // entered to take back an earlier one, but it is bounded.
+            // A stored amount in the award currency. A negative value is
+            // allowed, for an obligation entered to take back an earlier one,
+            // but it is bounded by that currency's limit.
             'value' => (new ValidationSet())->setRequired()
-                ->addValidation(fn() => new IsWholeNumber(-Limits::MAX_MONEY_MINOR, Limits::MAX_MONEY_MINOR)),
+                ->addValidation(fn() => new IsStoredAmount(
+                    $this->currencies,
+                    fn(Request $request) => is_string($request->getParam('awardType')) ? $request->getParam('awardType') : null,
+                    0,
+                    true
+                )),
             'payoutId' => (new ValidationSet())
                 ->addValidation(fn() => (new IsWholeNumber(1, Limits::MAX_SAFE_INTEGER))->nullable()),
         ];
@@ -164,7 +175,7 @@ class CreateNewObligation implements Controller, HasValidations, HasMiddleware, 
     {
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, Obligation::class),
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new ValidationMiddleware($this),
             // Every record this request names must exist in the caller's scope.
             $this->references->forSubject(Obligation::class, [

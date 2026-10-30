@@ -10,6 +10,9 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Configs\Package as Configs;
 use Siren\Collaborators\Package as Collaborators;
 use Siren\Conversions\Package as Conversions;
+use Siren\Coupons\Package as Coupons;
+use Siren\Customers\Package as Customers;
+use Siren\Products\Package as Products;
 use Siren\Engagements\Package as Engagements;
 use Siren\Fulfillments\Package as Fulfillments;
 use Siren\Notes\Package as Notes;
@@ -81,6 +84,9 @@ class Installer implements Loadable, CanSetContainer
             ...$packages->installersFor(Opportunities::DOMAIN),
             ...$packages->installersFor(Programs::DOMAIN),
             new JobsInstaller(),
+            ...$packages->installersFor(Coupons::DOMAIN),
+            ...$packages->installersFor(Customers::DOMAIN),
+            ...$packages->installersFor(Products::DOMAIN),
             ...$packages->installersFor(self::QUEUES),
             new UtilitiesInstaller(),
             ...$packages->installersFor(Reporting::DOMAIN),

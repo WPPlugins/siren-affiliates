@@ -12,6 +12,7 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Adapters\AliasAdapter;
 use Siren\Collaborators\Core\Models\Alias;
+use Siren\Collaborators\Service\Services\CouponAliasUsage;
 use Siren\Core\Service\Rest\AdapterListController;
 
 /**
@@ -22,6 +23,8 @@ use Siren\Core\Service\Rest\AdapterListController;
  * - code: the alias code, such as a coupon code
  * - type: tracking, coupon, or credit_coupon_{CURRENCY}, matched in every
  *   namespace, so `coupon` also finds a connected site's `coupon@property:5`
+ *   and an integration's `coupon@source:wc@property:5`. A type that names an
+ *   integration, `coupon@source:wc`, matches that integration's codes only
  * - collaboratorId: the collaborator who holds it
  *
  * Newest first by default, so `?code=SAVE10&type=coupon&number=1` answers
@@ -36,7 +39,8 @@ class GetCollaboratorAliases extends AdapterListController
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
         CurrentContextResolverStrategy $currentContextResolver,
         protected CollaboratorAliasesDatastore $aliases,
-        protected AliasAdapter $adapter
+        protected AliasAdapter $adapter,
+        protected ?CouponAliasUsage $couponUsage = null
     ) {
         parent::__construct($response, $authPolicyEvaluatorService, $currentContextResolver);
     }
@@ -78,10 +82,16 @@ class GetCollaboratorAliases extends AdapterListController
 
     /**
      * A type filter matches that type in every namespace, as checkout and
-     * tracking do, so `type=coupon` also finds `coupon@property:5`.
+     * tracking do, so `type=coupon` also finds `coupon@property:5` and
+     * `coupon@source:wc@property:5`.
      */
     protected function narrowFilters(array $filters, Request $request): array
     {
+        if ($this->couponUsage !== null) {
+            $type = $request->getParam('type');
+            $this->couponUsage->note($request, $this->response, is_string($type) ? trim($type) : '', 'read');
+        }
+
         $narrowed = [];
         $typeGroups = [];
 
@@ -95,7 +105,7 @@ class GetCollaboratorAliases extends AdapterListController
 
                 $either = [];
                 foreach ((array) $clause['value'] as $type) {
-                    $either = [...$either, ...ForwardedBinding::anyPropertyGroup('type', ForwardedBinding::unqualify((string) $type))['clauses']];
+                    $either = [...$either, ...ForwardedBinding::anyNamespaceGroup('type', ForwardedBinding::unqualify((string) $type))['clauses']];
                 }
                 $typeGroups[] = ['type' => 'OR', 'clauses' => $either];
             }

@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Opportunities\Core\Interfaces\CookieSetterStrategy;
 use Siren\Opportunities\Core\Locators\OpportunityFromCookie;
 use Siren\Opportunities\Core\Locators\OpportunityFromHeader;
+use Siren\Opportunities\Core\Services\OpportunityTrackingTokenService;
 
 /**
  * Adds the X-Siren-OID response header containing the opportunity ID.
@@ -21,27 +22,38 @@ use Siren\Opportunities\Core\Locators\OpportunityFromHeader;
  * Also ensures X-Siren-OID is included in Access-Control-Expose-Headers
  * so JavaScript clients can read the header in CORS contexts.
  *
+ * Where the platform signs tracking values, which only Siren Cloud does, a
+ * visit recorded in this request also gets X-Siren-Token: the same id with
+ * Cloud's signature ({@see OpportunityTrackingTokenService}). A connected
+ * site keeps that token and forwards it. Only the opportunity this request's
+ * visit landed on is signed, never an id the caller sent in, so no request
+ * can turn a guessed id into a token.
+ *
  * @see \Siren\Opportunities\Core\Locators\OpportunityFromHeader
  * @see \Siren\Opportunities\Core\Locators\OpportunityFromCookie
  */
 class OpportunityIdResponseInterceptor implements Interceptor
 {
     protected const HEADER_NAME = 'X-Siren-OID';
+    protected const TOKEN_HEADER_NAME = 'X-Siren-Token';
     protected const EXPOSE_HEADER = 'Access-Control-Expose-Headers';
     protected const COOKIE_NAME = 'oid';
 
     protected CookieSetterStrategy $cookieSetterStrategy;
     protected OpportunityFromHeader $opportunityFromHeader;
     protected OpportunityFromCookie $opportunityFromCookie;
+    protected ?OpportunityTrackingTokenService $tokens;
 
     public function __construct(
         CookieSetterStrategy $cookieSetterStrategy,
         OpportunityFromHeader $opportunityFromHeader,
-        OpportunityFromCookie $opportunityFromCookie
+        OpportunityFromCookie $opportunityFromCookie,
+        ?OpportunityTrackingTokenService $tokens = null
     ) {
         $this->cookieSetterStrategy = $cookieSetterStrategy;
         $this->opportunityFromHeader = $opportunityFromHeader;
         $this->opportunityFromCookie = $opportunityFromCookie;
+        $this->tokens = $tokens;
     }
 
     /**
@@ -53,26 +65,31 @@ class OpportunityIdResponseInterceptor implements Interceptor
      */
     public function process(Request $request, Response $response): void
     {
-        $opportunityId = $this->resolveOpportunityId();
+        $visitOpportunityId = $this->visitOpportunityId();
+        $opportunityId = $visitOpportunityId ?? $this->resolveOpportunityId();
 
         if ($opportunityId === null) {
             return;
         }
 
         $response->setHeader(self::HEADER_NAME, (string) $opportunityId);
-        $this->ensureHeaderExposed($response);
+        $this->ensureHeaderExposed($response, self::HEADER_NAME);
+
+        $token = $visitOpportunityId !== null && $this->tokens !== null ? $this->tokens->issue($visitOpportunityId) : null;
+
+        if ($token !== null) {
+            $response->setHeader(self::TOKEN_HEADER_NAME, $token);
+            $this->ensureHeaderExposed($response, self::TOKEN_HEADER_NAME);
+        }
     }
 
     /**
-     * Resolves the opportunity ID using the priority order.
-     *
-     * @return int|null
+     * The opportunity a visit recorded in this request landed on, from the
+     * cookie the visit queued, or null when no visit was recorded.
      */
-    protected function resolveOpportunityId(): ?int
+    protected function visitOpportunityId(): ?int
     {
-        // Priority 1: Queued cookie (newly created opportunity)
-        $queuedCookies = $this->cookieSetterStrategy->getCookies();
-        $queuedCookie = Arr::get($queuedCookies, self::COOKIE_NAME);
+        $queuedCookie = Arr::get($this->cookieSetterStrategy->getCookies(), self::COOKIE_NAME);
 
         if (is_array($queuedCookie)) {
             $queuedOid = Arr::get($queuedCookie, 'value');
@@ -82,6 +99,17 @@ class OpportunityIdResponseInterceptor implements Interceptor
             }
         }
 
+        return null;
+    }
+
+    /**
+     * Resolves the opportunity ID using the priority order.
+     *
+     * @return int|null
+     */
+    protected function resolveOpportunityId(): ?int
+    {
+        // Priority 1, the queued cookie, is read by visitOpportunityId().
         // Priority 2: Request header
         $headerOid = $this->opportunityFromHeader->getOpportunityId();
 
@@ -94,27 +122,28 @@ class OpportunityIdResponseInterceptor implements Interceptor
     }
 
     /**
-     * Ensures X-Siren-OID is included in Access-Control-Expose-Headers.
+     * Ensures a header is included in Access-Control-Expose-Headers.
      *
      * @param Response $response
+     * @param string $header
      * @return void
      */
-    protected function ensureHeaderExposed(Response $response): void
+    protected function ensureHeaderExposed(Response $response, string $header): void
     {
         $existingExpose = $response->getHeader(self::EXPOSE_HEADER);
 
         if ($existingExpose === null || $existingExpose === '') {
-            $response->setHeader(self::EXPOSE_HEADER, self::HEADER_NAME);
+            $response->setHeader(self::EXPOSE_HEADER, $header);
             return;
         }
 
         // Check if already included
         $exposedHeaders = array_map('trim', explode(',', $existingExpose));
 
-        if (in_array(self::HEADER_NAME, $exposedHeaders, true)) {
+        if (in_array($header, $exposedHeaders, true)) {
             return;
         }
 
-        $response->setHeader(self::EXPOSE_HEADER, $existingExpose . ', ' . self::HEADER_NAME);
+        $response->setHeader(self::EXPOSE_HEADER, $existingExpose . ', ' . $header);
     }
 }

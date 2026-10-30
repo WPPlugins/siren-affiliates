@@ -12,7 +12,7 @@ namespace Siren\Vendor\Stripe;
  * @property string $tax_deduction_account_number The TAN that was supplied to Stripe when TDS was assessed
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class TaxDeductedAtSource extends ApiResource
 {

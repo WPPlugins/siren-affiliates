@@ -2039,26 +2039,28 @@
         },
         {
             "name": "phpnomad/update",
-            "version": "1.0.2",
-            "version_normalized": "1.0.2.0",
+            "version": "1.0.3",
+            "version_normalized": "1.0.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpnomad/update.git",
-                "reference": "536299d94392b9492a63895b1f1cc9ec72ea8001"
+                "reference": "57820999aa9a1b82351413c2ac6919cb540178bc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpnomad/update/zipball/536299d94392b9492a63895b1f1cc9ec72ea8001",
-                "reference": "536299d94392b9492a63895b1f1cc9ec72ea8001",
+                "url": "https://api.github.com/repos/phpnomad/update/zipball/57820999aa9a1b82351413c2ac6919cb540178bc",
+                "reference": "57820999aa9a1b82351413c2ac6919cb540178bc",
                 "shasum": ""
             },
             "require": {
-                "phpnomad/event": "^1.0"
+                "phpnomad/di": "^2.0 || ^1.0",
+                "phpnomad/event": "^1.0",
+                "phpnomad/utils": "^1.0"
             },
             "require-dev": {
                 "phpnomad/tests": "^0.1.0 || ^0.3.0"
             },
-            "time": "2026-06-12T10:58:07+00:00",
+            "time": "2026-10-30T14:38:33+00:00",
             "type": "library",
             "installation-source": "source",
             "autoload": {
@@ -2079,7 +2081,7 @@
             "homepage": "https://github.com/phpnomad/update",
             "support": {
                 "issues": "https://github.com/phpnomad/update/issues",
-                "source": "https://github.com/phpnomad/update/tree/1.0.2"
+                "source": "https://github.com/phpnomad/update/tree/1.0.3"
             },
             "install-path": "../phpnomad/update"
         },
@@ -2255,17 +2257,17 @@
         },
         {
             "name": "stripe/stripe-php",
-            "version": "v16.6.0",
-            "version_normalized": "16.6.0.0",
+            "version": "v16.6.1",
+            "version_normalized": "16.6.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/stripe/stripe-php.git",
-                "reference": "d6de0a536f00b5c5c74f36b8f4d0d93b035499ff"
+                "reference": "9698f0d5c3f0deb7ce6284076fe3d368837b424c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/stripe/stripe-php/zipball/d6de0a536f00b5c5c74f36b8f4d0d93b035499ff",
-                "reference": "d6de0a536f00b5c5c74f36b8f4d0d93b035499ff",
+                "url": "https://api.github.com/repos/stripe/stripe-php/zipball/9698f0d5c3f0deb7ce6284076fe3d368837b424c",
+                "reference": "9698f0d5c3f0deb7ce6284076fe3d368837b424c",
                 "shasum": ""
             },
             "require": {
@@ -2279,7 +2281,7 @@
                 "phpstan/phpstan": "^1.2",
                 "phpunit/phpunit": "^5.7 || ^9.0"
             },
-            "time": "2025-02-24T22:35:29+00:00",
+            "time": "2026-10-27T19:45:02+00:00",
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -2311,7 +2313,7 @@
             ],
             "support": {
                 "issues": "https://github.com/stripe/stripe-php/issues",
-                "source": "https://github.com/stripe/stripe-php/tree/v16.6.0"
+                "source": "https://github.com/stripe/stripe-php/tree/v16.6.1"
             },
             "install-path": "../stripe/stripe-php"
         },

@@ -13,6 +13,8 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
+use Siren\Inbound\Service\Services\InboundPropertyResolver;
 use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Inbound\Service\Formatters\InboundTestDeliveryFormatter;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
@@ -31,6 +33,7 @@ class ListInboundTestDeliveries implements Controller, HasMiddleware
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
     use ResolvesInboundMode;
+    use ResolvesInboundProperty;
 
     protected Response $response;
     protected InboundSourceProviderService $sources;
@@ -44,7 +47,9 @@ class ListInboundTestDeliveries implements Controller, HasMiddleware
         InboundTestModeService         $testMode,
         InboundTestDeliveryFormatter      $formatter,
         AuthPolicyEvaluatorService     $authPolicyEvaluatorService,
-        CurrentContextResolverStrategy $currentContextResolverStrategy
+        CurrentContextResolverStrategy $currentContextResolverStrategy,
+        protected ?InboundPropertyContext $propertyContext = null,
+        protected ?InboundPropertyResolver $propertyResolver = null
     ) {
         $this->response = $response;
         $this->sources = $sources;
@@ -63,6 +68,8 @@ class ListInboundTestDeliveries implements Controller, HasMiddleware
         if (!$strategy || !$this->sourceSupportsTestMode($strategy)) {
             return $this->response->setError('Test mode is not available for this source.', 404);
         }
+
+        $this->useRequestedOrOnlyProperty($request, $slug);
 
         try {
             $events = $this->testMode->recent($slug);

@@ -28,7 +28,7 @@ namespace Siren\Vendor\Stripe\FinancialConnections;
  * @property null|\Siren\Vendor\Stripe\StripeObject $transaction_refresh The state of the most recent attempt to refresh the account transactions.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Account extends \Siren\Vendor\Stripe\ApiResource
 {

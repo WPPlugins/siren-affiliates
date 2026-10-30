@@ -215,6 +215,18 @@ class OpportunityMergerService
      */
     public function mergeOpportunities(Opportunity ...$opportunities): Opportunity
     {
+        // An erased shopper's opportunity is never merged into anything, so
+        // its old sales stay apart from whoever holds its cookie now.
+        $live = array_values(array_filter($opportunities, static fn(Opportunity $opportunity): bool => !$opportunity->isErased()));
+
+        if (count($live) < count($opportunities)) {
+            if (count($live) <= 1) {
+                return $live[0] ?? $opportunities[0];
+            }
+
+            $opportunities = $live;
+        }
+
         $merged = Arr::reduce(
             $opportunities,
             fn(array $acc, Opportunity $opportunity) => $this->mergeOpportunity($acc, $opportunity), []

@@ -1,35 +1,41 @@
 import * as React from 'react'
 import { cn } from '@service/components/lib/utils'
-import { isIsoCurrency } from '@core/utils/currency'
+import { currencyDecimalPlaces, formatWithDefinition, toStoredAmount } from '@core/utils/currency'
+import type { CurrencyDefinition } from '@core/utils/currency'
 
 export interface CurrencyInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> {
   /**
-   * Value in dollars (e.g., 10.50 for $10.50)
+   * The amount as a person reads it (e.g., 10.50 for $10.50, 5 for 5 points)
    */
   value: number
   /**
-   * Called with the new dollar value
+   * Called with the new amount, in the same units
    */
   onChange: (value: number) => void
   /**
-   * Currency code for formatting (default: USD)
+   * The currency the amount is in, from the currency registry. It decides
+   * how many decimals the field edits and how the amount is drawn. Without
+   * it the field is disabled, because nothing here guesses a currency's rules.
    */
-  currency?: string
+  definition: CurrencyDefinition | undefined
 }
 
 /**
  * Currency input with ATM-style entry.
  *
- * - Typing shifts digits from right (1 → 0.01, 12 → 0.12, 123 → 1.23)
+ * - Typing shifts digits from right. With two decimal places: 1 → 0.01,
+ *   12 → 0.12, 123 → 1.23. With none, as for points: 1 → 1, 12 → 12.
  * - Backspace removes rightmost digit
- * - Decimal point support: typing "." allows direct decimal entry
+ * - Decimal point support: typing "." allows direct decimal entry, when the
+ *   currency has decimal places
  * - Clear with Escape or when value is 0 and backspace pressed
  *
- * The value prop and onChange callback use dollars (not cents).
+ * The value prop and onChange callback use the amount a person reads, never
+ * the stored integer. The currency's definition supplies every rule.
  */
 const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
-  ({ className, value, onChange, currency = 'USD', ...props }, ref) => {
+  ({ className, value, onChange, definition, disabled, ...props }, ref) => {
     const [displayValue, setDisplayValue] = React.useState('')
     const [isDirectEntry, setIsDirectEntry] = React.useState(false)
     const inputRef = React.useRef<HTMLInputElement>(null)
@@ -37,32 +43,23 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
     // Combine refs
     React.useImperativeHandle(ref, () => inputRef.current!)
 
-    // Format value for display
-    const formatForDisplay = React.useCallback((val: number, currency: string) => {
-      // The field always edits two decimal places. A code Intl does not know,
-      // such as an org's own currency, is shown beside the plain number.
-      if (!isIsoCurrency(currency)) {
-        return `${Number(val || 0).toFixed(2)} ${currency}`
-      }
+    const places = currencyDecimalPlaces(definition)
+    // The smallest step the field edits: 100 per unit for dollars, 1 for points.
+    const unit = 10 ** places
 
-      try {
-        return new Intl.NumberFormat('en-US', {
-          style: 'currency',
-          currency,
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        }).format(val)
-      } catch {
-        return `${Number(val || 0).toFixed(2)} ${currency}`
-      }
+    // Format value for display
+    const formatForDisplay = React.useCallback((val: number, currency: CurrencyDefinition | undefined) => {
+      if (!currency) return ''
+
+      return formatWithDefinition(toStoredAmount(val || 0, currency), currency)
     }, [])
 
     // Update display when value changes externally
     React.useEffect(() => {
       if (!isDirectEntry) {
-        setDisplayValue(formatForDisplay(value, currency))
+        setDisplayValue(formatForDisplay(value, definition))
       }
-    }, [value, currency, formatForDisplay, isDirectEntry])
+    }, [value, definition, formatForDisplay, isDirectEntry])
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
       // Allow navigation keys
@@ -81,6 +78,8 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
       // Handle decimal point - switch to direct entry mode
       if (e.key === '.') {
         e.preventDefault()
+        // A currency counted in whole units has no decimals to enter.
+        if (places === 0) return
         setIsDirectEntry(true)
         const currentWhole = Math.floor(value)
         setDisplayValue(`${currentWhole}.`)
@@ -94,7 +93,7 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
         if (isDirectEntry) {
           // In direct entry mode, act like normal text input
           const newDisplay = displayValue.slice(0, -1)
-          if (!newDisplay || newDisplay === '$' || newDisplay === '-$') {
+          if (!/[0-9]/.test(newDisplay)) {
             setIsDirectEntry(false)
             onChange(0)
           } else {
@@ -106,9 +105,8 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
           }
         } else {
           // ATM mode - remove rightmost digit
-          const cents = Math.round(value * 100)
-          const newCents = Math.floor(cents / 10)
-          onChange(newCents / 100)
+          const steps = Math.round(value * unit)
+          onChange(Math.floor(steps / 10) / unit)
         }
         return
       }
@@ -127,11 +125,10 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
           }
         } else {
           // ATM mode - shift digits left and add new digit on right
-          const cents = Math.round(value * 100)
-          const newCents = cents * 10 + parseInt(e.key, 10)
-          // Cap at reasonable maximum (999,999.99)
-          if (newCents <= 99999999) {
-            onChange(newCents / 100)
+          const steps = Math.round(value * unit) * 10 + parseInt(e.key, 10)
+          // Cap at a reasonable maximum (999,999.99 for a two-decimal currency)
+          if (steps <= 999999 * unit + (unit - 1)) {
+            onChange(steps / unit)
           }
         }
         return
@@ -151,7 +148,7 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
 
     const handleBlur = () => {
       setIsDirectEntry(false)
-      setDisplayValue(formatForDisplay(value, currency))
+      setDisplayValue(formatForDisplay(value, definition))
     }
 
     // Handle paste - try to parse as a number
@@ -167,7 +164,8 @@ const CurrencyInput = React.forwardRef<HTMLInputElement, CurrencyInputProps>(
     return (
       <input
         type="text"
-        inputMode="decimal"
+        inputMode={places === 0 ? 'numeric' : 'decimal'}
+        disabled={disabled || !definition}
         ref={inputRef}
         className={cn(
           'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 text-right',

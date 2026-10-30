@@ -33,7 +33,7 @@ use Siren\Reporting\Core\Models\CollaboratorBalance;
  * For each event the listener recalculates the total for the
  * (collaborator, currency, status) bucket the obligation now occupies.
  * For status transitions it also recalculates the PREVIOUS bucket so a
- * draft → pending move shifts balance out of draft and into pending —
+ * draft → approved move shifts balance out of draft and into approved —
  * without that, the previous bucket would stay stale.
  *
  * Per-event branching is delegated to {@see ObligationLifecycleReader}; this
@@ -92,6 +92,11 @@ class UpdateBalanceOnObligationChange implements CanHandle
         try {
             /** @var Obligation $obligation */
             $obligation = $this->obligationDatastore->find($obligationId);
+
+            // A test sale's reward is never owed, so no balance moves for it.
+            if ($obligation->isFromTestSale()) {
+                return;
+            }
 
             $this->recalculateBalance(
                 $obligation->getCollaboratorId(),
@@ -163,6 +168,10 @@ class UpdateBalanceOnObligationChange implements CanHandle
         $total = 0;
         foreach ($obligations as $obligation) {
             /** @var Obligation $obligation */
+            if ($obligation->isFromTestSale()) {
+                continue;
+            }
+
             $total += $obligation->getValue();
         }
 

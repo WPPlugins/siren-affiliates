@@ -26,7 +26,7 @@ namespace Siren\Vendor\Stripe\Apps;
  * @property \Siren\Vendor\Stripe\StripeObject $scope
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Secret extends \Siren\Vendor\Stripe\ApiResource
 {

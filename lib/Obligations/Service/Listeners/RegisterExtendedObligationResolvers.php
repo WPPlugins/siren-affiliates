@@ -2,6 +2,9 @@
 
 namespace Siren\Obligations\Service\Listeners;
 
+use Siren\Programs\Core\Models\Program;
+use Siren\Programs\Core\Services\ProgramLabelService;
+use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
@@ -16,6 +19,8 @@ use Siren\Obligations\Core\Models\Obligation;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
 use Siren\Transactions\Core\Models\TransactionDetail;
+use Siren\Obligations\Core\Datastores\ObligationSupersession\Interfaces\ObligationSupersessionDatastore;
+use Siren\Obligations\Core\Models\ObligationSupersession;
 
 class RegisterExtendedObligationResolvers implements CanHandle
 {
@@ -24,14 +29,26 @@ class RegisterExtendedObligationResolvers implements CanHandle
     protected EngagementDatastore $engagementDatastore;
     protected ProgramDatastore $programDatastore;
     protected TransactionDetailDatastore $transactionDetailDatastore;
+    protected CollaboratorLabelService $collaboratorLabels;
+    protected ProgramLabelService $programLabels;
+    protected ?ObligationSupersessionDatastore $supersessions;
 
+    /**
+     * @param ObligationSupersessionDatastore|null $supersessions Which obligation replaced which. The container always supplies it.
+     */
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
         ConversionDatastore $conversionDatastore,
         EngagementDatastore $engagementDatastore,
         ProgramDatastore $programDatastore,
-        TransactionDetailDatastore $transactionDetailDatastore
+        TransactionDetailDatastore $transactionDetailDatastore,
+        CollaboratorLabelService $collaboratorLabels,
+        ProgramLabelService $programLabels,
+        ?ObligationSupersessionDatastore $supersessions = null
     ) {
+        $this->supersessions = $supersessions;
+        $this->collaboratorLabels = $collaboratorLabels;
+        $this->programLabels = $programLabels;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->conversionDatastore = $conversionDatastore;
         $this->engagementDatastore = $engagementDatastore;
@@ -41,6 +58,10 @@ class RegisterExtendedObligationResolvers implements CanHandle
 
     public function handle(Event $event): void
     {
+        if (!$event instanceof ObligationResolverRegistryInitiated) {
+            return;
+        }
+
         $collaboratorCache = [];
 
         $getCollaborator = function (Obligation $o) use (&$collaboratorCache) {
@@ -56,7 +77,9 @@ class RegisterExtendedObligationResolvers implements CanHandle
         };
 
         $event->addResolver('collaboratorName', function (Obligation $o) use ($getCollaborator) {
-            return $getCollaborator($o)?->getFullName();
+            // A trashed collaborator keeps the name with a marker. A deleted
+            // one has no name, which the screens show as "Deleted collaborator".
+            return $this->collaboratorLabels->label($getCollaborator($o), $o->getCollaboratorId());
         });
 
         $event->addResolver('collaboratorEmail', function (Obligation $o) use ($getCollaborator) {
@@ -66,17 +89,81 @@ class RegisterExtendedObligationResolvers implements CanHandle
         // Cache conversions by obligation ID (reverse lookup)
         $conversionCache = [];
 
-        $getConversion = function (Obligation $o) use (&$conversionCache): ?Conversion {
+        $supersessionCache = [];
+
+        // The obligation's own supersession rows: the one that rejected it,
+        // and the one that made it. See ObligationSupersession.
+        $getSupersessions = function (Obligation $o) use (&$supersessionCache): array {
+            $id = $o->getId();
+            if (!isset($supersessionCache[$id])) {
+                $supersessionCache[$id] = ['superseded' => null, 'supersedes' => []];
+                if ($this->supersessions !== null) {
+                    try {
+                        $rows = array_merge(
+                            $this->supersessions->andWhere([['column' => 'supersededObligationId', 'operator' => '=', 'value' => $id]], 1),
+                            $this->supersessions->andWhere([['column' => 'supersedingObligationId', 'operator' => '=', 'value' => $id]])
+                        );
+                        foreach ($rows as $row) {
+                            /** @var ObligationSupersession $row */
+                            if ($row->getSupersededObligationId() === $id) {
+                                $supersessionCache[$id]['superseded'] = $row;
+                            } elseif ($row->getSupersedingObligationId() === $id) {
+                                $supersessionCache[$id]['supersedes'][] = $row;
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        // The links are left out, as on a site that reads
+                        // its records from Siren Cloud. The obligation still reads.
+                    }
+                }
+            }
+            return $supersessionCache[$id];
+        };
+
+        $getConversion = function (Obligation $o) use (&$conversionCache, $getSupersessions): ?Conversion {
             $obligationId = $o->getId();
             if (!isset($conversionCache[$obligationId])) {
-                try {
-                    $conversionCache[$obligationId] = $this->conversionDatastore->findBy('obligationId', $obligationId);
-                } catch (RecordNotFoundException|DatastoreErrorException $e) {
-                    $conversionCache[$obligationId] = null;
+                // A conversion names its newest obligation. One that was
+                // replaced reaches its conversion through what replaced it.
+                $lookup = $obligationId;
+                $seen = [];
+                $conversionCache[$obligationId] = null;
+                while ($lookup !== null && !isset($seen[$lookup])) {
+                    $seen[$lookup] = true;
+                    try {
+                        $conversionCache[$obligationId] = $this->conversionDatastore->findBy('obligationId', $lookup);
+                        break;
+                    } catch (RecordNotFoundException|DatastoreErrorException $e) {
+                        $superseded = $lookup === $obligationId ? $getSupersessions($o)['superseded'] : $this->supersededRow($lookup);
+                        $lookup = $superseded?->getSupersedingObligationId();
+                    }
                 }
             }
             return $conversionCache[$obligationId];
         };
+
+        // The obligation that replaced this one after its sale changed, and
+        // the ones this one replaced. See ObligationRecalculationService.
+        $event->addResolver('supersededBy', function (Obligation $o) use ($getSupersessions) {
+            $row = $getSupersessions($o)['superseded'];
+            return $row === null ? null : [
+                'obligationId' => $row->getSupersedingObligationId(),
+                'reason' => $row->getReason(),
+                'changeReference' => $row->getChangeReference(),
+                'transactionId' => $row->getTransactionId(),
+                'date' => $row->getCreatedDate()->format(DATE_ATOM),
+            ];
+        });
+
+        $event->addResolver('supersedes', function (Obligation $o) use ($getSupersessions) {
+            return array_map(fn(ObligationSupersession $row) => [
+                'obligationId' => $row->getSupersededObligationId(),
+                'reason' => $row->getReason(),
+                'changeReference' => $row->getChangeReference(),
+                'transactionId' => $row->getTransactionId(),
+                'date' => $row->getCreatedDate()->format(DATE_ATOM),
+            ], $getSupersessions($o)['supersedes']);
+        });
 
         $event->addResolver('conversionId', function (Obligation $o) use ($getConversion) {
             return $getConversion($o)?->getId();
@@ -156,7 +243,28 @@ class RegisterExtendedObligationResolvers implements CanHandle
                     $programCache[$programId] = null;
                 }
             }
-            return $programCache[$programId]?->getName();
+            $program = $programCache[$programId];
+
+            return $this->programLabels->label($program instanceof Program ? $program : null, $programId);
         });
+    }
+
+    protected function supersededRow(int $obligationId): ?ObligationSupersession
+    {
+        if ($this->supersessions === null) {
+            return null;
+        }
+
+        try {
+            $rows = $this->supersessions->andWhere([
+                ['column' => 'supersededObligationId', 'operator' => '=', 'value' => $obligationId],
+            ], 1);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        $row = $rows[0] ?? null;
+
+        return $row instanceof ObligationSupersession ? $row : null;
     }
 }

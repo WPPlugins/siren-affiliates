@@ -111,9 +111,88 @@
       "additionalProperties": {
         "$ref": "#/$defs/autofulfiller"
       }
+    },
+    "notifications": {
+      "type": "object",
+      "description": "Notification rules keyed by recipe-local identifier. Each says: when an event happens, email an audience a subject and body. Siren Cloud only. A WordPress site refuses a recipe that holds any. Applying the recipe again updates the rules it made rather than making more. The approval request (applied to org_admins) and the approved and declined emails to the collaborator are one rule each, so an entry for one of them updates the rule the site already has.",
+      "additionalProperties": {
+        "$ref": "#/$defs/notification"
+      }
     }
   },
   "$defs": {
+    "notification": {
+      "type": "object",
+      "required": [
+        "event",
+        "audience",
+        "subject",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "approved",
+            "declined",
+            "joined",
+            "reward_earned",
+            "reward_approved",
+            "payout_sent",
+            "reward_held",
+            "payout_failed",
+            "payout_waiting",
+            "payout_setup"
+          ],
+          "description": "When the email goes: someone applies, an application is approved or declined, a collaborator joins more, a reward is earned, approved or held for review, a payout is sent, an automatic payout fails, a payout waits on the collaborator's Stripe or PayPal setup, or a collaborator needs to set up payouts."
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "collaborator",
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "description": "Who the email goes to. property_admins is offered only on the reward events, and reward_held emails only the merchant's side. custom goes to customAddress."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "The subject. It may carry merge tags such as {org.name}."
+        },
+        "body": {
+          "description": "The body. Plain text, where each blank line starts a new paragraph, or an editor document with type doc. It may carry merge tags such as {collaborator.nickname}.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "doc"
+                }
+              }
+            }
+          ]
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the rule sends. Defaults to true."
+        },
+        "customAddress": {
+          "type": "string",
+          "description": "The address a custom audience rule goes to. Required while a custom rule is on."
+        }
+      }
+    },
     "currency": {
       "type": "object",
       "required": [
@@ -460,12 +539,42 @@
             "$ref": "#/$defs/alias"
           }
         },
+        "coupons": {
+          "type": "array",
+          "description": "Coupon codes that credit this collaborator. Each names a code, and may name the integration and the store it belongs to. A code that names neither counts at every store. Coupon codes in `aliases`, the older shape, are still accepted.",
+          "items": {
+            "$ref": "#/$defs/coupon"
+          }
+        },
         "bindings": {
           "type": "array",
           "description": "Intra-Siren relationships this collaborator participates in. Nested on collaborator rather than a separate stanza because collaborator is always one side of every known binding junction (CollaboratorsPrograms, the implied CollaboratorsDistributors).",
           "items": {
             "$ref": "#/$defs/binding"
           }
+        }
+      }
+    },
+    "coupon": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The code shoppers type."
+        },
+        "integration": {
+          "type": "string",
+          "description": "The integration the code belongs to, such as wc, edd or shopify. Omit for every integration."
+        },
+        "propertyId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The Siren Cloud Property the code belongs to. Omit for every store, or on a WordPress site."
         }
       }
     },

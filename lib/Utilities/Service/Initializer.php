@@ -11,9 +11,13 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
+use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
 use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
 use Siren\Utilities\Core\Datastores\LogEntry\Interfaces\LogEntryDatastore;
+use Siren\Utilities\Core\Tasks\PruneLogEntries;
+use Siren\Utilities\Service\Handlers\HandlePruneLogEntries;
 use Siren\Utilities\Service\UpgradeRoutines\InstallUtilitiesService;
+use Siren\Utilities\Service\UpgradeRoutines\InstallMomentsTable;
 use Siren\Utilities\Core\Events\UtilitiesInfoRequested;
 use Siren\Utilities\Core\Events\StatusReportRequested;
 use Siren\Utilities\Service\Datastores\LogEntry\LogEntryDatabaseDatastoreHandler;
@@ -28,6 +32,8 @@ use Siren\Utilities\Service\Rest\GetUtilitiesLogs;
 use Siren\Utilities\Service\Rest\GetUtilitiesStatus;
 use Siren\Utilities\Service\Rest\ListRepairs;
 use Siren\Utilities\Service\Rest\RunRepair;
+use Siren\Utilities\Service\Rest\GetAdminNotices;
+use Siren\Utilities\Service\Rest\DismissAdminNotice;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Utilities\Service\Listeners\RegisterUtilitiesExpectedTables;
 use Siren\Jobs\Core\Events\JobExecutorRegistryInitiated;
@@ -41,7 +47,7 @@ use Siren\Jobs\Core\Events\JobExecutorRegistryInitiated;
  * log table. Platform layers (WordPress, SaaS) add additional contributors
  * via their own initializers.
  */
-final class Initializer implements CanSetContainer, HasClassDefinitions, HasControllers, HasListeners, HasUpdates, Loadable
+final class Initializer implements CanSetContainer, HasClassDefinitions, HasControllers, HasListeners, HasTaskHandlers, HasUpdates, Loadable
 {
     use HasSettableContainer;
 
@@ -72,6 +78,20 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             // hands off to GET /jobs/{jobId} for progress.
             ListRepairs::class,
             RunRepair::class,
+            // The notices the admin screens show, such as programs an
+            // upgrade found that need a look, and their dismissal.
+            GetAdminNotices::class,
+            DismissAdminNotice::class,
+        ];
+    }
+
+    /** @return array<class-string, class-string> */
+    public function getTaskHandlers(): array
+    {
+        return [
+            // The daily sweep of old log entries. Siren Cloud's schedule
+            // dispatches it.
+            PruneLogEntries::class => HandlePruneLogEntries::class,
         ];
     }
 
@@ -109,6 +129,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             InstallUtilitiesService::class,
+            InstallMomentsTable::class,
         ];
     }
 }

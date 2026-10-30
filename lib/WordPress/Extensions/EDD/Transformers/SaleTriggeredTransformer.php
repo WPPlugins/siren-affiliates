@@ -127,8 +127,34 @@ class SaleTriggeredTransformer
           $this->detailsAdapter->toArray($orderId),
           'edd',
           $orderId,
-          'edd_order'
+          'edd_order',
+          $this->couponCodesOf($orderId)
         );
+    }
+
+    /**
+     * The discount codes the order used, so Siren links the sale to their
+     * uses. Easy Digital Downloads keeps each on the order as a discount
+     * adjustment, described by its code.
+     *
+     * @return list<string>
+     */
+    protected function couponCodesOf(int $orderId): array
+    {
+        if (!function_exists('edd_get_order_adjustments')) {
+            return [];
+        }
+
+        $codes = [];
+        $adjustments = edd_get_order_adjustments(['object_id' => $orderId, 'object_type' => 'order', 'type' => 'discount']);
+
+        foreach (is_array($adjustments) ? $adjustments : [] as $adjustment) {
+            if (is_object($adjustment) && isset($adjustment->description)) {
+                $codes[] = (string) $adjustment->description;
+            }
+        }
+
+        return $codes;
     }
 
 }

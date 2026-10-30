@@ -17,6 +17,7 @@ use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatasto
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
 use Siren\Transactions\Core\Datastores\TransactionDetailAttribute\Interfaces\TransactionDetailAttributeDatastore;
 use Siren\Transactions\Core\Events\TransactionCreated;
+use Siren\Transactions\Core\Events\TransactionLinesRecorded;
 use Siren\Transactions\Core\Events\TransactionCreateRequested;
 use Siren\Transactions\Core\Exceptions\TransactionAlreadyRecorded;
 use Siren\Transactions\Core\Models\Transaction;
@@ -44,7 +45,8 @@ class TransactionCreateService
         EventStrategy                     $eventStrategy,
         DateFormatterService              $dateFormatterService,
         UnitOfWork                        $unitOfWork,
-        ?OccurredAtContext                $occurredAt = null
+        ?OccurredAtContext                $occurredAt = null,
+        protected ?TestSaleContext        $testSales = null
     )
     {
         $this->occurredAt = $occurredAt;
@@ -115,9 +117,11 @@ class TransactionCreateService
             // database transaction to give, a failure part way undoes all of
             // them. Where it has none, writeTransaction() takes its own rows
             // back.
+            $recordedLines = [];
+
             /** @var Transaction $transaction */
-            $transaction = $this->unitOfWork->run(function () use ($transactionDetails, $bindingId, $bindingDataType) {
-                return $this->writeTransaction($transactionDetails, $bindingId, $bindingDataType);
+            $transaction = $this->unitOfWork->run(function () use ($transactionDetails, $bindingId, $bindingDataType, &$recordedLines) {
+                return $this->writeTransaction($transactionDetails, $bindingId, $bindingDataType, $recordedLines);
             });
         } catch (TransactionAlreadyRecorded $e) {
             // Another request holds the order. Nothing of this one is left,
@@ -135,6 +139,7 @@ class TransactionCreateService
         }
 
         $this->eventStrategy->broadcast(new TransactionCreated($transaction));
+        $this->eventStrategy->broadcast(new TransactionLinesRecorded($transaction, $recordedLines, $bindingId, $bindingDataType));
 
         return $transaction;
     }
@@ -188,17 +193,18 @@ class TransactionCreateService
      * same moment exactly one gets past the claim. The other records nothing.
      *
      * @param array<int, array<string, mixed>> $transactionDetails
+     * @param list<array{detailId: int, line: array<string, mixed>}> $recordedLines Filled with each stored line's id and the line it came from.
      * @throws TransactionAlreadyRecorded When another request holds the order.
      * @throws DatastoreErrorException
      */
-    protected function writeTransaction(array $transactionDetails, int|string|null $bindingId, ?string $bindingDataType): Transaction
+    protected function writeTransaction(array $transactionDetails, int|string|null $bindingId, ?string $bindingDataType, array &$recordedLines = []): Transaction
     {
         /** @var Transaction $transaction */
         $transaction = $this->transactionDatastore->create([
             // When the sale happened, if a forwarded event said so, otherwise now.
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($this->occurredAt?->now() ?? new DateTime()),
             'status' => 'complete'
-        ]);
+        ] + ($this->testSales?->isActive() ? ['isTest' => 1] : []));
 
         $hasBinding = false;
 
@@ -233,6 +239,7 @@ class TransactionCreateService
                     'quantity' => Arr::get($detail, 'quantity', 0),
                     'units' => Arr::get($detail, 'units', '')
                 ]);
+                $recordedLines[] = ['detailId' => $transactionDetail->getId(), 'line' => $detail];
 
                 // Store transaction detail attributes.
                 foreach (Arr::whereNotNull(Arr::wrap(Arr::get($detail, 'attributes', []))) as $key => $attribute) {

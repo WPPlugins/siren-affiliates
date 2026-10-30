@@ -33,7 +33,7 @@ namespace Siren\Vendor\Stripe\BillingPortal;
  * @property string $url The short-lived URL of the session that gives customers access to the customer portal.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Session extends \Siren\Vendor\Stripe\ApiResource
 {

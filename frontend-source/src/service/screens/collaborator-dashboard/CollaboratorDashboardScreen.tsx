@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { YourProductsCard } from '@service/screens/products/YourProductsCard'
 import {
   DollarSign,
   TrendingUp,
@@ -11,7 +12,6 @@ import {
 } from 'lucide-react'
 import { useCollaboratorDashboardStore } from '@service/stores/collaborator-dashboard'
 import { ReferralUrlGenerator } from '@service/components/collaborator-dashboard'
-import { formatCreditBalance } from '@service/utils/currency-formatter'
 import {
   Card,
   CardContent,
@@ -22,6 +22,9 @@ import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import { useTranslation } from '@service/i18n'
 import { usePortalMoney } from './usePortalMoney'
+import { useFirstVisit } from './useFirstVisit'
+import { PayoutsWaitingBanner } from './PayoutsWaitingBanner'
+import { CreditRedeemHint } from './CreditRedeemHint'
 
 // =============================================================================
 // HELPER FUNCTIONS
@@ -104,12 +107,14 @@ function EarningsCard({ label, amounts, icon, description, trend, helpTopic, onL
  * Shows a quick overview with earnings summary, recent activity, and referral tools.
  */
 export function CollaboratorDashboardScreen() {
+  const { formatMoney } = usePortalMoney()
   const {
     collaboratorId,
     referralConfig,
     profile,
     isLoadingProfile,
     balanceSummary,
+    payouts,
     moneyTruncated,
     isLoadingReporting,
     error,
@@ -117,6 +122,8 @@ export function CollaboratorDashboardScreen() {
     fetchDashboardSummary,
   } = useCollaboratorDashboardStore()
   const { translate } = useTranslation()
+
+  const isFirstVisit = useFirstVisit(collaboratorId, balanceSummary.length > 0)
 
   const [drawerTopic, setDrawerTopic] = useState<HelpTopic | null>(null)
   const handleLearnMore = (topic: HelpTopic) => setDrawerTopic(topic)
@@ -146,9 +153,11 @@ export function CollaboratorDashboardScreen() {
 
   // Calculate trend from primary currency
   const primaryCurrency = balanceSummary[0]
+  // A change needs a month to compare with. With nothing earned last month
+  // there is no percentage to show, so the card shows none.
   const monthTrend = primaryCurrency?.lastMonth > 0
     ? Math.round(((primaryCurrency.thisMonth - primaryCurrency.lastMonth) / primaryCurrency.lastMonth) * 100)
-    : 0
+    : null
 
   // Every amount below comes from the same summary, which is added up from the
   // collaborator's rewards through the status mapping in collaborator-money.
@@ -164,12 +173,22 @@ export function CollaboratorDashboardScreen() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold">
-          {translate('Welcome back')}{profile?.fullName ? `, ${profile.fullName.split(' ')[0]}` : ''}!
+          {isFirstVisit ? translate('Welcome') : translate('Welcome back')}{profile?.fullName ? `, ${profile.fullName.split(' ')[0]}` : ''}!
         </h1>
         <p className="text-muted-foreground">
           {translate('Here\'s how your referrals are performing.')}
         </p>
+        {(profile?.linkedCustomerCount ?? 0) > 0 && (
+          <p className="mt-1 text-sm">
+            {profile?.linkedCustomerCount === 1
+              ? translate('1 customer credits you on every purchase.')
+              : `${profile?.linkedCustomerCount} ${translate('customers credit you on every purchase.')}`}
+          </p>
+        )}
       </div>
+
+      {/* Money waiting for the collaborator to set up Stripe or PayPal. */}
+      <PayoutsWaitingBanner payouts={payouts} />
 
       {error && (
         <div className="p-4 bg-destructive/10 text-destructive rounded-md">
@@ -212,7 +231,7 @@ export function CollaboratorDashboardScreen() {
             label={translate('This Month')}
             amounts={getAmounts('thisMonth')}
             icon={<TrendingUp className="h-5 w-5" />}
-            trend={{
+            trend={monthTrend === null ? undefined : {
               value: Math.abs(monthTrend),
               isPositive: monthTrend >= 0,
             }}
@@ -229,6 +248,9 @@ export function CollaboratorDashboardScreen() {
           />
         </div>
       </div>
+
+      {/* The products this collaborator earns from, when they own any. */}
+      <YourProductsCard collaboratorId={collaboratorId} />
 
       {/* Credit Balances */}
       {profile?.creditBalances && profile.creditBalances.length > 0 && (
@@ -247,12 +269,14 @@ export function CollaboratorDashboardScreen() {
                 icon={<Coins className="h-5 w-5" />}
                 description={
                   cb.onHold && cb.onHold > 0
-                    ? `${formatCreditBalance(cb.available ?? 0, cb)} ${translate('available')} · ${formatCreditBalance(cb.onHold, cb)} ${translate('on hold')}`
-                    : formatCreditBalance(cb.balance, cb)
+                    ? `${formatMoney(cb.available ?? 0, cb.currency)} ${translate('available')} · ${formatMoney(cb.onHold, cb.currency)} ${translate('on hold')}`
+                    : formatMoney(cb.balance, cb.currency)
                 }
               />
             ))}
           </div>
+          {/* Where and how to spend it. */}
+          <CreditRedeemHint balances={profile.creditBalances} />
         </div>
       )}
 

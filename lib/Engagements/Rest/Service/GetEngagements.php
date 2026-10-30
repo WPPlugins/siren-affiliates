@@ -29,6 +29,7 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
 use Siren\Core\Service\Middlewares\AutoFilterByOwnerMiddleware;
 use Siren\Core\Service\Middlewares\FilterMiddleware;
@@ -109,6 +110,7 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
     protected EngagementDatastore $datastore;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected Response $response;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
@@ -124,7 +126,8 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
         CollaboratorDatastore                   $collaboratorDatastore,
         CollaboratorAliasesDatastore            $aliasDatastore,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        ?CouponCodeHolder $couponHolders = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -135,6 +138,7 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
     }
@@ -205,7 +209,7 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
             // Admin users bypass this filter and can see all records.
             new AutoFilterByOwnerMiddleware($this->collaboratorDatastore, 'collaboratorId', Engagement::class),
             // Resolve collaborator aliases before validation and filtering
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new ValidationMiddleware($this),
             new FilterMiddleware(self::FILTERABLE_COLUMNS, self::SEARCHABLE_COLUMNS),
             new PageSizeMiddleware(),
@@ -222,7 +226,7 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
     {
         return [
             // Only stored columns can be sorted on. A count shown beside a
-            // record, such as pending obligations, is worked out per row after
+            // record, such as unpaid obligations, is worked out per row after
             // the query, so asking to sort by it used to reach the database as
             // an unknown column and return 500.
             'orderBy' => (new ValidationSet())

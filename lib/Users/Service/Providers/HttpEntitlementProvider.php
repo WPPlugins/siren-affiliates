@@ -4,6 +4,7 @@ namespace Siren\Users\Service\Providers;
 
 use Siren\Vendor\PHPNomad\Fetch\Interfaces\FetchStrategy;
 use Siren\Vendor\PHPNomad\Fetch\Models\FetchPayload;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Users\Core\Enums\EntitlementStatus;
 use Siren\Users\Core\Interfaces\EntitlementProvider;
 use Siren\Users\Core\Interfaces\EntitlementServiceConfigProvider;
@@ -39,8 +40,14 @@ class HttpEntitlementProvider implements EntitlementProvider
     protected FetchStrategy $fetchStrategy;
     protected EntitlementServiceConfigProvider $config;
 
-    public function __construct(FetchStrategy $fetchStrategy, EntitlementServiceConfigProvider $config)
-    {
+    protected ?LoggerStrategy $logger;
+
+    public function __construct(
+        FetchStrategy $fetchStrategy,
+        EntitlementServiceConfigProvider $config,
+        ?LoggerStrategy $logger = null
+    ) {
+        $this->logger = $logger;
         $this->fetchStrategy = $fetchStrategy;
         $this->config = $config;
     }
@@ -109,6 +116,18 @@ class HttpEntitlementProvider implements EntitlementProvider
 
         if (!in_array($reported, [EntitlementStatus::Active, EntitlementStatus::Lapsed, EntitlementStatus::None], true)) {
             return new EntitlementCheck(EntitlementStatus::Unavailable, [], 'unexpected-status:' . $reported);
+        }
+
+        // An active answer with no entitlements list, or one that is not a
+        // list, is a fault in the service's reply. Reading it as "active with
+        // nothing" would lock a paying org into the no-plan view, so it is
+        // treated as an outage and refused the way one is.
+        if ($reported === EntitlementStatus::Active && !is_array($json['entitlements'] ?? null)) {
+            $this->logger?->error('[entitlements] Active answer without a valid entitlements list.', [
+                'entitlementsType' => get_debug_type($json['entitlements'] ?? null),
+            ]);
+
+            return new EntitlementCheck(EntitlementStatus::Unavailable, [], 'malformed-entitlements');
         }
 
         $trialPeriodEnd = $json['trial_period_end'] ?? null;

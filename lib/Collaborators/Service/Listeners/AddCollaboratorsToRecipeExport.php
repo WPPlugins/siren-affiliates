@@ -53,6 +53,7 @@ class AddCollaboratorsToRecipeExport implements CanHandle
 
             $request = $this->currentRequest->getCurrentRequest();
             $aliases = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::ALIASES_PARAM);
+            $coupons = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::COUPONS_PARAM);
             $programBindings = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::PROGRAM_BINDINGS_PARAM);
             $otherBindings = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::OTHER_BINDINGS_PARAM);
 
@@ -70,6 +71,11 @@ class AddCollaboratorsToRecipeExport implements CanHandle
                 $entryAliases = $aliases[$id] ?? [];
                 if ($entryAliases !== []) {
                     $entry['aliases'] = $entryAliases;
+                }
+
+                $entryCoupons = $coupons[$id] ?? [];
+                if ($entryCoupons !== []) {
+                    $entry['coupons'] = $entryCoupons;
                 }
 
                 $entryBindings = array_merge(

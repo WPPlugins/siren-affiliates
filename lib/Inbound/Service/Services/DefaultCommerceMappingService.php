@@ -2,12 +2,16 @@
 
 namespace Siren\Inbound\Service\Services;
 
+use Siren\Commerce\Interfaces\CurrencyProviderService;
+use Siren\Commerce\Models\Currency;
+use Siren\Commerce\Services\CurrencyAmountService;
 use Siren\Events\Core\Factories\SaleEventFactory;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Core\Support\DuplicateKeyError;
+use Siren\EventForwarding\Core\Services\ForwardedBinding;
 use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Inbound\Core\Models\OutcomeMapping;
 use Siren\Inbound\Core\Models\RecordedOrder;
@@ -47,6 +51,8 @@ class DefaultCommerceMappingService implements CommerceMappingService
     protected MappingDatastore $mappings;
     protected TransactionDatastore $transactions;
     protected LoggerStrategy $logger;
+    protected ?CurrencyProviderService $currencies;
+    protected CurrencyAmountService $amounts;
     protected ?TransactionDetailDatastore $details;
     protected ?TransactionDetailAttributeDatastore $detailAttributes;
 
@@ -64,43 +70,59 @@ class DefaultCommerceMappingService implements CommerceMappingService
         TransactionDatastore                 $transactions,
         LoggerStrategy                       $logger,
         ?TransactionDetailDatastore          $details = null,
-        ?TransactionDetailAttributeDatastore $detailAttributes = null
+        ?TransactionDetailAttributeDatastore $detailAttributes = null,
+        ?CurrencyProviderService             $currencies = null,
+        ?CurrencyAmountService               $amounts = null
     ) {
         $this->reader = $reader;
         $this->mappings = $mappings;
         $this->transactions = $transactions;
         $this->logger = $logger;
+        $this->currencies = $currencies;
+        $this->amounts = $amounts ?? new CurrencyAmountService();
         $this->details = $details;
         $this->detailAttributes = $detailAttributes;
     }
 
-    /** @inheritDoc */
+    /**
+     * The amount is stored through the definition of the currency it is in,
+     * so nothing here assumes how many decimals a currency has. An empty code
+     * is the org's default currency.
+     *
+     * @inheritDoc
+     */
     public function normalizeToCents($rawAmount, string $amountFormat, string $currency, array $zeroDecimalCurrencies): int
     {
+        // Without a currency provider the amount is read in hundredths.
+        $definition = $this->currencies?->resolveCurrency($currency) ?? new Currency('', '');
+
         if ($amountFormat === OutcomeMapping::AMOUNT_DECIMAL) {
-            // Human decimal ("49.99" / 49.99) → minor units. Decimal already
-            // carries the natural amount, so zero-decimal currencies need no
-            // special case here.
-            return (int) round(((float) $rawAmount) * 100);
+            // A human decimal ("49.99" / 49.99) is the amount as a person reads it.
+            return $this->amounts->toStored($rawAmount, $definition);
         }
 
         $amount = (int) $rawAmount;
 
         if (in_array(strtolower($currency), $zeroDecimalCurrencies, true)) {
-            // Zero-decimal currencies report whole units; scale to keep Siren's
-            // minor-unit value math consistent.
-            return $amount * 100;
+            // The sender reports a zero-decimal currency in whole units.
+            return $this->amounts->toStored($amount, $definition);
         }
 
         if (in_array(strtolower($currency), self::THREE_DECIMAL_CURRENCIES, true)) {
-            // Thousandths. Siren keeps hundredths, as it does for every other
-            // currency, so 1.230 KWD (1230) is stored as 123. Stripe only
-            // takes amounts in these currencies that end in 0, so nothing is
-            // lost. Anything else is rounded to the nearest hundredth.
-            return (int) round($amount / 10);
+            // The sender reports thousandths, so 1.230 KWD is 1230. Write
+            // them as a decimal and store that through the currency.
+            return $this->amounts->toStored(
+                sprintf('%s%d.%03d', $amount < 0 ? '-' : '', intdiv(abs($amount), 1000), abs($amount) % 1000),
+                $definition
+            );
         }
 
-        return $amount;
+        // Otherwise the sender reports hundredths, as payment processors do.
+        // Write them as a decimal and store that through the currency.
+        return $this->amounts->toStored(
+            sprintf('%s%d.%02d', $amount < 0 ? '-' : '', intdiv(abs($amount), 100), abs($amount) % 100),
+            $definition
+        );
     }
 
     /** @inheritDoc */
@@ -189,17 +211,7 @@ class DefaultCommerceMappingService implements CommerceMappingService
     /** @inheritDoc */
     public function findOpportunityForCustomer(string $customerId, string $customerExternalType): ?int
     {
-        try {
-            return $this->mappings
-                ->getByExternalId($customerId, $customerExternalType, 'opportunity')
-                ->getLocalId();
-        } catch (RecordNotFoundException $e) {
-            return null;
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-
-            return null;
-        }
+        return $this->findMapping($customerId, $customerExternalType, 'opportunity')?->getLocalId();
     }
 
     /** @inheritDoc */
@@ -295,14 +307,34 @@ class DefaultCommerceMappingService implements CommerceMappingService
      */
     protected function findOrderMapping(string $externalId, string $orderExternalType): ?Mapping
     {
-        try {
-            return $this->mappings->getByExternalId($externalId, $orderExternalType, 'transaction');
-        } catch (RecordNotFoundException $e) {
-            return null;
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
+        return $this->findMapping($externalId, $orderExternalType, 'transaction');
+    }
 
-            return null;
+    /**
+     * Finds a mapping under its type, and for a type qualified by a Property
+     * (`shopify_order@property:7`) under the plain type after it.
+     *
+     * The plain type is what every inbound record was kept under before
+     * Properties. The startup move renames an org's records, but a record
+     * can still hold the plain type: one an older container wrote during the
+     * deploy, one of an org whose connection was off when the move ran, or one
+     * of a source connected on several Properties. A repeat of such an order
+     * must still read as a repeat, and its refund must still find its sale.
+     */
+    protected function findMapping(string $externalId, string $externalType, string $localType): ?Mapping
+    {
+        foreach (ForwardedBinding::candidates($externalType) as $candidate) {
+            try {
+                return $this->mappings->getByExternalId($externalId, $candidate, $localType);
+            } catch (RecordNotFoundException $e) {
+                continue;
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
+
+                return null;
+            }
         }
+
+        return null;
     }
 }

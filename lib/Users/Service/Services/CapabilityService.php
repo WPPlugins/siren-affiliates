@@ -41,7 +41,7 @@ class CapabilityService
      */
     private const TIER_CAPABILITIES = [
         'essentials' => ['program-groups', 'distributors', 'custom-currencies', 'product-ownership'],
-        'plus' => ['collaborator-groups', 'stripe-payouts', 'paypal-payouts', 'customer-suppression-filters'],
+        'plus' => ['collaborator-groups', 'stripe-payouts', 'paypal-payouts', 'customer-suppression-filters', 'customer-linking'],
         'pro' => ['headless-event-ingestion', 'reporting-line-overrides'],
     ];
 

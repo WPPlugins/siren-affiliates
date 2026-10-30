@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { DeletionBlockers } from '@service/components/DeleteConfirmDialog'
 import type { ApiListResponse } from '@core/types/api'
 import type { Program, ProgramInput } from '@core/types/program'
 import { ProgramSchema } from '@core/schemas/program.schema'
@@ -92,6 +93,7 @@ function transformProgramInput(input: ProgramInput): Record<string, unknown> {
 const DEFAULT_LIST_FIELDS = [
   'id',
   'name',
+  'description',
   'status',
   'incentiveType',
   'incentiveResolverType',
@@ -199,6 +201,13 @@ export const programsApi = {
    * Delete a program.
    */
   delete: (id: number) => api.delete<void>(`/programs/${id}`),
+
+  /**
+   * What the program still has attached: rewards it produced that have not
+   * been paid out. A permanent delete is refused while any of it exists.
+   */
+  deletionBlockers: (id: number) =>
+    api.get<DeletionBlockers>(`/programs/${id}/deletion-blockers`),
 
   /**
    * Perform bulk action on multiple programs.

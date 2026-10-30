@@ -97,6 +97,8 @@ final class PlatformManagerGrant
         CustomEventType::class,
         Org::class,
         Opportunity::class,
+        // Siren's own products: their names, owners and store listings.
+        \Siren\Products\Core\Models\Product::class,
         // Utilities tab, log viewer and repair actions. Admin and platform
         // manager only: logs and status reports can surface system
         // information that should not reach narrower roles.

@@ -20,6 +20,13 @@ namespace Siren\Inbound\Core\Models;
  *   (subscription cycles carry no tracking id).
  * - `refund` — resolves the original transaction by external-id candidate and
  *   cancels its conversion.
+ * - `alias` — finds an already-recorded order by external-id candidate and
+ *   remembers it under one more id, read from {@see self::getAliasIdPath()}.
+ *   For a platform whose payloads name an order under different ids at
+ *   different times (Siren\Vendor\Stripe's invoice id on `invoice.paid`, its payment
+ *   intent id on `charge.refunded`), this keeps a later lookup from missing
+ *   the order it has already recorded. An alias that arrives before its
+ *   order is kept until the order is recorded.
  *
  * Amounts are normalized to Siren's minor-unit ("cents") convention using
  * {@see self::getAmountFormat()}: `minor` means the value already arrives in
@@ -35,6 +42,9 @@ final class OutcomeMapping
     public const OUTCOME_SALE = 'sale';
     public const OUTCOME_RENEWAL = 'renewal';
     public const OUTCOME_REFUND = 'refund';
+    public const OUTCOME_ALIAS = 'alias';
+    /** A store coupon was made or changed, such as a Stripe promotion code. */
+    public const OUTCOME_COUPON = 'coupon';
 
     public const AMOUNT_MINOR = 'minor';
     public const AMOUNT_DECIMAL = 'decimal';
@@ -67,17 +77,24 @@ final class OutcomeMapping
     /** @var string[] */
     private array $subscriptionIdPaths = [];
 
+    private ?string $aliasIdPath;
+    private ?OrderCouponCodes $couponCodes = null;
+
+    private ?StoreCouponPaths $storeCoupon = null;
+    private ?OrderCustomer $customer = null;
+
     /**
      * @param string $outcome One of the OUTCOME_* constants.
      * @param string $whenType The event type this mapping fires on.
      * @param array<int, array{path: string, equals: mixed}> $guards Field equality guards.
-     * @param string|null $amountPath Path to the order amount (null for refunds).
+     * @param string|null $amountPath Path to the order amount (null for refunds and aliases).
      * @param string $amountFormat One of the AMOUNT_* constants.
      * @param string|null $currencyPath Path to the currency code, if any.
      * @param string[] $zeroDecimalCurrencies Zero-decimal currency codes (minor format).
      * @param string[] $externalIdPaths Ordered external-id candidate paths.
      * @param string[] $attributionPaths Ordered tracking-id candidate paths (sale).
      * @param string|null $customerIdPath Path to the customer id (renewal + remember).
+     * @param string|null $aliasIdPath Path to the other id an alias mapping remembers the order under.
      */
     private function __construct(
         string  $outcome,
@@ -89,7 +106,8 @@ final class OutcomeMapping
         array   $zeroDecimalCurrencies,
         array   $externalIdPaths,
         array   $attributionPaths,
-        ?string $customerIdPath
+        ?string $customerIdPath,
+        ?string $aliasIdPath = null
     ) {
         $this->outcome = $outcome;
         $this->whenType = $whenType;
@@ -101,6 +119,7 @@ final class OutcomeMapping
         $this->externalIdPaths = $externalIdPaths;
         $this->attributionPaths = $attributionPaths;
         $this->customerIdPath = $customerIdPath;
+        $this->aliasIdPath = $aliasIdPath;
     }
 
     /**
@@ -207,6 +226,57 @@ final class OutcomeMapping
     }
 
     /**
+     * Declares an alias mapping (remembers an already-recorded order under one more id).
+     *
+     * @param string $whenType The event type that triggers the alias.
+     * @param string[] $externalIdPaths Ordered candidate paths for the order's already-recorded id.
+     * @param string $aliasIdPath Path to the other id to remember the order under.
+     * @param array<int, array{path: string, equals: mixed}> $guards Field equality guards.
+     * @return self
+     */
+    public static function alias(
+        string $whenType,
+        array  $externalIdPaths,
+        string $aliasIdPath,
+        array  $guards = []
+    ): self {
+        return new self(
+            self::OUTCOME_ALIAS,
+            $whenType,
+            $guards,
+            null,
+            self::AMOUNT_MINOR,
+            null,
+            [],
+            $externalIdPaths,
+            [],
+            null,
+            $aliasIdPath
+        );
+    }
+
+    /**
+     * Maps a store coupon webhook, such as Stripe's `promotion_code.created`,
+     * to Siren's coupon events, so the source's coupons reach Siren's coupon
+     * records the way a WordPress store's saves do.
+     *
+     * @param string $whenType The event type.
+     * @param StoreCouponPaths $paths Where the coupon sits in the payload.
+     */
+    public static function storeCoupon(string $whenType, StoreCouponPaths $paths): self
+    {
+        $mapping = new self(self::OUTCOME_COUPON, $whenType, [], null, self::AMOUNT_MINOR, null, [], [], [], null);
+        $mapping->storeCoupon = $paths;
+
+        return $mapping;
+    }
+
+    public function getStoreCoupon(): ?StoreCouponPaths
+    {
+        return $this->storeCoupon;
+    }
+
+    /**
      * Returns a copy of this sale or renewal mapping that splits the order into typed lines.
      *
      * @param OrderBreakdown $breakdown Where the order's parts sit in the payload.
@@ -257,6 +327,49 @@ final class OutcomeMapping
     public function getSubscriptionIdPaths(): array
     {
         return $this->subscriptionIdPaths;
+    }
+
+    /**
+     * Returns a copy of this sale mapping that knows where the order's coupon codes sit.
+     *
+     * Each code is raised as a coupon use on the sale's opportunity, as a
+     * coupon applied at a WooCommerce or EDD checkout is on WordPress, so a
+     * collaborator bound to the code is engaged before the sale is recorded.
+     *
+     * @param OrderCouponCodes $codes Where the discounts sit and the paths that name each one.
+     * @return self
+     */
+    public function withCouponCodes(OrderCouponCodes $codes): self
+    {
+        $copy = clone $this;
+        $copy->couponCodes = $codes;
+
+        return $copy;
+    }
+
+    /**
+     * @return OrderCouponCodes|null Where the order's coupon codes sit, or null when the mapping reads none.
+     */
+    /**
+     * The same mapping, reading the shopper's email and name too, so a
+     * referred shopper becomes a customer.
+     */
+    public function withCustomer(OrderCustomer $customer): self
+    {
+        $copy = clone $this;
+        $copy->customer = $customer;
+
+        return $copy;
+    }
+
+    public function getCustomer(): ?OrderCustomer
+    {
+        return $this->customer;
+    }
+
+    public function getCouponCodes(): ?OrderCouponCodes
+    {
+        return $this->couponCodes;
     }
 
     /**
@@ -353,5 +466,13 @@ final class OutcomeMapping
     public function getCustomerIdPath(): ?string
     {
         return $this->customerIdPath;
+    }
+
+    /**
+     * @return string|null The other id path an alias mapping remembers the order under, if any.
+     */
+    public function getAliasIdPath(): ?string
+    {
+        return $this->aliasIdPath;
     }
 }

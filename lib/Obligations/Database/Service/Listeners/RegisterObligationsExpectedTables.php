@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Obligations\Database\Service\Datastores\Obligation\ObligationsTable;
+use Siren\Obligations\Database\Service\Datastores\ObligationSupersession\ObligationSupersessionsTable;
 
 /**
  * Contributes Obligations tables to the Utilities Status tables report.
@@ -16,6 +17,7 @@ class RegisterObligationsExpectedTables implements CanHandle
 {
     public function __construct(
         protected ObligationsTable $obligationsTable,
+        protected ?ObligationSupersessionsTable $supersessionsTable = null,
     ) {
     }
 
@@ -25,5 +27,9 @@ class RegisterObligationsExpectedTables implements CanHandle
             return;
         }
         $event->addTable($this->obligationsTable);
+
+        if ($this->supersessionsTable !== null) {
+            $event->addTable($this->supersessionsTable);
+        }
     }
 }

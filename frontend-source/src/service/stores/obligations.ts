@@ -30,7 +30,6 @@ interface ObligationsState {
   update: (id: number, input: ObligationInput) => Promise<Obligation>
   bulkApprove: (ids: number[]) => Promise<void>
   bulkReject: (ids: number[]) => Promise<void>
-  bulkMarkPending: (ids: number[]) => Promise<void>
   bulkDelete: (ids: number[]) => Promise<void>
   bulkPermanentDelete: (ids: number[]) => Promise<void>
   bulkRestore: (ids: number[]) => Promise<void>
@@ -111,9 +110,15 @@ export const useObligationsStore = create<ObligationsState>((set, get) => ({
   bulkApprove: async (ids) => {
     set({ isSubmitting: true, error: null })
     try {
-      await obligationsApi.bulk('approve', ids)
+      const result = await obligationsApi.bulk('approve', ids)
       set({ isSubmitting: false })
-      toast.success(`${ids.length} obligation(s) approved`)
+      // Approve changes a draft or rejected obligation and leaves the rest as they are.
+      const approved = result?.affected ?? ids.length
+      if (approved === 0) {
+        toast.info('No obligation needed approving. Only a draft or rejected obligation changes.')
+      } else {
+        toast.success(`${approved} obligation(s) approved`)
+      }
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to approve obligations'
@@ -132,21 +137,6 @@ export const useObligationsStore = create<ObligationsState>((set, get) => ({
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to reject obligations'
-      set({ error: message, isSubmitting: false })
-      toast.error(message)
-      throw err
-    }
-  },
-
-  bulkMarkPending: async (ids) => {
-    set({ isSubmitting: true, error: null })
-    try {
-      await obligationsApi.bulk('markPending', ids)
-      set({ isSubmitting: false })
-      toast.success(`${ids.length} obligation(s) marked as pending`)
-      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update obligations'
       set({ error: message, isSubmitting: false })
       toast.error(message)
       throw err
@@ -186,7 +176,7 @@ export const useObligationsStore = create<ObligationsState>((set, get) => ({
   bulkRestore: async (ids) => {
     set({ isSubmitting: true, error: null })
     try {
-      await obligationsApi.bulk('markPending', ids)
+      await obligationsApi.bulk('restore', ids)
       set({ isSubmitting: false })
       toast.success(`${ids.length} obligation(s) restored`)
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })

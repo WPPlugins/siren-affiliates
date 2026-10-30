@@ -30,6 +30,7 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Core\Service\Services\ManualAttributionBatchService;
 use Siren\Transactions\Rest\Service\Providers\TransactionsServiceConfigurationProvider;
@@ -74,6 +75,7 @@ class CreditCollaborator implements Controller, HasMiddleware, HasValidations, H
     protected TransactionsServiceConfigurationProvider $config;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected ManualAttributionBatchService $attributionBatchService;
     protected LoggerStrategy $logger;
     protected CurrentContextResolverStrategy $currentContextResolver;
@@ -95,7 +97,8 @@ class CreditCollaborator implements Controller, HasMiddleware, HasValidations, H
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ReferencedRecordsMiddlewareFactory $references,
-        TransactionDatastore $transactions
+        TransactionDatastore $transactions,
+        ?CouponCodeHolder $couponHolders = null
     ) {
         $this->references = $references;
         $this->transactions = $transactions;
@@ -107,6 +110,7 @@ class CreditCollaborator implements Controller, HasMiddleware, HasValidations, H
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolver;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
     }
@@ -172,7 +176,7 @@ class CreditCollaborator implements Controller, HasMiddleware, HasValidations, H
     {
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, Conversion::class),
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new ValidationMiddleware($this),
             // Caps the transaction list and drops ids that are not transactions
             // in the caller's scope. The collaborator is looked up in

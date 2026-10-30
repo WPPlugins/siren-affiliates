@@ -2,6 +2,7 @@
 
 namespace Siren\Fulfillments\Rest\Service;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
@@ -104,10 +105,17 @@ class FulfillmentBulkAction implements Controller, HasMiddleware, HasValidations
      */
     public function getResponse(Request $request): Response
     {
-        $affected = $this->bulkActionService->apply(
-            (string) $request->getParam('action'),
-            $request->getParam('ids') ?? []
-        );
+        try {
+            $affected = $this->bulkActionService->apply(
+                (string) $request->getParam('action'),
+                $request->getParam('ids') ?? []
+            );
+        } catch (DeletionBlockedException $e) {
+            // Nothing was deleted. The message says which fulfillment is in the way.
+            $this->response->setError($e->getMessage(), 409);
+
+            return $this->response;
+        }
 
         $this->response->setJson(['success' => true, 'affected' => $affected])->setStatus(200);
 

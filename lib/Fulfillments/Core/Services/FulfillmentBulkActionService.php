@@ -2,9 +2,9 @@
 
 namespace Siren\Fulfillments\Core\Services;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Core\Service\Services\StatusBulkActionService;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore;
 use Siren\Fulfillments\Core\Models\Fulfillment;
 
@@ -22,8 +22,9 @@ use Siren\Fulfillments\Core\Models\Fulfillment;
  * should only translate the request into this call and shape the response) or in
  * any other caller that needs to bulk-transition fulfillments.
  *
- * The plain `delete` action carries no such gate, so it is delegated to the
- * shared {@see StatusBulkActionService} loop like every other bulk controller.
+ * The `delete` action is a permanent delete. It is handed to
+ * {@see FulfillmentDeletionService}, which refuses a fulfillment that holds a
+ * paid payout and undoes the unpaid payouts of the ones it removes.
  *
  * @see \Siren\Fulfillments\Rest\Service\FulfillmentBulkAction
  */
@@ -31,7 +32,7 @@ class FulfillmentBulkActionService
 {
     /**
      * Status-changing actions mapped to the status they write. `delete` is not
-     * listed here — it is a hard delete handled by the shared service.
+     * listed here — it is a hard delete handled by the deletion service.
      */
     private const ACTION_STATUS_MAP = [
         'process' => 'processing',
@@ -40,21 +41,21 @@ class FulfillmentBulkActionService
     ];
 
     protected FulfillmentDatastore $fulfillments;
-    protected StatusBulkActionService $statusBulkActions;
+    protected FulfillmentDeletionService $deletionService;
 
     public function __construct(
         FulfillmentDatastore    $fulfillments,
-        StatusBulkActionService $statusBulkActions
+        FulfillmentDeletionService $deletionService
     ) {
+        $this->deletionService = $deletionService;
         $this->fulfillments = $fulfillments;
-        $this->statusBulkActions = $statusBulkActions;
     }
 
     /**
      * Applies a bulk action to the given fulfillment ids, returning the number of
      * records actually changed.
      *
-     * `delete` hard-deletes through the shared loop. A status-changing action
+     * `delete` hard-deletes through the deletion service. A status-changing action
      * loads each record and only writes when {@see self::canTransition()} allows
      * the move from its current status; records that fail the gate are skipped and
      * do not count as affected. Missing records and per-record datastore errors
@@ -66,8 +67,7 @@ class FulfillmentBulkActionService
     public function apply(string $action, array $ids): int
     {
         if ($action === 'delete') {
-            // Plain hard-delete: no transition gate, so reuse the shared loop.
-            return $this->statusBulkActions->apply($this->fulfillments, 'delete', $ids, [], ['delete']);
+            return $this->delete($ids);
         }
 
         $newStatus = self::ACTION_STATUS_MAP[$action] ?? null;
@@ -90,6 +90,53 @@ class FulfillmentBulkActionService
                 // Skip non-existent records.
             } catch (DatastoreErrorException $e) {
                 // Skip records that can't be updated.
+            }
+        }
+
+        return $affected;
+    }
+
+    /**
+     * Permanently deletes the given fulfillments, or none of them.
+     *
+     * Every fulfillment is checked first. If one is not failed yet, or holds
+     * a paid payout, nothing is deleted and the refusal says which one.
+     *
+     * @param array<int|string> $ids
+     * @return int Number of fulfillments deleted.
+     * @throws DeletionBlockedException When any fulfillment may not be deleted.
+     */
+    protected function delete(array $ids): int
+    {
+        $deletable = [];
+        $refusals = [];
+
+        foreach ($ids as $id) {
+            try {
+                $this->deletionService->assertDeletable((int) $id);
+                $deletable[] = (int) $id;
+            } catch (DeletionBlockedException $e) {
+                $refusals[] = $e->getMessage();
+            } catch (RecordNotFoundException $e) {
+                // Skip non-existent records.
+            } catch (DatastoreErrorException $e) {
+                // Skip records that can't be read.
+            }
+        }
+
+        if ($refusals !== []) {
+            throw new DeletionBlockedException(\esc_html('Nothing was deleted. ' . implode(' ', $refusals)));
+        }
+
+        $affected = 0;
+        foreach ($deletable as $id) {
+            try {
+                $this->deletionService->delete($id);
+                $affected++;
+            } catch (RecordNotFoundException $e) {
+                // Deleted by someone else in the meantime.
+            } catch (DatastoreErrorException $e) {
+                // Skip records that can't be deleted.
             }
         }
 

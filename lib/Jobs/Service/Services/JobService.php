@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Jobs\Core\Datastores\Job\Interfaces\JobDatastore;
 use Siren\Jobs\Core\Interfaces\JobContext;
 use Siren\Jobs\Core\Models\Job;
+use Siren\Jobs\Service\Datastores\Job\JobsTable;
 
 /**
  * Lifecycle service around the jobs datastore. REST controllers call
@@ -20,8 +21,27 @@ use Siren\Jobs\Core\Models\Job;
  */
 class JobService
 {
+    /** What a key stored as its hash starts with. */
+    public const HASHED_KEY_PREFIX = 'sha256:';
+
     public function __construct(protected JobDatastore $datastore)
     {
+    }
+
+    /**
+     * A key as its hash, which names the same work without naming anyone.
+     *
+     * A key longer than the column is always stored this way. A sent email's
+     * key is changed to it when the job is cleared
+     * ({@see JobRetentionService}), and a lookup matches either form.
+     */
+    public static function hashedKey(string $idempotencyKey): string
+    {
+        if (str_starts_with($idempotencyKey, self::HASHED_KEY_PREFIX)) {
+            return $idempotencyKey;
+        }
+
+        return self::HASHED_KEY_PREFIX . hash('sha256', $idempotencyKey);
     }
 
     /**
@@ -43,11 +63,11 @@ class JobService
         string $type,
         array $payload,
         ?string $subtype = null,
-        array $progress = []
+        array $progress = [],
+        ?string $idempotencyKey = null
     ): Job {
         $jobId = $this->generateJobId();
-        /** @var Job $job */
-        $job = $this->datastore->create([
+        $attributes = [
             'jobId' => $jobId,
             'type' => $type,
             'subtype' => $subtype,
@@ -58,7 +78,100 @@ class JobService
             'payload' => $this->encode($payload),
             'progress' => $this->encode($progress),
             'result' => '{}',
-        ]);
+        ];
+
+        if ($idempotencyKey !== null) {
+            $attributes['idempotencyKey'] = $this->storedKey($idempotencyKey);
+        }
+
+        /** @var Job $job */
+        $job = $this->datastore->create($attributes);
+        return $job;
+    }
+
+    /**
+     * Create a queued job for the given type once per caller-built key.
+     *
+     * The key names one piece of work, such as one email to one person
+     * (`collaborator-approval:12:ana@example.com`). When it already names a
+     * queued, running or complete job, nothing is created and null comes
+     * back, so the caller dispatches nothing. When it names a job that
+     * failed, that job is opened again with the new payload and a fresh
+     * count of tries, and comes back for the caller to dispatch. Otherwise
+     * a new job is created.
+     *
+     * The key is unique per org in the table, so two requests that race to
+     * enqueue it cannot both create a job. The one that loses gets null on
+     * a platform where it can read the winner. Inside a unit of work on
+     * Siren Cloud the failed insert fails the unit instead, which undoes
+     * the losing request.
+     *
+     * @param array<string, mixed> $payload   Executor input.
+     * @param array<string, mixed> $progress  Initial progress map.
+     * @return Job|null The job to dispatch, or null when the key's work is already queued or done.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function enqueueOnce(
+        string $idempotencyKey,
+        string $type,
+        array $payload,
+        ?string $subtype = null,
+        array $progress = []
+    ): ?Job {
+        $key = $this->storedKey($idempotencyKey);
+        $existing = $this->findByIdempotencyKey($key);
+
+        if ($existing !== null) {
+            if ($existing->getStatus() !== Job::STATUS_FAILED) {
+                return null;
+            }
+
+            try {
+                return $this->update($existing, [
+                    'status' => Job::STATUS_QUEUED,
+                    'payload' => $this->encode($payload),
+                    'errorMessage' => null,
+                    'completedDate' => null,
+                    'attempts' => 0,
+                    'nextAttemptDate' => null,
+                ]);
+            } catch (RecordNotFoundException $e) {
+                throw new DatastoreErrorException('The failed job to reopen is gone.', 0, $e);
+            }
+        }
+
+        try {
+            return $this->enqueue($type, $payload, $subtype, $progress, $key);
+        } catch (DatastoreErrorException $e) {
+            // Another request created the key's job between the read and
+            // the insert. Its job stands for this one.
+            if ($this->findByIdempotencyKey($key) !== null) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * The job the current tenant holds under the given key, if any, whether
+     * the key is stored as given or as its hash.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function findByIdempotencyKey(string $idempotencyKey): ?Job
+    {
+        $results = $this->datastore->andWhere([
+            ['column' => 'idempotencyKey', 'operator' => 'IN', 'value' => array_values(array_unique([
+                $this->storedKey($idempotencyKey),
+                self::hashedKey($idempotencyKey),
+            ]))],
+        ], 1);
+
+        /** @var Job|null $job */
+        $job = $results[0] ?? null;
+
         return $job;
     }
 
@@ -223,15 +336,46 @@ class JobService
     }
 
     /**
+     * @param int|null $attempts The failed tries so far, when the job counts them.
      * @throws DatastoreErrorException
      * @throws RecordNotFoundException
      */
-    public function markFailed(Job $job, string $errorMessage): Job
+    public function markFailed(Job $job, string $errorMessage, ?int $attempts = null): Job
     {
-        return $this->update($job, [
+        $changes = [
             'status' => Job::STATUS_FAILED,
             'errorMessage' => $errorMessage,
             'completedDate' => (new \DateTime())->format('Y-m-d H:i:s'),
+        ];
+
+        // Only a retrying job writes the retry columns, so every other job
+        // keeps working on a table from before them until its upgrade runs.
+        if ($attempts !== null) {
+            $changes['attempts'] = $attempts;
+            $changes['nextAttemptDate'] = null;
+        }
+
+        return $this->update($job, $changes);
+    }
+
+    /**
+     * Puts a job back in the queue to be tried again after a failure that
+     * may clear. The error stays on the job while it waits, so a list screen
+     * shows why it is waiting. Dispatching its next
+     * {@see \Siren\Jobs\Core\Tasks\JobTask} after the delay is the
+     * caller's to do.
+     *
+     * @param int $attempts The failed tries so far, this one included.
+     * @throws DatastoreErrorException
+     * @throws RecordNotFoundException
+     */
+    public function scheduleRetry(Job $job, int $attempts, string $errorMessage, int $delaySeconds): Job
+    {
+        return $this->update($job, [
+            'status' => Job::STATUS_QUEUED,
+            'attempts' => $attempts,
+            'errorMessage' => $errorMessage,
+            'nextAttemptDate' => (new \DateTime('+' . max(1, $delaySeconds) . ' seconds'))->format('Y-m-d H:i:s'),
         ]);
     }
 
@@ -252,6 +396,19 @@ class JobService
     protected function encode(array $data): string
     {
         return json_encode($data, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * The key as the column stores it. A key longer than the column is
+     * stored as its hash, which names the same work just as well.
+     */
+    protected function storedKey(string $idempotencyKey): string
+    {
+        if (strlen($idempotencyKey) <= JobsTable::IDEMPOTENCY_KEY_LENGTH) {
+            return $idempotencyKey;
+        }
+
+        return self::hashedKey($idempotencyKey);
     }
 
     protected function generateJobId(): string

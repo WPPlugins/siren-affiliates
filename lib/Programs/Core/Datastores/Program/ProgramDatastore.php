@@ -9,7 +9,12 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreCountDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastorePrimaryKeyDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreWhereDecorator;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
+use Siren\Core\Core\Services\DeletionGuardService;
+use Siren\Programs\Core\Events\ProgramDeleted;
+use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastoreHandler;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore as BaseProgramDatastore;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramJunctionContextProvider;
@@ -26,14 +31,20 @@ class ProgramDatastore implements BaseProgramDatastore
     protected JunctionHandler $junctionHandler;
     protected JunctionContextProvider $contextProvider;
     protected CollaboratorsProgramsDatastore $collaboratorsPrograms;
+    protected EventStrategy $events;
+    protected DeletionGuardService $deletionGuard;
 
     public function __construct(
         ProgramDatastoreHandler        $datastoreHandler,
         CollaboratorsProgramsJunctionDataHandler   $junctionHandler,
         ProgramJunctionContextProvider $contextProvider,
-        CollaboratorsProgramsDatastore $collaboratorsPrograms
+        CollaboratorsProgramsDatastore $collaboratorsPrograms,
+        EventStrategy $events,
+        DeletionGuardService $deletionGuard
     )
     {
+        $this->events = $events;
+        $this->deletionGuard = $deletionGuard;
         $this->datastoreHandler = $datastoreHandler;
         $this->junctionHandler = $junctionHandler;
         $this->contextProvider = $contextProvider;
@@ -48,15 +59,24 @@ class ProgramDatastore implements BaseProgramDatastore
      *
      * @param int $id The program ID to delete.
      * @return void
+     * @throws DeletionBlockedException When rewards from the program are still owed.
      * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException
      */
     public function delete($id): void
     {
+        // Refuse while rewards from this program are still owed. Every caller
+        // goes through here, so no route can skip the check.
+        $this->deletionGuard->assertDeletable(Program::class, (int) $id, 'program');
+
         $this->collaboratorsPrograms->deleteWhere([
             ['column' => 'programId', 'operator' => '=', 'value' => $id]
         ]);
 
         $this->datastoreHandler->delete($id);
+
+        // Broadcast post-delete so the domains that keep rows keyed by this
+        // program can remove them without this datastore knowing about them.
+        $this->events->broadcast(new ProgramDeleted((int) $id));
     }
 
     /**

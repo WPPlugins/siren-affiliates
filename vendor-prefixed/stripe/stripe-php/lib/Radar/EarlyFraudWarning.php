@@ -20,7 +20,7 @@ namespace Siren\Vendor\Stripe\Radar;
  * @property null|string|\Siren\Vendor\Stripe\PaymentIntent $payment_intent ID of the Payment Intent this early fraud warning is for, optionally expanded.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class EarlyFraudWarning extends \Siren\Vendor\Stripe\ApiResource
 {

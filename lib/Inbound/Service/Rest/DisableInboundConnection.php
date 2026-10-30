@@ -14,6 +14,9 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Inbound\Core\Enums\InboundMode;
+use Siren\Inbound\Core\Exceptions\PropertyRequiredException;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
+use Siren\Inbound\Service\Services\InboundPropertyResolver;
 use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Inbound\Service\Services\InboundConnectionService;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
@@ -33,6 +36,7 @@ class DisableInboundConnection implements Controller, HasMiddleware, HasIntercep
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
     use ResolvesInboundMode;
+    use ResolvesInboundProperty;
 
     protected Response $response;
     protected InboundSourceProviderService $sources;
@@ -48,7 +52,9 @@ class DisableInboundConnection implements Controller, HasMiddleware, HasIntercep
         AuthPolicyEvaluatorService       $authPolicyEvaluatorService,
         CurrentContextResolverStrategy   $currentContextResolverStrategy,
         ResponseNormalizerInterceptor    $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        protected ?InboundPropertyContext $propertyContext = null,
+        protected ?InboundPropertyResolver $propertyResolver = null
     ) {
         $this->response = $response;
         $this->sources = $sources;
@@ -70,11 +76,16 @@ class DisableInboundConnection implements Controller, HasMiddleware, HasIntercep
         }
 
         $mode = $this->resolveMode($request, $strategy);
+        $this->useRequestedProperty($request);
 
-        if ($mode === InboundMode::LIVE) {
-            $this->connections->disable($slug);
-        } else {
-            $this->connections->disable($slug, $mode);
+        try {
+            if ($mode === InboundMode::LIVE) {
+                $this->connections->disable($slug);
+            } else {
+                $this->connections->disable($slug, $mode);
+            }
+        } catch (PropertyRequiredException $e) {
+            throw $this->propertyChoiceRequired($e);
         }
 
         return $this->response->setJson(['success' => true])->setStatus(200);

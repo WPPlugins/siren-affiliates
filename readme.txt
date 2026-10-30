@@ -3,7 +3,7 @@ Contributors: alexstandiford, skagia
 Tags: affiliate, referral, affiliate marketing, commission, partner program
 Requires at least: 6.4
 Tested up to: 7.1
-Stable tag: 3.6.256
+Stable tag: 3.6.265
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -86,7 +86,7 @@ When you import a program recipe from the Siren website, the plugin fetches the 
 
 These services are governed by the [Novatorius Terms of Service](https://www.sirenaffiliates.com/terms-and-conditions) and [Privacy Policy](https://www.sirenaffiliates.com/privacy-policy).
 
-Siren Cloud is an optional paid service from Novatorius, LLC that runs your affiliate programs for you. The plugin's Siren Cloud screen explains it and links to its sign-in and sign-up pages. The plugin does not connect to Siren Cloud and sends it no data. Moving a store to Siren Cloud uses a separate plugin, the Siren Cloud Connector.
+Siren Cloud is an optional paid service from Novatorius, LLC that runs your programs for you. The plugin's Siren Cloud screen explains it and links to its sign-in and sign-up pages. The plugin does not connect to Siren Cloud and sends it no data. Moving a store to Siren Cloud uses a separate plugin, the Siren Cloud Connector.
 
 == Bundled Libraries ==
 
@@ -217,8 +217,182 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 17. Recipe browser: ready-made program setups filtered to your store
 18. Recipe detail: goals, rewards, and compatibility at a glance
 19. Recipe setup wizard with optional add-ons
+20. Program groups: decide which program wins when several could credit a sale
+21. Distributors: share a bonus pool among collaborators on a schedule
+22. Siren Cloud: move the commission and payout work off your store
 
 == Changelog ==
+
+= 3.6.265 =
+
+* Fixed: Updating Siren now runs each upgrade step once, so the first page load after an update finishes faster and the status report shows the right count of imported coupon codes.
+* Improved: An engagement expiry set on a program before the update gives every engagement one more expiry window before it ends any, and a notice names each program and the day it starts. An expiry set after the update applies right away.
+* Improved: After the update, Siren lists each fixed payout under one whole unit, such as "pays $0.10 per sale", so you can check amounts an earlier program editor saved 100 times too small. Siren changes no amount. Open each program to enter the amount again, or dismiss it if it is right.
+* Fixed: Fixed per Lead programs that were saved to credit sales only now credit leads, and a notice names them. Leads from before the update stay unpaid.
+* Improved: In Siren Lite, a notice names the programs that shared a program group, since each of them now pays on the same sale. Turn off the ones that should not pay, or upgrade to Siren Essentials.
+* Improved: A notice names each tracking code that more than one collaborator holds, with a link to each of them, and goes away once every code has one holder. A code a collaborator used before moving to a new one no longer counts as shared.
+* Fixed: Recipe cards, details, and the Included in my plan filter now show the plan a recipe needs when its features require a higher plan.
+* Fixed: In Siren Cloud, the Developer screen uses one main heading, and the API keys tab and heading use the same spelling.
+* New: In Siren Cloud, an applicant who confirms their email address gets a link to set up their account right away. They can sign in while you review the application, their portal shows it as pending until you approve it, and the approval email then asks them to sign in. The email is a notification you can switch off on the Notifications screen.
+* Fixed: Local Siren plugins stay off after a store moves to Siren Cloud, even when the Siren Cloud Connector is deactivated.
+* Fixed: In Siren Cloud, the subject merge tag menu groups tags by their source, so tags with the same name can be told apart.
+* New: In Siren Cloud, admins can rename their organization under Settings, Organization. The new name shows right away in the organization switcher, on your application pages and in emails, and your application and sign-in links keep working. A new organization's dashboard asks once whether its name is right.
+* New: In Siren Cloud, collaborators can be paid in store credit and spend it at a connected WooCommerce, Easy Digital Downloads or LifterLMS store, and a refund gives the credit back.
+* Improved: The collaborator portal says where to spend each store credit balance.
+* New: In Siren Cloud, Integrations has a WordPress card. It lists the steps to connect a WordPress site with the Siren Cloud connector, shows whether your sites are connected, and lists what they send, such as blog post visits, form submissions and WooCommerce checkout sales.
+* New: Stores connected to Siren Cloud now send their Gravity Forms and Ninja Forms submissions and their referred visitors' blog post visits, so programs that use the Collaborator Form Submitted and Blog Post Visited triggers credit collaborators in Siren Cloud. Update the Siren Cloud connector on your store to start sending blog post visits.
+* Fixed: The Customer Rewards Program recipe, and any recipe that pays in a currency it defines, can be applied.
+* Improved: A recipe that needs something your store lacks says what to do about it, such as "Needs checkout: connect a store that takes payments, such as Stripe, Shopify or WooCommerce, under Integrations", with a link. A recipe that misses for another reason no longer blames checkout.
+* Improved: In Siren Cloud, a store connected in test mode counts as connected for setting things up. Its products, customers and coupons screens show, and the Integrations screen marks it Test mode.
+* New: Siren Cloud webhooks cover more of your program. You can now subscribe to rewards being approved or rejected, a payout waiting for its collaborator to set up payouts, a confirmed application, a deleted collaborator, programs being edited, paused or deleted, program groups, distributors, collaborator group membership, coupon codes being linked to a collaborator, product and coupon merges, and stores connecting or disconnecting Stripe or Shopify.
+* New: Send a fulfillment's unpaid payouts through the automatic payout method set for their currency, from the fulfillment screen. Select several fulfillments on the Fulfillments screen to send them together. Siren says how many payouts were sent and why any were not. Available in Essentials and up.
+* Improved: Before you generate a fulfillment, Siren names each collaborator whose automatic payout will wait because they have not set up Stripe or PayPal. A payout to a Stripe account that has not finished onboarding now waits for the collaborator too, and is sent once the account can receive it.
+* Improved: In Siren Cloud, the Stripe and Shopify setup screens list each webhook event to tick with a copy button, and Stripe's test mode has its own full steps and a direct link to the Stripe Webhooks page.
+* New: In Siren Cloud, API keys can read and manage products, coupons, collaborators, collaborator groups, programs, program groups, distributors, application forms, applications and notification rules, and read engagements, opportunities, fulfillments and properties. Each has its own read and manage scope on the API keys screen, and a key bound to one property works only with that property's records.
+* Improved: In Siren Cloud, a team member limited to some properties sees only those properties' listings of a product, and renames or sets owners on a product only when no other property sells it, as coupons already work.
+* Fixed: In Siren Cloud, a product from a sale sent with a property's API key is now listed under that property.
+* Fixed: In Siren Cloud, the collaborator portal fits the window, so its menu no longer scrolls past the bottom of the screen.
+* Fixed: The Coupon codes screen now labels trashed collaborators as trashed.
+* Fixed: Custom address notifications no longer include links that require a Siren dashboard account.
+* Fixed: Customer data exports now say whether each purchase was credited to a partner.
+* Fixed: WordPress privacy erasure requests now report when collaborator data must stay until an open payout is settled.
+* Fixed: Customer record status details on the Utilities screen can now be translated and use customer terms.
+* Fixed: Cross-store customer merge messages now tell organization admins that they can confirm the stores are one business.
+* Improved: An automatic payout to a collaborator who has not set up Stripe or PayPal now waits for them instead of failing. The fulfillment screen says who it is waiting for, the collaborator's portal asks them to set up payouts, and the payout is sent on its own once they do. In Siren Cloud, the collaborator gets an email when a payout starts waiting, a reminder a week later, and a reminder to set up payouts when they join a program you pay out automatically.
+* New: In Siren Cloud, recipes can include notifications. Applying a recipe makes its emails, applying it again updates them rather than adding copies, and an export of your configuration carries your notifications.
+* New: In Siren Cloud, notifications are rules you make. Each one reads as a sentence, such as "When a reward is approved, email the collaborator", and you can keep several for one event, such as one to the collaborator and another to your finance address. The Notifications screen groups them under each event with a plain description of when it fires, switches several on or off at once, and makes new ones with a chart of the event, who gets the email and what it says. Your current notifications carry over as they are.
+* New: In Siren Cloud, "Send a test" lets you choose who gets the test: you, your other admins, or addresses you type.
+* New: In Siren Cloud, signing in on the Siren website signs you in to your dashboard too, and signing out of one signs you out of both.
+* Improved: Partial refunds from WooCommerce, Easy Digital Downloads, Stripe, Shopify and the REST API now adjust commissions automatically. A commission already paid out stays as it is.
+* Improved: A new PayPal connection asks you to choose Sandbox or Live before it saves your credentials, and the PayPal settings say when payouts are going to Sandbox.
+* New: In Siren Cloud, send a test sale from the dashboard to watch a collaborator get credited before you connect your store. Test sales and their rewards are marked Test, never paid, left out of your usage and reports, and deleted in one click.
+* Improved: In Siren Cloud, Stripe test-mode payments, renewals and refunds now make test sales with conversions and rewards, marked Test like the dashboard's test sales and deleted with them. Stripe test-mode products and promotion codes are saved too, apart from your live ones, and the Test mode tab links each event to what it made.
+* Fixed: In Siren Cloud, a Stripe or Shopify refund that arrives before its order is applied once the order is recorded, so a refunded sale's commission is reversed.
+* Security: Security hardening for Stripe and PayPal payout settings.
+* Fixed: The fulfillment preview says that selected obligations are excluded when they are not approved.
+* Changed: A sale in a currency a program does not pay in is recorded, and its reward is held for your review, since Siren does not convert currencies. Approve or reject the sale's conversion to settle it. In Siren Cloud, your admins get an email when a sale needs review.
+* New: Siren tells you when an automatic payout fails. WordPress shows a notice on the admin screens until the payout is retried or paid, and Siren Cloud emails your admins and sends a payout.failed webhook event.
+* Improved: Tracking cookie lifetimes are now consistent.
+* New: Siren Cloud sign-up asks you to agree to the Terms of Service and Privacy Policy.
+* Security: Security hardening for Siren Cloud error reports.
+* Fixed: A collaborator who refers a free-trial subscriber now earns on that subscriber's paid renewals in percentage programs.
+* Improved: A sale worth nothing, such as a free trial's first payment, no longer creates a reward of zero. The sale still counts toward rules based on order counts, and fixed rewards per order or per product are still paid on it.
+* Fixed: In Siren Cloud, a refunded Stripe subscription renewal reverses its commission on every Stripe API version. Add the invoice_payment.paid event to your Stripe webhook to get this on API version 2025-03-31 and newer.
+* Fixed: In Siren Cloud, a refunded Stripe subscription payment reverses its commission even when Stripe sends the invoice payment event before the invoice.
+* Fixed: A transaction with lines in more than one currency shows a total for each currency, and the list no longer adds amounts in different currencies together.
+* Fixed: A fixed payout in a points or store credit currency is saved as the amount you type, and shows that same amount on the program, its flow diagram, the obligation, and the collaborator's balance.
+* Fixed: Internal Credit can only be set as the payout method for an internal currency, such as points or store credit.
+* Fixed: The payout CSV export writes each amount in its own currency, with two decimals for dollars and whole units for points.
+* Fixed: The credit adjustment dialog takes the amount as the balance shows it, and says what the adjustment will add or deduct before you submit it.
+* Fixed: Prices from store integrations, such as 19.99, are recorded to the exact cent.
+* Fixed: Form prices written with a thousands separator, such as 1,234.56, are read as the full amount.
+* Improved: A collaborator you add yourself on the Collaborators screen starts as Active, so they are credited right away. Applications and sign-up forms keep their own starting status.
+* Improved: Amounts in your WooCommerce or Easy Digital Downloads store currency use the store's own symbol, symbol position, and number of decimals.
+* Improved: A sale sent to the REST API with a currency is recorded in that currency.
+* Improved: The currencies list in the REST API includes each currency's name, symbol position, and decimal rules, and collaborators can read it so the portal shows amounts the way the admin does.
+* Changed: Stripe payouts in Japanese yen and Korean won are refused, and the payout shows the reason. Fulfill these payouts another way.
+* Changed: The largest amount the REST API accepts now depends on the currency. A points amount may be at most 999,999,999.
+* Fixed: In Siren Cloud, transactions and conversions from Stripe and Shopify name their source as Stripe or Shopify.
+* Fixed: The collaborator dashboard no longer shows a 0% change against last month when nothing was earned last month.
+* Fixed: The collaborator detail screen now shows whether a collaborator's Stripe account is ready to receive payouts.
+* Fixed: The collaborator portal's Performance cards no longer show a 100% change when nothing happened in the last period.
+* Improved: The collaborator portal greets a first visit with "Welcome" and later visits with "Welcome back".
+* Improved: The Programs list and its filter call the attribution model by that name, as the program form does.
+* Fixed: The program picker on a collaborator's form shows each program's description and its status badge.
+* Fixed: The Collaborators list shows each collaborator's ID under ID, and the referral code in its own column.
+* Fixed: The dialog that creates fulfillments names its real button, and Last seen on Customers reads like the other dates.
+* Fixed: On a phone, the message of an empty list stays in view, and "No address yet" stays on one line.
+* Improved: In Siren Cloud, the collaborator portal names your organization on every page, and a collaborator's email preferences describe each email in their own words.
+* Improved: An empty Fulfillments screen says how to create a fulfillment from the Obligations screen.
+* Improved: In Siren Cloud, the dashboard's engine activity card names the month and counts one engagement as one engagement.
+* Fixed: Help icons open their help when tapped on a phone or tablet, and a second tap closes it.
+* Fixed: A Stripe payout whose transfer is reversed in full is marked failed with the reason, so you can retry it or pay it another way.
+* New: A sign-up form can add the people who join to distributors, and to collaborator groups on Plus. Choose them on the registration form block, in a Gravity Forms feed or in a Ninja Forms action. Forms on a site connected to Siren Cloud do the same.
+* New: In Siren Cloud, each notification you switch on goes out when its event happens, from an application to a payout, once to each person. A send that fails is tried again for several hours. Each email's activity, and the activity of the collaborator or reward it is about, shows each send.
+* Improved: In Siren Cloud, the approved and declined emails use the notification layout, which ends with your name, your reply-to address and a link to the reader's email preferences. The approval request your admins get is the Applied email to admins, so you can write its subject and opening or switch it off, and its Approve button stays as it was.
+* New: In Siren Cloud, the people who run one of your stores can get the reward emails for that store's sales, and manage them from their own email preferences.
+* New: In Siren Cloud, Settings has a Notifications screen. Each event, from an application to a payout, has an email for the collaborator, one for your admins and one for an address you choose. You write each subject and body with merge tags, preview it and send yourself a test, and each email keeps an activity of who changed it.
+* Improved: In Siren Cloud, you can edit the approved and declined emails applicants receive. They keep their current wording until you change it, and "Send Signup Email" sends the approved email.
+* New: In Siren Cloud, you can set the reply-to address for your emails to collaborators. Collaborators can switch off the emails they don't want from Email preferences in their portal.
+* New: In Siren Cloud, an Applications screen lists what people sent through all your application forms, opening on the ones waiting for review, with a count beside it in the menu. Open one to read the answers and approve or decline it, or approve or decline several at once. The forms list shows how many applications wait on each form.
+* Improved: In Siren Cloud, the menu groups its pages under Create, Manage, Track and Reward. A group opens to show its pages and does not leave the page you are on, and the menu remembers the groups you open. Properties and Currencies are in the account menu with the other settings. Collapsed to icons, each group opens its pages on hover or from the keyboard, and the menu stays collapsed on your next visit. Dark mode is in the account menu.
+* Improved: Admin screens use the same checkboxes, menus, tables, status badges and confirmation dialogs throughout, and call the people who earn from your programs collaborators everywhere.
+* New: A collaborator.joined webhook. It goes out once when an existing collaborator joins more programs, distributors or collaborator groups, from the collaborator's page, a bulk action, the API, a recipe, a group's or program's members, or an approved request to join more, and it names everything that change added.
+* Improved: The collaborator.registered webhook names the distributors and collaborator groups an applicant chose, beside the programs.
+* Improved: The payout.paid webhook goes out once for each payout, with the payout as it was saved. Marking a payout unpaid and then paid again does not send it a second time.
+* Improved: A collaborator's activity shows each program and distributor they are added to, however they were added.
+* Improved: Siren removes finished background jobs after 30 days and failed ones after 90 days. A sent email keeps its recipient for a week, and the same email is still sent only once.
+* Improved: Adding a product, or linking a store's coupon code, works only for an integration the store runs, and the message says so when it doesn't.
+* Fixed: In Siren Cloud, an integration is added to a property when you start setting it up, rather than when you open its setup page.
+* Fixed: In Siren Cloud, a property whose WordPress site is disconnected stops showing that site's integrations until the site connects again. Coupon codes, customers and products already kept stay on their screens.
+* Fixed: Approving a conversion that was already approved no longer changes its reward.
+* Fixed: An obligation you approve by hand from the Obligations screen is now paid in the next fulfillment, including obligations you approved before this update.
+* New: In Siren Cloud, each application form has its own activity. It shows what your team changed on the form and who changed it, each application the form received, and who approved or declined it. The forms list opens the activity of every form, and a collaborator's activity shows their application and the decision.
+* New: In Siren Cloud, the application form editor shows the public form beside it as applicants will see it, and follows your changes before you save.
+* Improved: In Siren Cloud, Application forms and Currencies have their own places in the menu. Currencies opens a screen of its own for adding, editing and deleting custom currencies.
+* Improved: In Siren Cloud, the application forms list has a search, filters for whether a form is taking applications and for its program, and pages.
+* Improved: Applicants hear back by email when their application is approved or declined, however you decide it: from the approval link, the collaborator's page, a bulk action or the API. The approved email names the programs, distributors and groups they joined and links account setup, and each applicant gets it once. An existing collaborator who applies for more confirms the request first, and is told what was added once it is approved.
+* New: A collaborator.declined webhook, and a reject action for the collaborator bulk actions in the REST API. The collaborator.created webhook goes out once for each approved applicant, including approvals made in the dashboard.
+* New: In Siren Cloud, an application form can add applicants to distributors along with its programs, and to collaborator groups on plans that include them. The approval email, the approval screen and the collaborator's page list them next to the programs, and the account invite names the distributors.
+* Improved: Signup confirmation emails, and the emails that ask program managers to approve a new collaborator or a program request, are sent in the background and tried again for several hours when the mail service fails. Confirming a signup now succeeds while mail is down, and the approval email follows once mail works again.
+* New: In Siren Cloud, an application form can ask your own questions after the nickname, name and email, such as a website, an audience size, a choice from a list or a box to agree to your terms. The answers show on the collaborator's page, where you approve or decline a pending applicant, and on the approval screen the email links to. A customer data request by email exports or erases them.
+* Improved: LifterLMS and LearnDash purchases add the buyer to the Customers screen, as WooCommerce and Easy Digital Downloads purchases do.
+* New: In Siren Cloud, the Products screen suggests products on different stores that may be the same thing, because they share a SKU or a name. Merge them from the suggestion, with "Merge with…" on a product, or by selecting several products in the list. When their owners differ, you choose who owns the merged product. "Not the same" stops a suggestion, and "Split off" turns one store's listing back into a product of its own with the same owners.
+* New: A Customers screen lists the shoppers Siren keeps, with the store accounts and guest checkouts that belong to each, the collaborators they are linked to, their sales and their activity. On Plus and Pro, you can link a customer to collaborators for life. On every plan, you can merge customers you know are one person and split a customer apart again. It shows when WooCommerce or Easy Digital Downloads is active, or customers are kept from before.
+* Improved: The collaborator portal says how many customers credit the collaborator on every purchase.
+* New: A Coupon codes page under Siren lists every coupon code your store saves, with the collaborator each one credits and how often shoppers used it. Link a code to a collaborator, see its own activity, and add a code your store hasn't sent yet. The page shows when an active integration provides coupons.
+* Improved: In Siren Cloud, the Coupon codes screen lists each coupon once, with a badge for every store it works at, so linking it credits one collaborator for sales at all of them. Codes that are the same coupon at different stores can be merged, one at a time or in bulk, and a store can be split off again. Siren suggests codes that look like the same coupon.
+* New: A collaborator's page lists the coupon codes that credit them, where you can link another code or unlink one.
+* Improved: A customer linked to a collaborator for lifetime commissions stays linked on every visit Siren knows is theirs, such as each time they sign in to the same account, so each of their later purchases credits that collaborator.
+* New: Siren's Utilities screen includes a Customer records check that compares lifetime links and customer accounts with Siren's customer records.
+* Improved: In Siren Cloud, a property's page lists the products it sells now, with their owners, and opens the Products screen for that property.
+* Changed: The /mappings API still reads and changes product owners, and now answers those calls with a Deprecation header that points to the /products API, which replaces it.
+* Improved: The Product owners field on a product names the other stores that sell the same product. On a store connected to Siren Cloud, the owners of a product sold on several stores are changed in Siren Cloud, and the field shows them.
+* New: In Siren Cloud, the Products screen lists each product once, with every store that sells it and the collaborators who earn from it. A product's page renames it, links and unlinks its owners on every store at once, and shows what each store calls it. A product a store removed keeps its owners.
+* New: In Siren Cloud, Shopify and Stripe can tell Siren about your products as you add, rename or remove them. The Shopify and Stripe setup steps name the product events to add.
+* New: Siren adds itself to WordPress's Export Personal Data and Erase Personal Data tools under Tools, so you can give a customer a copy of their referral program records or erase them when they ask. It also suggests text for your privacy policy in WordPress's privacy policy guide. On a site connected to Siren Cloud, these tools reach the customer's records in Siren Cloud.
+* Improved: When a customer's data is erased, a browser that still holds the referral cookie starts fresh, so it is never linked back to that customer's past sales.
+* Improved: Siren keeps its own record of the products your store sells, and updates it as you add, rename or remove products in WooCommerce, Easy Digital Downloads, North Commerce, LifterLMS, LearnDash and Gravity Forms. A site connected to Siren Cloud sends these changes to Siren Cloud.
+* Security: Security hardening for referral tracking on stores connected to Siren Cloud.
+* Security: Security hardening for Siren's logs.
+* Security: Security hardening for Siren Cloud sign-up and invitations.
+* Improved: Siren Cloud asks you to confirm your email address with the code we email you before your first sign-in, and can send a new code if the first one does not arrive.
+* Fixed: A sale sent through the Siren API credits the owners of the products on its lines, as store sales do.
+* Fixed: The opportunity.created webhook is sent once, when a visit or lead creates the opportunity. A returning visitor no longer sends it again.
+* Fixed: When Siren combines a shopper's visits, for example after they sign in, the referrals that already earned a reward stay in that shopper's history.
+* Improved: Removing a customer on a collaborator's Lifetime Attribution card asks first, and can reject that collaborator's unpaid obligations from the customer, as the WordPress user profile can.
+* New: In Siren Cloud, Stripe promotion codes reach Siren when you create or change them, so a sale that names either the code or its promotion code ID credits the same collaborator. Add the promotion_code.created and promotion_code.updated events to your Stripe webhook to send them.
+* Improved: In Siren Cloud, the Properties screens work like the rest of the app. The Properties list has search and pages. Each property has one page with its integrations, tracking line, programs, coupon codes, product owners, currencies, members and API keys, and an Edit screen to rename it or mark it inactive. A program's page names the properties it runs on, and its edit screen saves them when you click Update.
+* New: In Siren Cloud, each Property keeps a history in its activity. It shows when the Property was created, when a program is added or removed, when an integration or a WordPress site connects or disconnects, where a currency's store credit can be spent, coupon code and product owner changes, and which members gained or lost access. A program added to or removed from a Property also shows in the program's activity, and coupon code and product owner changes show in each collaborator's. A member limited to some Properties sees the activity of only those.
+* New: A product can have up to 10 owners on every integration: WooCommerce, Easy Digital Downloads, North Commerce, LifterLMS, LearnDash, Gravity Forms, Shopify and Stripe. The Product owners field on WooCommerce, Easy Digital Downloads and North Commerce product screens takes several collaborators.
+* New: LifterLMS courses and memberships have a Product owners box. The course's first instructor is offered as its owner until you choose the owners yourself, and a choice you saved is never replaced.
+* New: LearnDash courses and groups have a Product owners box, and each Gravity Forms product field has a Product owners setting, so you can choose up to 10 collaborators who earn on its sales. A LearnDash course's author is offered as its owner until you choose the owners yourself, and a choice you saved is never replaced. Course authors you set up before keep earning, now in programs that reward product sales too.
+* Fixed: Removing every owner from a product and saving clears its owners, and owners chosen on a North Commerce product are saved.
+* Improved: In Siren Cloud, a collaborator enrolled in a program that runs on a property can own its products or hold its coupon codes, whichever store they signed up through. The Product owners and Assign To Collaborator panels in a connected site offer them, and a short tip explains why someone else isn't listed. Who earns from a sale depends on the programs that run on the property and the collaborator's enrollment in them.
+* Improved: In Siren Cloud, the account menu is shorter. Import and Export share one screen with a tab each. API keys, Webhooks and Logs share one Developer screen, which also lists the Siren SDKs. The Utilities screen is gone from Siren Cloud, and old links go to the new screens.
+* New: In Siren Cloud, the Product owners screen works the same way for every integration, with up to 10 owners for each product. It lists the products of every connected site's WooCommerce, Easy Digital Downloads, LifterLMS, North Commerce, LearnDash and Gravity Forms store beside Shopify and Stripe, and you can filter it by property and integration, search it and page through it. The Product owners boxes on those product screens in your site stay in step with it: an owner you set in Siren Cloud shows in your site within a few minutes, and one you set in your site shows in Siren Cloud when you save.
+* Fixed: A sale of a WooCommerce product with variations credits the product's owner.
+* New: A Refresh plan button in the Siren Cloud Connector's Utilities picks up a plan change right away.
+* New: Before a store moves to Siren Cloud, the Siren Cloud Connector shows which plan its programs need.
+* Changed: Any Siren Cloud organization admin can download the Siren Cloud Connector.
+* Improved: A Siren Cloud organization without an active plan can still sign in to get the connector, connect a store and choose a plan, and moving a store starts a free Pro trial.
+* New: On Siren Cloud, the Shopify and Stripe setup screens give admins a single line to paste into their site or theme. Siren keeps the tracking script behind it up to date. Code you pasted earlier keeps working.
+* New: In Siren Cloud, a coupon code can credit a collaborator, as an assigned WooCommerce coupon does on WordPress. On the Coupon codes screen, pick the Property, then the integration the code belongs to, then the collaborator, and type the code. Orders from that integration that use the code credit the collaborator in programs and distributors that use the Coupon code used engagement, and the code shows on the collaborator's Coupons page. The same code in your Shopify store and your Stripe account can credit different collaborators.
+* New: The Coupon codes screen in Siren Cloud adds, changes and removes the codes of a connected WordPress store's WooCommerce, Easy Digital Downloads, LifterLMS and North Commerce coupons too. A change there shows on the coupon's Assign To Collaborator panel in your store, and a change on the panel shows in Siren Cloud. The screen lists every code with its Property and integration, and filters by both.
+* Improved: A coupon code credits only sales from the plugin or store it belongs to. SAVE10 in WooCommerce and SAVE10 in Easy Digital Downloads can credit different collaborators. Codes you assigned before keep working.
+* Improved: The Assign To Collaborator panel on WooCommerce and LifterLMS coupons can be cleared, and follows a coupon when you rename it or delete it for good, as the Easy Digital Downloads and North Commerce panels do.
+* Fixed: On a store connected to Siren Cloud, a North Commerce order that used a collaborator's coupon credits that collaborator.
+* Fixed: In Siren Cloud, a collaborator's Coupons page lists the Shopify and Stripe codes they hold.
+* Improved: Custom currencies are for store credit, so a new one can't reuse a built-in currency code such as USD. Currencies you already have keep working.
+* New: On Siren Cloud, an API key can read conversions, transactions, obligations and payouts, and create, change, delete and test webhooks. Choose these scopes when you create the key. Existing keys keep the access they have.
+* New: In Siren Cloud, you can publish as many application forms as you like. Each form has its own link, embed code, programs, status for new signups and thank-you message, and you can turn a form on or off. Find them under Programs, Application forms, and on each program's page. The applications page you had set up is now an application form, and its link keeps working.
+* Fixed: Moving a store to Siren Cloud lists the rewards and payouts in a currency it couldn't copy, so none of them is paid in another currency.
+* Improved: Siren Cloud store credit can be limited to the stores you choose, and moving a store brings its store credit over as it was.
+* Improved: A collaborator, program, currency, conversion or obligation with money still owed can't be deleted permanently. Siren says what is in the way, and the delete dialogs name the record and what is attached to it.
+* Improved: A collaborator in the Trash no longer earns or gets paid. Their approved obligations wait, and restoring the collaborator puts them back into the next fulfillment. In Siren Cloud they are also signed out of the collaborator portal until they are restored.
+* Improved: Deleting a fulfillment returns the obligations in its unpaid payouts to approved, so the next fulfillment can pay them. A fulfillment with a paid payout can't be deleted.
+* Fixed: Deleting a program, distributor, program group, transaction or collaborator now removes the settings and links that belonged to it. Deleting a conversion no longer removes another record's order link.
+* Improved: Permanent delete in bulk needs the record in the Trash first, and the Trash button reads Move to Trash.
 
 = 3.6.256 =
 
@@ -364,10 +538,6 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 = 3.2.3 =
 
 * Fixed: Recipe exports now follow the recipe format, so they import cleanly.
-* Improved: Maintenance and stability improvements.
-
-= 3.2.2 =
-
 * Improved: Maintenance and stability improvements.
 
 == Upgrade Notice ==

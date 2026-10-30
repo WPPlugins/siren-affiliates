@@ -7,10 +7,6 @@ import {
   ShoppingCart,
   ClipboardList,
   Tag,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Minus,
 } from 'lucide-react'
 import { AreaChart } from '@service/components/charts'
 import {
@@ -28,6 +24,7 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help/HelpTooltip'
+import { DataTable, type ColumnDef } from '@service/components/data-table'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import type { Engagement } from '@core/types/engagement'
@@ -90,9 +87,6 @@ function toEngagementRecord(engagement: Engagement): EngagementRecord {
   if (engagement.conversionId) {
     type = 'product_sale'
     description = `Conversion #${engagement.conversionId}`
-  } else if (engagement.customerIdentifier) {
-    type = 'site_visit'
-    description = `Referred visit from ${engagement.customerIdentifier}`
   } else {
     type = 'site_visit'
     description = 'Engagement recorded'
@@ -140,6 +134,9 @@ interface StatCardProps {
 
 function StatCard({ label, data, icon: Icon, helpTopic, onLearnMore }: StatCardProps) {
   const isUp = data.changePercent > 0
+  // A change needs a period to compare with. With nothing in the last period
+  // there is no percentage to show, so the card shows none.
+  const showChange = data.previous > 0 && data.changePercent !== 0
 
   return (
     <Card>
@@ -154,7 +151,7 @@ function StatCard({ label, data, icon: Icon, helpTopic, onLearnMore }: StatCardP
               )}
             </span>
           </div>
-          {data.changePercent !== 0 && (
+          {showChange && (
             <div className={`flex items-center gap-1 text-xs ${isUp ? 'text-green-600' : 'text-red-600'}`}>
               {isUp ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
               {Math.abs(data.changePercent)}%
@@ -179,20 +176,15 @@ function CompetitivePositionCard({ percentile, onLearnMore }: {
   return (
     <Card>
       <CardContent className="pt-6">
-        <div className="flex items-center justify-between">
-          <div className="text-sm text-muted-foreground">
-            Your Standing
-            <HelpTooltip topic="collab-performance-standing" onLearnMore={onLearnMore} />
-          </div>
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Minus className="h-3 w-3" />
-            Stable
-          </div>
+        {/* Siren keeps no history of the standing, so the card shows no trend. */}
+        <div className="text-sm text-muted-foreground">
+          Your Standing
+          <HelpTooltip topic="collab-performance-standing" onLearnMore={onLearnMore} />
         </div>
         <div className="text-2xl font-bold mt-1">
           {topPercent !== null ? `Top ${topPercent}%` : '--'}
         </div>
-        <div className="text-xs text-muted-foreground">of active partners</div>
+        <div className="text-xs text-muted-foreground">of active collaborators</div>
       </CardContent>
     </Card>
   )
@@ -274,25 +266,43 @@ function EngagementHistoryTable({ data, isLoading, onLearnMore }: EngagementHist
   const totalPages = Math.ceil(processedData.length / perPage)
   const paginatedData = processedData.slice((page - 1) * perPage, page * perPage)
 
-  const SortableHeader = ({ label, field, helpTopic }: { label: string; field: SortField; helpTopic?: HelpTopic }) => {
-    const isActive = sortField === field
-    return (
-      <th className="py-3 px-4 text-sm font-medium text-muted-foreground text-left">
-        <button
-          onClick={() => handleSort(field)}
-          className="inline-flex items-center gap-1 hover:text-foreground"
-        >
-          {label}
-          {helpTopic && <HelpTooltip topic={helpTopic} onLearnMore={onLearnMore} />}
-          {isActive ? (
-            sortOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
-          ) : (
-            <ArrowUpDown className="h-4 w-4 opacity-50" />
-          )}
-        </button>
-      </th>
-    )
-  }
+  const columns: ColumnDef<EngagementRecord>[] = [
+    {
+      id: 'date',
+      header: translate('Date'),
+      sortable: true,
+      cell: (item) => (
+        <>
+          <div className="text-sm">{formatDate(item.date)}</div>
+          <div className="text-xs text-muted-foreground">{formatTime(item.date)}</div>
+        </>
+      ),
+    },
+    {
+      id: 'type',
+      header: translate('Type'),
+      sortable: true,
+      headerAdornment: <HelpTooltip topic="collab-performance-type" onLearnMore={onLearnMore} />,
+      cell: (item) => <span className="text-sm">{typeLabels[item.type]}</span>,
+    },
+    {
+      id: 'details',
+      header: translate('Details'),
+      cell: (item) => <span className="text-sm text-muted-foreground">{item.description}</span>,
+    },
+    {
+      id: 'converted',
+      header: translate('Converted'),
+      sortable: true,
+      headerAdornment: <HelpTooltip topic="collab-performance-converted" onLearnMore={onLearnMore} />,
+      cell: (item) =>
+        item.converted ? (
+          <span className="status-badge status-green">{translate('Yes')}</span>
+        ) : (
+          <span className="status-badge status-gray">{translate('No')}</span>
+        ),
+    },
+  ]
 
   return (
     <Card>
@@ -323,55 +333,15 @@ function EngagementHistoryTable({ data, isLoading, onLearnMore }: EngagementHist
         </div>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <SortableHeader label="Date" field="date" />
-                <SortableHeader label="Type" field="type" helpTopic="collab-performance-type" />
-                <th className="py-3 px-4 text-sm font-medium text-muted-foreground text-left">Details</th>
-                <SortableHeader label="Converted" field="converted" helpTopic="collab-performance-converted" />
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center">
-                    <LoadingSpinner />
-                  </td>
-                </tr>
-              ) : paginatedData.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center text-muted-foreground">
-                    No activity found.
-                  </td>
-                </tr>
-              ) : (
-                paginatedData.map((item) => (
-                  <tr key={item.id} className="border-b last:border-0 hover:bg-muted/50">
-                    <td className="py-3 px-4">
-                      <div className="text-sm">{formatDate(item.date)}</div>
-                      <div className="text-xs text-muted-foreground">{formatTime(item.date)}</div>
-                    </td>
-                    <td className="py-3 px-4 text-sm">
-                      {typeLabels[item.type]}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-muted-foreground">
-                      {item.description}
-                    </td>
-                    <td className="py-3 px-4">
-                      {item.converted ? (
-                        <span className="status-badge status-green">Yes</span>
-                      ) : (
-                        <span className="status-badge status-gray">No</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={paginatedData}
+          isLoading={isLoading}
+          emptyMessage={translate('No activity found.')}
+          sortField={sortField ?? undefined}
+          sortOrder={sortOrder}
+          onSort={(field) => handleSort(field as SortField)}
+        />
 
         {/* Pagination */}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-4">

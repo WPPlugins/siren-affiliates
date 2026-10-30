@@ -36,6 +36,11 @@ final class InboundHeldOrder implements DataModel, HasSingleIntIdentity
     /** @var array<int, array<string, mixed>>|null */
     private ?array $orderLines;
 
+    /** @var string[] */
+    private array $couponCodes;
+
+    private ?int $propertyId;
+
     /**
      * @param int $id
      * @param string $sourceSlug The inbound source slug.
@@ -47,6 +52,8 @@ final class InboundHeldOrder implements DataModel, HasSingleIntIdentity
      * @param string|null $customerId The platform's customer id, if the order had one.
      * @param DateTime|null $createdDate When the order was held.
      * @param array<int, array<string, mixed>>|null $orderLines The typed lines the sale is recorded with, or null for one line of the amount.
+     * @param string[] $couponCodes The coupon codes the order used.
+     * @param int|null $propertyId The Property whose connection the order arrived on.
      */
     public function __construct(
         int       $id,
@@ -58,8 +65,12 @@ final class InboundHeldOrder implements DataModel, HasSingleIntIdentity
         ?string   $claimCurrency,
         ?string   $customerId,
         ?DateTime $createdDate = null,
-        ?array    $orderLines = null
+        ?array    $orderLines = null,
+        array     $couponCodes = [],
+        ?int      $propertyId = null
     ) {
+        $this->propertyId = $propertyId;
+        $this->couponCodes = array_values(array_filter($couponCodes, 'is_string'));
         $this->orderLines = $orderLines;
         $this->id = $id;
         $this->sourceSlug = $sourceSlug;
@@ -70,6 +81,14 @@ final class InboundHeldOrder implements DataModel, HasSingleIntIdentity
         $this->claimCurrency = $claimCurrency;
         $this->customerId = $customerId;
         $this->createdDate = $createdDate ?? new DateTime();
+    }
+
+    /**
+     * The Property whose connection the order arrived on, or null for an order held before orders carried one.
+     */
+    public function getPropertyId(): ?int
+    {
+        return $this->propertyId;
     }
 
     public function getSourceSlug(): string
@@ -113,5 +132,13 @@ final class InboundHeldOrder implements DataModel, HasSingleIntIdentity
     public function getOrderLines(): ?array
     {
         return $this->orderLines;
+    }
+
+    /**
+     * @return string[] The coupon codes the order used. Empty for an order held before codes were kept.
+     */
+    public function getCouponCodes(): array
+    {
+        return $this->couponCodes;
     }
 }

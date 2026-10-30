@@ -1,3 +1,4 @@
+import { usePlatform } from '@service/contexts/platform'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
@@ -10,12 +11,6 @@ import type { ColumnDef } from '@service/components/data-table'
 import {
   Button,
   Input,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Select,
   SelectContent,
   SelectItem,
@@ -25,24 +20,24 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
+import { programsApi } from '@service/api/programs'
 import { supports } from '@core/constants/features'
 import { CustomCurrenciesModal } from './CustomCurrenciesModal'
+import { ProgramStatusBadge } from './ProgramStatusBadge'
 import { CreateProgramChooser, CreateProgramSplash } from '@service/screens/recipes'
 
 // The columns GET /programs can order by. Keep in step with GetPrograms::SORTABLE_COLUMNS.
 type SortField = 'name' | 'status'
 type SortOrder = 'asc' | 'desc'
 
-const statusColors: Record<ProgramStatus, string> = {
-  active: 'status-badge status-green',
-  inactive: 'status-badge status-gray',
-  draft: 'status-badge status-yellow',
-  deleted: 'status-badge status-red',
-}
-
 export function ProgramsListScreen() {
   const supportsProgramGroups = import.meta.env.FEATURE_PROGRAM_GROUPS as boolean
   const { translate } = useTranslation()
+  const { extensions } = usePlatform()
+  const ProgramsListLinks = extensions.programsListLinks
+  // Siren Cloud has a Currencies screen. WordPress keeps the dialog.
+  const currenciesPath = extensions.currenciesPath
 
   const statusLabels: Record<ProgramStatus, string> = {
     active: translate('Active'),
@@ -309,18 +304,23 @@ export function ProgramsListScreen() {
     await update(program.id, buildProgramInput(program, status))
   }
 
+  // The dialog closes itself when this resolves. When the server refuses, the
+  // store rethrows and the dialog shows the reason and stays open.
   const handleDelete = async () => {
     if (!deleteTarget) return
 
     if (deleteTarget.status === 'deleted' || isDeletedView) {
       await bulkPermanentDelete([deleteTarget.id])
-      setDeleteTarget(null)
       return
     }
 
     await deleteProgram(deleteTarget.id)
-    setDeleteTarget(null)
   }
+
+  // Names of the selected programs, for the bulk delete confirmation.
+  const selectedNames = items
+    .filter((program) => selectedIds.has(program.id))
+    .map((program) => program.name)
 
   const handleEdit = (program: Program) => {
     navigate(`/programs/${program.id}`)
@@ -386,7 +386,7 @@ export function ProgramsListScreen() {
       : []),
     {
       id: 'resolverType',
-      header: translate('Resolver Type'),
+      header: translate('Attribution Model'),
       cell: (program) => (
           <FilterLink filterKey="resolverType" filterValue={program.incentiveResolverType}>
             {resolverTypeLabels[program.incentiveResolverType] || program.incentiveResolverType}
@@ -442,9 +442,7 @@ export function ProgramsListScreen() {
       sortable: true,
       cell: (program) => (
         <FilterLink filterKey="status" filterValue={program.status}>
-          <span className={statusColors[program.status]}>
-            {statusLabels[program.status]}
-          </span>
+          <ProgramStatusBadge status={program.status} />
         </FilterLink>
       ),
     },
@@ -487,6 +485,7 @@ export function ProgramsListScreen() {
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: translate('Permanently delete selected programs? This action cannot be undone.'),
+          confirmItems: selectedNames,
         },
       ]
     : [
@@ -503,6 +502,7 @@ export function ProgramsListScreen() {
           onClick: handleBulkDelete,
           variant: 'destructive' as const,
           confirmMessage: translate('Delete selected programs? You can undo from Trash.'),
+          confirmItems: selectedNames,
         },
       ]
 
@@ -533,7 +533,7 @@ export function ProgramsListScreen() {
     },
     {
       key: 'resolverType',
-      label: translate('Resolver Type'),
+      label: translate('Attribution Model'),
       value: resolverTypeFilter,
       displayValue: resolverTypeLabels[resolverTypeFilter] || resolverTypeFilter,
       onRemove: () => handleResolverTypeChange('all'),
@@ -580,7 +580,13 @@ export function ProgramsListScreen() {
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="program" contextLabel="all programs" />
-          {supports.customCurrencies ? (
+          {ProgramsListLinks && <ProgramsListLinks />}
+          {supports.customCurrencies && currenciesPath ? (
+            <Button variant="outline" onClick={() => navigate(currenciesPath)}>
+              <Coins className="h-4 w-4 mr-2" />
+              {translate('Manage Currencies')}
+            </Button>
+          ) : supports.customCurrencies ? (
             <Button variant="outline" onClick={() => setShowCurrencies(true)}>
               <Coins className="h-4 w-4 mr-2" />
               {translate('Manage Currencies')}
@@ -674,11 +680,11 @@ export function ProgramsListScreen() {
           </SelectContent>
         </Select>
         <Select value={resolverTypeFilter} onValueChange={handleResolverTypeChange}>
-          <SelectTrigger aria-label={translate('Filter by resolver Type')} className="w-[180px]">
-            <SelectValue placeholder={translate('Resolver Type')} />
+          <SelectTrigger aria-label={translate('Filter by attribution model')} className="w-[180px]">
+            <SelectValue placeholder={translate('Attribution Model')} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">{translate('All Resolver Types')}</SelectItem>
+            <SelectItem value="all">{translate('All Attribution Models')}</SelectItem>
             <SelectItem value="newestBindingWins">{translate('Newest Engagement Wins')}</SelectItem>
             <SelectItem value="oldestBindingWins">{translate('Oldest Engagement Wins')}</SelectItem>
             <SelectItem value="evenlySharedPool">{translate('Even Split')}</SelectItem>
@@ -786,30 +792,16 @@ export function ProgramsListScreen() {
         }} />
       )}
 
-      <Dialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{isDeletedView ? translate('Delete Permanently') : translate('Delete Program')}</DialogTitle>
-            <DialogDescription>
-              {isDeletedView
-                ? translate('This will permanently delete the program. This action cannot be undone.')
-                : translate('This will move the program to Trash. You can undo this from the Trash view.')}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              {translate('Cancel')}
-            </Button>
-            <Button
-              variant={isDeletedView ? 'destructive' : 'default'}
-              onClick={handleDelete}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? translate('Deleting...') : isDeletedView ? translate('Delete Permanently') : translate('Delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DeleteConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        noun={translate('program')}
+        name={deleteTarget?.name || ''}
+        permanent={isDeletedView}
+        title={isDeletedView ? translate('Delete Permanently') : translate('Delete Program')}
+        onConfirm={handleDelete}
+        loadBlockers={deleteTarget ? () => programsApi.deletionBlockers(deleteTarget.id) : undefined}
+      />
     </div>
   )
 }

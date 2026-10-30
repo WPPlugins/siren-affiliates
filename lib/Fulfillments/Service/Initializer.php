@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore as FulfillmentDatastoreInterface;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore as PayoutDatastoreInterface;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\FulfillmentDatastore;
+use Siren\Core\Core\Events\DeletionBlockersRequested;
 use Siren\Fulfillments\Core\Events\FulfillmentResolverRegistryInitiated;
 use Siren\Fulfillments\Core\Events\PayoutResolverRegistryInitiated;
 use Siren\Fulfillments\Core\Interfaces\FulfillmentGenerationService as FulfillmentGenerationServiceInterface;
@@ -33,12 +34,14 @@ final class Initializer implements HasClassDefinitions, HasListeners
     public function getListeners(): array
     {
         return [
+            DeletionBlockersRequested::class => Listeners\AddOutstandingMoneyDeletionBlockers::class,
             FulfillmentResolverRegistryInitiated::class => RegisterExtendedFulfillmentResolvers::class,
             PayoutResolverRegistryInitiated::class => RegisterExtendedPayoutResolvers::class,
             ObligationResolverRegistryInitiated::class => Listeners\RegisterObligationPayoutResolvers::class,
             UtilitiesInfoRequested::class => [
                 RegisterFulfillmentsUtilitiesCounts::class,
             ],
+            // A collaborator who is still owed a payout is neither deleted nor erased.
         ];
     }
 }

@@ -2,6 +2,9 @@
 
 namespace Siren\Obligations\Rest\Service;
 
+use Siren\Obligations\Core\Services\ObligationBulkActionService;
+use Siren\Core\Core\Services\DeletionGuardService;
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
@@ -56,6 +59,7 @@ class DeleteObligation implements Controller, HasMiddleware, HasValidations, Has
     protected LoggerStrategy $logger;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected DeletionGuardService $deletionGuard;
 
     public function __construct(
         Response                                $response,
@@ -67,8 +71,10 @@ class DeleteObligation implements Controller, HasMiddleware, HasValidations, Has
         AuthPolicyEvaluatorService              $authPolicyEvaluatorService,
         CurrentContextResolverStrategy          $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        DeletionGuardService $deletionGuard
     ) {
+        $this->deletionGuard = $deletionGuard;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
         $this->response = $response;
@@ -84,11 +90,12 @@ class DeleteObligation implements Controller, HasMiddleware, HasValidations, Has
     /**
      * Deletes an obligation using two-stage delete behavior.
      *
-     * If the obligation's status is not 'cancelled', performs a soft delete by setting
+     * If the obligation's status is not 'cancelled' or 'deleted', performs a soft delete by setting
      * status to 'cancelled' and returns the updated record with 200 OK.
      *
-     * If the obligation's status is already 'cancelled', performs a permanent delete
-     * removing the record from the database and returns 204 No Content.
+     * If the obligation's status is already 'cancelled' or 'deleted', performs a permanent delete
+     * removing the record from the database and returns 204 No Content. An obligation that
+     * a payout still includes is refused with 409.
      *
      * @param Request $request The HTTP request containing the 'id' parameter
      * @return Response Response with status 200 (soft delete), 204 (permanent delete), or error status on failure
@@ -101,8 +108,11 @@ class DeleteObligation implements Controller, HasMiddleware, HasValidations, Has
             /** @var Obligation $obligation */
             $obligation = $this->datastore->find($id);
 
-            if ($obligation->getStatus() === 'cancelled') {
-                // Already soft-deleted, perform permanent delete
+            if (in_array($obligation->getStatus(), ObligationBulkActionService::TRASHED_STATUSES, true)) {
+                // Already soft-deleted, perform permanent delete. An
+                // obligation that a payout still includes stays, or the
+                // payout's total would describe rewards that no longer exist.
+                $this->deletionGuard->assertDeletable(Obligation::class, $id, 'obligation');
                 $this->datastore->delete($id);
                 $this->response->setStatus(204);
             } else {
@@ -113,6 +123,8 @@ class DeleteObligation implements Controller, HasMiddleware, HasValidations, Has
             }
         } catch (RecordNotFoundException $e) {
             $this->response->setError('No record found with that ID.', 404);
+        } catch (DeletionBlockedException $e) {
+            $this->response->setError($e->getMessage(), 409);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             $this->response->setError('Something went wrong when trying to delete the obligation.', 500);

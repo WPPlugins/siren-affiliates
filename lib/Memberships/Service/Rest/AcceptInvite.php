@@ -9,6 +9,8 @@ use Siren\Vendor\PHPNomad\Rest\Factories\ValidationSet;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
+use Siren\TermsAcceptances\Core\Enums\AcceptanceContext;
+use Siren\TermsAcceptances\Core\Services\TermsAcceptanceService;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -53,6 +55,10 @@ use Siren\Users\Service\Services\ExternalSignInService;
  * signing in with Google, GitHub or Microsoft
  * ({@see \Siren\Users\Service\Rest\CompleteExternalSignIn}). That works only
  * when the account they signed in with has the invited email address.
+ *
+ * The invite screen tells the invitee that accepting means agreeing to the
+ * Terms of Service and Privacy Policy, so an accepted invite records that
+ * agreement for the org ({@see TermsAcceptanceService}).
  */
 class AcceptInvite implements Controller, HasMiddleware, HasValidations
 {
@@ -69,6 +75,7 @@ class AcceptInvite implements Controller, HasMiddleware, HasValidations
         protected MembershipService       $members,
         protected PasswordPolicy          $passwordPolicy,
         protected ExternalSignInService   $externalSignIn,
+        protected TermsAcceptanceService  $termsAcceptances,
     ) {
         $this->endpointBaseConfigProvider = $config;
     }
@@ -129,13 +136,20 @@ class AcceptInvite implements Controller, HasMiddleware, HasValidations
                     $invite->getEmail(),
                     $password,
                     $invite->getOrgId(),
-                    $invite->getRole()
+                    $invite->getRole(),
+                    // The token only ever went to the invited address, so
+                    // holding it proves the person reads mail there.
+                    true
                 );
 
             // The invitee now holds a seat. Announced before the token is
             // burned, so a failure there cannot leave a member who exists and
             // was never announced.
             $this->announceMember($invite, $result);
+
+            // Accepting the invite is accepting the Terms of Service and
+            // Privacy Policy the screen named. Never fails the acceptance.
+            $this->recordAcceptance($invite, $result);
 
             // Burn the token only after the account is really provisioned, so a
             // provisioning failure leaves the invite redeemable on retry.
@@ -208,6 +222,26 @@ class AcceptInvite implements Controller, HasMiddleware, HasValidations
         } catch (\Throwable $e) {
             $this->logger->error('Announcing the invited member failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Records the invitee's acceptance of the Terms of Service and Privacy
+     * Policy for the org that invited them. A failure is logged and the
+     * acceptance of the invite stands.
+     *
+     * @param array<string, mixed> $result What register() returned.
+     */
+    protected function recordAcceptance(OrgInvite $invite, array $result): void
+    {
+        $user = $result['user'] ?? null;
+        $userId = is_array($user) && is_numeric($user['id'] ?? null) ? (int) $user['id'] : null;
+
+        if ($userId === null) {
+            $this->logger->error('Invite accepted without a user id, so the terms acceptance was not recorded.');
+            return;
+        }
+
+        $this->termsAcceptances->recordQuietly($userId, $invite->getOrgId(), AcceptanceContext::TeamInvite);
     }
 
     /**

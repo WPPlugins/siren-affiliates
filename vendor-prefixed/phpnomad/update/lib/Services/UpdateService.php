@@ -2,7 +2,7 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\Update\Services;
@@ -40,7 +40,14 @@ class UpdateService
 
         Arr::sort($routines, fn($a, $b) => version_compare($a::getTargetVersion(), $b::getTargetVersion()));
 
-        return Arr::map($routines, fn(string $instance) => $this->provider->get($instance));
+        $instances = [];
+
+        /** @var class-string<UpgradeRoutine>[] $routines */
+        foreach ($routines as $routine) {
+            $instances[] = $this->provider->get($routine);
+        }
+
+        return $instances;
     }
 
     /**

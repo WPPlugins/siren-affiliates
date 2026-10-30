@@ -14,7 +14,8 @@ use Siren\Inbound\Core\Models\InboundConnection;
  * can show the exact URL to paste into the external platform.
  *
  * The payload names the connection's mode and whether the source can run a
- * test connection, so the dashboard only offers test mode where it works.
+ * test connection, so the dashboard only offers test mode where it works. It
+ * says whether setup has started, so a setup screen offers to start it.
  *
  * A source whose storefront records referral visits also gets a `storefront`
  * block ({@see self::withStorefront()}): the public visit URL the theme
@@ -41,7 +42,7 @@ class InboundConnectionFormatter
      * @param InboundConnection|null $connection The org's connection, if any.
      * @param bool $supportsTestMode Whether the source can run a test connection.
      * @param string $mode The mode asked for, used when there is no connection.
-     * @return array{sourceSlug: string, configured: bool, webhookUrl: string|null, secretPreview: string|null, mode: string, supportsTestMode: bool}
+     * @return array{sourceSlug: string, configured: bool, started: bool, webhookUrl: string|null, secretPreview: string|null, mode: string, supportsTestMode: bool}
      */
     public function toStatusArray(
         string             $sourceSlug,
@@ -54,6 +55,9 @@ class InboundConnectionFormatter
         return [
             'sourceSlug' => $sourceSlug,
             'configured' => $configured,
+            // Whether the merchant started setting the source up, which is
+            // when its webhook URL is made.
+            'started' => $connection !== null,
             'webhookUrl' => $connection === null
                 ? null
                 : $this->urlProvider->getInboundUrl($sourceSlug, $connection->getToken()),

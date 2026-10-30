@@ -29,11 +29,24 @@ use Siren\Incentives\Core\Interfaces\IncentiveConfigDatastore;
  *
  * An active engagement whose last activity is older than the expiry has
  * expired.
+ *
+ * One grace window for expiries from before enforcement:
+ * Before 3.6.256 an expiry saved under the incentive key was never
+ * enforced, so a store that updates may hold engagements long past it. A program whose expiry existed
+ * when enforcement began carries a grace record (`program` config
+ * `expirationGraceUntil`, a Unix timestamp), and nothing on it ends before
+ * then. WordPress writes it from an upgrade routine, Siren Cloud on the first
+ * boot after the deploy. An expiry saved after that has no record and ends
+ * engagements from the start.
+ *
+ * @see \Siren\Programs\Service\Services\ExpiryGrace
  */
 class EngagementExpiryService
 {
     public const EXPIRATION_KEY = 'expirationTime';
     public const LEGACY_CONFIG_TYPE = 'program';
+    public const GRACE_CONFIG_TYPE = 'program';
+    public const GRACE_KEY = 'expirationGraceUntil';
 
     public function __construct(
         protected IncentiveConfigDatastore $incentiveConfigs,
@@ -61,6 +74,41 @@ class EngagementExpiryService
     }
 
     /**
+     * Until when the program's expiry ends nothing, as a Unix timestamp, or
+     * null when it has no grace window.
+     */
+    public function getGraceUntil(int $programId): ?int
+    {
+        return $this->toPositiveInt(
+            $this->configs->getConfigValue(self::GRACE_CONFIG_TYPE, (string) $programId, self::GRACE_KEY)
+        );
+    }
+
+    /**
+     * Gives the program's expiry one window, from the given moment, before it
+     * ends any engagement. Does nothing when the program already has a grace
+     * record, or has no expiry under the incentive key. An expiry only in the
+     * legacy `program` row was the one earlier versions read, so it was
+     * enforced all along and gets no window.
+     *
+     * @return int|null When the window ends, or null when none was given.
+     * @throws DatastoreErrorException
+     */
+    public function startGrace(int $programId, DateTimeInterface $from): ?int
+    {
+        $seconds = $this->toPositiveInt($this->incentiveConfigs->getConfig($programId, self::EXPIRATION_KEY));
+
+        if ($seconds === null || $this->getGraceUntil($programId) !== null) {
+            return null;
+        }
+
+        $until = $from->getTimestamp() + $seconds;
+        $this->configs->setConfig(self::GRACE_CONFIG_TYPE, (string) $programId, self::GRACE_KEY, (string) $until);
+
+        return $until;
+    }
+
+    /**
      * Removes the legacy `program` expiry row so the incentive config is the
      * only place the program's expiry lives.
      */
@@ -85,6 +133,14 @@ class EngagementExpiryService
             $seconds = $this->getExpirationSeconds($programId);
 
             if ($seconds === null) {
+                return [];
+            }
+
+            // An expiry from before enforcement ends nothing inside its one
+            // grace window, so engagements already past it keep earning.
+            $graceUntil = $this->getGraceUntil($programId);
+
+            if ($graceUntil !== null && $now->getTimestamp() < $graceUntil) {
                 return [];
             }
 

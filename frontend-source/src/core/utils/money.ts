@@ -1,27 +1,20 @@
 /**
- * Money unit conversion.
+ * Fixed payout conversion for incentive configs.
  *
- * The API stores and returns every money amount as an integer in minor units
- * (cents for USD). People type and read major units (dollars). Convert at the
- * edge of a form or a label, and nowhere else.
+ * The API stores and returns every amount as an integer, and the currency
+ * says what one integer is worth: cents for USD, whole units for a points
+ * currency. People type and read the shown amount. Convert at the edge of a
+ * form or a label, through the currency's definition, and nowhere else.
+ *
+ * @see ./currency.ts for the conversion itself.
  */
+import { toShownAmount, toStoredAmount } from './currency'
+import type { CurrencyDefinition } from './currency'
 
-/** Incentive config fields that hold a money amount in minor units. */
+/** Incentive config fields that hold a fixed payout as a stored amount. */
 export const FIXED_PAYOUT_FIELDS = ['payoutPerTransaction', 'payoutPerProduct', 'payoutPerLead'] as const
 
-/**
- * Convert a major-unit amount a person typed (10.5) to minor units (1050).
- * Rounds to the nearest minor unit, so 0.1 + 0.2 style float noise never
- * reaches the API.
- */
-export function majorToMinor(amount: number): number {
-  return Math.round(amount * 100)
-}
-
-/** Convert a minor-unit amount from the API (1050 or "1050") to major units (10.5). */
-export function minorToMajor(amount: number | string): number {
-  return Number(amount) / 100
-}
+export type FixedPayoutField = (typeof FIXED_PAYOUT_FIELDS)[number]
 
 function convertPayoutFields<T extends object>(config: T, convert: (amount: number) => number): T {
   const out = { ...config } as Record<string, unknown>
@@ -40,18 +33,39 @@ function convertPayoutFields<T extends object>(config: T, convert: (amount: numb
 }
 
 /**
- * Convert the fixed payout fields of an incentive config from the API's minor
- * units to the major units a form field or a flow diagram shows. Other fields,
- * such as the percentage, pass through.
+ * Read the fixed payout fields of an incentive config as numbers. The API
+ * returns them as text ("500"). The amounts stay stored amounts.
  */
-export function incentiveConfigToMajor<T extends object>(config: T): T {
-  return convertPayoutFields(config, minorToMajor)
+export function incentiveConfigAsNumbers<T extends object>(config: T): T {
+  return convertPayoutFields(config, (amount) => amount)
 }
 
 /**
- * Convert the fixed payout fields of an incentive config from the major units a
- * person typed to the minor units the API stores.
+ * Convert the fixed payout fields of an incentive config from the API's
+ * stored amounts to the amounts a person reads, in the given currency. Other
+ * fields, such as the percentage, pass through.
  */
-export function incentiveConfigToMinor<T extends object>(config: T): T {
-  return convertPayoutFields(config, majorToMinor)
+export function incentiveConfigToShown<T extends object>(config: T, definition: CurrencyDefinition | undefined): T {
+  return convertPayoutFields(config, (amount) => toShownAmount(amount, definition))
+}
+
+/**
+ * Convert the fixed payout fields of an incentive config from the amounts a
+ * person typed to the amounts the API stores, in the given currency.
+ */
+export function incentiveConfigToStored<T extends object>(config: T, definition: CurrencyDefinition | undefined): T {
+  return convertPayoutFields(config, (amount) => toStoredAmount(amount, definition))
+}
+
+/**
+ * Re-express the fixed payout fields of a config of stored amounts in another
+ * currency, keeping what the person sees. Five in dollars (stored 500)
+ * becomes five in points (stored 5).
+ */
+export function incentiveConfigToCurrency<T extends object>(
+  config: T,
+  from: CurrencyDefinition | undefined,
+  to: CurrencyDefinition | undefined
+): T {
+  return convertPayoutFields(config, (amount) => toStoredAmount(toShownAmount(amount, from), to))
 }

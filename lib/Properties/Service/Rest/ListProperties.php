@@ -13,7 +13,9 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Core\Service\Middlewares\PageSizeMiddleware;
 use Siren\Core\Service\Services\ListTotal;
-use Siren\Properties\Core\Models\Adapters\PropertyAdapter;
+use Siren\Properties\Core\Interfaces\PropertyContextProvider;
+use Siren\Properties\Core\Interfaces\PropertyIntegrations;
+use Siren\Properties\Service\Formatters\PropertyFormatter;
 use Siren\Properties\Core\Services\PropertyService;
 use Siren\Memberships\Core\Interfaces\StaffAuthMiddleware;
 use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
@@ -23,37 +25,45 @@ use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
  *
  * GET /siren/v1/properties
  *
- * Powers the dashboard property selector and any tooling that needs the org's
- * property set. Deliberately org-wide (unscoped by property) — the selector must
+ * Powers the dashboard property selector, the Properties screen and any tooling
+ * that needs the org's property set. Each Property lists its integrations, what
+ * it is connected to, when the platform can say. Deliberately org-wide (unscoped by property) — the selector must
  * see every property the org has, not just a currently-selected one — so it
  * reads through {@see PropertyService}, whose datastore is org-scoped but NOT
  * property-scoped (the properties table has no propertyId origin column).
  *
- * Session auth only: any org member may see the property list. Which properties
- * a member may act WITHIN is enforced downstream by property read-scoping.
+ * Staff only. A member limited to some Properties sees only those, here and on
+ * each Property's page. `search` narrows the list to the Properties whose name
+ * or address holds the text.
  */
 class ListProperties implements Controller, HasMiddleware, HasInterceptors
 {
     protected Response $response;
     protected PropertyService $properties;
-    protected PropertyAdapter $adapter;
+    protected PropertyFormatter $formatter;
+    protected ?PropertyIntegrations $integrations;
     protected LoggerStrategy $logger;
     protected SessionAuthMiddleware $jwtAuth;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected StaffAuthMiddleware $staffOnly;
+    protected ?PropertyContextProvider $scope;
 
     public function __construct(
         Response                      $response,
         PropertyService               $properties,
-        PropertyAdapter               $adapter,
+        PropertyFormatter             $formatter,
         LoggerStrategy                $logger,
         SessionAuthMiddleware         $jwtAuth,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        StaffAuthMiddleware $staffOnly
+        StaffAuthMiddleware $staffOnly,
+        ?PropertyIntegrations         $integrations = null,
+        ?PropertyContextProvider      $scope = null
     ) {
+        $this->integrations = $integrations;
+        $this->scope = $scope;
         $this->response = $response;
         $this->properties = $properties;
-        $this->adapter = $adapter;
+        $this->formatter = $formatter;
         $this->logger = $logger;
         $this->jwtAuth = $jwtAuth;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
@@ -69,11 +79,19 @@ class ListProperties implements Controller, HasMiddleware, HasInterceptors
     public function getResponse(Request $request): Response
     {
         try {
+            $search = trim((string) ($request->getParam('search') ?? ''));
+            $reach = $this->scope?->getAccessiblePropertyIds();
+            $filtered = $search !== '' || $reach !== null;
+
+            $page = $filtered
+                ? $this->properties->pageMatching($search, $reach, ListTotal::pageSize($request), ListTotal::offset($request))
+                : $this->properties->page(ListTotal::pageSize($request), ListTotal::offset($request));
+            $integrations = $this->integrations?->forProperties(array_map(fn($property) => $property->getId(), $page), true);
             $properties = array_map(
-                fn($property) => $this->adapter->toArray($property),
-                $this->properties->page(ListTotal::pageSize($request), ListTotal::offset($request))
+                fn($property) => $this->formatter->toArray($property, $integrations === null ? null : ($integrations[$property->getId()] ?? [])),
+                $page
             );
-            $total = $this->properties->count();
+            $total = $filtered ? $this->properties->countMatching($search, $reach) : $this->properties->count();
 
             // `number` (1 to 200, default 200) and `offset` page the list.
             // The total is in the body and in the header the other lists set.

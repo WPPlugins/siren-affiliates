@@ -8,6 +8,8 @@ use Siren\Vendor\PHPNomad\Database\Traits\WithModifiedDate;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
+use Siren\Obligations\Core\Enums\ObligationHoldReasons;
+use Siren\Obligations\Core\Enums\ObligationStatuses;
 
 final class Obligation implements DataModel, HasSingleIntIdentity, \Siren\Core\Interfaces\OwnedByCollaborator
 {
@@ -29,6 +31,12 @@ final class Obligation implements DataModel, HasSingleIntIdentity, \Siren\Core\I
     protected ?DateTime $fulfillmentDate;
     protected ?int $payoutId;
 
+    /**
+     * Why the engine held this reward for an admin's review, or null. One of
+     * {@see ObligationHoldReasons}.
+     */
+    protected ?string $holdReason;
+
     public function __construct(
         int       $id,
         int       $collaboratorId,
@@ -38,9 +46,10 @@ final class Obligation implements DataModel, HasSingleIntIdentity, \Siren\Core\I
         ?int      $payoutId = null,
         ?DateTime $createdDate = null,
         ?DateTime $modifiedDate = null,
-        protected ?int $heldForProperty = null
+        ?string   $holdReason = null
     )
     {
+        $this->holdReason = $holdReason === '' ? null : $holdReason;
         $this->id = $id;
         $this->modifiedDate = $modifiedDate ?? new DateTime();
         $this->createdDate = $createdDate ?? clone $this->modifiedDate;
@@ -87,14 +96,32 @@ final class Obligation implements DataModel, HasSingleIntIdentity, \Siren\Core\I
     }
 
     /**
-     * The Property whose migration brought this reward, in a currency that is
-     * or could become store credit, while an org admin has not approved that
-     * store's imported store credit. The negative of it once the admin
-     * rejected it, or null. A migrated reward in a built-in currency the org
-     * pays as money is never held.
+     * Why the engine held this reward for an admin's review, or null when it
+     * never was. The reason stays after the review, as the record of why the
+     * reward waited.
      */
-    public function getHeldForProperty(): ?int
+    public function getHoldReason(): ?string
     {
-        return $this->heldForProperty;
+        return $this->holdReason;
+    }
+
+    /**
+     * Whether the reward is waiting for an admin's review now: it was held,
+     * and it is still a draft. Approving or rejecting it ends the wait.
+     */
+    public function isHeldForReview(): bool
+    {
+        return $this->holdReason !== null && $this->status === ObligationStatuses::Draft;
+    }
+
+    /**
+     * Whether the reward came from a test sale. It is never paid, and it is
+     * left out of balances and earnings, whatever its status.
+     *
+     * @see ObligationHoldReasons::TestSale
+     */
+    public function isFromTestSale(): bool
+    {
+        return $this->holdReason === ObligationHoldReasons::TestSale;
     }
 }

@@ -38,6 +38,22 @@ $collaboratorEmail = isset($collaborator) && $collaborator instanceof Collaborat
                                     <?php endforeach; ?>
                                 </ul>
                             <?php endif; ?>
+                            <?php if (!empty($distributors) && is_array($distributors)) : ?>
+                                <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#50575e;"><?php echo esc_html__('Requested Distributors:', 'siren-affiliates'); ?></p>
+                                <ul style="margin:0 0 24px 20px;padding:0;color:#50575e;font-size:14px;line-height:1.6;">
+                                    <?php foreach ($distributors as $distributorName) : ?>
+                                        <li><?php echo esc_html((string) $distributorName); ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
+                            <?php if (!empty($groups) && is_array($groups)) : ?>
+                                <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#50575e;"><?php echo esc_html__('Requested Collaborator Groups:', 'siren-affiliates'); ?></p>
+                                <ul style="margin:0 0 24px 20px;padding:0;color:#50575e;font-size:14px;line-height:1.6;">
+                                    <?php foreach ($groups as $groupName) : ?>
+                                        <li><?php echo esc_html((string) $groupName); ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0;">
                                 <tr>
                                     <td style="background:#2271b1;border-radius:4px;">

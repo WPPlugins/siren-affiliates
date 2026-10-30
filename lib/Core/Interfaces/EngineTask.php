@@ -3,16 +3,17 @@
 namespace Siren\Core\Interfaces;
 
 /**
- * Marks a queued task, or a job executor, that does Siren engine work.
+ * Marks a queued task that does Siren engine work.
  *
- * The queue can hold such work, such as a webhook delivery, a distribution
- * completing or an automatic payout. An edition finishes it before it hands
- * the store to the Siren Cloud connector, which has no engine to run it.
- * {@see QueuedEngineWork} counts it.
+ * The queue can hold such work, such as a distribution completing or an
+ * automatic payout. When the Siren Cloud connector takes a store over from
+ * its edition, it unschedules every task marked this way, because the
+ * connector has no engine to run it and Siren Cloud does that work from the
+ * copied records.
  *
- * Credit jobs are not marked. Releasing expired holds only frees reservations
- * the site placed for its own checkouts, and a settlement writes the debit
- * for a sale the site already took. Neither holds up the move.
+ * Credit jobs are not marked. A settlement writes the debit for a sale the
+ * site already took, so the connector settles it into the edition's ledger
+ * before the copy rather than drop it.
  */
 interface EngineTask
 {

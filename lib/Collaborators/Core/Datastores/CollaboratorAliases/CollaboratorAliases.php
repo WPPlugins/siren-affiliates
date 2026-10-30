@@ -38,8 +38,9 @@ class CollaboratorAliases implements CollaboratorAliasesDatastore
      * @inheritDoc
      *
      * A type matches in every namespace: `coupon` also finds a code a
-     * connected site created as `coupon@property:5`, so checkout and tracking
-     * find a code whichever store created it.
+     * connected site created as `coupon@property:5`, and one bound for an
+     * integration as `coupon@source:wc` or `coupon@source:wc@property:5`, so
+     * checkout and tracking find a code whichever store created it.
      */
     public function getAliasByCode(string $code, string $type, ?DateTime $before = null): Alias
     {
@@ -92,7 +93,7 @@ class CollaboratorAliases implements CollaboratorAliasesDatastore
     {
         return [
             ['type' => 'AND', 'clauses' => $clauses],
-            ForwardedBinding::anyPropertyGroup('type', ForwardedBinding::unqualify($type)),
+            ForwardedBinding::anyNamespaceGroup('type', ForwardedBinding::unqualify($type)),
         ];
     }
 

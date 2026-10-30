@@ -5,9 +5,17 @@ namespace Siren\EventForwarding\Core\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\EventForwarding\Core\Codecs\CouponAppliedCodec;
+use Siren\EventForwarding\Core\Codecs\CustomerCreatedCodec;
+use Siren\EventForwarding\Core\Codecs\CustomerDeletedCodec;
+use Siren\EventForwarding\Core\Codecs\CustomerIdentifiedCodec;
+use Siren\EventForwarding\Core\Codecs\CustomerUpdatedCodec;
 use Siren\EventForwarding\Core\Codecs\LeadTriggeredCodec;
 use Siren\EventForwarding\Core\Codecs\OrderDiscountsDetectedCodec;
 use Siren\EventForwarding\Core\Codecs\OrderDiscountsReversedCodec;
+use Siren\EventForwarding\Core\Codecs\ProductCreatedCodec;
+use Siren\EventForwarding\Core\Codecs\ProductDeletedCodec;
+use Siren\EventForwarding\Core\Codecs\ProductsImportedCodec;
+use Siren\EventForwarding\Core\Codecs\ProductUpdatedCodec;
 use Siren\EventForwarding\Core\Codecs\RefundTriggeredCodec;
 use Siren\EventForwarding\Core\Codecs\RenewalTriggeredCodec;
 use Siren\EventForwarding\Core\Codecs\SaleTriggeredCodec;
@@ -31,13 +39,32 @@ class RegisterCoreEventCodecs implements CanHandle
         SaleTriggeredCodec::class,
         TransactionCompletedCodec::class,
         RefundTriggeredCodec::class,
+        // A refund of part of an order, which Siren Cloud writes on the
+        // transaction before it works the rewards out again.
+        \Siren\EventForwarding\Core\Codecs\PartialRefundReceivedCodec::class,
         RenewalTriggeredCodec::class,
         LeadTriggeredCodec::class,
+        // A referred visitor reading a blog post, which credits its author.
+        \Siren\EventForwarding\Core\Codecs\BlogPostVisitedCodec::class,
         CouponAppliedCodec::class,
         StudentCompletedLessonCodec::class,
         StudentCompletedCourseCodec::class,
         OrderDiscountsDetectedCodec::class,
         OrderDiscountsReversedCodec::class,
+        CustomerIdentifiedCodec::class,
+        CustomerCreatedCodec::class,
+        CustomerUpdatedCodec::class,
+        CustomerDeletedCodec::class,
+        // A store's coupon saves, renames, deletes and imported pages, so
+        // Siren Cloud keeps a connected site's coupon records.
+        \Siren\EventForwarding\Core\Codecs\CouponCreatedCodec::class,
+        \Siren\EventForwarding\Core\Codecs\CouponUpdatedCodec::class,
+        \Siren\EventForwarding\Core\Codecs\CouponDeletedCodec::class,
+        \Siren\EventForwarding\Core\Codecs\CouponsImportedCodec::class,
+        ProductCreatedCodec::class,
+        ProductUpdatedCodec::class,
+        ProductDeletedCodec::class,
+        ProductsImportedCodec::class,
     ];
 
     /**

@@ -15,6 +15,7 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
 import { useListRequest } from '@service/hooks/useListRequest'
 
@@ -203,7 +204,10 @@ export function ConversionsListScreen() {
       id: 'id',
       header: translate('ID'),
       cell: (conversion) => (
-        <span className="font-mono text-sm">#{conversion.id}</span>
+        <span className="inline-flex items-center gap-2">
+          <span className="font-mono text-sm">#{conversion.id}</span>
+          {conversion.isTest && <TestSaleBadge />}
+        </span>
       ),
     },
     {
@@ -304,6 +308,7 @@ export function ConversionsListScreen() {
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: `Permanently delete ${selectedIds.size} conversion(s)? This action cannot be undone.`,
+          confirmItems: Array.from(selectedIds).map((id) => `Conversion #${id}`),
         },
       ]
     : [

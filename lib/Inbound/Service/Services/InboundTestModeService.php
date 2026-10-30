@@ -9,23 +9,29 @@ use Siren\Inbound\Core\Datastores\InboundTestDelivery\Interfaces\InboundTestDeli
 use Siren\Inbound\Core\Interfaces\SupportsTestMode;
 use Siren\Inbound\Core\Models\Adapters\InboundTestDeliveryAdapter;
 use Siren\Inbound\Core\Models\InboundTestDelivery;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
 use Siren\Inbound\Core\Models\InboundTestPreview;
 
 /**
- * Records deliveries received on a test-mode inbound connection.
+ * Keeps the log of deliveries received on a test-mode inbound connection.
  *
- * A test delivery is a dry run. Its whole footprint is one row in the test
- * events table: what the delivery would have done on a live connection, and
- * who its tracking id would have credited. It never raises a domain event,
- * so it creates no transaction, conversion, obligation, payout, balance,
- * report row, usage count, or collaborator email. It also writes no order or
- * customer mapping, so it cannot make a later live delivery look like a
- * duplicate or attribute a live renewal.
+ * Each delivery gets one row: what it did, and who its tracking id credits.
+ * The row is worked out from the payload before the delivery is recorded,
+ * so "who would be credited" reads the referrals as they stood.
  *
- * Renewals and refunds are matched against earlier test sales in the same
- * table, since a test customer or test order never exists in live data.
+ * The receiver then records the delivery for real, as a test
+ * ({@see \Siren\Transactions\Core\Services\TestSaleContext}): a sale,
+ * renewal or refund becomes a test transaction with its conversions and
+ * held rewards, and a product or promotion code becomes a test store record.
+ * The row names the test transaction it recorded, so the Test mode tab
+ * links to it. When the live path recorded nothing, such as a repeat of an
+ * order already recorded, the row says so.
  *
- * Only the newest {@see self::KEEP} rows per source are kept.
+ * Renewals and refunds in the preview are matched against earlier test sales
+ * in this table. The recording itself finds them through the test-mode
+ * mappings, which never hold a live order or customer.
+ *
+ * Only the newest {@see self::KEEP} rows per source and Property are kept.
  *
  * @see \Siren\Inbound\Service\Rest\ReceiveInboundWebhook
  */
@@ -36,30 +42,35 @@ class InboundTestModeService
     protected InboundTestDeliveryDatastore $events;
     protected InboundTestAttributionResolver $attribution;
     protected LoggerStrategy $logger;
+    protected InboundPropertyContext $context;
 
     public function __construct(
         InboundTestDeliveryDatastore      $events,
         InboundTestAttributionResolver $attribution,
-        LoggerStrategy                 $logger
+        LoggerStrategy                 $logger,
+        ?InboundPropertyContext        $context = null
     ) {
+        // Without the shared context the log is not told apart by Property, as before Properties.
+        $this->context = $context ?? new InboundPropertyContext();
         $this->events = $events;
         $this->attribution = $attribution;
         $this->logger = $logger;
     }
 
     /**
-     * Previews a verified test delivery and records the result.
+     * Previews a verified test delivery, records it, and logs the result.
      *
-     * A redelivery of an event already recorded returns the earlier row and
+     * A redelivery of an event already logged returns the earlier row and
      * records nothing new.
      *
      * @param string $sourceSlug The inbound source slug.
      * @param SupportsTestMode $source The source that received the delivery.
      * @param Request $request The verified request.
+     * @param (callable(): array{transactionId: int|null, outcome: string|null, note: string|null})|null $apply Records the delivery as a test once the preview is worked out, and says what it recorded. Without it nothing is recorded.
      * @return InboundTestDelivery
      * @throws DatastoreErrorException
      */
-    public function record(string $sourceSlug, SupportsTestMode $source, Request $request): InboundTestDelivery
+    public function record(string $sourceSlug, SupportsTestMode $source, Request $request, ?callable $apply = null): InboundTestDelivery
     {
         $preview = $source->previewTestEvent($request);
 
@@ -116,6 +127,12 @@ class InboundTestModeService
             }
         }
 
+        $transactionId = null;
+
+        if ($apply !== null) {
+            [$outcome, $note, $transactionId] = $this->applied($outcome, $note, $apply());
+        }
+
         return $this->store(new InboundTestDelivery(
             0,
             $sourceSlug,
@@ -128,8 +145,69 @@ class InboundTestModeService
             $externalId,
             $preview->getCustomerId(),
             $opportunityId,
-            $credits
+            $credits,
+            null,
+            $transactionId
         ));
+    }
+
+    /**
+     * The row's outcome and note once the delivery was recorded.
+     *
+     * A recorded sale, renewal or refund keeps the outcome the recording
+     * names. A sale, renewal or refund that recorded nothing becomes ignored,
+     * with the reason the live path gave. A product or promotion code keeps
+     * its preview.
+     *
+     * @param array{transactionId: int|null, outcome: string|null, note: string|null} $recorded
+     * @return array{0: string, 1: string|null, 2: int|null}
+     */
+    protected function applied(string $outcome, ?string $note, array $recorded): array
+    {
+        $transactionId = $recorded['transactionId'];
+
+        if ($transactionId !== null) {
+            $recordedOutcome = $recorded['outcome'] ?? $outcome;
+
+            return [
+                $recordedOutcome,
+                // The preview's own reason to ignore it no longer holds.
+                $recorded['note'] ?? ($outcome === $recordedOutcome ? $note : null),
+                $transactionId,
+            ];
+        }
+
+        if (in_array($outcome, [InboundTestPreview::OUTCOME_SALE, InboundTestPreview::OUTCOME_RENEWAL, InboundTestPreview::OUTCOME_REFUND], true)) {
+            return [InboundTestDelivery::OUTCOME_IGNORED, $recorded['note'] ?? $note, null];
+        }
+
+        return [$outcome, $recorded['note'] ?? $note, null];
+    }
+
+    /**
+     * Unlinks the rows that name test transactions deleted since, so the
+     * Test mode tab no longer links to them. The rows stay, and still say
+     * they recorded one: the link becomes 0.
+     *
+     * @param list<int> $transactionIds
+     * @throws DatastoreErrorException
+     */
+    public function forgetTransactions(array $transactionIds): void
+    {
+        if ($transactionIds === []) {
+            return;
+        }
+
+        $rows = $this->deliveriesOnly($this->events->where([[
+            'type' => 'AND',
+            'clauses' => [
+                ['column' => 'transactionId', 'operator' => 'IN', 'value' => array_values(array_unique($transactionIds))],
+            ],
+        ]], 1000));
+
+        foreach ($rows as $row) {
+            $this->events->update($row->getId(), ['transactionId' => 0]);
+        }
     }
 
     /**
@@ -220,7 +298,8 @@ class InboundTestModeService
             'customerId' => $event->getCustomerId(),
             'opportunityId' => $event->getOpportunityId(),
             'credits' => InboundTestDeliveryAdapter::encodeCredits($event->getCredits()),
-        ]);
+            'propertyId' => $this->context->propertyId(),
+        ] + ($event->getTransactionId() === null ? [] : ['transactionId' => $event->getTransactionId()]));
 
         $this->trim($event->getSourceSlug());
 
@@ -258,13 +337,18 @@ class InboundTestModeService
      *
      * @param string $sourceSlug The inbound source slug.
      * @param array{column: string, operator: string, value: mixed} ...$clauses
-     * @return list<array{clauses: list<array{column: string, operator: string, value: mixed}>}>
+     * @return list<array{type: string, clauses: list<array{column: string, operator: string, value: mixed}>}>
      */
     protected function conditions(string $sourceSlug, array ...$clauses): array
     {
+        $propertyId = $this->context->propertyId();
+
         return [[
+            'type' => 'AND',
             'clauses' => array_values([
                 ['column' => 'sourceSlug', 'operator' => '=', 'value' => $sourceSlug],
+                // Each Property keeps its own log, so one store's test purchases never show on another's.
+                ...($propertyId === null ? [] : [['column' => 'propertyId', 'operator' => '=', 'value' => $propertyId]]),
                 ...$clauses,
             ]),
         ]];

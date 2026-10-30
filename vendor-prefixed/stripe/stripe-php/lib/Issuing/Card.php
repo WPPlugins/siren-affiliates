@@ -33,7 +33,7 @@ namespace Siren\Vendor\Stripe\Issuing;
  * @property null|\Siren\Vendor\Stripe\StripeObject $wallets Information relating to digital wallets (like Apple Pay and Google Pay).
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Card extends \Siren\Vendor\Stripe\ApiResource
 {

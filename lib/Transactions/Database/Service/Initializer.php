@@ -13,6 +13,7 @@ use Siren\Transactions\Database\Service\Datastores\TransactionDetail\Transaction
 use Siren\Transactions\Database\Service\Datastores\Transaction\TransactionDatabaseDatastoreHandler;
 use Siren\Transactions\Database\Service\Listeners\RegisterTransactionsExpectedTables;
 use Siren\Transactions\Database\Service\UpgradeRoutines\AddTransactionStatusSupport;
+use Siren\Transactions\Database\Service\UpgradeRoutines\AddTransactionTestFlag;
 use Siren\Transactions\Database\Service\UpgradeRoutines\CoerceTransactionDetailNullStrings;
 use Siren\Transactions\Database\Service\UpgradeRoutines\InstallTransactionAttributesTable;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
@@ -53,6 +54,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             InstallTransactionAttributesTable::class,
             AddTransactionStatusSupport::class,
             CoerceTransactionDetailNullStrings::class,
+            AddTransactionTestFlag::class,
         ];
     }
 }

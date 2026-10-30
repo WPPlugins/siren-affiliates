@@ -25,9 +25,11 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
 use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
+use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Events\NoteResolverRegistryInitiated;
 use Siren\Notes\Core\Models\Note;
 use Siren\Notes\Core\Services\NoteSearchService;
+use Siren\Notes\Core\Services\NoteSourceReadScope;
 use Siren\Notes\Service\Providers\NotesServiceConfigurationProvider;
 use Siren\Notes\Service\Registries\NoteFieldResolverRegistry;
 
@@ -49,6 +51,12 @@ use Siren\Notes\Service\Registries\NoteFieldResolverRegistry;
  * Available fields:
  * - Core: id, content, creationSource, creationSourceId, dateCreated
  * - Extended: renderedContent, sourceData, sources
+ *
+ * A type can limit which of its records a request reads the feed of
+ * ({@see NoteSourceReadScope}). A record outside that limit answers 404, and
+ * the zoomed-out feed lists only notes linked to a record inside it. Types
+ * that set no limit, which is every type but Properties, coupons,
+ * application forms and notifications, read as before.
  *
  * @see \Siren\Notes\Core\Datastores\Note\NoteDatastore::getNotesForSource()
  */
@@ -79,7 +87,9 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
         NoteSearchService                $searchService,
         NoteFieldResolverRegistry        $fieldResolverRegistry,
         AuthPolicyEvaluatorService       $authPolicyEvaluatorService,
-        CurrentContextResolverStrategy   $currentContextResolver
+        CurrentContextResolverStrategy   $currentContextResolver,
+        protected ?NoteSourceReadScope   $readScope = null,
+        protected ?NoteSourceDatastore   $noteSources = null
     ) {
         $this->event = $event;
         $this->config = $config;
@@ -128,6 +138,52 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
             if (trim($search) !== '') {
                 $matchingIds = $this->searchService->searchNoteIds($search);
                 if (empty($matchingIds)) {
+                    $this->response->setHeader('x-siren-estimated-count', '0');
+                    $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
+                    $this->response->setJson([])->setStatus(200);
+                    return $this->response;
+                }
+            }
+
+            // A member limited to some records of this type reads only their feeds.
+            $readable = $this->readScope?->readableIds((string) $sourceType);
+
+            if ($readable !== null) {
+                if ($sourceId !== null && !in_array($sourceId, $readable, true)) {
+                    $this->response->setError('Not found.', 404);
+                    return $this->response;
+                }
+
+                if ($sourceId === null) {
+                    $reachable = $readable === [] || $this->noteSources === null
+                        ? []
+                        : array_map('intval', $this->noteSources->getNoteIdsForSources($readable, (string) $sourceType));
+                    $matchingIds = $matchingIds === null
+                        ? $reachable
+                        : array_values(array_intersect(array_map('intval', $matchingIds), $reachable));
+
+                    if ($matchingIds === []) {
+                        $this->response->setHeader('x-siren-estimated-count', '0');
+                        $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
+                        $this->response->setJson([])->setStatus(200);
+                        return $this->response;
+                    }
+                }
+            }
+
+            // A note linked to a record the member cannot read, such as a
+            // Property outside their grants, is left out of every feed.
+            $hidden = $this->readScope !== null && $this->noteSources !== null
+                ? $this->readScope->hiddenNoteIds($this->noteSources)
+                : [];
+
+            if ($hidden !== []) {
+                $visible = $matchingIds ?? ($sourceId === null
+                    ? $this->noteSources->getNoteIdsForType((string) $sourceType)
+                    : $this->noteSources->getNoteIdsFromSource($sourceId, (string) $sourceType));
+                $matchingIds = array_values(array_diff(array_map('intval', $visible), $hidden));
+
+                if ($matchingIds === []) {
                     $this->response->setHeader('x-siren-estimated-count', '0');
                     $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
                     $this->response->setJson([])->setStatus(200);
@@ -220,7 +276,10 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
                     'collaborator', 'obligation', 'conversion', 'payout',
                     'fulfillment', 'engagement', 'transaction', 'program',
                     'opportunity', 'distribution', 'distributor', 'org',
-                    'collaborator_group',
+                    'collaborator_group', 'property', 'customer', 'coupon', 'product',
+                    'application_form',
+                    'notification',
+                    'notification_rule',
                 ])),
             'sourceId' => (new ValidationSet())
                 ->addValidation(fn() => new IsType(BasicTypes::Integer)),

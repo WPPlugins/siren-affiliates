@@ -21,7 +21,13 @@ export const registryResponseSchema = z.object({
 export const currencyOptionSchema = z.object({
   code: z.string(),
   label: z.string(),
+  name: z.string().optional(),
   symbol: z.string().optional(),
+  symbolPosition: z.enum(['before', 'after']).optional(),
+  scale: z.number().int().min(0),
+  decimalPlaces: z.number().int().min(0),
+  type: z.enum(['monetary', 'internal']).optional(),
+  isDefault: z.boolean().optional(),
 })
 
 export type RegistryOptionSchemaType = z.infer<typeof registryOptionSchema>

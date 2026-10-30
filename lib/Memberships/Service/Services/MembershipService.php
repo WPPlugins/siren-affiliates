@@ -43,12 +43,18 @@ class MembershipService
     protected MembershipDatastore $memberships;
     protected UserDatastore $users;
     protected EventStrategy $events;
+    protected ?MembershipPropertyService $grants;
 
-    public function __construct(MembershipDatastore $memberships, UserDatastore $users, EventStrategy $events)
-    {
+    public function __construct(
+        MembershipDatastore $memberships,
+        UserDatastore $users,
+        EventStrategy $events,
+        ?MembershipPropertyService $grants = null
+    ) {
         $this->memberships = $memberships;
         $this->users = $users;
         $this->events = $events;
+        $this->grants = $grants;
     }
 
     /**
@@ -103,7 +109,7 @@ class MembershipService
      *
      * @param int<1, max> $number
      * @param int<1, max>|null $offset
-     * @return array{members: array<int, array{userId: int, email: string, role: string, status: string}>, total: int}
+     * @return array{members: array<int, array{userId: int, email: string, role: string, status: string, propertyIds?: int[]|null}>, total: int}
      * @throws DatastoreErrorException
      */
     public function listMembersPage(int $orgId, int $number, ?int $offset): array
@@ -129,12 +135,21 @@ class MembershipService
                 continue;
             }
 
-            $members[] = [
+            $member = [
                 'userId' => $membership->getUserId(),
                 'email' => $user instanceof User ? $user->getEmail() : '',
                 'role' => $membership->getRole(),
                 'status' => $membership->getStatus(),
             ];
+
+            // The Properties the member may reach, null for every one. A
+            // Property's page lists who can reach it from this, in place of
+            // a request per member.
+            if ($this->grants !== null) {
+                $member['propertyIds'] = $this->grants->accessibleFor($membership->getId());
+            }
+
+            $members[] = $member;
         }
 
         return ['members' => $members, 'total' => $this->memberships->countAndWhere($staff)];
@@ -282,6 +297,10 @@ class MembershipService
         // the userId → email join is gone once the row is.
         $user = $this->users->find($userId);
         $email = $user instanceof User ? $user->getEmail() : '';
+
+        // The member's property grants are keyed by the membership. Remove
+        // them first, or they stay behind naming a membership that is gone.
+        $this->grants?->setFor($membership->getId(), []);
 
         $this->memberships->delete($membership->getId());
 

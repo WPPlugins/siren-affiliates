@@ -4,6 +4,9 @@ namespace Siren\Inbound\Service;
 
 use Siren\Extensions\Core\Enums\Features;
 use Siren\Extensions\Core\Interfaces\Extension;
+use Siren\Inbound\Service\Definitions\ShopifySourceDefinition;
+use Siren\Inbound\Service\Definitions\StripeSourceDefinition;
+use Siren\Transactions\Core\Interfaces\HasTransactionSources;
 
 /**
  * Siren Cloud's own commerce sources, declared as an extension.
@@ -16,10 +19,16 @@ use Siren\Extensions\Core\Interfaces\Extension;
  * subscription cycle, so Cloud declares renewals here and programs can opt in
  * to paying on them.
  *
+ *
+ * It also names its sources' orders, the way each WordPress integration does,
+ * so a Stripe order reads "Siren\Vendor\Stripe" in the transaction lists and not its
+ * mapping type, `stripe_order`.
+ *
  * @see \Siren\Essentials\Core\Conversions\Handlers\RegisterEssentialsConversionTypes
  * @see \Siren\Inbound\Service\Sources\GenericCommerceSource::mapRenewal()
+ * @see \Siren\Transactions\Service\Listeners\RegisterTransactionSources
  */
-final class CloudCommerceExtension implements Extension
+final class CloudCommerceExtension implements Extension, HasTransactionSources
 {
     public static function getId(): string
     {
@@ -57,5 +66,26 @@ final class CloudCommerceExtension implements Extension
     public function getRootPath(): string
     {
         return __DIR__;
+    }
+
+    /**
+     * The order types Cloud's own sources record, by the name a person reads.
+     *
+     * Each is the source's slug with `_order`, as
+     * {@see \Siren\Inbound\Service\Services\InboundBindingTypes::order()}
+     * writes them before it adds the Property.
+     *
+     * @return array<string, string>
+     */
+    public function getTransactionSources(): array
+    {
+        return [
+            StripeSourceDefinition::SLUG . '_order' => 'Siren\Vendor\Stripe',
+            // A Stripe test-mode purchase, recorded as a test sale.
+            \Siren\Transactions\Core\Services\TestSaleContext::testIntegration(StripeSourceDefinition::SLUG) . '_order' => 'Stripe test mode',
+            ShopifySourceDefinition::SLUG . '_order' => 'Shopify',
+            // A sale an admin sent from Siren to try it out.
+            \Siren\Inbound\Service\Services\TestSaleService::BINDING_TYPE => 'Test sale',
+        ];
     }
 }

@@ -2,14 +2,13 @@
 
 namespace Siren\Mappings\Service\Rest;
 
-use Siren\Mappings\Core\Interfaces\ReservedMappingTypes;
-use Siren\Mappings\Core\Services\ReservedTypeMatch;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
 use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
@@ -22,8 +21,12 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Core\Service\Rest\ApiErrorCode;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Events\CollaboratorLinkCreated;
+use Siren\Mappings\Core\Interfaces\ReservedMappingTypes;
 use Siren\Mappings\Core\Models\Adapters\MappingAdapter;
 use Siren\Mappings\Core\Models\Mapping;
+use Siren\Mappings\Core\Services\ReservedTypeMatch;
+use Siren\Products\Service\Services\ProductMappingUse;
 use Siren\Validations\Core\IsOneOf;
 use Siren\Validations\Core\IsText;
 
@@ -59,7 +62,9 @@ class CreateMapping implements Controller, HasMiddleware, HasValidations
         protected ReferencedRecordsMiddlewareFactory $references,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
         CurrentContextResolverStrategy $currentContextResolver,
-        protected ?ReservedMappingTypes $reserved = null
+        protected ?ReservedMappingTypes $reserved = null,
+        protected ?EventStrategy $events = null,
+        protected ?ProductMappingUse $productUse = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolver;
@@ -67,6 +72,8 @@ class CreateMapping implements Controller, HasMiddleware, HasValidations
 
     public function getResponse(Request $request): Response
     {
+        $this->productUse?->note($request, $this->response, 'POST /mappings');
+
         if ($this->isReserved(trim((string) $request->getParam('externalType')))) {
             return $this->response->setError('That kind of link is made only by the person it belongs to, from their own account.', 403);
         }
@@ -86,6 +93,12 @@ class CreateMapping implements Controller, HasMiddleware, HasValidations
 
         if (!$mapping instanceof Mapping) {
             return $this->response->setError('Something went wrong while saving the link.', 500);
+        }
+
+        // The link is saved. Siren Cloud writes a new product owner to the
+        // activity of the collaborator and the Property the product is sold on.
+        if ($mapping->getLocalType() === 'collaborator') {
+            $this->events?->broadcast(new CollaboratorLinkCreated($mapping->getLocalId(), (string) $mapping->getExternalId(), $mapping->getExternalType()));
         }
 
         return $this->response->setJson($this->adapter->toArray($mapping))->setStatus(201);

@@ -8,10 +8,12 @@ use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
+use Siren\Programs\Core\Services\ProgramAvailabilityService;
 use Siren\Transactions\Core\Models\Transaction;
 
 class ConversionFromBindingsService
@@ -20,14 +22,20 @@ class ConversionFromBindingsService
     protected EngagementDatastore $engagementDatastore;
     protected LoggerStrategy $logger;
     protected DateFormatterService $dateFormatterService;
+    protected CollaboratorAvailabilityService $collaboratorAvailability;
+    protected ProgramAvailabilityService $programAvailability;
 
     public function __construct(
         ConversionDatastore  $conversionDatastore,
         EngagementDatastore  $engagementDatastore,
         LoggerStrategy       $logger,
-        DateFormatterService $dateFormatterService
+        DateFormatterService $dateFormatterService,
+        CollaboratorAvailabilityService $collaboratorAvailability,
+        ProgramAvailabilityService $programAvailability
     )
     {
+        $this->collaboratorAvailability = $collaboratorAvailability;
+        $this->programAvailability = $programAvailability;
         $this->dateFormatterService = $dateFormatterService;
         $this->logger = $logger;
         $this->conversionDatastore = $conversionDatastore;
@@ -95,6 +103,18 @@ class ConversionFromBindingsService
         $created = $this->dateFormatterService->getDateStringOrNull(new DateTime());
         foreach ($engagements as $engagement) {
             try {
+                // An engagement can outlive its collaborator or its program.
+                // Either one may be in the trash or deleted while the
+                // engagement is still active. Such an engagement used to
+                // convert anyway and leave a conversion with no reward behind
+                // it, so it is skipped here.
+                if (
+                    $this->collaboratorAvailability->isGone($engagement->getCollaboratorId())
+                    || $this->programAvailability->isGone($engagement->getProgramId())
+                ) {
+                    continue;
+                }
+
                 /** @var Conversion $conversion */
                 $conversions[] = $this->conversionDatastore->create(Arr::whereNotNull([
                     'engagementId' => $engagement->getId(),

@@ -28,6 +28,8 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
+import { collaboratorsApi } from '@service/api/collaborators'
 import { useListRequest } from '@service/hooks/useListRequest'
 
 // The columns GET /collaborators can order by. Keep in step with GetCollaborators::SORTABLE_COLUMNS.
@@ -211,16 +213,21 @@ export function CollaboratorsListScreen() {
     await update(collaborator.id, buildCollaboratorInput(collaborator, status))
   }
 
+  // The dialog closes itself when this resolves. When the server refuses, the
+  // store rethrows and the dialog shows the reason and stays open.
   const handleDelete = async () => {
     if (!deleteTarget) return
     if (deleteTarget.status === 'deleted' || isDeletedView) {
       await bulkPermanentDelete([deleteTarget.id])
-      setDeleteTarget(null)
       return
     }
     await deleteCollaborator(deleteTarget.id)
-    setDeleteTarget(null)
   }
+
+  // Names of the selected collaborators, for the bulk delete confirmation.
+  const selectedNames = items
+    .filter((collaborator) => selectedIds.has(collaborator.id))
+    .map((collaborator) => collaborator.fullName || collaborator.email)
 
   const handleEdit = (collaborator: Collaborator) => {
     navigate(`/collaborators/${collaborator.id}/edit`)
@@ -314,9 +321,15 @@ export function CollaboratorsListScreen() {
       cell: (collaborator) => collaborator.fullName,
     },
     {
-      id: 'referralCode',
+      id: 'id',
       header: translate('ID'),
-      cell: (collaborator) => collaborator.referralCode || `#${collaborator.id}`,
+      cell: (collaborator) => collaborator.id,
+    },
+    {
+      id: 'referralCode',
+      header: translate('Referral Code'),
+      cell: (collaborator) =>
+        collaborator.referralCode || <span className="text-muted-foreground">—</span>,
     },
     {
       id: 'email',
@@ -396,12 +409,12 @@ export function CollaboratorsListScreen() {
       : []),
     {
       id: 'unfulfilledObligationCount',
-      header: 'Pending',
+      header: translate('Unpaid'),
       // Not sortable: the count is worked out per row after the list is
       // fetched, so the API cannot order by it.
       cell: (collaborator) => (
         <Link
-          to={`/obligations?collaboratorId=${collaborator.id}&status=pending`}
+          to={`/obligations?collaboratorId=${collaborator.id}&status=approved`}
           className="text-primary hover:underline"
         >
           {collaborator.unfulfilledObligationCount ?? 0}
@@ -480,6 +493,7 @@ export function CollaboratorsListScreen() {
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: `Permanently delete ${selectedIds.size} collaborator(s)? This action cannot be undone.`,
+          confirmItems: selectedNames,
         },
       ]
     : [
@@ -532,6 +546,7 @@ export function CollaboratorsListScreen() {
           onClick: handleBulkDelete,
           variant: 'destructive' as const,
           confirmMessage: `Delete ${selectedIds.size} collaborator(s)? You can undo from Trash.`,
+          confirmItems: selectedNames,
         },
       ]
 
@@ -708,30 +723,16 @@ export function CollaboratorsListScreen() {
       </div>
 
       {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteTarget !== null} onOpenChange={() => setDeleteTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{isDeletedView ? translate('Delete Collaborator Permanently') : translate('Delete Collaborator')}</DialogTitle>
-            <DialogDescription>
-              {isDeletedView
-                ? translate('This will permanently delete the collaborator. This action cannot be undone.')
-                : translate('This will move the collaborator to Trash. You can undo this from the Trash view.')}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              {translate('Cancel')}
-            </Button>
-            <Button
-              variant={isDeletedView ? 'destructive' : 'default'}
-              onClick={handleDelete}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Deleting...' : isDeletedView ? 'Delete Permanently' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DeleteConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        noun={translate('collaborator')}
+        name={deleteTarget?.fullName || deleteTarget?.email || ''}
+        permanent={isDeletedView}
+        title={isDeletedView ? translate('Delete Collaborator Permanently') : translate('Delete Collaborator')}
+        onConfirm={handleDelete}
+        loadBlockers={deleteTarget ? () => collaboratorsApi.deletionBlockers(deleteTarget.id) : undefined}
+      />
 
       {/* Program Selection Dialog */}
       <Dialog open={programDialogAction !== null} onOpenChange={() => setProgramDialogAction(null)}>

@@ -34,7 +34,7 @@ namespace Siren\Vendor\Stripe\Treasury;
  * @property null|\Siren\Vendor\Stripe\StripeObject $tracking_details Details about network-specific tracking information if available.
  * @property string|\Siren\Vendor\Stripe\Treasury\Transaction $transaction The Transaction associated with this object.
  *
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class OutboundPayment extends \Siren\Vendor\Stripe\ApiResource
 {

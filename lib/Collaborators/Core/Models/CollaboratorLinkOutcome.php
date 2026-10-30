@@ -27,6 +27,9 @@ final class CollaboratorLinkOutcome
     /** Another account already holds this collaborator. */
     public const LINKED_TO_ANOTHER_ACCOUNT = 'linked-to-another-account';
 
+    /** The collaborator is in the trash, so no account is attached to it. */
+    public const TRASHED = 'trashed';
+
     /** A datastore error stopped the link. It is logged. */
     public const FAILED = 'failed';
 

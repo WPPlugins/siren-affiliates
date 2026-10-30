@@ -28,6 +28,10 @@ class Initializer implements HasFacades, HasListeners, HasClassDefinitions
             // Every coupon alias credits a coupon use. Siren Cloud replaces
             // this, so a connected store's coupon credits only its own sales.
             UnscopedCouponAliases::class => CouponAliasScope::class,
+            // A coupon use finds its collaborator through the aliases, until
+            // a build that keeps coupon records replaces this.
+            \Siren\Engagements\Core\Locators\CollaboratorFromAlias::class => \Siren\Engagements\Core\Interfaces\CouponCodeLocator::class,
+            \Siren\Engagements\Core\Services\AliasCouponCodeHolder::class => \Siren\Engagements\Core\Interfaces\CouponCodeHolder::class,
         ];
     }
 

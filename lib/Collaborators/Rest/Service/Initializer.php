@@ -33,6 +33,8 @@ final class Initializer implements HasControllers
             GetCollaboratorStatusTypes::class,
             ...ShippedCode::only([GetGroupSorters::class]),
             GenerateReferralCode::class,
+            // Before the by-id route, which would otherwise take the longer path.
+            GetCollaboratorDeletionBlockers::class,
             GetCollaboratorById::class,
             CreateNewCollaborator::class,
             UpdateCollaborator::class,

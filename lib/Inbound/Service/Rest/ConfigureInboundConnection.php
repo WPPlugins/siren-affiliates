@@ -21,6 +21,10 @@ use Siren\Configs\Database\Service\Datastores\Config\ConfigsTable;
 use Siren\Validations\Core\IsText;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Inbound\Core\Enums\InboundMode;
+use Siren\Inbound\Core\Interfaces\StorefrontTrackerLinks;
+use Siren\Inbound\Core\Exceptions\PropertyRequiredException;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
+use Siren\Inbound\Service\Services\InboundPropertyResolver;
 use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Inbound\Service\Formatters\InboundConnectionFormatter;
 use Siren\Inbound\Service\Services\InboundConnectionService;
@@ -46,6 +50,7 @@ class ConfigureInboundConnection implements Controller, HasMiddleware, HasValida
 {
     use CanCreateAuthMiddlewareFromCurrentContext;
     use ResolvesInboundMode;
+    use ResolvesInboundProperty;
     use DescribesStorefront;
 
     protected Response $response;
@@ -59,6 +64,9 @@ class ConfigureInboundConnection implements Controller, HasMiddleware, HasValida
     /** How many days the storefront script keeps a visit token. The container always supplies it. */
     protected ?StorefrontAttributionWindow $attributionWindow;
 
+    /** The hosted tracker's one-line install. Null where the platform serves none. */
+    protected ?StorefrontTrackerLinks $trackerLinks;
+
     public function __construct(
         Response                         $response,
         InboundSourceProviderService     $sources,
@@ -68,9 +76,13 @@ class ConfigureInboundConnection implements Controller, HasMiddleware, HasValida
         CurrentContextResolverStrategy   $currentContextResolverStrategy,
         ResponseNormalizerInterceptor    $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        ?StorefrontAttributionWindow     $attributionWindow = null
+        ?StorefrontAttributionWindow     $attributionWindow = null,
+        ?StorefrontTrackerLinks          $trackerLinks = null,
+        protected ?InboundPropertyContext $propertyContext = null,
+        protected ?InboundPropertyResolver $propertyResolver = null
     ) {
         $this->attributionWindow = $attributionWindow;
+        $this->trackerLinks = $trackerLinks;
         $this->response = $response;
         $this->sources = $sources;
         $this->connections = $connections;
@@ -92,6 +104,7 @@ class ConfigureInboundConnection implements Controller, HasMiddleware, HasValida
         }
 
         $mode = $this->resolveMode($request, $strategy);
+        $this->useRequestedProperty($request);
 
         $signingSecret = trim((string) $request->getParam('signingSecret'));
 
@@ -103,6 +116,8 @@ class ConfigureInboundConnection implements Controller, HasMiddleware, HasValida
             $connection = $mode === InboundMode::LIVE
                 ? $this->connections->configure($slug, $signingSecret)
                 : $this->connections->configure($slug, $signingSecret, $mode);
+        } catch (PropertyRequiredException $e) {
+            throw $this->propertyChoiceRequired($e);
         } catch (DatastoreErrorException $e) {
             throw new RestException('Failed to save the inbound connection.', [], 500);
         }
@@ -111,6 +126,8 @@ class ConfigureInboundConnection implements Controller, HasMiddleware, HasValida
 
         try {
             $status = $this->describeStorefront($status, $slug, $strategy, $mode);
+        } catch (PropertyRequiredException $e) {
+            throw $this->propertyChoiceRequired($e);
         } catch (DatastoreErrorException $e) {
             throw new RestException('Failed to save the inbound connection.', [], 500);
         }

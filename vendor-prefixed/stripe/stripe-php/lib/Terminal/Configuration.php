@@ -20,7 +20,7 @@ namespace Siren\Vendor\Stripe\Terminal;
  * @property null|\Siren\Vendor\Stripe\StripeObject $verifone_p400
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Configuration extends \Siren\Vendor\Stripe\ApiResource
 {

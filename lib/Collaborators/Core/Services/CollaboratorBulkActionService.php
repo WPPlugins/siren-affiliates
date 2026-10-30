@@ -2,6 +2,8 @@
 
 namespace Siren\Collaborators\Core\Services;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
+use Siren\Core\Core\Models\PermanentDeletePolicy;
 use InvalidArgumentException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
@@ -9,12 +11,13 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
-use Siren\Collaborators\Core\Events\CollaboratorAddedToProgram;
 use Siren\Collaborators\Core\Events\CollaboratorBulkActionRequested;
 use Siren\Collaborators\Core\Events\CollaboratorRemovedFromProgram;
-use Siren\Collaborators\Core\Interfaces\CollaboratorInviteSender;
+use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
+use Siren\Collaborators\Core\Interfaces\SignupEmailSender;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Services\Exceptions\SignupEmailFailedException;
+use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Core\Service\Services\StatusBulkActionService;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 
@@ -51,10 +54,19 @@ class CollaboratorBulkActionService
      * Handled — together with `permanent_delete` — by the shared status service.
      */
     private const ACTION_STATUS_MAP = [
-        'activate' => 'active',
         'deactivate' => 'inactive',
         'restore' => 'inactive',
         'delete' => 'deleted',
+    ];
+
+    /**
+     * Actions that can decide an application, mapped to the status value.
+     * Each record is read before it changes, so the decision is announced
+     * once for each applicant it approves or declines.
+     */
+    private const DECISION_STATUS_MAP = [
+        'activate' => 'active',
+        'reject' => 'rejected',
     ];
 
     protected CollaboratorDatastore $collaborators;
@@ -62,7 +74,10 @@ class CollaboratorBulkActionService
     protected StatusBulkActionService $statusBulkActions;
     protected EventStrategy $event;
     protected LoggerStrategy $logger;
-    protected CollaboratorInviteSender $inviteSender;
+    protected SignupEmailSender $inviteSender;
+    protected ApplicationDecisions $decisions;
+    protected UnitOfWork $unitOfWork;
+    protected CollaboratorJoins $joins;
 
     public function __construct(
         CollaboratorDatastore              $collaborators,
@@ -70,8 +85,14 @@ class CollaboratorBulkActionService
         StatusBulkActionService            $statusBulkActions,
         EventStrategy                      $event,
         LoggerStrategy                     $logger,
-        CollaboratorInviteSender           $inviteSender
+        SignupEmailSender                  $inviteSender,
+        ApplicationDecisions               $decisions,
+        UnitOfWork                         $unitOfWork,
+        CollaboratorJoins                  $joins
     ) {
+        $this->joins = $joins;
+        $this->decisions = $decisions;
+        $this->unitOfWork = $unitOfWork;
         $this->collaborators = $collaborators;
         $this->programs = $programs;
         $this->statusBulkActions = $statusBulkActions;
@@ -91,8 +112,10 @@ class CollaboratorBulkActionService
      * @param array<int|string> $ids
      * @param array<string, mixed> $params The request's params, for actions another feature runs.
      * @throws InvalidArgumentException When a required id is missing or the action is unknown.
+     * @throws CollaboratorDeletionRefusedException When a permanent delete names a collaborator who is still owed a payout.
      * @throws RecordNotFoundException  When a referenced record does not exist.
      * @throws SignupEmailFailedException When a signup email could not be sent.
+     * @throws DeletionBlockedException When a permanent delete is refused.
      */
     public function apply(string $action, array $ids, int $programId = 0, array $params = []): int
     {
@@ -104,8 +127,19 @@ class CollaboratorBulkActionService
             case 'sendSignupEmail':
                 return $this->applySignupEmail($ids);
 
-            case 'permanent_delete':
             case 'activate':
+            case 'reject':
+                return $this->applyDecision(self::DECISION_STATUS_MAP[$action], $ids);
+
+            case 'permanent_delete':
+                // Ask about every collaborator before deleting any, so a refusal
+                // leaves the whole list as it was.
+                $guard = new CollaboratorDeletionGuard($this->event);
+                foreach ($ids as $id) {
+                    $guard->assertCanDelete((int) $id);
+                }
+
+                // no break
             case 'deactivate':
             case 'restore':
             case 'delete':
@@ -113,7 +147,10 @@ class CollaboratorBulkActionService
                     $this->collaborators,
                     $action,
                     $ids,
-                    self::ACTION_STATUS_MAP
+                    self::ACTION_STATUS_MAP,
+                    ['permanent_delete'],
+                    // Only trashed collaborators go. Money still owed is refused above.
+                    new PermanentDeletePolicy('collaborator', [self::ACTION_STATUS_MAP['delete']])
                 );
 
             default:
@@ -124,7 +161,8 @@ class CollaboratorBulkActionService
     /**
      * Offers an action this domain does not run to the features that add
      * bulk actions, such as distributor membership. Their exceptions reach
-     * the controller as if this service threw them.
+     * the controller as if this service threw them. What the action adds
+     * each collaborator to is announced once per collaborator.
      *
      * @param array<int|string> $ids
      * @param array<string, mixed> $params
@@ -132,6 +170,13 @@ class CollaboratorBulkActionService
      */
     private function applyExtendedAction(string $action, array $ids, array $params): int
     {
+        // What each collaborator belongs to now, so what the action adds,
+        // such as a distributor, is announced once per collaborator.
+        $before = [];
+        foreach ($ids as $id) {
+            $before[] = $this->joins->snapshot((int) $id);
+        }
+
         $request = new CollaboratorBulkActionRequested($action, $ids, $params);
         $this->event->broadcast($request);
 
@@ -139,12 +184,61 @@ class CollaboratorBulkActionService
             throw new InvalidArgumentException('Invalid action specified.');
         }
 
+        foreach ($before as $memberships) {
+            $this->joins->announceSince($memberships);
+        }
+
         return $request->getAffected();
     }
 
     /**
+     * Writes a status that can decide an application to each collaborator,
+     * and announces the decision for each one it approves or declines. A
+     * collaborator who already has the status is counted and left alone, so
+     * approving someone already active sends nothing.
+     *
+     * Each collaborator's change runs in its own unit of work with the email
+     * its decision queues, so on Siren Cloud the two are saved together, and
+     * one that fails leaves the others standing.
+     *
+     * @param array<int|string> $ids
+     */
+    private function applyDecision(string $status, array $ids): int
+    {
+        $affected = 0;
+
+        foreach ($ids as $id) {
+            try {
+                $this->unitOfWork->run(function () use ($id, $status): void {
+                    $before = $this->collaborators->find((int) $id);
+
+                    if (!$before instanceof Collaborator) {
+                        throw new RecordNotFoundException('No collaborator with that id.');
+                    }
+
+                    if ($before->getStatus() !== $status) {
+                        $this->collaborators->update((int) $id, ['status' => $status]);
+                        $this->decisions->announce($before);
+                    }
+                });
+
+                $affected++;
+            } catch (RecordNotFoundException $e) {
+                // Skip non-existent records silently.
+            } catch (DatastoreErrorException $e) {
+                // Includes a unit of work that failed, which saved nothing for this one.
+                $this->logger->logException($e);
+            }
+        }
+
+        return $affected;
+    }
+
+    /**
      * Adds/removes each collaborator to/from a program via the junction table,
-     * broadcasting the corresponding membership event on success.
+     * broadcasting the corresponding membership event on success. An add is
+     * announced through {@see CollaboratorJoins}, which raises the membership
+     * event and, for an active collaborator, the joined event.
      *
      * A collaborator already in the program (DuplicateEntryException) counts as a
      * success for `addToProgram` but fires no event; for `removeFromProgram` it is
@@ -171,7 +265,7 @@ class CollaboratorBulkActionService
             try {
                 if ($action === 'addToProgram') {
                     $this->collaborators->addCollaboratorToProgram((int) $id, $programId);
-                    $this->event->broadcast(new CollaboratorAddedToProgram((int) $id, $programId));
+                    $this->joins->announceGained((int) $id, [$programId]);
                 } else {
                     $this->collaborators->removeCollaboratorFromProgram((int) $id, $programId);
                     $this->event->broadcast(new CollaboratorRemovedFromProgram((int) $id, $programId));

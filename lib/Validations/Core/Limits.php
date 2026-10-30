@@ -20,7 +20,12 @@ class Limits
     /** Largest amount accepted in major units, such as dollars. */
     public const MAX_MONEY_MAJOR = 999999999.99;
 
-    /** The same limit in minor units, such as cents. */
+    /**
+     * The same limit as a stored amount, for a currency stored in hundredths.
+     * A currency with another scale has another ceiling: ask
+     * {@see \Siren\Commerce\Services\CurrencyAmountService::maxStored()}, or
+     * validate with {@see IsStoredAmount}.
+     */
     public const MAX_MONEY_MINOR = 99999999999;
 
     /** Largest quantity accepted on one line of an order. */

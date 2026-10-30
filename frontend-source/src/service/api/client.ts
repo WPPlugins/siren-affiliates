@@ -272,6 +272,9 @@ export const api = {
   put: <T>(endpoint: string, body?: unknown) =>
     request<T>('PUT', endpoint, { body }),
 
+  patch: <T>(endpoint: string, body?: unknown) =>
+    request<T>('PATCH', endpoint, { body }),
+
   delete: <T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) =>
     request<T>('DELETE', endpoint, { params: params as Record<string, string | number | undefined> }),
 }

@@ -2,6 +2,7 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Validations\Core\IsStoredAmount;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Programs\Service\Rest\Services\ValidatesProgramFields;
@@ -46,6 +47,7 @@ use Siren\Incentives\Core\Interfaces\IncentiveResolverStorageService;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
+use Siren\Programs\Rest\Service\Services\ChosenPostConversionActions;
 use Siren\Users\Core\Enums\Capabilities;
 use Siren\Users\Service\Middleware\RequiresCapabilityMiddlewareFactory;
 
@@ -56,6 +58,7 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
     use ValidatesProgramFields;
 
     protected RequiresCapabilityMiddlewareFactory $capabilityMiddleware;
+    protected ChosenPostConversionActions $chosenActions;
     protected ProgramsServiceConfigurationProvider $endpointBaseConfigProvider;
     protected HasSession $currentSessionProvider;
     protected CurrentContextResolverStrategy $currentContextResolver;
@@ -89,9 +92,11 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ReferencedRecordsMiddlewareFactory $references,
         CollaboratorDatastore $collaborators,
-        RequiresCapabilityMiddlewareFactory $capabilityMiddleware
+        RequiresCapabilityMiddlewareFactory $capabilityMiddleware,
+        ChosenPostConversionActions $chosenActions
     )
     {
+        $this->chosenActions = $chosenActions;
         $this->capabilityMiddleware = $capabilityMiddleware;
         $this->references = $references;
         $this->collaborators = $collaborators;
@@ -150,7 +155,14 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
      */
     public function getValidations(): array
     {
-        return array_merge($this->programFieldValidations(true, fn() => $this->engagementStrategyProviderService->getKeys()), [
+        // A new program pays in the currency the request names.
+        $payoutLimit = fn(int $minimum) => (new IsStoredAmount(
+            $this->currencyProviderService,
+            fn(Request $request) => self::textOrEmpty($request->getParam('units')),
+            $minimum
+        ))->nullable();
+
+        return array_merge($this->programFieldValidations(true, fn() => $this->engagementStrategyProviderService->getKeys(), $payoutLimit), [
             'incentiveType' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsOneOf($this->incentiveStorageService->getKeys())),
             'incentiveResolverType' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsOneOf($this->incentiveResolverStorageService->getKeys())),
             'units' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsOneOf($this->currencyProviderService->getCurrencyIdentifiers())),
@@ -178,6 +190,11 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
             // Customer filters belong to Plus. Saving a program stays open to
             // every plan, so the gate applies only when the request sets them.
             ...$this->capabilityMiddleware->whenFieldFilled($request, 'engagementFilters', Capabilities::CustomerSuppressionFilters),
+            // An action from a higher plan, such as binding the winning
+            // collaborator to the customer for life, is refused when this
+            // save turns it on. One the program already runs is not, so a
+            // program that moved down a plan can still be saved.
+            $this->capabilityMiddleware->forChoices(fn(Request $request): array => $this->chosenActions->newlyChosen($request, null)),
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, Program::class),
             new ValidationMiddleware($this),
             // Every record this request names must exist in the caller's scope.

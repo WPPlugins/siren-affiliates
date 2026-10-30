@@ -5,18 +5,19 @@ namespace Siren\Inbound\Core\Models;
 use Siren\Inbound\Core\Enums\InboundMode;
 
 /**
- * An org's connection settings for a single inbound webhook source.
+ * A Property's connection settings for a single inbound webhook source.
  *
- * Backed by rows in the org-scoped configs table
- * (type 'inbound', subtype {sourceSlug}, keys 'token' / 'signingSecret'):
+ * Backed by a row in the org-scoped inbound connections table
+ * ({@see InboundConnectionRecord}):
  *
- * - token: random identifier embedded in the org's webhook URL. Stable across
- *   secret rotations so the URL pasted into the external platform keeps working.
+ * - token: random identifier embedded in the connection's webhook URL. Stable
+ *   across secret rotations so the URL pasted into the external platform keeps
+ *   working.
  * - signingSecret: the platform-issued secret used to verify webhook signatures.
  *
  * A source that supports test mode can hold a second, separate connection
- * for it, with its own token and secret (keys 'testToken' /
- * 'testSigningSecret'). {@see self::getMode()} says which one this is.
+ * for it, with its own token and secret. {@see self::getMode()} says which one
+ * this is. {@see self::getPropertyId()} says which Property it belongs to.
  *
  * @see \Siren\Inbound\Service\Services\InboundConnectionService
  */
@@ -26,19 +27,32 @@ final class InboundConnection
     protected string $token;
     protected string $signingSecret;
     protected string $mode;
+    protected ?int $propertyId;
 
     /**
      * @param string $sourceSlug The inbound source slug (e.g., 'stripe').
-     * @param string $token The per-org endpoint token.
+     * @param string $token The endpoint token.
      * @param string $signingSecret The signing secret for the source.
      * @param string $mode The connection's mode, one of the InboundMode constants.
+     * @param int|null $propertyId The Property the connection belongs to.
      */
-    public function __construct(string $sourceSlug, string $token, string $signingSecret, string $mode = InboundMode::LIVE)
+    public function __construct(string $sourceSlug, string $token, string $signingSecret, string $mode = InboundMode::LIVE, ?int $propertyId = null)
     {
+        $this->propertyId = $propertyId;
         $this->sourceSlug = $sourceSlug;
         $this->token = $token;
         $this->signingSecret = $signingSecret;
         $this->mode = $mode;
+    }
+
+    /**
+     * The Property the connection belongs to, or null for a connection built without one.
+     *
+     * @return int|null
+     */
+    public function getPropertyId(): ?int
+    {
+        return $this->propertyId;
     }
 
     /**
@@ -72,7 +86,7 @@ final class InboundConnection
     }
 
     /**
-     * Gets the per-org endpoint token.
+     * Gets the endpoint token.
      *
      * @return string
      */

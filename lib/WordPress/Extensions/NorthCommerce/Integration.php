@@ -2,6 +2,8 @@
 
 namespace Siren\WordPress\Extensions\NorthCommerce;
 
+use Siren\Products\Core\Interfaces\HasProductRecords;
+use Siren\WordPress\Extensions\NorthCommerce\Services\NorthCommerceProducts;
 use Siren\Core\Interfaces\VersionProvider;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
@@ -9,6 +11,10 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasEventBindings;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Commerce\Events\CouponApplied;
+use Siren\Commerce\Events\CouponCreated;
+use Siren\Commerce\Events\CouponDeleted;
+use Siren\Commerce\Events\CouponUpdated;
+use Siren\WordPress\Extensions\NorthCommerce\Transformers\CouponRecordTransformer;
 use Siren\Commerce\Events\RefundTriggered;
 use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
@@ -26,7 +32,7 @@ use Siren\WordPress\Extensions\NorthCommerce\Transformers\TransactionCompletedTr
 use Siren\WordPress\Extensions\NorthCommerce\Services\CouponAdminService;
 use Siren\WordPress\Extensions\NorthCommerce\Services\ProductAdminService;
 
-class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources
+class Integration implements Extension, HasEventBindings, HasLoadCondition, CanSetContainer, Loadable, HasTransactionSources, HasProductRecords
 {
     use HasSettableContainer;
     use ShowsStoreFeatures;
@@ -52,6 +58,7 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     {
         return [
           Features::Coupons,
+          Features::Products,
           Features::Renewals,
         ];
     }
@@ -79,12 +86,25 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
         )->getRefundTriggeredEvent($event, $table, $old, $new, $processed);
 
         return [
+            ...NorthCommerceProducts::bindingsFor(fn() => $this->productRecords()),
           SaleTriggered::class => [
             ['action' => 'nc_db_event/order.purchase', 'transformer' => $saleTransformerCallback],
           ],
 
           CouponApplied::class => [
             ['action' => 'nc_db_event/coupon.coupon_redeemed', 'transformer' => $couponTransformerCallback],
+          ],
+
+          // Every coupon the store saves, so Siren's coupon records list it
+          // and follow its renames and deletes.
+          CouponCreated::class => [
+            ['action' => 'north-commerce/coupon/create/success', 'transformer' => fn($couponData) => $this->container->get(CouponRecordTransformer::class)->created($couponData)],
+          ],
+          CouponUpdated::class => [
+            ['action' => 'north-commerce/coupon/update/before', 'transformer' => fn($request) => $this->container->get(CouponRecordTransformer::class)->updated($request)],
+          ],
+          CouponDeleted::class => [
+            ['action' => 'north-commerce/coupon/delete/success', 'transformer' => fn($couponId) => $this->container->get(CouponRecordTransformer::class)->deleted($couponId)],
           ],
 
           TransactionCompleted::class => [
@@ -150,5 +170,29 @@ class Integration implements Extension, HasEventBindings, HasLoadCondition, CanS
     public function getRootPath(): string
     {
         return SIREN_NORTHCOMMERCE_ROOT;
+    }
+
+    /**
+     * The store's products, from North Commerce's own tables.
+     */
+    protected function productRecords(): NorthCommerceProducts
+    {
+        return $this->container->get(NorthCommerceProducts::class);
+    }
+
+    public function getProductIntegration(): string
+    {
+        return NorthCommerceProducts::INTEGRATION;
+    }
+
+    public function countProductRecords(): int
+    {
+        return $this->productRecords()->count();
+    }
+
+    /** @inheritDoc */
+    public function getProductRecords(int $offset, int $limit): array
+    {
+        return $this->productRecords()->page($offset, $limit);
     }
 }

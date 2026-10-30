@@ -2,6 +2,8 @@
 
 namespace Siren\Conversions\Core\Services;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
+use Siren\Core\Core\Models\PermanentDeletePolicy;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
@@ -16,7 +18,7 @@ use Siren\Core\Service\Services\StatusBulkActionService;
  * controller only reads params, calls this once, and shapes the JSON envelope.
  *
  * A conversion status change is not always a plain column write: approving must
- * promote each draft obligation to pending, rejecting must reject it, and moving
+ * approve each draft obligation, rejecting must reject it, and moving
  * back to pending must demote it off the payable pool. Those transitions are
  * owned by {@see ConversionApproveService}, {@see ConversionRejectService}, and
  * the {@see ConversionPending} broadcast respectively — the same transition
@@ -69,6 +71,7 @@ class ConversionBulkActionService
      *
      * @param array<int|string> $ids
      * @return int|null Affected-record count, or null when the action is invalid.
+     * @throws DeletionBlockedException When a permanent delete is refused.
      */
     public function apply(string $action, array $ids): ?int
     {
@@ -93,7 +96,10 @@ class ConversionBulkActionService
                     $action,
                     $ids,
                     self::STATUS_ACTIONS,
-                    ['permanent_delete']
+                    ['permanent_delete'],
+                    // Only conversions already in the trash are deleted for
+                    // good, and none whose reward still exists.
+                    new PermanentDeletePolicy('conversion', [self::STATUS_ACTIONS['delete']], Conversion::class)
                 );
             default:
                 return null;
@@ -102,7 +108,7 @@ class ConversionBulkActionService
 
     /**
      * Approve delegates to {@see ConversionApproveService} so the obligation
-     * transition chain (ConversionApproved -> MarkObligationsAsPending) stays
+     * transition chain (ConversionApproved -> MarkObligationsAsApproved) stays
      * owned in one place. Affected reflects the number of records found; the
      * service is called only when at least one was resolved.
      *

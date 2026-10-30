@@ -14,7 +14,12 @@ use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
  */
 class RegisterInboundNoteBlueprints implements CanHandle
 {
-    /** Lines of the transaction were left out of a program's commission. */
+    /**
+     * Lines of the transaction were left out of a program's commission.
+     * Siren Cloud no longer writes it, since a program now holds such a
+     * reward for review instead. It stays so the notes written before still
+     * read.
+     */
     public const FOREIGN_CURRENCY_LINES_LEFT_OUT = 'foreign_currency_lines_left_out';
 
     /** Lines of the transaction were left out of a distributor's pool. */

@@ -2,6 +2,8 @@
 
 namespace Siren\Users\Service\Services;
 
+use Siren\TermsAcceptances\Core\Enums\AcceptanceContext;
+use Siren\TermsAcceptances\Core\Services\TermsAcceptanceService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -64,6 +66,7 @@ class CollaboratorAccountLinks
         protected SingleUseTokens $spentTokens,
         protected OrgSessionFloors $sessionFloors,
         protected InviteFloors $inviteFloors,
+        protected TermsAcceptanceService $termsAcceptances,
     ) {
     }
 
@@ -98,6 +101,9 @@ class CollaboratorAccountLinks
      * A refused link leaves it unspent, so the person can unlink the other
      * collaborator and try again. Opening a spent invite from the account it
      * linked answers as already linked.
+     *
+     * A new link records that the person accepted the Privacy Policy for the
+     * inviting org, as a collaborator registering does.
      *
      * @return array{orgId: int, orgName: string, email: string, status: string}
      * @throws InvalidRegistrationTokenException
@@ -137,6 +143,11 @@ class CollaboratorAccountLinks
             if ($outcome->status === CollaboratorLinkOutcome::LINKED) {
                 $this->inviteFloors->raise($invite['orgId'], (int) $collaborator->getId());
             }
+
+            // The confirm screen says adding the collaborator means accepting
+            // the Privacy Policy. A collaborator accepts that page only.
+            // Never throws: the link stands whatever happens here.
+            $this->termsAcceptances->recordQuietly($userId, $invite['orgId'], AcceptanceContext::CollaboratorInvite);
         }
 
         if (!$outcome->isLinked()) {
@@ -353,6 +364,8 @@ class CollaboratorAccountLinks
                 . 'or ask ' . $orgName . ' to merge the two records.',
             CollaboratorLinkOutcome::LINKED_TO_ANOTHER_ACCOUNT => 'This collaborator at ' . $orgName
                 . ' is already linked to another Siren account. Sign in with that account, or ask ' . $orgName . ' for help.',
+            CollaboratorLinkOutcome::TRASHED => 'The collaborator at ' . $orgName
+                . ' was removed, so it cannot be linked. Ask ' . $orgName . ' to restore it.',
             default => 'Siren could not link the collaborator at ' . $orgName . '. Try again in a few minutes.',
         };
     }

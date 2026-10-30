@@ -37,7 +37,7 @@ namespace Siren\Vendor\Stripe;
  * @property bool $used Determines if you have already used this token (you can only use tokens once).
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Token extends ApiResource
 {

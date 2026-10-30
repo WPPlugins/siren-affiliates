@@ -14,16 +14,19 @@ use Siren\Vendor\PHPNomad\Database\Interfaces\HasLocalDatabasePrefix;
 use Siren\Vendor\PHPNomad\Database\Services\TableSchemaService;
 use Siren\Organizations\Core\Interfaces\TenantColumnProvider;
 use Siren\Organizations\Service\Traits\HasTenantColumns;
+use Siren\Properties\Core\Interfaces\PropertyReferenceTable;
 
 /**
  * Deliveries received on test-mode inbound connections.
  *
- * Tenant-scoped, and kept apart from every money table on purpose: no
- * transaction, conversion, obligation, payout, report, or usage meter reads
- * it. {@see \Siren\Inbound\Service\Services\InboundTestModeService} keeps
+ * Tenant-scoped. It is the log of what each test delivery did, shown on the
+ * Test mode tab. A delivery that recorded a test sale, renewal or refund
+ * names its test transaction (version 3). No transaction, conversion,
+ * obligation, payout, report, or usage meter reads this table.
+ * {@see \Siren\Inbound\Service\Services\InboundTestModeService} keeps
  * only the newest rows per source.
  */
-class InboundTestDeliveriesTable extends Table
+class InboundTestDeliveriesTable extends Table implements PropertyReferenceTable
 {
     use HasTenantColumns;
 
@@ -54,7 +57,7 @@ class InboundTestDeliveriesTable extends Table
     /** @inheritDoc */
     public function getTableVersion(): string
     {
-        return '1';
+        return '3';
     }
 
     /** @inheritDoc */
@@ -73,6 +76,10 @@ class InboundTestDeliveriesTable extends Table
             new Column('customerId', 'VARCHAR', [255]),
             new Column('opportunityId', 'BIGINT'),
             new Column('credits', 'LONGTEXT'),
+            // The Property whose test connection received it. Rows from before version 2 have none.
+            new Column('propertyId', 'INT', [11], 'NULL DEFAULT NULL'),
+            // The test transaction the delivery recorded, renewed or refunded. Rows from before version 3 have none.
+            new Column('transactionId', 'BIGINT', null, 'NULL DEFAULT NULL'),
             (new DateCreatedFactory())->toColumn(),
         ]);
     }
@@ -82,6 +89,7 @@ class InboundTestDeliveriesTable extends Table
     {
         return $this->mergeTenantIndices([
             new Index(['sourceSlug', 'id'], 'sourceSlugIdIndex', 'INDEX'),
+            new Index(['propertyId'], 'propertyIndex', 'INDEX'),
         ]);
     }
 

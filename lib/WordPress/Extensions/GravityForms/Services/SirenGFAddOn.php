@@ -12,6 +12,7 @@ use Siren\Collaborators\Core\Models\Builder\CollaboratorBuilder;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Programs\Core\Models\Program;
 use Siren\Collaborators\Core\Services\CollaboratorSubmissionService;
+use Siren\Collaborators\Service\Services\SignupMembershipChoices;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 
 defined('ABSPATH') || exit;
@@ -33,22 +34,31 @@ class SirenGFAddOn extends GFFeedAddOn
     protected $_title = 'Siren for Gravity Forms';
     protected $_short_title = 'Siren';
 
+    /** The feed setting that holds a checked distributor, followed by its id. */
+    protected const DISTRIBUTOR_PREFIX = 'distributor_';
+
+    /** The feed setting that holds a checked collaborator group, followed by its id. */
+    protected const GROUP_PREFIX = 'group_';
+
     protected CollaboratorDatastore $collaboratorDatastore;
     protected MappingDatastore $mappingDatastore;
     protected ProgramDatastore $programDatastore;
     protected CollaboratorSubmissionService $collaboratorSubmissionService;
+    protected SignupMembershipChoices $membershipChoices;
 
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
         MappingDatastore $mappingDatastore,
         ProgramDatastore $programDatastore,
-        CollaboratorSubmissionService $collaboratorSubmissionService
+        CollaboratorSubmissionService $collaboratorSubmissionService,
+        SignupMembershipChoices $membershipChoices
     ) {
         parent::__construct();
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->mappingDatastore = $mappingDatastore;
         $this->programDatastore = $programDatastore;
         $this->collaboratorSubmissionService = $collaboratorSubmissionService;
+        $this->membershipChoices = $membershipChoices;
     }
 
     /**
@@ -120,6 +130,7 @@ class SirenGFAddOn extends GFFeedAddOn
                         'tooltip' => 'Select which program(s) new collaborators should be registered to.',
                         'choices' => $this->getProgramChoices(),
                     ],
+                    ...$this->getMembershipFields(),
                     [
                         'label' => 'Status for New Signups',
                         'type' => 'select',
@@ -251,6 +262,55 @@ class SirenGFAddOn extends GFFeedAddOn
         }
 
         return $choices;
+    }
+
+    /**
+     * The distributor and collaborator group checkboxes, each only while the
+     * plan includes it and there is something to choose. They are saved with
+     * the feed the way the programs are, one `distributor_<id>` or
+     * `group_<id>` setting per choice.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function getMembershipFields()
+    {
+        $fields = [];
+
+        $distributors = $this->membershipChoices->distributors();
+        if ($distributors !== []) {
+            $fields[] = [
+                'label' => 'Distributors',
+                'type' => 'checkbox',
+                'name' => 'distributors',
+                'tooltip' => 'Select which distributor(s) new collaborators should be added to.',
+                'choices' => $this->membershipChoiceList($distributors, self::DISTRIBUTOR_PREFIX),
+            ];
+        }
+
+        $groups = $this->membershipChoices->groups();
+        if ($groups !== []) {
+            $fields[] = [
+                'label' => 'Collaborator Groups',
+                'type' => 'checkbox',
+                'name' => 'groups',
+                'tooltip' => 'Select which collaborator group(s) new collaborators should be added to.',
+                'choices' => $this->membershipChoiceList($groups, self::GROUP_PREFIX),
+            ];
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @param list<array{id: int, name: string}> $records
+     * @return array<int, array{label: string, name: string}>
+     */
+    protected function membershipChoiceList(array $records, string $prefix)
+    {
+        return array_map(
+            fn(array $record) => ['label' => $record['name'] . ' (ID: ' . $record['id'] . ')', 'name' => $prefix . $record['id']],
+            $records
+        );
     }
 
     /**
@@ -442,16 +502,27 @@ class SirenGFAddOn extends GFFeedAddOn
      */
     protected function getSelectedProgramIds($feed)
     {
-        $programIds = [];
+        return $this->getSelectedIds($feed, 'program_');
+    }
+
+    /**
+     * Get the ids of the checked choices that start with a prefix.
+     *
+     * @param array $feed
+     * @return int[]
+     */
+    protected function getSelectedIds($feed, string $prefix)
+    {
+        $ids = [];
         $meta = Arr::get($feed, 'meta', []);
 
         foreach ($meta as $key => $value) {
-            if (strpos($key, 'program_') === 0 && $value == '1') {
-                $programIds[] = (int) str_replace('program_', '', $key);
+            if (strpos($key, $prefix) === 0 && $value == '1' && ctype_digit(substr($key, strlen($prefix)))) {
+                $ids[] = (int) substr($key, strlen($prefix));
             }
         }
 
-        return $programIds;
+        return $ids;
     }
 
     /**
@@ -497,9 +568,15 @@ class SirenGFAddOn extends GFFeedAddOn
             ->setFullName($fullName);
 
         // Build submission configuration
+        // The distributors and groups join with the programs. The plan
+        // decides whether they do, so a feed saved on a higher plan is
+        // harmless after a downgrade.
         $submissionBuilder = new CollaboratorSubmissionConfigurationFactory(
             $programIds,
-            $approveExisting
+            $approveExisting,
+            null,
+            $this->getSelectedIds($feed, self::DISTRIBUTOR_PREFIX),
+            $this->getSelectedIds($feed, self::GROUP_PREFIX)
         );
 
         // Submit the collaborator request

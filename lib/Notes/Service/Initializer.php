@@ -5,6 +5,7 @@ namespace Siren\Notes\Service;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Collaborators\Core\Events\CollaboratorAccountReady;
+use Siren\Collaborators\Core\Events\CollaboratorAddedToDistributor;
 use Siren\Collaborators\Core\Events\CollaboratorAddedToProgram;
 use Siren\Collaborators\Core\Events\CollaboratorRemovedFromProgram;
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionComplete;
@@ -19,6 +20,7 @@ use Siren\Notes\Core\Events\NoteResolverRegistryInitiated;
 use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
 use Siren\Notes\Service\Listeners\CreateNoteForCollaboratorAccountReady;
 use Siren\Notes\Service\Listeners\CreateNoteForCollaboratorStatusChanged;
+use Siren\Notes\Service\Listeners\CreateNoteForCollaboratorAddedToDistributor;
 use Siren\Notes\Service\Listeners\CreateNoteForCollaboratorAddedToProgram;
 use Siren\Notes\Service\Listeners\CreateNoteForCollaboratorRemovedFromProgram;
 use Siren\Notes\Service\Listeners\CreateNoteForCollaboratorSubmissionComplete;
@@ -49,8 +51,11 @@ final class Initializer implements HasClassDefinitions, HasListeners
         return [
             CollaboratorAccountReady::class => CreateNoteForCollaboratorAccountReady::class,
             CollaboratorAddedToProgram::class => CreateNoteForCollaboratorAddedToProgram::class,
+            CollaboratorAddedToDistributor::class => CreateNoteForCollaboratorAddedToDistributor::class,
             CollaboratorRemovedFromProgram::class => CreateNoteForCollaboratorRemovedFromProgram::class,
             CollaboratorSubmissionComplete::class => CreateNoteForCollaboratorSubmissionComplete::class,
+            // The signup note is the record that a collaborator applied.
+            \Siren\Collaborators\Core\Events\CollaboratorApplicationLookup::class => \Siren\Notes\Service\Listeners\AnswerCollaboratorApplicationLookup::class,
             NoteResolverRegistryInitiated::class => RegisterExtendedNoteResolvers::class,
             NoteSourceDataResolverRegistryInitiated::class => RegisterDefaultNoteSourceDataResolvers::class,
             OrgCreated::class => CreateNoteForOrgCreated::class,

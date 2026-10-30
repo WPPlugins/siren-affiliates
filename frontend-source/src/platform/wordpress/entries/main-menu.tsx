@@ -17,7 +17,8 @@ import {
 // and the free plugin's source package compiles them to stand-ins.
 import { SirenCloudTab } from '@service/screens/main-menu/SirenCloudTab'
 import { ConnectOnlyNotice, ManagedInCloudBanner } from '@service/screens/main-menu/ManagedInCloudBanner'
-import { mainMenuLayout } from './mainMenuLayout'
+import { CloudPlanCard } from '@service/screens/main-menu/CloudPlanCard'
+import { mainMenuLayout, showsCloudPlanBlock } from './mainMenuLayout'
 
 // LicenseTab is lazy-loaded so its license-activation UI strings split
 // into a separate chunk, and the whole thing is gated on the compile-time
@@ -81,6 +82,13 @@ const { defaultRoute, localRecords, connectOnly } = mainMenuLayout({
   managedInCloud: Boolean(managedInCloud),
   licensedTier,
 })
+// The connector's plan block, in Utilities. Editions never show it.
+const cloudPlanBlock = showsCloudPlanBlock({
+  connector: Boolean(import.meta.env.FEATURE_MOVE_TO_CLOUD),
+  connected: connectedSite?.connected === true,
+})
+  ? <CloudPlanCard />
+  : undefined
 const fallbackRedirect = defaultRoute.replace(/^\//, '')
 
 // An edition's Siren Cloud screen explains Siren Cloud and links to it. Lite
@@ -142,7 +150,7 @@ if (container) {
                   <Route path="export" element={<ExportTab />} />
                 </>
               )}
-              {!connectOnly && <Route path="utilities" element={<UtilitiesTab />} />}
+              {!connectOnly && <Route path="utilities" element={<UtilitiesTab connectorBlock={cloudPlanBlock} />} />}
               {!connectOnly && <Route path="logs" element={<LogsTab />} />}
               <Route path="siren-cloud" element={sirenCloudScreen} />
               <Route path="*" element={<Navigate to={fallbackRedirect} replace />} />

@@ -2,6 +2,7 @@
 
 namespace Siren\Obligations\Rest\Service;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
@@ -36,7 +37,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * Request format:
  * {
- *   "action": "approve|reject|markPending|markComplete|delete|permanent_delete",
+ *   "action": "approve|reject|markComplete|restore|delete|permanent_delete",
  *   "ids": [1, 2, 3]
  * }
  *
@@ -47,10 +48,13 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * }
  *
  * Actions:
- * - approve: Sets status to 'approved'
+ * - approve: Sets a draft or rejected obligation to 'approved', so the next
+ *   fulfillment pays it. Leaves any other obligation, and any obligation in a
+ *   payout, as it is.
  * - reject: Sets status to 'rejected'
- * - markPending: Sets status to 'pending'
  * - markComplete: Sets status to 'complete'
+ * - restore: Takes a deleted obligation out of the trash. It becomes 'approved',
+ *   or 'complete' when it is in a payout.
  * - delete: Sets status to 'deleted' (soft delete)
  * - permanent_delete: Permanently removes records from the database
  */
@@ -61,8 +65,8 @@ class ObligationBulkAction implements Controller, HasMiddleware, HasValidations,
     private const ACTION_AUTH_MAP = [
         'approve' => ActionTypes::Update,
         'reject' => ActionTypes::Update,
-        'markPending' => ActionTypes::Update,
         'markComplete' => ActionTypes::Update,
+        'restore' => ActionTypes::Update,
         'delete' => ActionTypes::Delete,
         'permanent_delete' => ActionTypes::Delete,
     ];
@@ -115,10 +119,16 @@ class ObligationBulkAction implements Controller, HasMiddleware, HasValidations,
         // {@see ObligationBulkActionService}. This controller only translates the
         // request into that call and builds the JSON envelope. The action set is
         // already constrained by getValidations().
-        $affected = $this->bulkActionService->apply(
-            (string) $request->getParam('action'),
-            $request->getParam('ids') ?? []
-        );
+        try {
+            $affected = $this->bulkActionService->apply(
+                (string) $request->getParam('action'),
+                $request->getParam('ids') ?? []
+            );
+        } catch (DeletionBlockedException $e) {
+            // Nothing was deleted. The message says which records are in the way.
+            $this->response->setError($e->getMessage(), 409);
+            return $this->response;
+        }
 
         $this->response->setJson(['success' => true, 'affected' => $affected])->setStatus(200);
         return $this->response;
@@ -168,7 +178,7 @@ class ObligationBulkAction implements Controller, HasMiddleware, HasValidations,
     {
         return [
             'action' => (new ValidationSet())->setRequired()
-                ->addValidation(fn() => new IsAny(['approve', 'reject', 'markPending', 'markComplete', 'delete', 'permanent_delete'])),
+                ->addValidation(fn() => new IsAny(['approve', 'reject', 'markComplete', 'restore', 'delete', 'permanent_delete'])),
             'ids' => (new ValidationSet())->setRequired()
                 ->addValidation(fn() => new IsType(BasicTypes::Array)),
         ];

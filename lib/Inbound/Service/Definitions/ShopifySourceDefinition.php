@@ -3,13 +3,17 @@
 namespace Siren\Inbound\Service\Definitions;
 
 use Siren\Inbound\Core\Models\OrderBreakdown;
+use Siren\Inbound\Core\Models\OrderCouponCodes;
+use Siren\Inbound\Core\Models\OrderCustomer;
 use Siren\Inbound\Core\Models\OrderLineItems;
 use Siren\Inbound\Core\Models\OutcomeMapping;
+use Siren\Inbound\Core\Models\ProductRecordMapping;
 use Siren\Inbound\Core\Models\PayloadAmount;
 use Siren\Inbound\Core\Models\RefundCoverage;
 use Siren\Inbound\Core\Models\SignatureScheme;
 use Siren\Inbound\Core\Models\SourceDefinition;
 use Siren\Inbound\Core\Models\StorefrontAttribution;
+use Siren\Mappings\Core\Enums\ProductIdFormat;
 
 /**
  * The Shopify integration expressed purely as a recipe, with no new engine code.
@@ -30,7 +34,8 @@ use Siren\Inbound\Core\Models\StorefrontAttribution;
  *   shipping discounts, which the discounted shipping price already shows.
  *   When `taxes_included` is true, each line's and the shipping's tax lines
  *   are taken out so tax is only counted on the tax line. Tips and duties are
- *   left over as an "Other charges" fee line.
+ *   left over as an "Other charges" fee line. Each of `discount_codes` is
+ *   raised as a coupon use under its `code`, the code the shopper entered.
  * - `refunds/create` → refund, external id `order_id`. Shopify sends this
  *   for every refund, including partial ones, so the sale is reversed only
  *   when the refund covers the whole order: its successful refund
@@ -38,8 +43,9 @@ use Siren\Inbound\Core\Models\StorefrontAttribution;
  *   recorded line item in full along with the money for them. Refund
  *   transactions are in the currency the shopper paid in, so they are put in
  *   the shop's currency first, at the rate the refunded line items' shop and
- *   presentment amounts imply. A partial refund leaves the commission in
- *   place and adds a note to the transaction.
+ *   presentment amounts imply. A partial refund is recorded on the
+ *   transaction line by line, and the rewards that were not paid out are
+ *   recalculated.
  *
  * Attribution. The storefront snippet writes the shopper's signed visit
  * token (`{opportunityId}.{signature}`) to the cart as the
@@ -57,6 +63,9 @@ use Siren\Inbound\Core\Models\StorefrontAttribution;
  * so it is not an attribution source. Orders from checkouts that skip the
  * cart are attributed by the checkout pixel's order claim, and as a last
  * resort by the referral parameter on `landing_site`.
+ *
+ * Shopify numbers its products, so a product owner is keyed by a whole
+ * number, the line item's `product_id`.
  *
  * Native subscriptions on Shopify are app-driven, so renewal is intentionally
  * absent until a subscription app is in scope. `customerIdPath` is declared so
@@ -104,7 +113,7 @@ final class ShopifySourceDefinition
      */
     public function definition(): SourceDefinition
     {
-        return new SourceDefinition(
+        return (new SourceDefinition(
             self::SLUG,
             null,
             SignatureScheme::hmacRawBody(
@@ -148,7 +157,13 @@ final class ShopifySourceDefinition
                         'sku',
                         [PayloadAmount::sumOf('tax_lines', 'price')]
                     )
-                )),
+                ))->withCouponCodes(new OrderCouponCodes('discount_codes', ['code']))
+                    ->withCustomer(new OrderCustomer(
+                        ['email', 'contact_email', 'customer.email'],
+                        [],
+                        ['customer.first_name', 'billing_address.first_name'],
+                        ['customer.last_name', 'billing_address.last_name']
+                    )),
                 OutcomeMapping::refund(
                     'refunds/create',
                     ['order_id']
@@ -173,7 +188,12 @@ final class ShopifySourceDefinition
                     'quantity',
                     [PayloadAmount::sumOf('refund_line_items', 'subtotal_set.shop_money.amount')],
                     [PayloadAmount::sumOf('refund_line_items', 'subtotal_set.presentment_money.amount')],
-                    'refund_line_items.0.subtotal_set.presentment_money.currency_code'
+                    'refund_line_items.0.subtotal_set.presentment_money.currency_code',
+                    null,
+                    // Each refund is its own record, and each refunded item
+                    // says what it gave back in the shop's currency.
+                    'id',
+                    'subtotal_set.shop_money.amount'
                 )),
             ],
             null,
@@ -186,6 +206,14 @@ final class ShopifySourceDefinition
                 'total_price_set.presentment_money.currency_code',
                 'landing_site'
             )
-        );
+        ))->withProductIdFormat(ProductIdFormat::WholeNumber)->withProductMappings([
+            // A product's create and update carry its number, `title` and
+            // `status`: active, archived or draft. Only an active product is
+            // on sale. Its SKUs sit on its variants, so it takes one only
+            // when it has exactly one variant. A delete carries the number.
+            ProductRecordMapping::saved('products/create', ProductRecordMapping::CREATED, 'id', ['title'], 'status', ['active'], 'updated_at', 'variants', 'sku'),
+            ProductRecordMapping::saved('products/update', ProductRecordMapping::UPDATED, 'id', ['title'], 'status', ['active'], 'updated_at', 'variants', 'sku'),
+            ProductRecordMapping::deleted('products/delete', 'id'),
+        ]);
     }
 }

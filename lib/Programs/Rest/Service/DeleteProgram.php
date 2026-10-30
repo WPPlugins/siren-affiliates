@@ -2,6 +2,7 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
 use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
@@ -116,6 +117,9 @@ class DeleteProgram implements Controller, HasMiddleware, HasValidations, HasInt
             }
         } catch (RecordNotFoundException $e) {
             $this->response->setError('No record found with that ID.', 404);
+        } catch (DeletionBlockedException $e) {
+            // Money is still owed through this record. Say what is in the way.
+            $this->response->setError($e->getMessage(), 409);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             $this->response->setError('Something went wrong when trying to delete the program.', 500);

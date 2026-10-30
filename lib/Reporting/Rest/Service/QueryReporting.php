@@ -21,6 +21,7 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Service\Middlewares\CollaboratorAliasResolverMiddleware;
+use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
 use Siren\Core\Service\Middlewares\AutoFilterByOwnerMiddleware;
 use Siren\Reporting\Service\Services\ReportingQueryTranslator;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
@@ -44,7 +45,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Response:
  * {
  *   "results": [
- *     {"dimensions": ["USD", "pending"], "metrics": [5000]},
+ *     {"dimensions": ["USD", "draft"], "metrics": [5000]},
  *     {"dimensions": ["USD", "approved"], "metrics": [12000]}
  *   ],
  *   "meta": {
@@ -66,6 +67,7 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
     protected CurrentContextResolverStrategy $currentContextResolver;
     protected AuthPolicyEvaluatorService $authPolicyEvaluatorService;
     protected CollaboratorAliasesDatastore $aliasDatastore;
+    protected ?CouponCodeHolder $couponHolders;
     protected CollaboratorDatastore $collaboratorDatastore;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
@@ -78,7 +80,8 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
         CollaboratorAliasesDatastore $aliasDatastore,
         CollaboratorDatastore $collaboratorDatastore,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        ?CouponCodeHolder $couponHolders = null
     )
     {
         $this->translator = $translator;
@@ -86,6 +89,7 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
         $this->currentContextResolver = $currentContextResolverStrategy;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->aliasDatastore = $aliasDatastore;
+        $this->couponHolders = $couponHolders;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
@@ -197,7 +201,7 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
     {
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, Collaborator::class),
-            new CollaboratorAliasResolverMiddleware($this->aliasDatastore),
+            new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new AutoFilterByOwnerMiddleware($this->collaboratorDatastore, 'collaboratorId', Collaborator::class),
             new ValidationMiddleware($this),
         ];

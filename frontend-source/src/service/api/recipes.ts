@@ -96,6 +96,20 @@ export interface AutofulfillerDefinition {
   method: string
 }
 
+/**
+ * One notification rule in a recipe: when the event happens, email the
+ * audience. Only Siren Cloud applies these. The body is plain text, where a
+ * blank line starts a new paragraph, or an editor document.
+ */
+export interface NotificationDefinition {
+  event: string
+  audience: 'collaborator' | 'org_admins' | 'property_admins' | 'custom'
+  subject: string
+  body: string | { type: 'doc'; content?: Array<Record<string, unknown>> }
+  enabled?: boolean
+  customAddress?: string
+}
+
 export interface RecipeData {
   version: number
   name: string
@@ -110,6 +124,7 @@ export interface RecipeData {
   mappings?: RecipeMapping[]
   tracking?: RecipeTrackingSettings
   commerce?: RecipeCommerceSettings
+  notifications?: Record<string, NotificationDefinition>
 }
 
 export type PreviewSectionType =
@@ -122,6 +137,7 @@ export type PreviewSectionType =
   | 'mappings'
   | 'tracking'
   | 'commerce'
+  | 'notifications'
 
 export type PreviewSectionCategory = 'ready' | 'requires-feature' | 'will-skip' | 'unknown'
 
@@ -223,6 +239,7 @@ export const STANZA_LABELS: Record<ImportStanzaType, string> = {
   mappings: 'External mappings',
   tracking: 'Tracking settings',
   commerce: 'Commerce settings',
+  notifications: 'Notifications',
 }
 
 /** @deprecated Use ImportJobSnapshot['created']. Retained for older tests. */

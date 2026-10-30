@@ -27,7 +27,7 @@ namespace Siren\Vendor\Stripe\Billing;
  * @property null|int $voided_at The time when this credit grant was voided. If not present, the credit grant hasn't been voided.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class CreditGrant extends \Siren\Vendor\Stripe\ApiResource
 {

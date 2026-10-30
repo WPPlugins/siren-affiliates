@@ -1,64 +1,81 @@
 import { useCallback, useEffect } from 'react'
-import { formatMoney, formatMajorMoney, currencySymbol, currencyName } from '@core/utils/currency'
+import {
+  formatMoney,
+  formatShownMoney,
+  formatCompactMoney,
+  currencySymbol,
+  currencyName,
+  resolveCurrencyDefinition,
+} from '@core/utils/currency'
 import type { CurrencyDefinition } from '@core/utils/currency'
-import { useCustomCurrenciesStore } from '@service/stores/custom-currencies'
+import { useRegistryStore } from '@service/stores/registries'
 
 export interface MoneyFormatter {
-  /** Formats an amount from the API, held in the currency's smallest unit. */
+  /** Formats a stored amount from the API through its currency's definition. */
   formatMoney: (amount: number | string | null | undefined, code?: string | null, fallback?: string) => string
-  /** Formats an amount a person typed, in whole currency units. */
-  formatMajorMoney: (amount: number | string | null | undefined, code?: string | null, fallback?: string) => string
+  /** Formats an amount a person typed, in the units they typed it. */
+  formatShownMoney: (amount: number | string | null | undefined, code?: string | null, fallback?: string) => string
+  /** A short amount for a chart axis. */
+  formatCompactMoney: (amount: number | null | undefined, code?: string | null) => string
   currencySymbol: (code?: string | null) => string
   currencyName: (code?: string | null) => string
-  /** The org's own currencies, empty until they load. */
+  /**
+   * The definition for a code: its own when registered, the default
+   * currency's when the code is missing. Undefined until the registry loads.
+   */
+  definitionFor: (code?: string | null) => CurrencyDefinition | undefined
+  /** The currency registry, empty until it loads. */
   definitions: ReadonlyArray<CurrencyDefinition>
+  /** True once the registry has loaded and amounts can be formatted. */
+  ready: boolean
 }
-
-/** The org's custom currencies, loading them the first time they are asked for. */
-function useStoredCurrencyDefinitions(): ReadonlyArray<CurrencyDefinition> {
-  const definitions = useCustomCurrenciesStore((state) => state.items) as ReadonlyArray<CurrencyDefinition>
-  const ensureLoaded = useCustomCurrenciesStore((state) => state.ensureLoaded)
-
-  useEffect(() => {
-    ensureLoaded()
-  }, [ensureLoaded])
-
-  return definitions
-}
-
-const NO_CUSTOM_CURRENCIES: ReadonlyArray<CurrencyDefinition> = []
-
-/** An edition without custom currencies has none to load. */
-function useNoCurrencyDefinitions(): ReadonlyArray<CurrencyDefinition> {
-  return NO_CUSTOM_CURRENCIES
-}
-
-// Custom currencies ship with Essentials and up. The build flag is a
-// constant, so each build always calls the same hook.
-const useCustomCurrencyDefinitions = import.meta.env.FEATURE_CUSTOM_CURRENCIES
-  ? useStoredCurrencyDefinitions
-  : useNoCurrencyDefinitions
 
 /**
- * Formats amounts with the org's own currencies taken into account.
+ * Formats amounts with the definitions in the API's currency registry.
  *
- * The first screen to call this loads the org's custom currencies. Screens
- * re-render when the list arrives, so an amount in a custom currency is drawn
- * with its code first and with its own symbol a moment later.
+ * The first screen to call this loads the registry. It is the same list for
+ * the admin and for the collaborator portal, so the two always agree. Until
+ * it arrives an amount shows the placeholder dash, because nothing here
+ * guesses how a currency is stored.
  */
 export function useMoneyFormatter(): MoneyFormatter {
-  const definitions = useCustomCurrencyDefinitions()
+  const definitions = useRegistryStore((state) => state.currencies) as ReadonlyArray<CurrencyDefinition>
+  const ensureCurrencies = useRegistryStore((state) => state.ensureCurrencies)
+
+  useEffect(() => {
+    ensureCurrencies()
+  }, [ensureCurrencies])
 
   const format = useCallback<MoneyFormatter['formatMoney']>(
     (amount, code, fallback) => formatMoney(amount, code, { definitions, fallback }),
     [definitions]
   )
-  const formatMajor = useCallback<MoneyFormatter['formatMajorMoney']>(
-    (amount, code, fallback) => formatMajorMoney(amount, code, { definitions, fallback }),
+
+  const formatShown = useCallback<MoneyFormatter['formatShownMoney']>(
+    (amount, code, fallback) => formatShownMoney(amount, code, { definitions, fallback }),
     [definitions]
   )
+
+  const compact = useCallback<MoneyFormatter['formatCompactMoney']>(
+    (amount, code) => formatCompactMoney(amount, code, definitions),
+    [definitions]
+  )
+
   const symbol = useCallback((code?: string | null) => currencySymbol(code, definitions), [definitions])
   const name = useCallback((code?: string | null) => currencyName(code, definitions), [definitions])
+  const definitionFor = useCallback(
+    (code?: string | null) => resolveCurrencyDefinition(code, definitions),
+    [definitions]
+  )
 
-  return { formatMoney: format, formatMajorMoney: formatMajor, currencySymbol: symbol, currencyName: name, definitions }
+  return {
+    formatMoney: format,
+    formatShownMoney: formatShown,
+    formatCompactMoney: compact,
+    currencySymbol: symbol,
+    currencyName: name,
+    definitionFor,
+    definitions,
+    ready: definitions.length > 0,
+  }
 }

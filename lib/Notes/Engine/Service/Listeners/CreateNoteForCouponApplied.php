@@ -43,7 +43,10 @@ class CreateNoteForCouponApplied implements CanHandle
                 'coupon_applied',
                 'opportunity',
                 $opportunity->getId(),
-                $sources
+                $sources,
+                // The code fills the note's {couponCode}, which no linked
+                // record holds.
+                ['couponCode' => $event->getCode()]
             );
         } catch (Throwable $e) {
             $this->logger->error($e->getMessage(), ['exception' => $e]);

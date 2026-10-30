@@ -95,6 +95,39 @@ class MigrationWindowService
     }
 
     /**
+     * What the merchant chose for each of the store's currencies whose code
+     * the org already had, keyed by the store's code. A choice outlives the
+     * window: approving the site again keeps it.
+     *
+     * @return array<string, array{action: string, code?: string}>
+     * @throws DatastoreErrorException
+     */
+    public function currencyResolutions(int $orgId, int $propertyId): array
+    {
+        return $this->find($orgId, $propertyId)?->getCurrencyResolutions() ?? [];
+    }
+
+    /**
+     * Records the merchant's choices for the store's migration. A choice for
+     * a code replaces the earlier one, and a code left out keeps its choice.
+     *
+     * @param array<string, array{action: string, code?: string}> $resolutions
+     * @return array<string, array{action: string, code?: string}> Every choice now on record.
+     * @throws DatastoreErrorException
+     * @throws RecordNotFoundException When the store has no migration window.
+     */
+    public function saveCurrencyResolutions(int $orgId, int $propertyId, array $resolutions): array
+    {
+        $existing = $this->find($orgId, $propertyId) ?? throw new RecordNotFoundException('This store has no migration window.');
+        $merged = $resolutions + $existing->getCurrencyResolutions();
+        ksort($merged);
+
+        $this->windows->update($existing->getId(), ['currencyResolutions' => json_encode($merged)]);
+
+        return $merged;
+    }
+
+    /**
      * @throws DatastoreErrorException
      */
     public function find(int $orgId, int $propertyId): ?MigrationWindow

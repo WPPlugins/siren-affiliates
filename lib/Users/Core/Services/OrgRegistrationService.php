@@ -12,6 +12,8 @@ use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore;
 use Siren\Organizations\Core\Events\OrgCreated;
 use Siren\Organizations\Core\Interfaces\TenantContextProvider;
 use Siren\Organizations\Core\Models\Org;
+use Siren\TermsAcceptances\Core\Enums\AcceptanceContext;
+use Siren\TermsAcceptances\Core\Services\TermsAcceptanceService;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastore;
 use Siren\Users\Core\Events\OrgRegistered;
 use Siren\Users\Service\Exceptions\EmailAlreadyRegisteredException;
@@ -22,7 +24,8 @@ use Siren\Users\Service\Services\AuthService;
 /**
  * Owns the org-creation saga behind public self-serve signup: reject a returning
  * email, mint a unique slug, create the org, point tenant context at it, register
- * its first admin through the identity authority, and broadcast {@see OrgCreated}.
+ * its first admin through the identity authority, record that the admin accepted
+ * the Terms of Service and Privacy Policy, and broadcast {@see OrgCreated}.
  *
  * The saga is compensating: the org row is persisted before its admin exists, so
  * any failure during admin registration must roll the org back — otherwise a
@@ -48,6 +51,7 @@ class OrgRegistrationService
     protected TenantContextProvider $tenantContext;
     protected UserDatastore $userDatastore;
     protected LoggerStrategy $logger;
+    protected TermsAcceptanceService $termsAcceptances;
 
     public function __construct(
         OrgDatastore          $orgDatastore,
@@ -56,7 +60,8 @@ class OrgRegistrationService
         AuthService           $authService,
         TenantContextProvider $tenantContext,
         UserDatastore         $userDatastore,
-        LoggerStrategy        $logger
+        LoggerStrategy        $logger,
+        TermsAcceptanceService $termsAcceptances
     ) {
         $this->orgDatastore = $orgDatastore;
         $this->hashStrategy = $hashStrategy;
@@ -65,17 +70,31 @@ class OrgRegistrationService
         $this->tenantContext = $tenantContext;
         $this->userDatastore = $userDatastore;
         $this->logger = $logger;
+        $this->termsAcceptances = $termsAcceptances;
     }
 
     /**
      * Creates an organization and its first admin, returning the signup payload.
      *
-     * @return array{org: array{orgId: int, orgName: string, orgSlug: string, role: string}, user: array<string, mixed>, accessToken: string, refreshToken: string}
+     * Only call this once the person has agreed to the Terms of Service and
+     * Privacy Policy. {@see \Siren\Users\Service\Rest\RegisterOrg} refuses a
+     * request without that agreement, and this records it, whether or not the
+     * address still needs confirming.
+     *
+     * The payload signs the admin in only when their address is already
+     * confirmed. Otherwise it carries `emailConfirmationRequired` and a
+     * `confirmationToken` in place of the session tokens.
+     *
+     * `$attribution` is what the signup form passed along from the website,
+     * reduced to short strings. It rides {@see OrgRegistered} unchanged.
+     *
+     * @param array<string, string> $attribution
+     * @return array{org: array{orgId: int, orgName: string, orgSlug: string, role: string}, user: array<string, mixed>, accessToken?: string, refreshToken?: string, emailConfirmationRequired?: true, confirmationToken?: string}
      * @throws EmailAlreadyRegisteredException When the email already has an account.
      * @throws ProvisioningException When the identity authority is unavailable (org rolled back).
      * @throws DatastoreErrorException On a datastore failure (org rolled back if it existed).
      */
-    public function register(string $orgName, string $email, string $password): array
+    public function register(string $orgName, string $email, string $password, array $attribution = []): array
     {
         // Reject a returning email BEFORE creating any org. Signup is for NEW
         // accounts. If the email already exists, register() below would treat a
@@ -119,13 +138,24 @@ class OrgRegistrationService
 
             $authResult = $this->authService->register($email, $password, $org->getId(), 'admin');
 
+            // The admin agreed to the current Terms of Service and Privacy
+            // Policy to get here. The account exists now, so a failed write is
+            // logged rather than undoing the sign-up.
+            $this->recordAcceptance($authResult, $org);
+
             $this->eventStrategy->broadcast(new OrgCreated($org));
             // The self-serve fact: OrgCreated fires on the provisioning path
             // too, so signup-only side effects (trial provisioning) key off
             // this one, which also carries the founding admin's email.
-            $this->eventStrategy->broadcast(new OrgRegistered($org, $email));
+            $this->eventStrategy->broadcast(new OrgRegistered(
+                $org,
+                $email,
+                $this->userId($authResult),
+                !isset($authResult['confirmationToken']),
+                $attribution
+            ));
 
-            return [
+            $payload = [
                 'org' => [
                     'orgId' => $org->getId(),
                     'orgName' => $org->getName(),
@@ -133,8 +163,20 @@ class OrgRegistrationService
                     'role' => 'admin',
                 ],
                 'user' => $authResult['user'],
-                'accessToken' => $authResult['accessToken'],
-                'refreshToken' => $authResult['refreshToken'],
+            ];
+
+            // The org and its admin exist either way. A typed-in address gets
+            // no session until its owner confirms it with the emailed code.
+            if (isset($authResult['confirmationToken'])) {
+                return $payload + [
+                    'emailConfirmationRequired' => true,
+                    'confirmationToken' => $authResult['confirmationToken'],
+                ];
+            }
+
+            return $payload + [
+                'accessToken' => $authResult['accessToken'] ?? '',
+                'refreshToken' => $authResult['refreshToken'] ?? '',
             ];
         } catch (ProvisioningException $e) {
             // The org was already persisted above but has no admin; roll it back
@@ -152,6 +194,37 @@ class OrgRegistrationService
             $this->rollBackOrg($org);
             throw $e;
         }
+    }
+
+    /**
+     * Records the new admin's acceptance of the Terms of Service and Privacy
+     * Policy for the new org.
+     *
+     * @param array<string, mixed> $authResult What register() returned.
+     */
+    protected function recordAcceptance(array $authResult, Org $org): void
+    {
+        $userId = $this->userId($authResult);
+
+        if ($userId === null) {
+            $this->logger->error('Organization ' . $org->getId() . ' was created without a user id, so its terms acceptance was not recorded.');
+            return;
+        }
+
+        $this->termsAcceptances->recordQuietly($userId, $org->getId(), AcceptanceContext::Signup);
+    }
+
+    /**
+     * The new admin's user id from what register() returned, or null when it
+     * is missing.
+     *
+     * @param array<string, mixed> $authResult
+     */
+    protected function userId(array $authResult): ?int
+    {
+        $user = $authResult['user'] ?? null;
+
+        return is_array($user) && is_numeric($user['id'] ?? null) ? (int) $user['id'] : null;
     }
 
     /**

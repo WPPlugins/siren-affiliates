@@ -21,6 +21,8 @@ export interface Fulfillment {
   unpaidCount?: number
   /** Payouts the payout provider refused. These need an admin's attention. */
   failedCount?: number
+  /** Payouts waiting on their collaborator's payout setup. They are unpaid too. */
+  waitingCount?: number
   totalValue?: number
   currency?: string
 
@@ -57,6 +59,20 @@ export interface FulfillmentInput {
 }
 
 /**
+ * A payout a fulfillment would leave waiting on its collaborator, because
+ * its currency is paid out automatically through a method they have not set
+ * up. What `POST /payouts/waiting-preview` answers, one per payout.
+ */
+export interface WaitingPayoutPreview {
+  collaboratorId: number
+  collaboratorName?: string | null
+  currency: string
+  value: number
+  /** The payout method to set up, by id, such as 'stripe' or 'paypal'. */
+  method: string
+}
+
+/**
  * Payout status values.
  * A manual payout is either paid or unpaid. An automatic payout also passes
  * through 'processing' and ends 'failed' when the payout provider refuses it.
@@ -67,17 +83,11 @@ export type PayoutStatus = 'paid' | 'unpaid' | 'processing' | 'failed'
  * A payout represents a single payment to a collaborator.
  * Linked to a fulfillment batch for processing.
  *
- * Note: Backend Payout model has: id, collaboratorId, fulfillmentId, status, value, currency, datePaid, dateCreated, dateModified, failureReason, dateFailed
+ * Note: Backend Payout model has: id, collaboratorId, fulfillmentId, status, value, currency, datePaid, dateCreated, dateModified, failureReason, dateFailed, waitingReason, dateWaiting
  */
 export interface Payout {
   id: number
   collaboratorId: number
-  /**
-   * Set while a store's migration brought this payout in store credit and an
-   * org admin has not approved the store's imported store credit. Negative
-   * once rejected.
-   */
-  heldForProperty?: number | null
   fulfillmentId?: number
   status: PayoutStatus
   value: number
@@ -92,8 +102,58 @@ export interface Payout {
   failureReason?: string | null
   /** When the last automatic attempt failed. */
   dateFailed?: string | null
+  /**
+   * Why an unpaid payout waits on its collaborator, such as
+   * 'stripe_account_missing'. A waiting payout is still 'unpaid', and is sent
+   * on its own once the collaborator sets up the payout method it goes
+   * through. Null when the payout does not wait on them.
+   */
+  waitingReason?: string | null
+  /** When the collaborator's wait began. */
+  dateWaiting?: string | null
 
   // Extended fields - joined from related tables
   collaboratorName?: string
   obligationCount?: number
+}
+
+/**
+ * Why POST /payouts/autofulfill left a payout as it was.
+ *
+ * - noAutofulfiller: the currency has no automatic payout method.
+ * - notInPlan: the currency's payout method is not part of the plan.
+ * - alreadyPaid: the payout is already paid.
+ * - processing: the payout is being sent right now.
+ * - collaboratorGone: the collaborator is in the trash or was deleted.
+ * - waitingOnCollaborator: the payout waits on the collaborator's payout
+ *   setup, and they still have not set up the method. Siren sends it on its
+ *   own once they do.
+ * - dispatchFailed: the attempt could not be queued. Sending again may work.
+ */
+export type AutofulfillSkipReason =
+  | 'noAutofulfiller'
+  | 'notInPlan'
+  | 'alreadyPaid'
+  | 'processing'
+  | 'collaboratorGone'
+  | 'waitingOnCollaborator'
+  | 'dispatchFailed'
+
+/** One payout POST /payouts/autofulfill did not send. */
+export interface AutofulfillSkippedPayout {
+  id: number
+  fulfillmentId: number
+  currency: string
+  reason: AutofulfillSkipReason
+}
+
+/**
+ * What POST /payouts/autofulfill answers with. The payouts it counts as
+ * dispatched were queued, and change to paid or failed once they run.
+ */
+export interface AutofulfillResult {
+  dispatched: number
+  dispatchedIds: number[]
+  skipped: AutofulfillSkippedPayout[]
+  skippedCounts: Partial<Record<AutofulfillSkipReason, number>>
 }

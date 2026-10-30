@@ -26,9 +26,12 @@ trait ValidatesProgramFields
     /**
      * @param callable(): string[] $engagementTypeKeys The registered engagement types, read
      *        only when a request is validated.
+     * @param callable(int): \Siren\Vendor\PHPNomad\Rest\Interfaces\Validation $payoutLimit Builds the
+     *        check on a fixed payout for a given minimum. The controller supplies
+     *        it, because only it knows which currency the program pays in.
      * @return array<string, ValidationSet>
      */
-    protected function programFieldValidations(bool $creating, callable $engagementTypeKeys): array
+    protected function programFieldValidations(bool $creating, callable $engagementTypeKeys, callable $payoutLimit): array
     {
         $name = (new ValidationSet())->addValidation(fn() => new IsText(Program::NAME_LENGTH, 1));
         // An update may send null for "no description". A create must send text, which may be empty.
@@ -64,10 +67,11 @@ trait ValidatesProgramFields
             'incentiveTypeArgs.transactionPercent' => (new ValidationSet())->addValidation(
                 fn() => (new IsNumberInRange($creating ? ProgramLimits::MIN_PERCENT : 0, ProgramLimits::MAX_PERCENT, 2))->nullable()
             ),
-            // Payouts are whole numbers of minor units (cents).
-            'incentiveTypeArgs.payoutPerTransaction' => $this->payout($creating ? 1 : 0),
-            'incentiveTypeArgs.payoutPerProduct' => $this->payout($creating ? 1 : 0),
-            'incentiveTypeArgs.payoutPerLead' => $this->payout(0),
+            // Payouts are stored amounts in the program's currency: cents for
+            // dollars, whole units for a points currency.
+            'incentiveTypeArgs.payoutPerTransaction' => $this->payout($payoutLimit, $creating ? 1 : 0),
+            'incentiveTypeArgs.payoutPerProduct' => $this->payout($payoutLimit, $creating ? 1 : 0),
+            'incentiveTypeArgs.payoutPerLead' => $this->payout($payoutLimit, 0),
             'incentiveTypeArgs.leadRequalificationDays' => (new ValidationSet())
                 ->addValidation(fn() => (new IsWholeNumber(0, ProgramLimits::MAX_DAYS))->nullable()),
             // Read back from its config row as "" or "1", which the editor sends again on save.
@@ -92,13 +96,13 @@ trait ValidatesProgramFields
     }
 
     /**
-     * A payout amount: a whole number of minor units, bounded like every other amount.
+     * A payout amount: a whole stored amount, bounded by the limit of the program's currency.
+     *
+     * @param callable(int): \Siren\Vendor\PHPNomad\Rest\Interfaces\Validation $payoutLimit Builds the check for a given minimum.
      */
-    private function payout(int $minimum): ValidationSet
+    private function payout(callable $payoutLimit, int $minimum): ValidationSet
     {
-        return (new ValidationSet())->addValidation(
-            fn() => (new IsWholeNumber($minimum, Limits::MAX_MONEY_MINOR))->nullable()
-        );
+        return (new ValidationSet())->addValidation(fn() => $payoutLimit($minimum));
     }
 
     /**

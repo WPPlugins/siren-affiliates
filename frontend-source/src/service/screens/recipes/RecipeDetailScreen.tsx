@@ -49,13 +49,16 @@ import {
   integrationLabel,
   audienceLabel,
   tierBadgeClass,
+  recipePlanTier,
   tierPlanName,
   recipePlanBadge,
   addonPlanBadge,
   planLabel,
+  missingCapabilities,
   DIFFICULTY_LABELS,
 } from './catalog-taxonomy'
 import { RecipeConstructs } from './RecipeConstructs'
+import { CapabilityHint } from './CapabilityHint'
 import { UseRecipeModal } from './UseRecipeModal'
 
 const proseClass = 'max-w-[68ch] text-sm leading-relaxed text-foreground/80'
@@ -151,7 +154,7 @@ function SnapshotGrid({ snapshot }: { snapshot: RecipeSnapshot }) {
   const rows: [string, string | undefined][] = [
     ['Best for', snapshot.bestFor],
     ['Goal', snapshot.mainGoal],
-    ['Partners', snapshot.partners],
+    ['Collaborators', snapshot.partners],
     ['Tracks', snapshot.actionsTracked],
     ['Rewards', snapshot.rewardsSupported],
     ['Starting point', snapshot.startingPoint],
@@ -192,6 +195,8 @@ function FitCard({
   tierLabel?: string
 }) {
   const { translate } = useTranslation()
+  const storeCapabilities = useRecipeCatalogStore((s) => s.store.capabilities)
+  const missing = missingCapabilities(recipe, storeCapabilities)
   if (tierLabel) {
     return (
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
@@ -239,6 +244,15 @@ function FitCard({
       <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
         {translate("This recipe needs setup that isn't active on your store yet.")}
       </p>
+      {missing.length > 0 && (
+        <ul className="mt-2.5 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+          {missing.map((capability) => (
+            <li key={capability}>
+              <CapabilityHint capability={capability} />
+            </li>
+          ))}
+        </ul>
+      )}
       {recipe.unmetRequirements && recipe.unmetRequirements.length > 0 && (
         <ul className="mt-2.5 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
           {recipe.unmetRequirements.map((req) => (
@@ -337,8 +351,9 @@ function SimilarRecipes({
  * catalog first if needed.
  */
 function useRecipeBySlug(slug: string | null | undefined) {
-  const { status, recipes, load } = useRecipeCatalogStore()
+  const { status, recipes, load, error } = useRecipeCatalogStore()
   const { isWordPress } = usePlatform()
+  const retry = () => void load({ isWordPress })
 
   useEffect(() => {
     if (slug && status === 'idle') {
@@ -351,7 +366,7 @@ function useRecipeBySlug(slug: string | null | undefined) {
     [slug, recipes],
   )
 
-  return { recipe, status }
+  return { recipe, status, error, retry }
 }
 
 /**
@@ -372,7 +387,7 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
   const considerations = deriveConsiderations(recipe, { isWordPress })
   // The rail always names a plan. The header pill follows the card's rule, so
   // Siren Cloud skips it for a recipe every Cloud plan covers.
-  const tierLabel = tierPlanName(recipe.tier, { isWordPress })
+  const tierLabel = tierPlanName(recipePlanTier(recipe), { isWordPress })
   const headerBadge = recipePlanBadge(recipe, { isWordPress })
   const difficultyLabel = DIFFICULTY_LABELS[recipe.difficulty] ?? recipe.difficulty
   const openRecipe = (slug: string) => navigate(`/recipes/browse/${slug}`)
@@ -406,7 +421,10 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
               {translate(cluster.label)}
             </span>
             {headerBadge && (
-              <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+              <span
+                className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
+                data-testid="recipe-plan-badge"
+              >
                 {translate(headerBadge.label)}
               </span>
             )}
@@ -593,7 +611,7 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
             <dl className="mt-5 space-y-3 border-t pt-4 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">{translate('Plan')}</dt>
-                <dd className="font-medium">{translate(tierLabel)}</dd>
+                <dd className="font-medium" data-testid="recipe-plan-value">{translate(tierLabel)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">{translate('Difficulty')}</dt>
@@ -647,12 +665,23 @@ export function RecipeDetailDialog({
 export function RecipeDetailScreen() {
   const { translate } = useTranslation()
   const { slug } = useParams<{ slug: string }>()
-  const { recipe, status } = useRecipeBySlug(slug)
+  const { recipe, status, error, retry } = useRecipeBySlug(slug)
 
   if (status === 'loading' || status === 'idle') {
     return (
-      <div className="flex items-center justify-center py-24">
+      <div className="flex items-center justify-center py-12">
         <LoadingSpinner label={translate('Loading recipe…')} />
+      </div>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="space-y-4">
+        <div className="p-4 bg-destructive/10 text-destructive rounded-md" role="alert">
+          {error ?? translate('Could not load recipes')}
+        </div>
+        <Button onClick={retry}>{translate('Try again')}</Button>
       </div>
     )
   }

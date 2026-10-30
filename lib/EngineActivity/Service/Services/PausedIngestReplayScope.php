@@ -4,6 +4,7 @@ namespace Siren\EngineActivity\Service\Services;
 
 use Siren\Core\Core\Interfaces\CurrentRequestStrategy;
 use Siren\EngineActivity\Core\Models\PausedIngest;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
 use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 
 /**
@@ -42,7 +43,8 @@ class PausedIngestReplayScope
 
     public function __construct(
         protected PropertyContextProvider $properties,
-        protected CurrentRequestStrategy $requests
+        protected CurrentRequestStrategy $requests,
+        protected ?InboundPropertyContext $inboundProperty = null
     ) {
     }
 
@@ -55,6 +57,7 @@ class PausedIngestReplayScope
     public function run(PausedIngest $event, callable $work)
     {
         $previousProperty = $this->properties->getWritePropertyId();
+        $previousInbound = $this->inboundProperty?->propertyId();
         $previousRequest = $this->requests->getCurrentRequest();
         $previousHeader = $_SERVER[self::HEADER] ?? null;
         $previousRawHeader = $_SERVER[self::RAW_HEADER] ?? null;
@@ -67,11 +70,15 @@ class PausedIngestReplayScope
         }
 
         $this->properties->setWritePropertyId($event->getWritePropertyId());
+        // The event waited on a Property's connection, so the replay reads and
+        // signs for that Property, as the request that queued it did.
+        $this->inboundProperty?->set($event->getWritePropertyId());
 
         try {
             return $work();
         } finally {
             $this->properties->setWritePropertyId($previousProperty);
+            $this->inboundProperty?->set($previousInbound);
             $this->requests->setCurrentRequest($previousRequest);
             $this->clearOpportunity();
 

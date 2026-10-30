@@ -38,7 +38,7 @@ namespace Siren\Vendor\Stripe;
  * @property null|string|\Siren\Vendor\Stripe\TestHelpers\TestClock $test_clock ID of the test clock that this customer belongs to.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Customer extends ApiResource
 {

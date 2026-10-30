@@ -22,10 +22,23 @@ use Siren\Organizations\Service\Traits\HasTenantColumns;
  * (opaque 32-char hex, unique). The composite (type, subtype, status)
  * index supports the "is there already a live job of this shape?"
  * guard used at enqueue time.
+ *
+ * `idempotencyKey` is unique per org, so one key names one job however
+ * many requests race to enqueue it. A job enqueued without a key stores
+ * NULL, which the index ignores. `attempts` and `nextAttemptDate` carry a
+ * retrying job between tries.
+ *
+ * @see \Siren\Jobs\Service\UpgradeRoutines\AddJobRetryColumns Adds the columns and the index to a table from before them.
  */
 class JobsTable extends Table
 {
     use HasTenantColumns;
+
+    /** The unique index on the caller-built key. */
+    public const IDEMPOTENCY_KEY_INDEX = 'idempotencyKeyIndex';
+
+    /** The longest key the column stores as given. A longer one is stored as its hash. */
+    public const IDEMPOTENCY_KEY_LENGTH = 191;
 
     public function __construct(
         HasLocalDatabasePrefix  $localPrefixProvider,
@@ -51,7 +64,7 @@ class JobsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '1';
+        return '2';
     }
 
     public function getColumns(): array
@@ -72,6 +85,9 @@ class JobsTable extends Table
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn(),
             new Column('completedDate', 'DATETIME', [], 'NULL'),
+            new Column('attempts', 'INT', [], 'NOT NULL DEFAULT 0'),
+            new Column('nextAttemptDate', 'DATETIME', [], 'NULL'),
+            new Column('idempotencyKey', 'VARCHAR', [self::IDEMPOTENCY_KEY_LENGTH], 'NULL'),
         ]);
     }
 
@@ -81,6 +97,8 @@ class JobsTable extends Table
             new Index(['jobId'], 'jobIdIndex', 'UNIQUE'),
             new Index(['type', 'subtype', 'status'], 'liveJobIndex', 'INDEX'),
             new Index(['status'], 'statusIndex', 'INDEX'),
+            // One per org on the SaaS, where scopeIndex() puts orgId first.
+            new Index($this->tenantColumns->scopeIndex(['idempotencyKey']), self::IDEMPOTENCY_KEY_INDEX, 'UNIQUE'),
         ]);
     }
 

@@ -59,7 +59,7 @@ class ConversionsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '4';
+        return '5';
     }
 
     /** @inheritDoc */
@@ -72,6 +72,10 @@ class ConversionsTable extends Table
             new Column('engagementId', 'BIGINT', null, 'NOT NULL'),
             new Column('transactionId', 'BIGINT'),
             new Column('obligationId', 'BIGINT'),
+            // Whether the engagement won a reward that came to nothing. The
+            // engine creates no obligation for it, so this records the win
+            // a renewal pays on. See Conversion::wonZeroReward().
+            new Column('wonZeroReward', 'TINYINT', [1], 'NOT NULL DEFAULT 0'),
             (new DateCreatedFactory())->toColumn()
         ]));
     }

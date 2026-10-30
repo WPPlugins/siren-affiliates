@@ -3,12 +3,12 @@
 namespace Siren\WordPress\Extensions\EDD\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
-use Siren\Collaborators\Core\Datastores\Collaborator\CollaboratorDatastore;
-use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
+use Siren\Engagements\Core\Services\CouponAliasType;
+use Siren\Engagements\Core\Services\CouponCodeBinding;
+use Siren\WordPress\Integration\Services\CollaboratorPickerHelp;
 use Siren\WordPress\Integration\Traits\ProvidesAdminFormAllowedHtml;
 
 /**
@@ -28,9 +28,10 @@ use Siren\WordPress\Integration\Traits\ProvidesAdminFormAllowedHtml;
  *  - delete: `edd_pre_delete_discount` (capture code) + `edd_post_delete_discount`
  *    (the delete hooks are unchanged from EDD 2.x; only render/create/update moved)
  *
- * Unlike the WooCommerce/product sibling services, an empty collaborator
- * selection here clears the alias ("unassign") rather than being a no-op,
- * since the EDD 3.x field carries an explicit empty option.
+ * An empty collaborator selection clears the alias ("unassign"), as it does
+ * on every coupon panel. The code is bound as an Easy Digital Downloads code,
+ * `coupon@source:edd` ({@see CouponCodeBinding}), the same row Siren Cloud's
+ * Coupon codes screen shows for a connected site.
  */
 class CouponAdminService
 {
@@ -63,10 +64,10 @@ class CouponAdminService
     public function __construct(
       protected AdminEnqueueService $scripts,
       protected CanRender $render,
-      protected CollaboratorDatastore $collaborators,
-      protected CollaboratorAliasesDatastore $aliases,
+      protected CouponCodeBinding $bindings,
       protected LoggerStrategy $logger,
-      protected CanResolvePaths $pathResolver
+      protected CanResolvePaths $pathResolver,
+      protected ?CollaboratorPickerHelp $pickerHelp = null
     ) {
     }
 
@@ -89,9 +90,21 @@ class CouponAdminService
             $code = (string) $discount->code;
         }
 
+        $collaborator = null;
+
+        if ($code !== '') {
+            try {
+                $collaborator = $this->bindings->holderOf(CouponAliasType::EDD, $code);
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
+            }
+        }
+
         echo wp_kses(
             $this->render->render($this->pathResolver->getPath('edd::public/coupons/admin'), [
               'couponCode' => $code,
+              'collaborator' => $collaborator,
+              'pickerNote' => $this->pickerHelp?->note() ?? '',
             ]),
             $this->getAdminFormAllowedHtml()
         );
@@ -142,9 +155,9 @@ class CouponAdminService
     /**
      * Points the alias for a coupon code at a collaborator (or clears it).
      *
-     * Datastore-only — it touches no WordPress or EDD APIs — so the create /
-     * rename-cleanup / unassign / invalid-id behaviours can be unit-tested in
-     * isolation, and every alias mutation funnels through this one seam.
+     * Datastore-only — it touches no WordPress or EDD APIs — and shared with
+     * every coupon panel through {@see CouponCodeBinding}, so the create /
+     * rename-cleanup / unassign / invalid-id behaviours match across platforms.
      *
      *  - A valid `$collaboratorId` replaces the alias (deleting any prior code
      *    first, so a renamed coupon does not leave a stale alias behind).
@@ -160,31 +173,8 @@ class CouponAdminService
      */
     protected function syncCouponAlias(string $code, ?int $collaboratorId, ?string $oldCode = null) : void
     {
-        // Resolve the collaborator before any destructive write: an unknown id
-        // must leave the existing alias intact rather than clear it.
-        $collaborator = null;
-        if ($collaboratorId !== null) {
-            try {
-                $collaborator = $this->collaborators->find($collaboratorId);
-            } catch (RecordNotFoundException $e) {
-                return;
-            }
-        }
-
         try {
-            $codes = array_values(array_unique(array_filter([strtoupper($code), strtoupper((string) $oldCode)])));
-            $this->aliases->deleteWhere([
-              ['column' => 'code', 'operator' => 'IN', 'value' => $codes],
-              ['column' => 'type', 'operator' => '=', 'value' => 'coupon'],
-            ]);
-
-            if ($collaborator !== null) {
-                $this->aliases->create([
-                  'code'           => strtoupper($code),
-                  'type'           => 'coupon',
-                  'collaboratorId' => $collaborator->getId(),
-                ]);
-            }
+            $this->bindings->bind(CouponAliasType::EDD, $code, $collaboratorId, $oldCode);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }

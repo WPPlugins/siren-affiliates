@@ -83,6 +83,8 @@ class GetConversions implements Controller, HasMiddleware, HasValidations, HasIn
         'amount',
         // The currency `amount` is in. Without it a table can only guess.
         'obligationAwardType',
+        // Whether the conversion came from a test sale, which the tables mark.
+        'isTest',
         'status',
         'type',
         'dateCreated',

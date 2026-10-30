@@ -2,6 +2,8 @@
 
 namespace Siren\Inbound\Core\Models;
 
+use Siren\Mappings\Core\Enums\ProductIdFormat;
+
 /**
  * The "integration recipe" — a pure-data description of a webhook source.
  *
@@ -28,6 +30,10 @@ namespace Siren\Inbound\Core\Models;
  * landing URL). Only then does the connection get a public storefront key and
  * the storefront endpoints.
  *
+ * A platform's product ids have one shape ({@see self::getProductIdFormat()}),
+ * whole numbers for Shopify and any text for Stripe, which is what a product
+ * owner set by id is checked against.
+ *
  * @see \Siren\Inbound\Core\Models\SignatureScheme
  * @see \Siren\Inbound\Service\Definitions\StripeSourceDefinition
  * @see \Siren\Inbound\Service\Definitions\ShopifySourceDefinition
@@ -46,6 +52,10 @@ final class SourceDefinition
     private ?string $liveModePath;
     private ?string $eventIdPath;
     private ?StorefrontAttribution $storefront;
+    private ProductIdFormat $productIdFormat = ProductIdFormat::Text;
+
+    /** @var list<ProductRecordMapping> */
+    private array $productMappings = [];
 
     /**
      * @param string $slug The source slug (URL segment, config subtype, event source).
@@ -102,6 +112,25 @@ final class SourceDefinition
     public function getStorefront(): ?StorefrontAttribution
     {
         return $this->storefront;
+    }
+
+    /**
+     * The same definition, with the shape its platform's product ids have.
+     */
+    public function withProductIdFormat(ProductIdFormat $format): self
+    {
+        $definition = clone $this;
+        $definition->productIdFormat = $format;
+
+        return $definition;
+    }
+
+    /**
+     * @return ProductIdFormat The shape of the platform's product ids. Any text unless the definition says otherwise.
+     */
+    public function getProductIdFormat(): ProductIdFormat
+    {
+        return $this->productIdFormat;
     }
 
     /**
@@ -162,6 +191,42 @@ final class SourceDefinition
     {
         foreach ($this->mappings as $mapping) {
             if ($mapping->getWhenType() === $type) {
+                return $mapping;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A copy that also reads the store's product changes from these event
+     * types.
+     *
+     * @param list<ProductRecordMapping> $mappings
+     */
+    public function withProductMappings(array $mappings): self
+    {
+        $copy = clone $this;
+        $copy->productMappings = $mappings;
+
+        return $copy;
+    }
+
+    /**
+     * @return list<ProductRecordMapping>
+     */
+    public function getProductMappings(): array
+    {
+        return $this->productMappings;
+    }
+
+    /**
+     * The product mapping for an event type, if one is declared.
+     */
+    public function productMappingFor(string $type): ?ProductRecordMapping
+    {
+        foreach ($this->productMappings as $mapping) {
+            if ($mapping->whenType === $type) {
                 return $mapping;
             }
         }

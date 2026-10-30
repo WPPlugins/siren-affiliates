@@ -27,6 +27,8 @@ class TransactionAdapter implements ModelAdapter
             'id' => $model->getId(),
             'status' => $model->getStatus(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
+            // Stored as the column holds it, as ConversionAdapter writes wonZeroReward.
+            'isTest' => $model->isTest() ? 1 : 0,
         ];
     }
 
@@ -39,7 +41,8 @@ class TransactionAdapter implements ModelAdapter
         return new Transaction(
             Arr::get($array, 'id'),
             Arr::get($array, 'status'),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
+            (bool) (int) (Arr::get($array, 'isTest') ?? 0)
         );
     }
 }

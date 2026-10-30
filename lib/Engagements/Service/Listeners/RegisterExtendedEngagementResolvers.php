@@ -2,6 +2,10 @@
 
 namespace Siren\Engagements\Service\Listeners;
 
+use Siren\Programs\Core\Models\Program;
+use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Programs\Core\Services\ProgramLabelService;
+use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
@@ -14,11 +18,17 @@ class RegisterExtendedEngagementResolvers implements CanHandle
 {
     protected CollaboratorDatastore $collaboratorDatastore;
     protected ProgramDatastore $programDatastore;
+    protected CollaboratorLabelService $collaboratorLabels;
+    protected ProgramLabelService $programLabels;
 
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
-        ProgramDatastore $programDatastore
+        ProgramDatastore $programDatastore,
+        CollaboratorLabelService $collaboratorLabels,
+        ProgramLabelService $programLabels
     ) {
+        $this->collaboratorLabels = $collaboratorLabels;
+        $this->programLabels = $programLabels;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->programDatastore = $programDatastore;
     }
@@ -37,7 +47,9 @@ class RegisterExtendedEngagementResolvers implements CanHandle
                     $collaboratorCache[$id] = null;
                 }
             }
-            return $collaboratorCache[$id]?->getFullName();
+            $collaborator = $collaboratorCache[$id];
+
+            return $this->collaboratorLabels->label($collaborator instanceof Collaborator ? $collaborator : null, $id);
         });
 
         $event->addResolver('programName', function (Engagement $e) use (&$programCache) {
@@ -49,7 +61,9 @@ class RegisterExtendedEngagementResolvers implements CanHandle
                     $programCache[$id] = null;
                 }
             }
-            return $programCache[$id]?->getName();
+            $program = $programCache[$id];
+
+            return $this->programLabels->label($program instanceof Program ? $program : null, $id);
         });
     }
 }

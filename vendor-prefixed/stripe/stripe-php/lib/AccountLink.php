@@ -16,7 +16,7 @@ namespace Siren\Vendor\Stripe;
  * @property string $url The URL for the account link.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class AccountLink extends ApiResource
 {

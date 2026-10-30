@@ -4,115 +4,127 @@ namespace Siren\Programs\Service\Listeners;
 
 use DateTime;
 use Siren\Vendor\PHPNomad\Auth\Builders\JwtPayloadBuilder;
-use Siren\Vendor\PHPNomad\Auth\Interfaces\HashStrategy;
-use Siren\Vendor\PHPNomad\Auth\Services\JwtService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Email\Exceptions\EmailSendFailedException;
-use Siren\Vendor\PHPNomad\Email\Interfaces\EmailStrategy;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Vendor\PHPNomad\Template\Exceptions\TemplateNotFound;
-use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
+use Siren\Vendor\PHPNomad\Tasks\Exceptions\TaskDispatchFailedException;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
-use Siren\Collaborators\Core\Interfaces\SignupEmailEnvelope;
-use Siren\Collaborators\Core\Interfaces\SignupEmailTemplates;
 use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
+use Siren\Collaborators\Service\Emails\ProgramChangeApprovalEmail;
+use Siren\Jobs\Service\Services\EmailJobQueue;
 use Siren\Programs\Core\Datastores\Program\ProgramDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Events\CollaboratorMembershipsNaming;
+use Siren\Collaborators\Core\Services\SignupMembershipClaims;
 use Siren\Programs\Core\Models\Program;
 use Siren\Roles\Enums\Roles;
 use Siren\Roles\Strategies\SirenUserLocatorStrategy;
 use Siren\Validations\Core\Events\TokenActionSubmitted;
 
 /**
- * @extends CanHandle<TokenActionSubmitted>
+ * Handles an existing collaborator confirming a request to join more: the
+ * programs a form names, and on Siren Cloud its distributors and groups.
+ *
+ * Only what they are not in yet counts. When the form approves existing
+ * collaborators the approval is raised at once. Otherwise each program
+ * manager is emailed an approval link. Either way the approval adds what was
+ * asked for, and the collaborator is emailed what it added
+ * ({@see \Siren\Collaborators\Service\Listeners\QueueApplicationDecisionEmails}).
+ * The approval carries the request, the time its confirmation link was
+ * signed, so that email goes once per request.
+ *
+ * @implements CanHandle<TokenActionSubmitted>
  */
 class SubmitCollaboratorProgramChangeRequest implements CanHandle
 {
-    protected CollaboratorDatastore $collaborators;
-    protected LoggerStrategy $logger;
-    protected ProgramDatastore $programs;
-    protected EmailStrategy $emailStrategy;
-    protected SignupEmailTemplates $templates;
-    protected SignupEmailEnvelope $envelope;
-    protected SignupFormTenantBinding $tenantBinding;
-    protected CanRender $canRender;
-    protected DateFormatterService $dateFormatterService;
-    protected SirenUserLocatorStrategy $managerLocator;
-    protected HashStrategy $hashStrategy;
-    protected JwtService $jwt;
-    protected EventStrategy $event;
+    /** How many of the collaborator's programs to read when telling which requested ones are new. */
+    protected const CURRENT_PROGRAMS = 500;
 
     public function __construct(
-        ProgramDatastore         $programs,
-        CollaboratorDatastore    $collaborators,
-        LoggerStrategy           $logger,
-        EmailStrategy            $emailStrategy,
-        HashStrategy             $hashStrategy,
-        SirenUserLocatorStrategy $managerLocator,
-        DateFormatterService     $dateFormatterService,
-        JwtService               $jwt,
-        CanRender                $canRender,
-        SignupEmailTemplates     $templates,
-        EventStrategy            $event,
-        SignupFormTenantBinding  $tenantBinding,
-        SignupEmailEnvelope $envelope
+        protected ProgramDatastore $programs,
+        protected CollaboratorDatastore $collaborators,
+        protected LoggerStrategy $logger,
+        protected SirenUserLocatorStrategy $managerLocator,
+        protected EventStrategy $event,
+        protected SignupFormTenantBinding $tenantBinding,
+        protected EmailJobQueue $emails
     )
     {
-        $this->event = $event;
-        $this->jwt = $jwt;
-        $this->managerLocator = $managerLocator;
-        $this->hashStrategy = $hashStrategy;
-        $this->dateFormatterService = $dateFormatterService;
-        $this->canRender = $canRender;
-        $this->templates = $templates;
-        $this->tenantBinding = $tenantBinding;
-        $this->envelope = $envelope;
-        $this->emailStrategy = $emailStrategy;
-        $this->logger = $logger;
-        $this->collaborators = $collaborators;
-        $this->programs = $programs;
     }
 
-    protected function sendApproval(TokenActionSubmitted $currentEvent, Collaborator $collaborator, array $programs, JwtPayloadBuilder $builder, string $email)
+    /**
+     * Queues one manager's approval email, sent and retried by an email job.
+     *
+     * The key holds the time the collaborator's confirmation link was signed,
+     * so following the same link twice asks once, and a later request for
+     * the same programs asks again.
+     *
+     * @param int[] $programIds
+     * @param array<string, int[]> $memberships The new distributors and groups, keyed as {@see SignupMembershipClaims::fromClaims()} returns them.
+     * @param array<string, mixed> $tenantClaims
+     */
+    protected function queueApproval(TokenActionSubmitted $currentEvent, string $request, Collaborator $collaborator, array $programIds, array $memberships, array $tenantClaims, string $email): void
     {
-        $payload = $builder->setIssuer($email)->build();
-        $token = $this->jwt->encodeJwt($payload);
-
-        // The HTML content type, plus whatever the platform adds, such as a
-        // Reply-To on Siren Cloud.
-        $headers = ['Content-Type: text/html; charset=UTF-8'];
-        foreach ($this->envelope->headers(SignupEmailTemplates::APPROVE_CHANGES, $collaborator) as $name => $value) {
-            $headers[] = $name . ': ' . $value;
-        }
-
         try {
-            $this->emailStrategy->send(
-                [$email],
-                $this->envelope->subject(SignupEmailTemplates::APPROVE_CHANGES, "Action Required: Collaborator Requested Access To New Programs"),
-                $this->canRender->render(
-                    $this->templates->getPath(SignupEmailTemplates::APPROVE_CHANGES),
-                    $this->envelope->variables(SignupEmailTemplates::APPROVE_CHANGES) + ['token' => $token, 'collaborator' => $collaborator, 'newPrograms' => $programs]
-                ),
-                $headers
+            $this->emails->queue(
+                'collaborator-program-change:' . $collaborator->getId() . ':' . $request . ':' . strtolower(trim($email)),
+                ProgramChangeApprovalEmail::KIND,
+                $email,
+                [
+                    'collaboratorId' => $collaborator->getId(),
+                    'programIds' => $programIds,
+                    'tenantClaims' => $tenantClaims,
+                    // The approval link carries it on, so the approved
+                    // email goes once for this request.
+                    'request' => $request,
+                ] + $memberships
             );
-        } catch (EmailSendFailedException $e) {
-            $this->logger->warning('Failed to send validation email.');
-            $currentEvent->setStatus(500);
-        } catch (TemplateNotFound $e) {
-            $this->logger->logException($e);
+        } catch (DatastoreErrorException|TaskDispatchFailedException $e) {
+            $this->logger->logException($e, 'The program change approval email could not be queued.');
             $currentEvent->setStatus(500);
         }
     }
 
-    protected function broadcastChangeAction(TokenActionSubmitted $currentEvent, JwtPayloadBuilder $builder, Collaborator $collaborator)
+    /**
+     * The distributors and groups a request names that the collaborator is
+     * not in yet. Each domain says which ones they hold.
+     *
+     * @param array<string, int[]> $requested Keyed as {@see SignupMembershipClaims::fromClaims()} returns them.
+     * @return array<string, int[]> The same keys, with only the new ids, and no key left empty.
+     */
+    protected function newMemberships(Collaborator $collaborator, array $requested): array
     {
-        $builder->setIssuer('siren-wordpress-plugin')->setSubject($collaborator->getId());
+        if ($requested === []) {
+            return [];
+        }
+
+        $held = new CollaboratorMembershipsNaming($collaborator->getId());
+        $this->event->broadcast($held);
+
+        $kinds = [
+            'distributorIds' => CollaboratorMembershipsNaming::DISTRIBUTORS,
+            'groupIds' => CollaboratorMembershipsNaming::GROUPS,
+        ];
+        $new = [];
+
+        foreach ($requested as $key => $ids) {
+            $remaining = array_values(array_diff($ids, $held->getIds($kinds[$key] ?? '')));
+
+            if ($remaining !== []) {
+                $new[$key] = $remaining;
+            }
+        }
+
+        return $new;
+    }
+
+    protected function broadcastChangeAction(TokenActionSubmitted $currentEvent, JwtPayloadBuilder $builder, Collaborator $collaborator): void
+    {
+        $builder->setIssuer('siren-wordpress-plugin')->setSubject((string) $collaborator->getId());
         $subEvent = new TokenActionSubmitted($builder->build(), 200);
         $this->event->broadcast($subEvent);
 
@@ -123,9 +135,9 @@ class SubmitCollaboratorProgramChangeRequest implements CanHandle
     /**
      * Handles token action events for submitting collaborator program change requests.
      *
-     * Processes "add-collaborator-to-programs" actions by identifying new programs the collaborator is not yet enrolled in, then either immediately broadcasts approval if approveOnSignup is true, or sends email notifications to all program managers requesting approval via JWT token links that expire in 24 hours.
+     * Processes "add-collaborator-to-programs" actions by identifying new programs the collaborator is not yet enrolled in, then either immediately broadcasts approval if approveOnSignup is true, or queues an email job per program manager asking for approval. Each email's approval link is signed when the job sends it and works for 24 hours from then.
      *
-     * @param Event $event The TokenActionSubmitted event containing action, sub (collaborator ID), programs array, and optional approveOnSignup flag
+     * @param TokenActionSubmitted $event The event containing action, sub (collaborator ID), programs array, and optional approveOnSignup flag
      * @return void
      */
     public function handle(Event $event): void
@@ -138,46 +150,60 @@ class SubmitCollaboratorProgramChangeRequest implements CanHandle
                     /**
                      * @var Collaborator $collaborator
                      */
-                    $collaborator = $this->collaborators->find((int)Arr::get($payload, 'sub', ''));
-                    $currentPrograms = Arr::pluck($this->programs->getCollaboratorPrograms($collaborator->getId()), 'id');
+                    $collaborator = $this->collaborators->find((int)($payload['sub'] ?? ''));
+                    $currentPrograms = Arr::pluck($this->programs->getCollaboratorPrograms($collaborator->getId(), self::CURRENT_PROGRAMS), 'id');
 
                     /**
                      * @var Program[] $newPrograms
                      */
-                    $newPrograms = Arr::process($this->programs->findMultiple(Arr::cast(Arr::get($payload, 'programs', []), 'integer')))
+                    $newPrograms = Arr::process($this->programs->findMultiple(Arr::cast(($payload['programs'] ?? []), 'integer')))
                         ->filter(fn(Program $program) => !in_array($program->getId(), $currentPrograms))
                         ->toArray();
 
-                    // If we don't have new programs, get outta here.
-                    if (empty($newPrograms)) {
+                    // A Siren Cloud form's distributors and groups, less
+                    // the ones they are in already.
+                    $memberships = $this->newMemberships($collaborator, SignupMembershipClaims::fromClaims($payload));
+
+                    // If nothing is new, get outta here.
+                    if (empty($newPrograms) && $memberships === []) {
                         return;
                     }
 
-                    // Build the jwt payload
-                    $now = new DateTime();
-                    $builder = (new JwtPayloadBuilder())
-                        ->setExpirationTime((new DateTime())->modify('+1 day'))
-                        ->setSubject($collaborator->getId())
-                        ->setNotBefore($now)
-                        ->setIssuedAt($now)
-                        ->set('action', 'approve-collaborator-programs')
-                        ->set('programs', Arr::pluck($newPrograms, 'id'));
+                    // The request this answers: when its confirmation link
+                    // was signed.
+                    $request = is_numeric($payload['iat'] ?? null) ? (string) $payload['iat'] : bin2hex(random_bytes(8));
 
-                    // On a multi-org platform the approval link must name the
-                    // org it approves for. Nothing is added elsewhere.
-                    foreach ($this->tenantBinding->getClaims() as $claim => $value) {
-                        $builder->set($claim, $value);
-                    }
-
-                    if(!Arr::get($payload, 'approveOnSignup', true)) {
+                    if(!($payload['approveOnSignup'] ?? true)) {
                         $emailAddresses = Arr::pluck($this->managerLocator->getUsersWithAllRoles(Roles::ProgramManager), 'email');
+
+                        // On a multi-org platform the approval link must name
+                        // the org it approves for. The job signs the link when
+                        // it sends, and checks it runs for the same org.
+                        $tenantClaims = $this->tenantBinding->getClaims();
 
                         // Email each manager to request access.
                         foreach ($emailAddresses as $emailAddress) {
-                            $this->sendApproval($event, $collaborator, $newPrograms, $builder, $emailAddress);
+                            $this->queueApproval($event, $request, $collaborator, array_values(Arr::pluck($newPrograms, 'id')), $memberships, $tenantClaims, $emailAddress);
                         }
                     } else{
                         // If we don't need to approve, just broadcast the event now.
+                        $now = new DateTime();
+                        $builder = (new JwtPayloadBuilder())
+                            ->setExpirationTime((new DateTime())->modify('+1 day'))
+                            ->setSubject((string) $collaborator->getId())
+                            ->setNotBefore($now)
+                            ->setIssuedAt($now)
+                            ->set('action', 'approve-collaborator-programs')
+                            ->set('programs', array_values(Arr::pluck($newPrograms, 'id')))
+                            ->set('request', $request);
+
+                        // A Siren Cloud form's distributors and groups ride along.
+                        SignupMembershipClaims::onLink($builder, $memberships);
+
+                        foreach ($this->tenantBinding->getClaims() as $claim => $value) {
+                            $builder->set($claim, $value);
+                        }
+
                         $this->broadcastChangeAction($event, $builder, $collaborator);
                     }
 

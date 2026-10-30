@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Utilities\Service\Datastores\LogEntry\LogEntriesTable;
+use Siren\Utilities\Service\Datastores\Moment\MomentsTable;
 
 /**
  * Contributes Utilities tables to the Utilities Status tables report.
@@ -16,6 +17,7 @@ class RegisterUtilitiesExpectedTables implements CanHandle
 {
     public function __construct(
         protected LogEntriesTable $sirenLogEntriesTable,
+        protected MomentsTable $momentsTable,
     ) {
     }
 
@@ -25,5 +27,6 @@ class RegisterUtilitiesExpectedTables implements CanHandle
             return;
         }
         $event->addTable($this->sirenLogEntriesTable);
+        $event->addTable($this->momentsTable);
     }
 }

@@ -2,25 +2,11 @@
 defined('ABSPATH') || exit;
 
 
-use Siren\Vendor\PHPNomad\Core\Facades\InstanceProvider;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Di\Exceptions\DiException;
-use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
-use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
-
-/** @var string $couponCode */
-try {
-    if ($couponCode !== '') {
-        $alias = InstanceProvider::get(CollaboratorAliasesDatastore::class)->getAliasByCode($couponCode, 'coupon');
-        $collaborator = InstanceProvider::get(CollaboratorDatastore::class)->find($alias->getCollaboratorId());
-    }
-} catch (RecordNotFoundException $e) {
-    // No alias/collaborator for this coupon yet — render an unselected dropdown.
-} catch (DiException $e) {
-    // DI container unavailable — fail safe and render nothing rather than
-    // fataling the discount editor.
-    return;
-}
+/**
+ * @var string $couponCode
+ * @var \Siren\Collaborators\Core\Models\Collaborator|null $collaborator The collaborator the code credits, or null.
+ * @var string $pickerNote Why someone may be missing from the choices, or empty text when every collaborator is offered.
+ */
 
 // EDD 3.x renders the discount editor as a div-based form (`.edd-form`), so
 // this field uses the same `edd-form-group` markup as the other discount
@@ -35,14 +21,14 @@ try {
             <?php echo esc_html__('Assign to Collaborator', 'siren-affiliates'); ?>
         </label>
         <?php wp_nonce_field('siren_assign_edd_coupon_collaborator', 'siren_assign_edd_coupon_collaborator_nonce'); ?>
-        <select class="edd-select edd-form-group__input" data-siren-collaborator-select2
+        <select class="edd-select edd-form-group__input" data-siren-collaborator-select2<?php if ($pickerNote !== '') : ?> data-siren-empty-note="<?php echo esc_attr($pickerNote); ?>"<?php endif; ?>
                 id="siren-coupon-collaborator" name="edd_siren_coupon_collaborator" style="width: 50%;"
-                data-placeholder="Choose a Collaborator...">
+                data-placeholder="Choose a Collaborator..." data-allow-clear="true">
             <option value=""></option>
             <?php
             if (isset($collaborator)): ?>
-                <option value="<?php echo esc_attr($collaborator->getId()); ?>" selected><?php echo esc_html($collaborator->getFullName()); ?>
-                    (<?php echo esc_html($collaborator->getId()); ?>)
+                <option value="<?php echo esc_attr((string) $collaborator->getId()); ?>" selected><?php echo esc_html((string) $collaborator->getFullName()); ?>
+                    (<?php echo esc_html((string) $collaborator->getId()); ?>)
                 </option>
             <?php
             endif; ?>
@@ -53,6 +39,9 @@ try {
               'Set a Siren collaborator, and any program that uses coupons will award the specified collaborator when this is used at checkout.',
               'siren-affiliates'
             ); ?>
+            <?php if ($pickerNote !== '') : ?>
+                <?php echo esc_html($pickerNote); ?>
+            <?php endif; ?>
         </p>
     </div>
 </div>

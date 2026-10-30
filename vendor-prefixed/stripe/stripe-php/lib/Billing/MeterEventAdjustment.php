@@ -15,7 +15,7 @@ namespace Siren\Vendor\Stripe\Billing;
  * @property string $type Specifies whether to cancel a single event or a range of events for a time period. Time period cancellation is not supported yet.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class MeterEventAdjustment extends \Siren\Vendor\Stripe\ApiResource
 {

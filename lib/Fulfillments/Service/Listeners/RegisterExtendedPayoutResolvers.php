@@ -3,6 +3,7 @@
 namespace Siren\Fulfillments\Service\Listeners;
 
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentUserResolverStrategy;
+use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
@@ -16,15 +17,18 @@ class RegisterExtendedPayoutResolvers implements CanHandle
     protected CollaboratorDatastore $collaboratorDatastore;
     protected CurrentUserResolverStrategy $currentUser;
     protected OwnerScopeService $ownerScope;
+    protected CollaboratorLabelService $collaboratorLabels;
 
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
         CurrentUserResolverStrategy $currentUser,
-        OwnerScopeService $ownerScope
+        OwnerScopeService $ownerScope,
+        CollaboratorLabelService $collaboratorLabels
     ) {
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->currentUser = $currentUser;
         $this->ownerScope = $ownerScope;
+        $this->collaboratorLabels = $collaboratorLabels;
     }
 
     public function handle(Event $event): void
@@ -44,7 +48,9 @@ class RegisterExtendedPayoutResolvers implements CanHandle
         };
 
         $event->addResolver('collaboratorName', function (Payout $p) use ($getCollaborator) {
-            return $getCollaborator($p)?->getFullName();
+            // A trashed collaborator keeps the name with a marker. A deleted
+            // one has no name, which the screens show as "Deleted collaborator".
+            return $this->collaboratorLabels->label($getCollaborator($p), $p->getCollaboratorId());
         });
 
         $event->addResolver('collaboratorEmail', function (Payout $p) use ($getCollaborator) {

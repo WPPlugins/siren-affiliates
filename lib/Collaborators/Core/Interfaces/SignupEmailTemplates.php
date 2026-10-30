@@ -5,9 +5,10 @@ namespace Siren\Collaborators\Core\Interfaces;
 /**
  * Says where this platform keeps the emails the collaborator signup flow sends.
  *
- * Four emails belong to the flow: the applicant's confirmation for a new
- * account, the existing collaborator's confirmation for a program change, and
- * the manager's approval request for each of those. The listeners that send
+ * Seven emails belong to the flow: the applicant's confirmation for a new
+ * account, the existing collaborator's confirmation for a program change, the
+ * manager's approval request for each of those, and the decision the
+ * applicant hears: approved, declined, or approved for more. The listeners that send
  * them are shared code, so they ask this interface for the template and hand
  * it to the platform's renderer.
  *
@@ -33,6 +34,25 @@ interface SignupEmailTemplates
 
     /** A manager approves an existing collaborator's new programs. Receives `token`, `collaborator` and `newPrograms`. */
     public const APPROVE_CHANGES = 'approve-collaborator-changes';
+
+    /**
+     * An applicant was approved. Receives `collaborator`, `programs`,
+     * `distributors` and `groups` (names), `setupUrl` and `signInUrl`.
+     */
+    public const APPROVED = 'collaborator-approved';
+
+    /**
+     * An applicant was declined. Receives `collaborator`, and the names of
+     * the `programs`, `distributors` and `groups` they applied to.
+     */
+    public const DECLINED = 'collaborator-declined';
+
+    /**
+     * An existing collaborator's request to join more was approved.
+     * Receives `collaborator`, and the names of the `programs`,
+     * `distributors` and `groups` the approval added, and `signInUrl`.
+     */
+    public const CHANGES_APPROVED = 'collaborator-changes-approved';
 
     /**
      * The path the platform's renderer accepts for the named template.

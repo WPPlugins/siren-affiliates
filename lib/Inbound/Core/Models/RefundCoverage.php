@@ -8,8 +8,8 @@ namespace Siren\Inbound\Core\Models;
  * Pure data, declared on a refund mapping. A refund reverses the commission
  * only when it covers the whole order, the way the WooCommerce integration
  * reverses only when an order's status becomes refunded, cancelled, or
- * failed. A partial refund leaves the commission in place and is recorded as
- * a note on the transaction.
+ * failed. A partial refund is written on the transaction as refund lines, and
+ * the sale's rewards are worked out again from them.
  *
  * A refund covers the whole order when either test passes:
  *
@@ -36,7 +36,12 @@ namespace Siren\Inbound\Core\Models;
  * it before either test.
  *
  * Anything less, or a refund whose amount cannot be read, is partial. That is
- * the safe reading: the commission stays, and the merchant sees the note.
+ * the safe reading: only what the refund gave back comes off the rewards, and
+ * a refund whose amount cannot be read changes nothing but a note.
+ *
+ * The mapping can also name the refund's own id, the money refunded for each
+ * refunded item, and whether the refunded amount is a running total, so the
+ * refund is written on the transaction line by line and only once.
  *
  * @see \Siren\Inbound\Service\Services\RefundCoverageResolver
  */
@@ -73,6 +78,12 @@ final class RefundCoverage
 
     private ?string $wholeRefundFlagPath;
 
+    private ?string $refundIdPath;
+
+    private ?string $refundedLineAmountPath;
+
+    private bool $cumulative;
+
     /**
      * @param PayloadAmount[] $refunded Candidates for the amount refunded.
      * @param string $amountFormat One of the OutcomeMapping::AMOUNT_* constants.
@@ -88,6 +99,9 @@ final class RefundCoverage
      * @param PayloadAmount[] $refundedItemsInRefundCurrency The same items' value in the refund's currency.
      * @param string|null $refundedItemsCurrencyPath The currency of that second value, which must be the refund's.
      * @param string|null $wholeRefundFlagPath A boolean the platform sets to true only when the whole order is refunded.
+     * @param string|null $refundIdPath The platform's id for the refund, so a redelivered refund is recorded once.
+     * @param string|null $refundedLineAmountPath On each refunded item, the money refunded for it, in the order's currency and the mapping's amount format.
+     * @param bool $cumulative Whether the refunded amount is the running total refunded on the order so far, as Stripe's `amount_refunded` is.
      */
     public function __construct(
         array   $refunded,
@@ -103,8 +117,14 @@ final class RefundCoverage
         array   $refundedItemsInOrderCurrency = [],
         array   $refundedItemsInRefundCurrency = [],
         ?string $refundedItemsCurrencyPath = null,
-        ?string $wholeRefundFlagPath = null
+        ?string $wholeRefundFlagPath = null,
+        ?string $refundIdPath = null,
+        ?string $refundedLineAmountPath = null,
+        bool    $cumulative = false
     ) {
+        $this->refundIdPath = $refundIdPath;
+        $this->refundedLineAmountPath = $refundedLineAmountPath;
+        $this->cumulative = $cumulative;
         $this->wholeRefundFlagPath = $wholeRefundFlagPath;
         $this->refundedItemsInOrderCurrency = $refundedItemsInOrderCurrency;
         $this->refundedItemsInRefundCurrency = $refundedItemsInRefundCurrency;
@@ -207,5 +227,20 @@ final class RefundCoverage
     public function getRefundedItemsCurrencyPath(): ?string
     {
         return $this->refundedItemsCurrencyPath;
+    }
+
+    public function getRefundIdPath(): ?string
+    {
+        return $this->refundIdPath;
+    }
+
+    public function getRefundedLineAmountPath(): ?string
+    {
+        return $this->refundedLineAmountPath;
+    }
+
+    public function isCumulative(): bool
+    {
+        return $this->cumulative;
     }
 }

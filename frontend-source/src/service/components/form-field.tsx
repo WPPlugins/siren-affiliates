@@ -25,7 +25,8 @@ export function FormField({
     <div className={cn('space-y-2', className)}>
       <Label htmlFor={htmlFor} className={cn(error && 'text-destructive')}>
         {label}
-        {required && <span className="text-destructive ml-1">*</span>}
+        {/* The mark is visual. The control's own name stays "Email", not "Email *". */}
+        {required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
       </Label>
       {children}
       {description && !error && (

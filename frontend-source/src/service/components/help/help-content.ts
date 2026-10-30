@@ -99,6 +99,7 @@ export type HelpTopic =
   | 'expiration-days'
   // Collaborators
   | 'referral-code'
+  | 'customer-reject-obligations-on-remove'
   | 'collaborator-status'
   // Distributors
   | 'distributor-metrics'
@@ -139,6 +140,90 @@ export type HelpTopic =
   | 'collaborator-group-description'
   | 'collaborator-group-structure'
   | 'collaborator-group-members'
+  // Siren Cloud Properties
+  | 'what-is-property'
+  | 'property-status'
+  | 'property-tracking'
+  | 'property-access'
+  | 'property-wordpress'
+  | 'property-programs'
+  | 'property-currencies'
+  | 'property-members'
+  | 'integration-preview'
+  | 'integration-preview-badge'
+  | 'program-properties'
+  | 'collaborator-properties'
+  | 'currency-properties'
+  | 'custom-currencies'
+  // Coupon codes and product owners
+  | 'coupon-codes'
+  | 'coupon-code-case'
+  | 'coupon-code-stores'
+  | 'coupon-code-merge'
+  | 'coupon-code-add-unsent'
+  | 'stripe-promotion-code-id'
+  | 'product-owners'
+  | 'products'
+  | 'product-listings'
+  | 'product-matches'
+  | 'product-merge'
+  // Siren Cloud application forms
+  | 'application-forms'
+  | 'applications'
+  | 'application-form-fields'
+  | 'application-form-distributors'
+  | 'application-form-groups'
+  | 'application-answers'
+  // A shopper's export and erasure in Siren Cloud
+  | 'customer-data-requests'
+  | 'customers'
+  | 'customer-identities'
+  | 'customer-links'
+  | 'customer-merge'
+  | 'customer-split'
+  | 'customer-suggestions'
+  | 'customer-cross-store'
+  // Inbound connections and storefront setup
+  | 'inbound-stripe'
+  | 'inbound-shopify'
+  | 'inbound-generic'
+  | 'inbound-test-mode'
+  | 'inbound-test-events'
+  | 'inbound-rotate-secret'
+  | 'hosted-tracker-line'
+  | 'site-tracking-script'
+  | 'stripe-payment-paths'
+  | 'shopify-referral-script'
+  | 'shopify-checkout-pixel'
+  // Siren Cloud connector
+  | 'siren-cloud-connection'
+  | 'siren-cloud-plan'
+  | 'siren-cloud-connector'
+  | 'siren-cloud-move'
+  // Help moved off the screens built for Siren Cloud
+  | 'org-members'
+  | 'notifications'
+  | 'notification-status'
+  | 'notification-reply-to'
+  | 'notification-editor'
+  | 'notification-preferences'
+  | 'notification-new'
+  | 'notification-test'
+  | 'coupon-code-credit'
+  | 'linked-emails'
+  | 'link-another-email'
+  | 'webhooks'
+  | 'api-keys'
+  | 'api-key-events'
+  | 'api-key-records'
+  | 'autofulfiller-needs-setup'
+  | 'autofulfiller-auto-managed'
+  | 'application-form-enabled'
+  | 'application-form-signup-status'
+  | 'application-form-approve-existing'
+  | 'property-integrations'
+  | 'lifetime-attribution'
+  // end of moved screen help (type)
 
 export interface HelpTooltipContent {
   title: string
@@ -178,7 +263,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'what-is-collaborator': {
     title: 'What is a Collaborator?',
     summary:
-      'A collaborator is anyone who promotes your products and earns commissions - affiliates, influencers, partners, or brand ambassadors. They use referral links and coupon codes to drive sales.',
+      'A collaborator is anyone who promotes your products and earns rewards, such as affiliates, influencers, partners or brand ambassadors. They use referral links and coupon codes to drive sales.',
     learnMoreTopic: 'what-is-collaborator',
   },
 
@@ -316,7 +401,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       {
         heading: 'Choosing a Model',
         content:
-          'For most affiliate programs, **Last Touch** or **First Touch** work well. Use **Performance Weighted** when you have multiple engagement types (site visits, coupon codes, content) with different values. Use **Equal Split** for partner programs where you want to share credit fairly. Only use **All Get Paid** if you understand the cost implications.',
+          'For most programs, **Last Touch** or **First Touch** work well. Use **Performance Weighted** when you have multiple engagement types (site visits, coupon codes, content) with different values. Use **Equal Split** when you want collaborators to share credit fairly. Only use **All Get Paid** if you understand the cost implications.',
       },
     ],
   },
@@ -525,7 +610,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'site-visited': {
     title: 'Site Visited',
     summary:
-      'Tracks when a customer visits your site through a collaborator\'s referral link. The most common engagement type for affiliate programs.',
+      'Tracks when a customer visits your site through a collaborator\'s referral link. The most common engagement type.',
     learnMoreTopic: 'site-visited',
   },
 
@@ -580,7 +665,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       {
         heading: 'Common Configurations',
         content:
-          '**Basic Affiliate:** Enable "Site Visited" and "Coupon Code Used" with equal weights.\n\n**Content Creator:** Enable "Blog Post Visited" with higher weight than "Site Visited" to value content.\n\n**Royalty Program:** Enable "Collaborator Product Sold" to pay creators when their products sell.',
+          '**Basic referral program:** Enable "Site Visited" and "Coupon Code Used" with equal weights.\n\n**Content Creator:** Enable "Blog Post Visited" with higher weight than "Site Visited" to value content.\n\n**Royalty Program:** Enable "Collaborator Product Sold" to pay creators when their products sell.',
       },
     ],
   },
@@ -611,7 +696,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       {
         heading: 'When to Use Groups',
         content:
-          '**Same collaborator pool:** If programs share collaborators, group them to avoid double payouts.\n\n**Different tiers:** Keep programs separate if they serve different collaborator types (e.g., affiliates vs partners).',
+          '**Same collaborator pool:** If programs share collaborators, group them to avoid double payouts.\n\n**Different tiers:** Keep programs separate if they serve different collaborator types (e.g., creators vs resellers).',
       },
     ],
   },
@@ -626,6 +711,12 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   // ============================================
   // Collaborators
   // ============================================
+  'customer-reject-obligations-on-remove': {
+    title: 'Reject unpaid obligations',
+    summary:
+      "Rejects this collaborator's draft and pending obligations that came from this customer. Paid obligations are kept. This can't be undone.",
+  },
+
   'referral-code': {
     title: 'Referral Code',
     summary:
@@ -841,7 +932,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'obligation-status': {
     title: 'Obligation Status',
     summary:
-      'Pending obligations are approved but not yet paid. Paid obligations have been fulfilled. Voided obligations were cancelled (e.g., order refunded after approval).',
+      'Approved obligations are owed and wait for the next fulfillment. Complete obligations are in a payout. Voided obligations were cancelled (e.g., order refunded after approval).',
     learnMoreTopic: 'obligation-status',
   },
 
@@ -962,7 +1053,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'collab-reward-status': {
     title: 'Reward Status',
     summary:
-      'Pending rewards are being reviewed. Approved rewards are confirmed and awaiting payout. Paid rewards have been sent to you. Rejected rewards were cancelled (e.g., due to refund).',
+      'Rewards awaiting approval are from sales that are not approved yet. Payable rewards are approved and go out with the next payout. Paid rewards have been sent to you. Rejected rewards were cancelled (e.g., due to refund).',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
@@ -1066,7 +1157,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'collab-performance-standing': {
     title: 'Your Standing',
     summary:
-      'How you compare to other active partners. This shows your percentile ranking - "Top 10%" means you\'re performing better than 90% of partners.',
+      'How you compare to other active collaborators. This shows your percentile ranking - "Top 10%" means you\'re performing better than 90% of collaborators.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
@@ -1175,6 +1266,431 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
     summary:
       'The collaborators that belong to this group. Changes are tracked in the activity feed.',
   },
+
+  // ============================================
+  // Siren Cloud Properties
+  // ============================================
+  'what-is-property': {
+    title: 'What is a Property?',
+    summary:
+      'A site or business location you sell or track from. Connect it to WordPress, Shopify, Stripe or the hosted tracker, in any combination.',
+  },
+
+  'property-status': {
+    title: 'Status',
+    summary: 'Marks whether the property is in use. Its integrations stay connected either way.',
+  },
+
+  'property-tracking': {
+    title: 'Tracking',
+    summary:
+      'The line that records referral visits on this property’s pages. Paste it once on every page. It tracks every source connected here.',
+  },
+
+  'property-access': {
+    title: 'Access',
+    summary: 'The members who can open this property, and the API keys bound to it.',
+  },
+
+  'property-wordpress': {
+    title: 'WordPress site',
+    summary:
+      'The Siren Cloud connector on this property’s WordPress site. It sends the site’s sales and activity to Siren Cloud.',
+  },
+
+  'property-programs': {
+    title: 'Programs',
+    summary: 'The programs that earn from activity on this property. Add programs is off once every program already runs here.',
+  },
+
+  'property-currencies': {
+    title: 'Currencies',
+    summary: 'Store credit in these currencies can be held, redeemed and spent on this property. A currency has to spend on at least one property, so bind it to another before you unbind its last one.',
+  },
+
+  'property-members': {
+    title: 'Members and API keys',
+    summary: 'The members who can open this property, and the API keys whose records are kept for it.',
+  },
+
+  'integration-preview': {
+    title: 'Integration preview',
+    summary:
+      'Siren turned this on for your organization so you can try every store screen. Each property lists the integrations it doesn’t have, marked Preview. What you add for one is kept in Siren Cloud, and nothing is sent to a store.',
+  },
+
+  'integration-preview-badge': {
+    title: 'Preview',
+    summary:
+      'This integration isn’t connected. It shows so you can try its screens. Codes and owners you add for it are kept in Siren Cloud, and nothing is sent to a store.',
+  },
+
+  'program-properties': {
+    title: 'Where does it run?',
+    summary:
+      'The properties this program earns from. Activity on any other property does not count toward it. A program that runs on every property also runs on properties you add later.',
+  },
+
+  'collaborator-properties': {
+    title: 'Properties',
+    summary:
+      'The properties that work with this collaborator. Each one shows them, enrolls them in its programs and lets them spend store credit there.',
+  },
+
+  'currency-properties': {
+    title: 'Properties',
+    summary: 'Store credit in this currency can be held, redeemed and spent only at the properties you choose.',
+  },
+
+  'custom-currencies': {
+    title: 'Currencies',
+    summary:
+      'Currencies you make for your own rewards, such as points. A program can reward in one, and Siren keeps each collaborator\'s balance in it.',
+  },
+
+  // ============================================
+  // Coupon codes and product owners
+  // ============================================
+  'coupon-codes': {
+    title: 'Coupon codes',
+    summary:
+      'Every coupon code your stores send Siren, with the collaborator each one credits. Codes come from your store, so create them there. Link a code to a collaborator, and programs that engage on Coupon code used credit them when a customer uses it.',
+  },
+
+  'coupon-code-stores': {
+    title: 'Stores',
+    summary:
+      'The stores a coupon code works at. When the same code works at several stores, Siren keeps it as one coupon that credits one collaborator. A struck-through store removed the code.',
+  },
+
+  'coupon-code-merge': {
+    title: 'Merging coupon codes',
+    summary:
+      'Merge codes that are the same coupon at different stores. The one you keep takes their stores, uses and activity, and credits one collaborator. Split a store off later if it was a different coupon.',
+  },
+
+  'coupon-code-add-unsent': {
+    title: "Adding a code the store hasn't sent",
+    summary:
+      "Some stores send a code only when a shopper first uses it. Add the code here to link it before then. Siren matches it when the store sends it or a shopper uses it.",
+  },
+
+  'coupon-code-case': {
+    title: 'Code',
+    summary:
+      'Enter the code as customers type it. Siren keeps codes in capital letters and matches them without regard to case.',
+  },
+
+  'stripe-promotion-code-id': {
+    title: 'Promotion code ID',
+    summary:
+      'When a customer pays, Stripe tells Siren the promotion code’s ID, not the code they typed. Find it on the promotion code’s page in your Stripe dashboard.',
+  },
+
+  products: {
+    title: 'Products',
+    summary:
+      'Siren keeps one record of each product, however many stores sell it. Its owners earn when it sells on any of them. When two stores sell the same thing, Siren suggests a match, and you decide whether to merge them.',
+  },
+  'product-listings': {
+    title: 'Sold on',
+    summary:
+      'Each store that sells the product, with the store’s own name, SKU and id for it. A store’s listing stays here when the store removes the product, so its sales and owners stay too.',
+  },
+  'product-matches': {
+    title: 'Possible matches',
+    summary:
+      'Products sold on different stores that share a SKU, or a name, may be the same thing. Siren never merges them on its own. Merge them if they are, or mark them “Not the same” and Siren stops suggesting the pair.',
+  },
+  'product-merge': {
+    title: 'Merging products',
+    summary:
+      'The kept product takes every store listing, sale and activity of the others. When their owners differ, you choose who owns it. To undo a merge, split a listing off, and it becomes its own product with the same owners.',
+  },
+  'customer-data-requests': {
+    title: 'Customer data requests',
+    summary:
+      'When a customer asks your store for a copy of their data or to erase it, find them here by their exact email address or an ID your store knows them by. Siren keeps no email addresses, only a keyed hash, so it hashes the address you type before it looks. The export lists their store IDs, activity, purchases and coupon codes, and the answers they gave on your application forms. Erasing removes the IDs and links that lead to them and those answers, and keeps sales and commissions for your accounting.',
+  },
+  'application-forms': {
+    title: 'Application forms',
+    summary:
+      'Public pages where people apply to join your programs. Each form has its own link and adds applicants to its own programs. Applicants confirm their email address, then you approve them, and approved applicants get an email to set up their portal account.',
+  },
+  'applications': {
+    title: 'Applications',
+    summary:
+      'What people sent through your application forms. An application waits for review once the person confirms their email. Approving adds them to what the form names and emails them a link to set up their account.',
+  },
+  'application-form-fields': {
+    title: 'Questions',
+    summary:
+      'Applicants answer these after their nickname, name and email, and you see the answers when you approve them. Ask only what you need to decide. Never ask for passwords, payment details or government ID numbers.',
+  },
+  'application-form-distributors': {
+    title: 'Distributors',
+    summary:
+      'Applicants join these distributors when they are approved, along with the programs. Leave them all unchecked to add applicants to programs only.',
+    learnMoreTopic: 'what-is-distributor',
+  },
+  'application-form-groups': {
+    title: 'Collaborator groups',
+    summary:
+      'Applicants join these groups when they are approved, along with the programs. Programs and distributors bound to a group then include them.',
+    learnMoreTopic: 'what-is-collaborator-group',
+  },
+  'application-answers': {
+    title: 'Application',
+    summary:
+      'What this person answered on your application forms, as the questions read when they applied. Only admins see the answers.',
+  },
+  customers: {
+    title: 'Customers',
+    summary:
+      'Siren keeps a customer when they buy, sign in after a referral, or are linked to a collaborator. Each customer can have several identities, such as a store account and a guest email at checkout. Siren never merges customers on its own.',
+  },
+  'customer-identities': {
+    title: 'Identities',
+    summary:
+      'How each store knows this customer: an account, the store’s customer ID, or a guest email. Siren keeps a keyed hash of an email, never the address.',
+  },
+  'customer-links': {
+    title: 'Linked collaborators',
+    summary:
+      'A linked collaborator earns from every later purchase this customer makes, on each of their visits Siren knows. A customer can be linked to several collaborators.',
+  },
+  'customer-merge': {
+    title: 'Merge customers',
+    summary:
+      'Combines customers you know are one person. Their identities, visits and sales move to the customer you keep. If they are linked to different collaborators, you choose which links stay.',
+  },
+  'customer-split': {
+    title: 'Split off',
+    summary:
+      'Moves one identity, with the visits and sales that came through it, to a new customer with no collaborator linked. Use it to undo a merge.',
+  },
+  'customer-suggestions': {
+    title: 'Possible matches',
+    summary:
+      'Customers with the same email at one store, such as a guest checkout and an account. Merge them if they are one person, or choose Not the same to stop the suggestion.',
+  },
+  'customer-cross-store': {
+    title: 'Match customers across stores',
+    summary:
+      'Only turn this on if your stores are one business and your privacy notices say customer records may be linked across them. Siren then suggests matches by email across your stores.',
+  },
+  'product-owners': {
+    title: 'Product owners',
+    summary:
+      'The collaborators who earn when a product sells, on every integration. A program that rewards product sales pays each owner on their product’s line of the order. Any collaborator can be one.',
+  },
+
+  // ============================================
+  // Inbound connections and storefront setup
+  // ============================================
+  'inbound-stripe': {
+    title: 'Stripe',
+    summary: 'Sales, subscription renewals and refunds flow into Siren, credited to the collaborators who referred them.',
+  },
+
+  'inbound-shopify': {
+    title: 'Shopify',
+    summary: 'Paid orders and refunds flow into Siren, credited to the collaborator who referred the shopper.',
+  },
+
+  'inbound-generic': {
+    title: 'Webhook connection',
+    summary: 'Sales and refunds flow into Siren, credited to the collaborators who referred them.',
+  },
+
+  'inbound-test-mode': {
+    title: 'Test mode',
+    summary:
+      'Live sales create real commissions. Test mode has its own webhook URL and secret, so you can try the integration first. Both can stay connected.',
+  },
+
+  'inbound-test-events': {
+    title: 'Recent test events',
+    summary:
+      'What each test event did and who it credited. A test sale is marked Test, never paid, and left out of your usage and reports. Delete test sales from the dashboard.',
+  },
+
+  'inbound-rotate-secret': {
+    title: 'Signing secret',
+    summary: 'Rotating the secret keeps your webhook URL the same.',
+  },
+
+  // The 30 days in these script topics is ATTRIBUTION_WINDOW_DAYS, the window the script uses.
+  'hosted-tracker-line': {
+    title: 'Hosted tracker line',
+    summary:
+      'It records each referral visit with Siren and remembers it in the visitor’s browser for 30 days. Siren keeps the line up to date, so you paste it once. It stops working if your Siren plan lapses. Code you pasted before keeps working, and you can swap it for this line whenever you like.',
+  },
+
+  'site-tracking-script': {
+    title: 'Tracking script',
+    summary:
+      'When a visitor arrives through a collaborator’s referral link, this script records the visit with Siren and remembers it in their browser for 30 days. It works on any website and holds no password or secret key.',
+  },
+
+  'shopify-referral-script': {
+    title: 'Referral script',
+    summary:
+      'When a shopper arrives through a collaborator’s referral link, this script records the visit with Siren and remembers it in their browser for 30 days. Shopify carries the visit from the cart onto the order. The script holds no password or secret key.',
+  },
+
+  'shopify-checkout-pixel': {
+    title: 'Checkout pixel',
+    summary:
+      'Buy it now, Shop Pay, Apple Pay and the other express checkout buttons skip the cart, so the cart cannot carry the visit. This pixel runs on the order confirmation page and tells Siren which order came from the visit.',
+  },
+
+  'stripe-payment-paths': {
+    title: 'How your site takes payments',
+    summary:
+      'Stripe has to know which visit each payment came from. What that takes depends on how your site sends visitors to Stripe.',
+  },
+
+  // ============================================
+  // Siren Cloud connector
+  // ============================================
+  'siren-cloud-connection': {
+    title: 'Siren Cloud',
+    summary:
+      'Connect this site to a Siren Cloud organization to manage your programs from one dashboard, move your data, and let Siren Cloud run the engine. You sign in with your Siren account and choose the organization this site belongs to.',
+  },
+
+  'siren-cloud-plan': {
+    title: 'Siren Cloud plan',
+    summary: 'The store checks its plan with Siren Cloud about once an hour. Refresh it after you change plans.',
+  },
+
+  'siren-cloud-move': {
+    title: 'Move to Siren Cloud',
+    summary:
+      'The connector takes this store over from your old Siren plugin and moves it to Siren Cloud in one go. New activity waits safely until the switch, and your old Siren plugin stays installed with its data until the move finishes.',
+  },
+
+  // ============================================
+  // Help moved off the screens built for Siren Cloud
+  // ============================================
+  notifications: {
+    title: 'Notifications',
+    summary:
+      'The emails Siren sends for your program. Each notification is a rule: when an event happens, email the collaborator, your admins, the people who run the store a reward came from, or an address you choose. An event can have several notifications, such as one to the collaborator and one to your finance team. Write each email with merge tags, which fill in values such as the collaborator\'s name or reward. Security emails, such as address confirmations and password resets, are not here, because Siren always sends them as written.',
+  },
+  'notification-status': {
+    title: 'Status',
+    summary:
+      'Only emails that are on go out, each when its event happens. An email that fails to send is tried again for several hours, and its activity shows each send, each retry and a final failure.',
+  },
+  'notification-reply-to': {
+    title: 'Reply-to address',
+    summary:
+      'When a collaborator replies to one of your emails, the reply goes to this address. Every email also shows it at the bottom as your contact address. Leave it empty to use your first admin.',
+  },
+  'notification-editor': {
+    title: 'Writing an email',
+    summary:
+      'Siren opens each email with the facts of the event, such as the reward and its program, and ends it with your name, your contact address and a link to the reader\'s email preferences. You write what goes between. Keep it to the update itself: wording that sells, such as a sale or a discount, can make it marketing mail under some countries\' rules, and Siren warns when it sees some.',
+  },
+  'notification-new': {
+    title: 'New notification',
+    summary:
+      'Pick the event that sends the email, then who gets it, then write it. Siren fills in its suggested wording for that event and audience, which you can change. The approval request, and the approved and declined emails to the collaborator, are one email each, so edit the one you have rather than adding another.',
+  },
+  'notification-test': {
+    title: 'Send a test',
+    summary:
+      'Sends this email as it would go out, filled with sample values for a made-up collaborator, with [Test] before its subject. Send it to yourself, to other admins, or to up to five addresses you type. A test changes nothing and goes to nobody else.',
+  },
+  'notification-preferences': {
+    title: 'Your email preferences',
+    summary: 'The emails your organization sends you as an admin, or as someone who runs a store. Switching one off stops it for you only. Others still get it.',
+  },
+  'org-members': {
+    title: 'Members',
+    summary:
+      'Admins manage everything. Platform Managers run programs, collaborators, payouts, webhooks and integrations, but not members, billing or API keys, like the WordPress Platform Manager role.',
+  },
+  'coupon-code-credit': {
+    title: 'Store credit codes',
+    summary:
+      'Siren manages this code for store credit. It credits the collaborator it names, or anyone when it is shared.',
+  },
+  'linked-emails': {
+    title: 'Linked emails',
+    summary:
+      'Each organization you collaborate with keeps a record of you, under the email address it has for you. These are the records on your account.',
+  },
+  'link-another-email': {
+    title: 'Link another email',
+    summary:
+      'Collaborate with an organization under a different address? Siren sends a link to that address. Open it while signed in here, and every organization’s record under it joins your account. You keep signing in with the address you use now.',
+  },
+  'webhooks': {
+    title: 'Webhooks',
+    summary:
+      'Send real-time event notifications to external URLs. Siren signs each delivery so the receiver can check it came from Siren.',
+  },
+  'api-keys': {
+    title: 'API keys',
+    summary:
+      'API keys let your site or server send events to Siren, such as sales, refunds and site visits. With the right scopes a key can also read your ledger, manage your webhooks, and read or manage records such as products, coupons, collaborators and programs. A key cannot create or revoke API keys.',
+  },
+  'api-key-events': {
+    title: 'Events this key can send',
+    summary:
+      'API keys send events to Siren, such as sales, refunds and site visits. A key can also read your ledger, manage your webhooks, and read or manage records such as products, coupons, collaborators and programs, when you give it those scopes. A key cannot create or revoke API keys, change members or billing, approve rewards, or send payouts.',
+  },
+  'api-key-records': {
+    title: 'Records this key can read and manage',
+    summary:
+      'All events does not include these. A manage scope also reads what its read scope reads. A key bound to one property reads and changes only that property’s engagements, conversions, transactions, obligations, products and coupons, and reads only that property. It cannot use the other records, which belong to the whole organization.',
+  },
+  'autofulfiller-needs-setup': {
+    title: 'Needs setup',
+    summary:
+      'This provider has no credentials stored, so payouts in this currency will fail until you add them below.',
+  },
+  'autofulfiller-auto-managed': {
+    title: 'Auto-managed',
+    summary:
+      'This currency is internal and automatically fulfilled as credits. It is configured when the currency is created.',
+  },
+  'application-form-enabled': {
+    title: 'Accept applications',
+    summary:
+      'While this is off, the form says it is not accepting applications and takes none.',
+  },
+  'application-form-signup-status': {
+    title: 'Status for signups',
+    summary:
+      'Pending emails your admins to approve each confirmed applicant. Active approves applicants as soon as they confirm their email.',
+  },
+  'application-form-approve-existing': {
+    title: 'Approve existing collaborators',
+    summary:
+      'When checked, collaborators who already have a record and apply here join this form’s programs, distributors and groups automatically. Otherwise, your admins get an email to approve them first.',
+  },
+  'property-integrations': {
+    title: 'Integrations',
+    summary:
+      'The WordPress sites, Shopify stores and Stripe accounts that send this property’s sales and activity to Siren. Each one connects on its own.',
+  },
+  'lifetime-attribution': {
+    title: 'Lifetime attribution',
+    summary:
+      'Customers credited to this collaborator on every future purchase, even without a referral click.',
+  },
+  // end of moved screen help
+
+  'siren-cloud-connector': {
+    title: 'What the connector does',
+    summary:
+      'It moves your programs, collaborators and history from the Siren plugin to Siren Cloud, then sends your plugins’ sales and activity there in the background. It brings back what Siren Cloud does, such as approved commissions and store credit, and keeps coupon panels, store credit at checkout and the collaborator portal on your store.',
+  },
+
 }
 
 /**

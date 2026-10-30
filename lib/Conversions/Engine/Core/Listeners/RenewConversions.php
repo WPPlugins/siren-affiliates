@@ -2,6 +2,7 @@
 
 namespace Siren\Conversions\Engine\Core\Listeners;
 
+use Siren\Obligations\Core\Services\RewardEarnedAnnouncer;
 use DateTime;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
@@ -46,7 +47,8 @@ class RenewConversions implements CanHandle
         ProgramDatastore                  $collaboratorGroupDatastore,
         LoggerStrategy                    $logger,
         TransactionCreateService          $transactionCreateService,
-        ProgramsFromConversionTypeService $programsFromConversionTypeService
+        ProgramsFromConversionTypeService $programsFromConversionTypeService,
+        protected RewardEarnedAnnouncer $rewards
     )
     {
       $this->transactionCreateService = $transactionCreateService;
@@ -91,6 +93,10 @@ class RenewConversions implements CanHandle
      */
     public function handle(Event $event): void
     {
+        if (!$event instanceof ConversionRenewed) {
+            return;
+        }
+
         try {
             $conversionType = $event->getConversionType();
             $programs = $this->getPrograms($event->getOriginalEngagements(), $conversionType);
@@ -99,32 +105,46 @@ class RenewConversions implements CanHandle
                 return;
             }
 
-            foreach ($programs as $program) {
-                $incentiveType = $this->incentiveStorageService->get($program->getIncentiveType());
-                $resolverType = $this->incentiveResolverStorageService->get($program->getIncentiveResolverType());
-
-                if (!$incentiveType) {
-                    return;
-                }
-
-                $programEngagements = Arr::filter($event->getOriginalEngagements(), fn(Engagement $engagement) => $engagement->getProgramId() === $program->getId());
-                $renewedConversions = $incentiveType->renewConversions($programEngagements, $event->getTransaction(), $event->getConversionType());
-
-                if (!empty($renewedConversions)) {
-                    $this->eventStrategy->broadcast(new RenewedConversionsAwarded(
-                        $renewedConversions,
-                        $programEngagements,
-                        $event->getTransaction(),
-                        $incentiveType,
-                        $resolverType,
-                        $program,
-                        $conversionType
-                    ));
-                }
-            }
-
+            // The rewards the renewal earns across programs are announced
+            // once per collaborator.
+            $this->rewards->forSale(
+                $event->getTransaction()->getId(),
+                null,
+                fn() => $this->renew($programs, $event, $conversionType)
+            );
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * @param Program[] $programs
+     * @throws DatastoreErrorException
+     */
+    protected function renew(array $programs, ConversionRenewed $event, string $conversionType): void
+    {
+        foreach ($programs as $program) {
+            $incentiveType = $this->incentiveStorageService->get($program->getIncentiveType());
+            $resolverType = $this->incentiveResolverStorageService->get($program->getIncentiveResolverType());
+
+            if (!$incentiveType) {
+                return;
+            }
+
+            $programEngagements = Arr::filter($event->getOriginalEngagements(), fn(Engagement $engagement) => $engagement->getProgramId() === $program->getId());
+            $renewedConversions = $incentiveType->renewConversions($programEngagements, $event->getTransaction(), $event->getConversionType());
+
+            if (!empty($renewedConversions)) {
+                $this->eventStrategy->broadcast(new RenewedConversionsAwarded(
+                    $renewedConversions,
+                    $programEngagements,
+                    $event->getTransaction(),
+                    $incentiveType,
+                    $resolverType,
+                    $program,
+                    $conversionType
+                ));
+            }
         }
     }
 }

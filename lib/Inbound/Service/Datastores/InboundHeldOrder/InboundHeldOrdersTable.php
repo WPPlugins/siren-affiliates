@@ -14,6 +14,7 @@ use Siren\Vendor\PHPNomad\Database\Interfaces\HasLocalDatabasePrefix;
 use Siren\Vendor\PHPNomad\Database\Services\TableSchemaService;
 use Siren\Organizations\Core\Interfaces\TenantColumnProvider;
 use Siren\Organizations\Service\Traits\HasTenantColumns;
+use Siren\Properties\Core\Interfaces\PropertyReferenceTable;
 
 /**
  * Paid orders held for a late order claim, scoped per org.
@@ -21,9 +22,13 @@ use Siren\Organizations\Service\Traits\HasTenantColumns;
  * Rows live for at most {@see \Siren\Inbound\Service\Services\StorefrontAttributionService::HOLD_HOURS}
  * hours. A claim that matches turns the row into a sale and deletes it.
  *
+ * Implements {@see PropertyReferenceTable}: `propertyId` names the Property
+ * whose connection the order arrived on, and is written by the code that holds
+ * the order, not stamped from the request.
+ *
  * @see \Siren\Inbound\Core\Models\InboundHeldOrder
  */
-class InboundHeldOrdersTable extends Table
+class InboundHeldOrdersTable extends Table implements PropertyReferenceTable
 {
     use HasTenantColumns;
 
@@ -51,7 +56,7 @@ class InboundHeldOrdersTable extends Table
 
     public function getTableVersion(): string
     {
-        return '2';
+        return '4';
     }
 
     public function getColumns(): array
@@ -68,6 +73,13 @@ class InboundHeldOrdersTable extends Table
             // The typed lines the sale is recorded with, as JSON. Rows held
             // before version 2 have none and are credited as one line.
             new Column('orderLines', 'TEXT'),
+            // The coupon codes the order used, as JSON, raised with the sale
+            // when a claim or the expiry sweep records it. Rows held before
+            // version 3 have none.
+            new Column('couponCodes', 'TEXT'),
+            // The Property whose connection the order arrived on. Rows held
+            // before version 4 have none.
+            new Column('propertyId', 'INT', [11], 'NULL DEFAULT NULL'),
             (new DateCreatedFactory())->toColumn(),
         ]);
     }
@@ -76,6 +88,7 @@ class InboundHeldOrdersTable extends Table
     {
         return $this->mergeTenantIndices([
             new Index(['sourceSlug', 'externalId'], 'sourceSlugExternalIdIndex', 'INDEX'),
+            new Index(['propertyId'], 'propertyIndex', 'INDEX'),
         ]);
     }
 

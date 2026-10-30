@@ -34,7 +34,9 @@ export const opportunitiesApi = {
   /**
    * Replace the full set of collaborators that own a customer. The backend interceptor treats
    * this as authoritative — omitted ids are unbound, an empty array clears all ownership.
+   * `cascadeRejectOnUnbind` names unbound collaborators whose draft and pending obligations
+   * from this customer are rejected in the same write.
    */
-  update: (id: number, input: { customerCollaborators: number[] }) =>
+  update: (id: number, input: { customerCollaborators: number[]; cascadeRejectOnUnbind?: number[] }) =>
     api.put<Opportunity>(`/opportunities/${id}`, input),
 }

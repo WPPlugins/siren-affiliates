@@ -10,10 +10,10 @@ use Siren\Inbound\Core\Support\JsonPathReader;
 /**
  * Decides whether a refund payload covers the whole order.
  *
- * Applies the tests a {@see RefundCoverage} declares. Anything it cannot prove is a whole refund is partial, which leaves
- * the commission in place. That matches WordPress, where a partial refund
- * does not move a WooCommerce order to the refunded status, and it keeps a
- * misread payload from reversing a commission that was earned.
+ * Applies the tests a {@see RefundCoverage} declares. Anything it cannot prove
+ * is a whole refund is partial, which takes off the rewards only what the
+ * refund gave back. That keeps a misread payload from reversing a commission
+ * that was earned.
  *
  * The recorded order is passed as a callback, so a payload that carries its
  * own order amount (Stripe) never reads the transaction's lines.
@@ -55,9 +55,10 @@ class RefundCoverageResolver
 
         $refunded = $read($coverage->getRefunded());
         $flagPath = $coverage->getWholeRefundFlagPath();
+        [$inOrderCurrency, $converted] = $refunded === null ? [null, false] : $this->inOrderCurrency($coverage, $data, $refunded, $read);
 
         if ($flagPath !== null && $this->reader->get($data, $flagPath) === true) {
-            return RefundAssessment::whole($refunded, $read($coverage->getOrderAmount()), 'The platform marks the whole order refunded.');
+            return RefundAssessment::whole($refunded, $read($coverage->getOrderAmount()), 'The platform marks the whole order refunded.', $inOrderCurrency);
         }
 
         if ($refunded === null) {
@@ -70,17 +71,15 @@ class RefundCoverageResolver
 
         if ($payloadOrder !== null) {
             return $payloadOrder > 0 && $refunded >= $payloadOrder
-                ? RefundAssessment::whole($refunded, $payloadOrder, 'The refund covers the order total.')
-                : RefundAssessment::partial($refunded, $payloadOrder, 'The refund is less than the order total.');
+                ? RefundAssessment::whole($refunded, $payloadOrder, 'The refund covers the order total.', $inOrderCurrency)
+                : RefundAssessment::partial($refunded, $payloadOrder, 'The refund is less than the order total.', $inOrderCurrency);
         }
 
         $order = $recorded();
 
         if ($order === null) {
-            return RefundAssessment::partial($refunded, null, 'The order total could not be found to compare the refund with.');
+            return RefundAssessment::partial($refunded, null, 'The order total could not be found to compare the refund with.', $inOrderCurrency);
         }
-
-        [$inOrderCurrency, $converted] = $this->inOrderCurrency($coverage, $data, $refunded, $read);
 
         if (
             $coverage->getRefundedItemsPath() !== null
@@ -89,11 +88,11 @@ class RefundCoverageResolver
                 ? $refunded > 0
                 : self::reaches($inOrderCurrency, $order->getMerchandise(), $converted))
         ) {
-            return RefundAssessment::whole($refunded, $order->getTotal(), 'Every item on the order was refunded, with the money for them.');
+            return RefundAssessment::whole($refunded, $order->getTotal(), 'Every item on the order was refunded, with the money for them.', $inOrderCurrency);
         }
 
         if ($inOrderCurrency !== null && $order->getTotal() > 0 && self::reaches($inOrderCurrency, $order->getTotal(), $converted)) {
-            return RefundAssessment::whole($refunded, $order->getTotal(), 'The refund covers the order total.');
+            return RefundAssessment::whole($refunded, $order->getTotal(), 'The refund covers the order total.', $inOrderCurrency);
         }
 
         return RefundAssessment::partial(
@@ -101,7 +100,8 @@ class RefundCoverageResolver
             $order->getTotal(),
             $inOrderCurrency === null
                 ? 'The refund could not be put in the currency the order was recorded in, and it does not return every item.'
-                : 'The refund is less than the order total.'
+                : 'The refund is less than the order total.',
+            $inOrderCurrency
         );
     }
 

@@ -287,7 +287,7 @@ class GetCollaborators implements Controller, HasMiddleware, HasValidations, Has
             'fields' => (new ValidationSet())
                 ->addValidation(fn() => new IsType(BasicTypes::String)),
             // Only stored columns can be sorted on. A count shown beside a
-            // record, such as pending obligations, is worked out per row after
+            // record, such as unpaid obligations, is worked out per row after
             // the query, so asking to sort by it used to reach the database as
             // an unknown column and return 500.
             'orderBy' => (new ValidationSet())

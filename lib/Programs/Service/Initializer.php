@@ -2,6 +2,8 @@
 
 namespace Siren\Programs\Service;
 
+use Siren\Programs\Core\Events\ProgramDeleted;
+use Siren\Programs\Service\Listeners\RemoveDeletedProgramSettings;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
@@ -33,6 +35,12 @@ use Siren\Recipes\Core\Events\RecipeExportRequested;
 use Siren\Recipes\Core\Events\RecipePreviewRequested;
 use Siren\Programs\Service\Listeners\RegisterProgramsStatusContributors;
 use Siren\Programs\Service\Listeners\RegisterProgramsUtilitiesCounts;
+use Siren\Programs\Service\Listeners\AddFixedAmountsNotice;
+use Siren\Programs\Service\Listeners\AddFormerProgramGroupsNotice;
+use Siren\Programs\Service\Listeners\AddLeadConversionsNotice;
+use Siren\Programs\Service\Listeners\AddExpiryGraceNotice;
+use Siren\Utilities\Core\Events\AdminNoticesRequested;
+use Siren\Core\Support\ShippedCode;
 
 final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners
 {
@@ -53,6 +61,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
     {
         return [
             ProgramResolverRegistryInitiated::class => RegisterExtendedProgramResolvers::class,
+            ProgramDeleted::class => RemoveDeletedProgramSettings::class,
             // Write side of the `postConversionActions` field on program create/update.
             // Registry-validated, so it persists nothing on tiers where no strategy is
             // registered (read side: RegisterCoreProgramResolvers).
@@ -75,6 +84,15 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             ],
             RecipePreviewRequested::class => [
                 AddProgramsToRecipePreview::class,
+            ],
+            // What an upgrade found in the programs that an admin has to
+            // look at. Former program groups matter only where groups
+            // don't ship.
+            AdminNoticesRequested::class => [
+                AddFixedAmountsNotice::class,
+                AddLeadConversionsNotice::class,
+                AddExpiryGraceNotice::class,
+                ...(ShippedCode::has(AddFormerProgramGroupsNotice::PROGRAM_GROUPS) ? [] : [AddFormerProgramGroupsNotice::class]),
             ],
         ];
     }

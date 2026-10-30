@@ -21,6 +21,8 @@ import fs from 'fs'
  *
  * customerFiltersPrompt shows the Plus upgrade prompt in place of the
  * customer filters card. The free plugin shows no paid prompts there.
+ * customerOwnershipPrompt does the same for the controls that link a
+ * customer to a collaborator for life.
  *
  * moveToCloud is the Siren Cloud connector's move to Siren Cloud, which runs
  * as one job and replaces the manual migrate-and-switch steps in Connection
@@ -42,6 +44,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customCurrencies: false,
     autofulfillers: false,
     customerOwnership: false,
+    customerOwnershipPrompt: false,
     stripeConnect: false,
     paypalPayouts: false,
     storeCredit: false,
@@ -65,6 +68,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customCurrencies: true,
     autofulfillers: true,
     customerOwnership: false,
+    customerOwnershipPrompt: true,
     stripeConnect: false,
     paypalPayouts: false,
     storeCredit: true,
@@ -88,6 +92,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customCurrencies: true,
     autofulfillers: true,
     customerOwnership: true,
+    customerOwnershipPrompt: true,
     stripeConnect: true,
     paypalPayouts: true,
     storeCredit: true,
@@ -113,6 +118,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customCurrencies: true,
     autofulfillers: true,
     customerOwnership: true,
+    customerOwnershipPrompt: true,
     stripeConnect: true,
     paypalPayouts: true,
     storeCredit: true,
@@ -138,6 +144,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customCurrencies: true,
     autofulfillers: true,
     customerOwnership: true,
+    customerOwnershipPrompt: true,
     stripeConnect: true,
     paypalPayouts: true,
     storeCredit: true,
@@ -162,6 +169,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customCurrencies: true,
     autofulfillers: true,
     customerOwnership: true,
+    customerOwnershipPrompt: true,
     stripeConnect: true,
     paypalPayouts: true,
     storeCredit: true,
@@ -320,6 +328,7 @@ export default defineConfig(({ mode, command }) => {
     // Admin screens
     'collaborators': path.resolve(__dirname, 'src/platform/wordpress/entries/collaborators.tsx'),
     'conversions': path.resolve(__dirname, 'src/platform/wordpress/entries/conversions.tsx'),
+    'customers': path.resolve(__dirname, 'src/platform/wordpress/entries/customers.tsx'),
     'engagements': path.resolve(__dirname, 'src/platform/wordpress/entries/engagements.tsx'),
     'fulfillments': path.resolve(__dirname, 'src/platform/wordpress/entries/fulfillments.tsx'),
     'obligations': path.resolve(__dirname, 'src/platform/wordpress/entries/obligations.tsx'),
@@ -343,6 +352,12 @@ export default defineConfig(({ mode, command }) => {
 
   if (features.collaboratorGroups) {
     wordpressEntries['collaborator-groups'] = path.resolve(__dirname, 'src/platform/wordpress/entries/collaborator-groups.tsx')
+  }
+
+  // The Coupon codes page belongs to a site that keeps its own coupons. A
+  // site connected to Siren Cloud manages them in Cloud.
+  if (tier !== 'connector') {
+    wordpressEntries['coupon-codes'] = path.resolve(__dirname, 'src/platform/wordpress/entries/coupon-codes.tsx')
   }
 
   // main-menu is the tabbed parent-page SPA (Import/Export/Debug/Logs,

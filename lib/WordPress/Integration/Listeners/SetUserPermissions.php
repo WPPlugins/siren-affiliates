@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Integrations\WordPress\Adapters\ActionToCapabilityAdapter;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Commerce\Models\Currency;
 use Siren\Connect\Core\Models\LocalDataAccess;
 use Siren\Extensions\Stripe\Core\Models\ConnectOnboarding;
 use Siren\Extensions\PayPal\Core\Models\PayPalReceiver;
@@ -101,6 +102,13 @@ class SetUserPermissions implements CanHandle
             // Read own payout history (owner-filtered on GetPayouts).
             $caps[] = $this->actionToCapabilityAdapter->getCapability(
                 new Action(ActionTypes::Read, Payout::class)
+            );
+
+            // How to format the amounts on their own rewards and payouts: the
+            // currency registry's code, name, symbol and decimal rules. It holds
+            // no exchange rates, and the custom currency endpoints stay staff only.
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Read, Currency::class)
             );
 
             // Stripe payout onboarding for their own account — the connect

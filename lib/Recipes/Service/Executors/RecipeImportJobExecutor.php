@@ -121,7 +121,7 @@ class RecipeImportJobExecutor implements JobExecutor
     ): void {
         $processed = $this->perStanzaProcessed($job);
 
-        foreach (['currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce'] as $stanza) {
+        foreach (['currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce', 'notifications'] as $stanza) {
             $this->runBatch($job, $context, $recipePayload, $stanza, 0, PHP_INT_MAX, $processed, $totals);
         }
 

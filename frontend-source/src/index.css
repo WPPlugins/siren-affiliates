@@ -203,3 +203,43 @@ body.admin-bar [data-radix-portal] [data-state][class*="inset-0"] {
 .siren-tabs .siren-tab--active:hover {
   border-bottom-color: hsl(var(--primary));
 }
+
+/* The notification body editor in Siren Cloud. Tailwind's reset removes list
+   markers and paragraph spacing, so the editor puts back what the email shows. */
+.siren-notification-body p {
+  margin: 0 0 0.75rem;
+}
+
+.siren-notification-body ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  margin: 0 0 0.75rem;
+}
+
+.siren-notification-body ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  margin: 0 0 0.75rem;
+}
+
+.siren-notification-body a {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+}
+
+.siren-notification-body p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: hsl(var(--muted-foreground));
+}
+
+.siren-merge-tag {
+  border-radius: 0.25rem;
+  padding: 0 0.25rem;
+  background: hsl(var(--primary) / 0.1);
+  color: hsl(var(--primary));
+  font-weight: 500;
+  white-space: nowrap;
+}

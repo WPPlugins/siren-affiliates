@@ -21,6 +21,9 @@ class PayoutsTable extends Table
 {
     use HasTenantColumns;
 
+    /** The width of the waiting reason column. Each reason is a short key. */
+    public const WAITING_REASON_LENGTH = 64;
+
     public function __construct(
         HasLocalDatabasePrefix  $localPrefixProvider,
         HasGlobalDatabasePrefix $globalPrefixProvider,
@@ -48,7 +51,7 @@ class PayoutsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '5';
+        return '6';
     }
 
     /** @inheritDoc */
@@ -69,10 +72,12 @@ class PayoutsTable extends Table
             // masked anything shaped like a credential and cut it to length.
             new Column('failureReason', 'VARCHAR', [PayoutFailureReasonSanitizer::MAX_LENGTH], 'NULL DEFAULT NULL'),
             new Column('dateFailed', 'TIMESTAMP', null, 'NULL DEFAULT NULL'),
-            // The Property whose migration brought it in store credit, while
-            // an org admin has not approved that store's imported store
-            // credit. Negative once rejected. Held money can't be paid out.
-            new Column('heldForProperty', 'BIGINT', null, 'NULL DEFAULT NULL'),
+            // Why an unpaid payout waits on its collaborator, such as a
+            // collaborator with no connected Stripe account, and when that
+            // wait began. Both are NULL for a payout that never waited, and
+            // are cleared when it is paid or put back to unpaid by hand.
+            new Column('waitingReason', 'VARCHAR', [self::WAITING_REASON_LENGTH], 'NULL DEFAULT NULL'),
+            new Column('dateWaiting', 'TIMESTAMP', null, 'NULL DEFAULT NULL'),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn()
         ]);
@@ -84,7 +89,6 @@ class PayoutsTable extends Table
         return $this->mergeTenantIndices([
             new Index(['fulfillmentId'], 'fulfillmentIdIndex', 'INDEX'),
             new Index(['collaboratorId'], 'collaboratorIdIndex', 'INDEX'),
-            new Index(['heldForProperty'], 'heldForPropertyIndex', 'INDEX'),
         ]);
     }
 

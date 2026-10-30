@@ -14,10 +14,12 @@ interface WordPressLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElemen
 const ROUTE_TO_PAGE_MAP: Record<string, string> = {
   '/collaborators': 'siren_collaborators',
   '/conversions': 'siren_conversions',
+  '/customers': 'siren_customers',
   '/engagements': 'siren_engagements',
   '/fulfillments': 'siren_fulfillments',
   '/obligations': 'siren_obligations',
   '/programs': 'siren_programs',
+  '/coupon-codes': 'siren_coupon_codes',
   '/transactions': 'siren_transactions',
   // Pages only the editions that ship these domains register.
   ...(import.meta.env.FEATURE_DISTRIBUTORS ? { '/distributors': 'siren_distributors' } : {}),

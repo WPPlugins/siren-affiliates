@@ -19,7 +19,7 @@ namespace Siren\Vendor\Stripe\Climate;
  * @property \Siren\Vendor\Stripe\Climate\Supplier[] $suppliers The carbon removal suppliers that fulfill orders for this Climate product.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Product extends \Siren\Vendor\Stripe\ApiResource
 {

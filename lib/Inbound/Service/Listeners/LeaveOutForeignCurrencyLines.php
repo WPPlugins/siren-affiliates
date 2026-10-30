@@ -3,43 +3,41 @@
 namespace Siren\Inbound\Service\Listeners;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Commerce\Interfaces\CurrencyProviderService;
-use Siren\Configs\Core\Datastores\CustomCurrency\Interfaces\CustomCurrencyDatastore;
+use Siren\EventForwarding\Core\Services\ForwardedBinding;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Notes\Core\Services\NoteCreateService;
 use Siren\Organizations\Core\Interfaces\TenantContextProvider;
 use Siren\Transactions\Core\Events\RevenueLinesSelected;
 use Siren\Transactions\Core\Models\Transaction;
-use Siren\Transactions\Core\Models\TransactionDetail;
+use Siren\Transactions\Core\Services\ForeignCurrencyLines;
 use Throwable;
 
 /**
- * Leaves out the lines of a Stripe or Shopify order that are in a currency
- * the program or distributor does not pay in.
+ * Leaves out of a distributor's pool the lines of a Stripe or Shopify order
+ * that are in a currency the distributor does not pay in.
  *
  * A Stripe account can charge in many currencies, and a Shopify order is in
- * the shop's currency. Siren does not convert between currencies, so a 10%
- * program that pays in dollars must not pay 10% of a yen amount as if it
- * were dollars: a ¥10,000 order would pay $1,000. The engine has no rule for
- * this, because a WooCommerce or EDD store sells in its one store currency
- * and WordPress pays every line at face value. So Siren Cloud adds the rule
- * here, for the orders its own commerce sources record:
+ * the shop's currency. Siren does not convert between currencies, so a
+ * distributor that pays in dollars must not add a ¥10,000 line to its pool as
+ * $10,000. A program's reward on such a line is worked out at face value and
+ * held for an admin's review, sale by sale
+ * ({@see \Siren\Obligations\Engine\Service\Listeners\HoldForeignCurrencyRewards}).
+ * A pool's shares are paid out together when the distribution completes, so
+ * there is no single reward to hold. The line is left out of the pool instead:
  *
- * - A line with no currency counts, as it always did. It reads as the org's
- *   currency.
- * - A line in the payer's own currency counts.
- * - A payer that pays in a custom currency, such as points, pays on lines in
- *   the org's currency, which is what its rate was set against.
+ * - The lines a distributor can read at face value count
+ *   ({@see ForeignCurrencyLines}).
  * - Every other line is left out. The transaction gets a note saying so, once
- *   per program or distributor, and nothing is converted.
+ *   per distributor, and nothing is converted.
+ * - A refund takes the same lines back out, so the pool is left as it was.
  *
- * Orders forwarded by a connected WordPress site and sales sent to the sale
- * endpoint are paid as WordPress pays them, so their lines are left alone.
+ * Program lines are left alone here. Orders forwarded by a connected
+ * WordPress site and sales sent to the sale endpoint are pooled as WordPress
+ * pools them, so their lines are left alone too.
  *
  * @see \Siren\Transactions\Core\Events\RevenueLinesSelected
  * @implements CanHandle<RevenueLinesSelected>
@@ -60,8 +58,7 @@ class LeaveOutForeignCurrencyLines implements CanHandle
     public function __construct(
         protected InboundSourceProviderService $sources,
         protected MappingDatastore $mappings,
-        protected CurrencyProviderService $currencies,
-        protected CustomCurrencyDatastore $customCurrencies,
+        protected ForeignCurrencyLines $currencies,
         protected NoteCreateService $notes,
         protected TenantContextProvider $tenant,
         protected LoggerStrategy $logger
@@ -73,35 +70,24 @@ class LeaveOutForeignCurrencyLines implements CanHandle
      */
     public function handle(Event $event): void
     {
-        if (!$this->recordedByInboundSource($event->getTransaction())) {
+        if (
+            $event->getPayerType() !== RevenueLinesSelected::PAYER_DISTRIBUTOR
+            || !$this->recordedByInboundSource($event->getTransaction())
+        ) {
             return;
         }
-
-        $orgCurrency = strtoupper((string) $this->currencies->getDefaultCurrency()?->getId());
-        $payerCurrency = strtoupper(trim($event->getPayerUnits()));
-
-        // A payer whose units name no currency pays in the org's currency,
-        // as its obligations are issued in it.
-        if ($payerCurrency === '' || $this->currencies->getCurrencyFromCode($payerCurrency) === null) {
-            $payerCurrency = $orgCurrency;
-        }
-
-        // A custom currency's rate was set against the org's own currency.
-        $payable = $this->isCustomCurrency($payerCurrency) ? $orgCurrency : $payerCurrency;
 
         $kept = [];
         $leftOut = [];
 
         foreach ($event->getLines() as $line) {
-            $units = strtoupper(trim($line->getUnits()));
-
-            if ($units === '' || $units === $payerCurrency || $units === $payable) {
+            if ($this->currencies->isPayable($event->getPayerUnits(), $line)) {
                 $kept[] = $line;
 
                 continue;
             }
 
-            $leftOut[$units] = true;
+            $leftOut[strtoupper(trim($line->getUnits()))] = true;
         }
 
         if ($leftOut === []) {
@@ -110,11 +96,11 @@ class LeaveOutForeignCurrencyLines implements CanHandle
 
         $event->setLines($kept);
 
-        $this->logger->info('Lines in a currency the payer does not pay in were left out. Siren does not convert currencies.', [
+        $this->logger->info('Lines in a currency the distributor does not pay in were left out of its pool. Siren does not convert currencies.', [
             'transactionId' => $event->getTransaction()->getId(),
             'payerType' => $event->getPayerType(),
             'payerId' => $event->getPayerId(),
-            'payerCurrency' => $payerCurrency,
+            'payerCurrency' => $this->currencies->payerCurrency($event->getPayerUnits()),
             'lineCurrencies' => array_keys($leftOut),
         ]);
 
@@ -137,10 +123,20 @@ class LeaveOutForeignCurrencyLines implements CanHandle
 
         foreach ($this->sources->getSlugs() as $slug) {
             try {
-                $this->mappings->getByLocalId($id, 'transaction', $slug . '_order');
+                // The order is remembered under the source's type, qualified by
+                // the Property it came in through, so any Property counts.
+                $found = $this->mappings->where([
+                    ['type' => 'AND', 'clauses' => [
+                        ['column' => 'localId', 'operator' => '=', 'value' => $id],
+                        ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
+                    ]],
+                    ForwardedBinding::anyPropertyGroup('externalType', $slug . '_order'),
+                ], 1);
 
-                return $this->inbound[$key] = true;
-            } catch (RecordNotFoundException $e) {
+                if ($found !== []) {
+                    return $this->inbound[$key] = true;
+                }
+
                 continue;
             } catch (DatastoreErrorException $e) {
                 // Unknown. Pay as WordPress pays rather than refuse a sale
@@ -152,22 +148,6 @@ class LeaveOutForeignCurrencyLines implements CanHandle
         }
 
         return $this->inbound[$key] = false;
-    }
-
-    protected function isCustomCurrency(string $code): bool
-    {
-        if ($code === '') {
-            return false;
-        }
-
-        try {
-            $this->customCurrencies->find($code);
-
-            return true;
-        } catch (Throwable $e) {
-            // Not one of the org's own currencies, or the table is not there.
-            return false;
-        }
     }
 
     /**
@@ -183,13 +163,10 @@ class LeaveOutForeignCurrencyLines implements CanHandle
         }
 
         $this->noted[$key] = true;
-        $program = $event->getPayerType() === RevenueLinesSelected::PAYER_PROGRAM;
 
         try {
             $this->notes->createNote(
-                $program
-                    ? RegisterInboundNoteBlueprints::FOREIGN_CURRENCY_LINES_LEFT_OUT
-                    : RegisterInboundNoteBlueprints::FOREIGN_CURRENCY_LINES_LEFT_OUT_OF_POOL,
+                RegisterInboundNoteBlueprints::FOREIGN_CURRENCY_LINES_LEFT_OUT_OF_POOL,
                 'transaction',
                 $transactionId,
                 [

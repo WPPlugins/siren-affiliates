@@ -2,22 +2,11 @@
 defined('ABSPATH') || exit;
 
 
-use Siren\Vendor\PHPNomad\Core\Facades\InstanceProvider;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
-use Siren\Vendor\PHPNomad\Di\Exceptions\DiException;
-use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
-use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
-use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
-
-try {
-    /* @var array $couponData */
-    $couponCode = Arr::get($couponData, 'coupon_name');
-    $alias = InstanceProvider::get(CollaboratorAliasesDatastore::class)->getAliasByCode($couponCode, 'coupon');
-    $collaborator = InstanceProvider::get(CollaboratorDatastore::class)->find($alias->getCollaboratorId());
-} catch (RecordNotFoundException $e) {
-} catch (DiException $e) {
-    return;
-}
+/**
+ * @var array<string, mixed> $couponData
+ * @var \Siren\Collaborators\Core\Models\Collaborator|null $collaborator The collaborator the code credits, or null.
+ * @var string $pickerNote Why someone may be missing from the choices, or empty text when every collaborator is offered.
+ */
 
 ?>
 
@@ -42,13 +31,14 @@ TODO Figure out clean way to handle this.
     <div id="siren_collaborator_data" class="panel">
         <div class="options_group">
             <p class="form-field">
-                <select class="" data-siren-collaborator-select2 id="siren-coupon-collaborator"
+                <select class="" data-siren-collaborator-select2<?php if ($pickerNote !== '') : ?> data-siren-empty-note="<?php echo esc_attr($pickerNote); ?>"<?php endif; ?> data-allow-clear="true" id="siren-coupon-collaborator"
                         name="siren_coupon_collaborator" style="width: 50%;"
                         data-placeholder="Choose a Collaborator...">
+                    <option value=""></option>
                     <?php
                     if (isset($collaborator)): ?>
-                        <option value="<?php echo esc_attr($collaborator->getId()); ?>" selected><?php echo esc_html($collaborator->getFullName()); ?>
-                            (<?php echo esc_html($collaborator->getId()); ?>)
+                        <option value="<?php echo esc_attr((string) $collaborator->getId()); ?>" selected><?php echo esc_html((string) $collaborator->getFullName()); ?>
+                            (<?php echo esc_html((string) $collaborator->getId()); ?>)
                         </option>
                     <?php
                     endif; ?>
@@ -61,6 +51,9 @@ TODO Figure out clean way to handle this.
                   'siren-affiliates'
                 ); ?>
             </p>
+            <?php if ($pickerNote !== '') : ?>
+            <p class="description siren-coupon-collaborator__help"><?php echo esc_html($pickerNote); ?></p>
+            <?php endif; ?>
         </div>
     </div>
 

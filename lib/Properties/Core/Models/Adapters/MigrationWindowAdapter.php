@@ -35,7 +35,32 @@ class MigrationWindowAdapter implements ModelAdapter
             'openedAt' => $this->dates->getDateStringOrNull($model->getOpenedAt()),
             'closesAt' => $this->dates->getDateStringOrNull($model->getClosesAt()),
             'closedAt' => $this->dates->getDateStringOrNull($model->getClosedAt()),
+            'currencyResolutions' => $model->getCurrencyResolutions() === [] ? null : json_encode($model->getCurrencyResolutions()),
         ];
+    }
+
+    /**
+     * @return array<string, array{action: string, code?: string}>
+     */
+    protected static function decodeResolutions(mixed $stored): array
+    {
+        $decoded = is_string($stored) && $stored !== '' ? json_decode($stored, true) : $stored;
+
+        if (!is_array($decoded)) {
+            return [];
+        }
+
+        $resolutions = [];
+
+        foreach ($decoded as $code => $choice) {
+            if (is_array($choice) && is_string($choice['action'] ?? null)) {
+                $resolutions[(string) $code] = isset($choice['code']) && is_string($choice['code'])
+                    ? ['action' => $choice['action'], 'code' => $choice['code']]
+                    : ['action' => $choice['action']];
+            }
+        }
+
+        return $resolutions;
     }
 
     /**
@@ -50,6 +75,7 @@ class MigrationWindowAdapter implements ModelAdapter
             $this->dates->getDateTimeOrNull($array['openedAt'] ?? null) ?? new DateTime('@0'),
             $this->dates->getDateTimeOrNull($array['closesAt'] ?? null) ?? new DateTime('@0'),
             $this->dates->getDateTimeOrNull($array['closedAt'] ?? null),
+            self::decodeResolutions($array['currencyResolutions'] ?? null),
         );
     }
 }

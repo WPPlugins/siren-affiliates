@@ -16,7 +16,8 @@ use Siren\Integrations\Core\Models\IntegrationConnectState;
  * live registries directly:
  *
  * - available   ← the inbound-source registry ({@see InboundSourceProviderService})
- * - connected   ← the org's inbound connection + signing secret ({@see InboundConnectionService})
+ * - connected   ← a Property's live inbound connection + signing secret ({@see InboundConnectionService})
+ * - testMode    ← no live connection, but a test connection + signing secret
  * - payoutReady ← the fulfillment-method registry ({@see FulfillmentMethodStorageService})
  *
  * It is deliberately the SaaS analogue of {@see \Siren\Recipes\Service\Services\StoreCapabilityService}
@@ -107,22 +108,33 @@ class IntegrationConnectStateService
 
     private function buildState(string $slug, bool $available): IntegrationConnectState
     {
+        $connected = $this->isConnected($slug);
+
         return new IntegrationConnectState(
             $slug,
             $available,
-            $this->isConnected($slug),
-            $this->isPayoutReady($slug)
+            $connected,
+            $this->isPayoutReady($slug),
+            !$connected && $this->isConnectedInTestMode($slug)
         );
     }
 
     /**
-     * Whether the org has completed the signing-secret handshake for this source.
+     * Whether any of the org's Properties has completed the live signing-secret handshake for this source.
+     *
+     * Stays live-only: `connected` tells the merchant live deliveries will verify.
      */
     private function isConnected(string $slug): bool
     {
-        $connection = $this->connections->getConnection($slug);
+        return $this->connections->isConnectedAnywhere($slug);
+    }
 
-        return $connection !== null && $connection->getSigningSecret() !== '';
+    /**
+     * Whether any of the org's Properties has stored a signing secret for this source, live or test.
+     */
+    private function isConnectedInTestMode(string $slug): bool
+    {
+        return $this->connections->isActiveAnywhere($slug);
     }
 
     /**

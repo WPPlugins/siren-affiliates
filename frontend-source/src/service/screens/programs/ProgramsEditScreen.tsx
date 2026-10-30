@@ -1,10 +1,13 @@
 import { FormRequirements } from '@service/components/FormRequirements'
 import { unmetRequirements } from '@service/utils/form-requirements'
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { toast } from 'sonner'
 import { useNavigate, useParams } from 'react-router-dom'
 import { cn } from '@service/components/lib/utils'
 import { formatCurrencyOptionLabel } from '@service/utils/currency-formatter'
-import { incentiveConfigToMajor, incentiveConfigToMinor } from '@core/utils/money'
+import { incentiveConfigAsNumbers, incentiveConfigToCurrency } from '@core/utils/money'
+import { formatMoney, resolveCurrencyDefinition } from '@core/utils/currency'
+import { AmountInput } from '@service/components/ui/amount-input'
 import { useProgramsStore } from '@service/stores/programs'
 import { useRegistryStore } from '@service/stores/registries'
 import { useEngagementCalculationsStore } from '@service/stores/engagement-calculations'
@@ -70,6 +73,8 @@ import { RegistryActionSelector } from '@service/components/registry-action-sele
 import { CustomerFilterSelector } from '@service/components/customer-filter-selector'
 import { PlanUpgradeNotice } from '@service/components/plan-upgrade-notice'
 import { usePlatform } from '@service/contexts/platform'
+import { ProgramPropertiesCard } from './ProgramPropertiesCard'
+import { useProgramPropertiesDraft } from './useProgramPropertiesDraft'
 import { useTranslation } from '@service/i18n'
 import { useCategoryFilterSupport } from '@service/hooks/useCategoryFilterSupport'
 import { CategoryFilterNotice } from '@service/components/CategoryFilterNotice'
@@ -165,23 +170,40 @@ const defaultFormData: FormData = {
   engagementFilters: [],
 }
 
+/** The post-conversion action that binds the winning collaborator to the customer for life. Plus. */
+const CUSTOMER_LINKING_ACTION = 'bindCollaboratorToOpportunity'
+
 export function ProgramsEditScreen() {
   const supportsProgramGroups = import.meta.env.FEATURE_PROGRAM_GROUPS as boolean
   const { translate } = useTranslation()
   // Customer filters belong to Plus. A plan without them sees an upgrade
   // prompt in place of the card and never sends the field, so saving the rest
   // of the program keeps working and filters stored earlier stay as they are.
-  const { planAllows } = usePlatform()
+  const { planAllows, isWordPress } = usePlatform()
   const canUseCustomerFilters = planAllows('customer-suppression-filters')
   // An edition whose plugin does not ship customer filters has no filter
   // routes to ask, so it never asks. The paid editions without them show the
   // Plus upgrade prompt in their place, and the free plugin shows nothing.
   const shipsCustomerFilters = import.meta.env.FEATURE_CUSTOMER_FILTERS
   const showsCustomerFiltersPrompt = import.meta.env.FEATURE_CUSTOMER_FILTERS_PROMPT
+  // Binding the winning collaborator to the customer for life is Plus. A plan
+  // without it is offered the upgrade notice in place of that action, and a
+  // program that already runs it keeps it listed, so it can still be turned
+  // off. The server refuses turning it on.
+  const canLinkCustomers = planAllows('customer-linking')
   const categoryFilterSupport = useCategoryFilterSupport()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const isNew = !id
+  // Siren Cloud has Properties, and a program runs on every one or on those
+  // chosen for it. WordPress runs one site, so it reads none.
+  const programProperties = useProgramPropertiesDraft(isWordPress ? undefined : isNew ? null : Number(id))
+  const [propertiesError, setPropertiesError] = useState<string | null>(null)
+  const propertiesProblem = programProperties.problem
+  // Choosing a property clears the complaint that none was chosen.
+  useEffect(() => {
+    if (propertiesProblem === null) setPropertiesError(null)
+  }, [propertiesProblem])
 
   const {
     current,
@@ -678,9 +700,9 @@ export function ProgramsEditScreen() {
         transactionCompilers,
         // Merge API incentiveCalculation/incentiveConfig with defaults to ensure all fields exist
         // Filter out null/undefined/empty values from API response so they don't overwrite defaults
-        // The API holds fixed payouts in minor units (cents). The form holds what a person
-        // types, major units, so convert here and convert back in buildProgramInput.
-        incentiveConfig: incentiveConfigToMajor({
+        // The form holds fixed payouts as the API stores them. Each payout field converts
+        // between that and what a person types, through the program currency's definition.
+        incentiveConfig: incentiveConfigAsNumbers({
           ...defaultFormData.incentiveConfig,
           ...Object.fromEntries(
             Object.entries(current.incentiveCalculation || current.incentiveConfig || {})
@@ -738,6 +760,13 @@ export function ProgramsEditScreen() {
       return
     }
 
+    // Where the program runs is saved with the rest, so a choice that cannot be saved stops the save.
+    if (!isWordPress && programProperties.error === null && programProperties.problem !== null) {
+      setPropertiesError(programProperties.problem)
+      return
+    }
+    setPropertiesError(null)
+
     // Convert form data back to ProgramInput. Backend expects:
     //   { [type]: { calculationType, calculationArgs: {value: N, ...} } }
     // Only include engagement types that are registered on the backend. When
@@ -788,10 +817,8 @@ export function ProgramsEditScreen() {
       incentiveResolverType: formData.incentiveResolverType,
       engagementTypes,
       transactionCompilers,
-      // Payout amounts are typed in major units and stored in minor units (cents).
-      incentiveConfig: formData.incentiveConfig
-        ? incentiveConfigToMinor(formData.incentiveConfig)
-        : formData.incentiveConfig,
+      // Fixed payouts are already stored amounts: the payout fields convert as a person types.
+      incentiveConfig: formData.incentiveConfig,
       lineItemFilters: formData.transactionCompilers.includeLineItems
         ? {
             inCategories:
@@ -820,16 +847,29 @@ export function ProgramsEditScreen() {
       ...(canUseCustomerFilters ? { engagementFilters: formData.engagementFilters ?? [] } : {}),
     }
 
+    let saved: { id: number }
     try {
-      if (isNew) {
-        await create(input)
-      } else {
-        await update(parseInt(id!), input)
-      }
-      navigate('/programs')
+      saved = isNew ? await create(input) : await update(parseInt(id!), input)
     } catch {
       // Error is handled by the store
+      return
     }
+
+    // Where the program runs has its own endpoint. A failure there keeps the
+    // form open, so Update can be pressed again.
+    if (!isWordPress && programProperties.isDirty) {
+      try {
+        await programProperties.save(saved.id)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : translate('Failed to save where this program runs.')
+        setPropertiesError(message)
+        toast.error(message)
+        if (isNew) navigate(`/programs/${saved.id}`, { replace: true })
+        return
+      }
+    }
+
+    navigate('/programs')
   }
 
   const updateField = <K extends keyof FormData>(key: K, value: FormData[K]) => {
@@ -995,16 +1035,27 @@ export function ProgramsEditScreen() {
     }
   })()
 
-  // Get dynamic currency symbol from registry based on selected units
-  const currencySymbol = useMemo(() => {
-    if (!formData.units) return '$'
-    const currency = currencies.find((c) => c.code === formData.units)
-    return currency?.symbol || currency?.code || '$'
-  }, [formData.units, currencies])
+  // The selected currency's definition, from the registry. It decides how a
+  // typed payout becomes a stored amount and how the diagram draws it.
+  const payoutCurrency = useMemo(
+    () => resolveCurrencyDefinition(formData.units, currencies),
+    [formData.units, currencies]
+  )
 
   // Everything the form still needs before it can be saved, in the order the
   // fields appear. The save button is disabled from this same list, so the
   // button and the explanation beside it can never disagree.
+  // The actions this plan may turn on, plus the ones the saved program already runs.
+  const runningPostConversionActions = current?.postConversionActions ?? []
+  const withheldCustomerLinkingAction =
+    !canLinkCustomers &&
+    registeredPostConversionActionTypes.some(
+      (option) => option.id === CUSTOMER_LINKING_ACTION && !runningPostConversionActions.includes(option.id)
+    )
+  const offeredPostConversionActionTypes = registeredPostConversionActionTypes.filter(
+    (option) => option.id !== CUSTOMER_LINKING_ACTION || canLinkCustomers || runningPostConversionActions.includes(option.id)
+  )
+
   const missingRequirements = unmetRequirements([
     [formData.name.trim() !== '', { key: 'name', message: translate('Enter a name.'), targetId: 'name' }],
     [Boolean(formData.units), { key: 'units', message: translate('Choose a currency.'), targetId: 'units' }],
@@ -1079,9 +1130,9 @@ export function ProgramsEditScreen() {
   }
 
   // Each incentive type pays on its own conversion types. A lead program pays
-  // on "lead" alone and its section offers no conversion checkboxes, so a
-  // switch carries the selection over to what the new type supports. Without
-  // this a new lead program kept the default "sale" and never paid.
+  // on "lead" alone, and its only checkbox is Leads, so a switch carries the
+  // selection over to what the new type supports. Without this a new lead
+  // program kept the default "sale" and never paid.
   const changeIncentiveType = (incentiveType: string) => {
     const supported = getConversionTypeOptions(incentiveType)
     setFormData((prev) => {
@@ -1310,7 +1361,7 @@ export function ProgramsEditScreen() {
               id="name"
               value={formData.name}
               onChange={(e) => updateField('name', e.target.value)}
-              placeholder={translate('e.g., Affiliate Program - Lead Gen')}
+              placeholder={translate('e.g., Referral Program - Lead Gen')}
             />
           </FormField>
 
@@ -1359,7 +1410,18 @@ export function ProgramsEditScreen() {
                   // currency list loads. A currency cannot be cleared from
                   // this field, so an empty value is never a real choice and
                   // must not wipe the one the record was saved with.
-                  if (value) updateField('units', value)
+                  if (!value || value === formData.units) return
+
+                  // A typed payout keeps the number the person sees. Five
+                  // dollars (stored 500) becomes five points (stored 5).
+                  const next = resolveCurrencyDefinition(value, currencies)
+                  updateField('units', value)
+                  setFormData((prev) => ({
+                    ...prev,
+                    incentiveConfig: prev.incentiveConfig
+                      ? incentiveConfigToCurrency(prev.incentiveConfig, payoutCurrency, next)
+                      : prev.incentiveConfig,
+                  }))
                 }}
                 onOpenChange={handleCurrencyOpen}
               >
@@ -1437,6 +1499,19 @@ export function ProgramsEditScreen() {
             />
           </FormField>
         </div>
+
+        {/* Where does it run? Siren Cloud has Properties, and a program can be
+            limited to some of them. Saved by Update with the rest of the form. */}
+        {!isWordPress && (
+          <div className="space-y-2">
+            <ProgramPropertiesCard draft={programProperties} />
+            {propertiesError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {propertiesError}
+              </p>
+            ) : null}
+          </div>
+        )}
 
         {/* Who can earn from this program?
             Mutually exclusive: bind to a CollaboratorGroup (dynamic membership)
@@ -1887,25 +1962,13 @@ export function ProgramsEditScreen() {
                             required
                             error={getFieldError(validationErrors, 'incentiveConfig')}
                           >
-                            <div className="relative">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-sm pointer-events-none select-none">
-                                {currencySymbol}
-                              </span>
-                              <Input
-                                id="payoutPerTransaction"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                style={{ paddingLeft: '1.1rem' }}
-                                value={formData.incentiveConfig?.payoutPerTransaction ?? ''}
-                                onChange={(e) =>
-                                  updateIncentiveConfig(
-                                    'payoutPerTransaction',
-                                    parseFloat(e.target.value) || 0
-                                  )
-                                }
-                              />
-                            </div>
+                            <AmountInput
+                              id="payoutPerTransaction"
+                              min="0"
+                              definition={payoutCurrency}
+                              value={formData.incentiveConfig?.payoutPerTransaction}
+                              onChange={(stored) => updateIncentiveConfig('payoutPerTransaction', stored)}
+                            />
                           </FormField>
                           {renderConversionTypeOptions(regType.id)}
                           {renderAutoApproveOption()}
@@ -1920,25 +1983,13 @@ export function ProgramsEditScreen() {
                             required
                             error={getFieldError(validationErrors, 'incentiveConfig')}
                           >
-                            <div className="relative">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-sm pointer-events-none select-none">
-                                {currencySymbol}
-                              </span>
-                              <Input
-                                id="payoutPerProduct"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                style={{ paddingLeft: '1.1rem' }}
-                                value={formData.incentiveConfig?.payoutPerProduct ?? ''}
-                                onChange={(e) =>
-                                  updateIncentiveConfig(
-                                    'payoutPerProduct',
-                                    parseFloat(e.target.value) || 0
-                                  )
-                                }
-                              />
-                            </div>
+                            <AmountInput
+                              id="payoutPerProduct"
+                              min="0"
+                              definition={payoutCurrency}
+                              value={formData.incentiveConfig?.payoutPerProduct}
+                              onChange={(stored) => updateIncentiveConfig('payoutPerProduct', stored)}
+                            />
                           </FormField>
                           {renderConversionTypeOptions(regType.id)}
                           {renderAutoApproveOption()}
@@ -1953,22 +2004,13 @@ export function ProgramsEditScreen() {
                             required
                             error={getFieldError(validationErrors, 'incentiveConfig')}
                           >
-                            <div className="relative">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-sm pointer-events-none select-none">
-                                {currencySymbol}
-                              </span>
-                              <Input
-                                id="payoutPerLead"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                style={{ paddingLeft: '1.1rem' }}
-                                value={formData.incentiveConfig?.payoutPerLead ?? ''}
-                                onChange={(e) =>
-                                  updateIncentiveConfig('payoutPerLead', parseFloat(e.target.value) || 0)
-                                }
-                              />
-                            </div>
+                            <AmountInput
+                              id="payoutPerLead"
+                              min="0"
+                              definition={payoutCurrency}
+                              value={formData.incentiveConfig?.payoutPerLead}
+                              onChange={(stored) => updateIncentiveConfig('payoutPerLead', stored)}
+                            />
                           </FormField>
                           <FormField
                             label="Lead Re-Qualification Window (Days)"
@@ -2021,12 +2063,15 @@ export function ProgramsEditScreen() {
             </CardHeader>
             <CardContent>
               <RegistryActionSelector
-                options={registeredPostConversionActionTypes}
+                options={offeredPostConversionActionTypes}
                 selected={formData.postConversionActions ?? []}
                 onChange={(next) => updateField('postConversionActions', next)}
                 loading={loadingStates.postConversionActionTypes}
                 idPrefix="post-conversion-action"
               />
+              {withheldCustomerLinkingAction && (
+                <PlanUpgradeNotice className="mt-3" feature={translate('lifetime customer links')} plan="plus" />
+              )}
             </CardContent>
           </Card>
         )}
@@ -2088,8 +2133,7 @@ export function ProgramsEditScreen() {
               payoutPerProduct: formData.incentiveConfig?.payoutPerProduct,
               payoutPerLead: formData.incentiveConfig?.payoutPerLead,
             }}
-            currency={formData.units}
-            currencySymbol={currencySymbol}
+            formatAmount={(stored) => formatMoney(stored, formData.units, { definitions: currencies })}
             conversionTypes={formData.incentiveConfig?.activeConversionTypes}
             postConversionActions={formData.postConversionActions}
             engagementFilters={formData.engagementFilters}

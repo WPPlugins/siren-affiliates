@@ -37,7 +37,7 @@ namespace Siren\Vendor\Stripe\Identity;
  * @property null|\Siren\Vendor\Stripe\StripeObject $verified_outputs The user’s verified data.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class VerificationSession extends \Siren\Vendor\Stripe\ApiResource
 {

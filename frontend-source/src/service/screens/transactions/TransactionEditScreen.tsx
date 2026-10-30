@@ -27,6 +27,7 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { toStoredAmount } from '@core/utils/currency'
 
 interface DetailRow extends TransactionDetailInput {
   tempId: string
@@ -39,7 +40,8 @@ const defaultDetail = (): DetailRow => ({
   description: '',
   type: 'product',
   value: 0,
-  units: 'USD',
+  // Empty means the org's default currency, which the currency registry names.
+  units: '',
 })
 
 const detailTypes = [
@@ -53,17 +55,11 @@ const detailTypes = [
   { value: 'other', label: 'Other' },
 ]
 
-const currencies = [
-  { value: 'USD', label: 'USD' },
-  { value: 'EUR', label: 'EUR' },
-  { value: 'GBP', label: 'GBP' },
-  { value: 'CAD', label: 'CAD' },
-  { value: 'AUD', label: 'AUD' },
-]
-
 export function TransactionEditScreen() {
   const { translate } = useTranslation()
-  const { formatMajorMoney } = useMoneyFormatter()
+  const { formatShownMoney, definitionFor, definitions, ready } = useMoneyFormatter()
+  // A sale is priced in money. Ledger units such as points are earned, never charged.
+  const currencies = definitions.filter((definition) => definition.type !== 'internal')
   const navigate = useNavigate()
   const { isSubmitting, error, create, clearError } = useTransactionsStore()
 
@@ -126,11 +122,17 @@ export function TransactionEditScreen() {
 
     try {
       const transaction = await create({
-        // Convert values from dollars to cents (backend expects smallest currency unit)
-        details: details.map(({ tempId, ...detail }) => ({
-          ...detail,
-          value: Math.round(detail.value * 100),
-        })),
+        // The form holds what a person typed. The API stores each price in
+        // its own currency's scale, so convert through that currency's definition.
+        details: details.map(({ tempId, ...detail }) => {
+          const definition = definitionFor(detail.units)
+
+          return {
+            ...detail,
+            units: definition?.code ?? detail.units,
+            value: toStoredAmount(detail.value, definition),
+          }
+        }),
       })
       navigate(`/transactions/${transaction.id}`)
     } catch {
@@ -138,15 +140,12 @@ export function TransactionEditScreen() {
     }
   }
 
-  /**
-   * Format a dollar amount for display.
-   * Note: Form values are in dollars, not cents. Backend conversion happens on submit.
-   */
-  const formatCurrency = (value: number, currency: string) => formatMajorMoney(value, currency)
+  /** Formats an amount the person typed, before it is converted for the API. */
+  const formatCurrency = (value: number, currency: string) => formatShownMoney(value, currency)
 
   // Calculate totals grouped by currency
   const totals = details.reduce((acc, detail) => {
-    const currency = detail.units
+    const currency = definitionFor(detail.units)?.code ?? detail.units
     const lineTotal = detail.value * detail.quantity
     acc[currency] = (acc[currency] || 0) + lineTotal
     return acc
@@ -242,21 +241,23 @@ export function TransactionEditScreen() {
                 <CurrencyInput
                   value={detail.value}
                   onChange={(value) => updateDetail(detail.tempId, 'value', value)}
-                  currency={detail.units}
+                  definition={definitionFor(detail.units)}
                   className="h-9 col-span-3 lg:col-span-1"
                   aria-label={translate('Price')}
                 />
                 <Select
-                  value={detail.units}
-                  onValueChange={(value) => updateDetail(detail.tempId, 'units', value)}
+                  value={definitionFor(detail.units)?.code ?? ''}
+                  onValueChange={(value) => {
+                    if (value) updateDetail(detail.tempId, 'units', value)
+                  }}
                 >
                   <SelectTrigger className="h-9 col-span-4 lg:col-span-1" aria-label={translate('Currency')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {currencies.map((currency) => (
-                      <SelectItem key={currency.value} value={currency.value}>
-                        {currency.label}
+                      <SelectItem key={currency.code} value={currency.code}>
+                        {currency.code}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -309,7 +310,7 @@ export function TransactionEditScreen() {
         </Card>
 
         <div className="flex gap-2">
-          <Button type="submit" disabled={isSubmitting}>
+          <Button type="submit" disabled={isSubmitting || !ready}>
             {isSubmitting ? 'Creating...' : 'Create Transaction'}
           </Button>
           <Button

@@ -21,6 +21,7 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Models\Note;
+use Siren\Notes\Core\Services\NoteSourceReadScope;
 use Siren\Notes\Service\Providers\NotesServiceConfigurationProvider;
 
 /**
@@ -33,6 +34,9 @@ use Siren\Notes\Service\Providers\NotesServiceConfigurationProvider;
  * Used by the Activity timeline "jump to this note" affordance on search
  * results — the frontend fetches pages 0..ceil(offset / pageSize) and scrolls
  * the target note into view.
+ *
+ * A record whose feed the request may not read ({@see NoteSourceReadScope})
+ * answers 404, as the feed itself does.
  */
 class GetNotePosition implements Controller, HasMiddleware, HasValidations
 {
@@ -50,7 +54,8 @@ class GetNotePosition implements Controller, HasMiddleware, HasValidations
         NoteDatastore                     $datastore,
         NoteSourceDatastore               $noteSources,
         AuthPolicyEvaluatorService        $authPolicyEvaluatorService,
-        CurrentContextResolverStrategy    $currentContextResolver
+        CurrentContextResolverStrategy    $currentContextResolver,
+        protected ?NoteSourceReadScope    $readScope = null
     ) {
         $this->config = $config;
         $this->response = $response;
@@ -68,7 +73,17 @@ class GetNotePosition implements Controller, HasMiddleware, HasValidations
             $sourceId = (int) $request->getParam('sourceId');
             $order = strtoupper((string) ($request->getParam('order') ?? 'DESC'));
 
+            if ($this->readScope !== null && !$this->readScope->mayRead($sourceType, $sourceId)) {
+                $this->response->setStatus(404);
+                return $this->response;
+            }
+
             $timelineIds = $this->noteSources->getNoteIdsFromSource($sourceId, $sourceType);
+
+            // A note the feed leaves out has no place in it.
+            if ($this->readScope !== null && $timelineIds !== []) {
+                $timelineIds = array_values(array_diff(array_map('intval', $timelineIds), $this->readScope->hiddenNoteIds($this->noteSources)));
+            }
 
             if (empty($timelineIds) || !in_array($noteId, array_map('intval', $timelineIds), true)) {
                 $this->response->setStatus(404);
@@ -128,7 +143,10 @@ class GetNotePosition implements Controller, HasMiddleware, HasValidations
                     'collaborator', 'obligation', 'conversion', 'payout',
                     'fulfillment', 'engagement', 'transaction', 'program',
                     'opportunity', 'distribution', 'distributor', 'org',
-                    'collaborator_group',
+                    'collaborator_group', 'property', 'customer', 'coupon', 'product',
+                    'application_form',
+                    'notification',
+                    'notification_rule',
                 ])),
             'sourceId' => (new ValidationSet())->setRequired()
                 ->addValidation(fn() => new IsType(BasicTypes::Integer)),

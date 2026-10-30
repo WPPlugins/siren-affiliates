@@ -6,6 +6,7 @@ use LLMS_Order;
 use LLMS_Transaction;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\RefundTriggered;
+use Siren\Commerce\Models\RefundDetails;
 use Siren\Transactions\Core\Interfaces\OrderTransactionLocator;
 use Siren\Transactions\Core\Models\Transaction;
 
@@ -30,6 +31,10 @@ use Siren\Transactions\Core\Models\Transaction;
  * other time a payment's refund already raised it. Exactly one of the two
  * raises each refund, since a second RefundTriggered for the same
  * transaction would take its value off the metrics again.
+ *
+ * LifterLMS marks a payment refunded only once all of it is refunded, so
+ * each of these refunds the whole sale or renewal. A payment's refund names
+ * the payment's id, so the note on the transaction names it.
  */
 class TransactionRefundTransformerService
 {
@@ -54,7 +59,7 @@ class TransactionRefundTransformerService
             return null;
         }
 
-        return $this->refundOf($this->orderTransactions->findForOrder((int) $order->get('id'), RenewalTransformerService::ORDER_TYPE));
+        return $this->refundOf($this->orderTransactions->findForOrder((int) $order->get('id'), RenewalTransformerService::ORDER_TYPE), null);
     }
 
     /**
@@ -73,10 +78,10 @@ class TransactionRefundTransformerService
         $paymentId = (int) $transaction->get('id');
 
         if (RenewalTransformerService::isLaterPayment($order, $paymentId)) {
-            return $this->refundOf($this->orderTransactions->findForOrder($paymentId, RenewalTransformerService::TRANSACTION_TYPE));
+            return $this->refundOf($this->orderTransactions->findForOrder($paymentId, RenewalTransformerService::TRANSACTION_TYPE), $paymentId);
         }
 
-        return $this->refundOf($this->orderTransactions->findForOrder((int) $order->get('id'), RenewalTransformerService::ORDER_TYPE));
+        return $this->refundOf($this->orderTransactions->findForOrder((int) $order->get('id'), RenewalTransformerService::ORDER_TYPE), $paymentId);
     }
 
     /**
@@ -91,13 +96,15 @@ class TransactionRefundTransformerService
      * A refund of the transaction, or null when there is none or it was
      * already refunded here. A transaction that stands for Siren Cloud's is
      * never cancelled here, so Cloud's refund handling decides for it.
+     *
+     * @param int|null $paymentId The refunded payment, which names the refund, or null for an order set to refunded by hand.
      */
-    protected function refundOf(?Transaction $transaction): ?RefundTriggered
+    protected function refundOf(?Transaction $transaction, ?int $paymentId): ?RefundTriggered
     {
         if ($transaction === null || $transaction->getStatus() === 'cancelled') {
             return null;
         }
 
-        return new RefundTriggered($transaction);
+        return new RefundTriggered($transaction, new RefundDetails($paymentId === null || $paymentId <= 0 ? null : (string) $paymentId, null, [], false, 'llms'));
     }
 }

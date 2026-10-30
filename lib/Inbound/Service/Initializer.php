@@ -15,7 +15,17 @@ use Siren\Inbound\Core\Datastores\InboundHeldOrder\Interfaces\InboundHeldOrderDa
 use Siren\Inbound\Core\Datastores\InboundTestDelivery\Interfaces\InboundTestDeliveryDatastore;
 use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Inbound\Core\Tasks\SettleExpiredHeldOrders;
+use Siren\Inbound\Service\Datastores\InboundConnectionRecord\InboundConnectionRecordDatabaseDatastoreHandler;
+use Siren\Inbound\Core\Datastores\InboundConnectionRecord\Interfaces\InboundConnectionRecordDatastore;
 use Siren\Inbound\Service\Datastores\InboundHeldOrder\InboundHeldOrderDatabaseDatastoreHandler;
+use Siren\Inbound\Service\Datastores\InboundPendingAlias\InboundPendingAliasDatabaseDatastoreHandler;
+use Siren\Inbound\Core\Datastores\InboundPendingAlias\Interfaces\InboundPendingAliasDatastore;
+use Siren\Inbound\Service\Listeners\ApplyPendingOrderAliases;
+use Siren\Inbound\Service\Listeners\ReplayPendingRefunds;
+use Siren\Inbound\Service\Datastores\InboundPendingRefund\InboundPendingRefundDatabaseDatastoreHandler;
+use Siren\Inbound\Core\Datastores\InboundPendingRefund\Interfaces\InboundPendingRefundDatastore;
+use Siren\Commerce\Events\TransactionCompleted;
+use Siren\Transactions\Core\Events\TransactionLinesRecorded;
 use Siren\Inbound\Service\Datastores\InboundTestDelivery\InboundTestDeliveryDatabaseDatastoreHandler;
 use Siren\Inbound\Service\Handlers\HandleSettleExpiredHeldOrders;
 use Siren\Inbound\Service\Listeners\LeaveOutForeignCurrencyLines;
@@ -25,12 +35,26 @@ use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
 use Siren\Inbound\Service\Rest\ClearInboundTestDeliveries;
 use Siren\Inbound\Service\Rest\ConfigureInboundConnection;
 use Siren\Inbound\Service\Rest\DisableInboundConnection;
+use Siren\Inbound\Service\Rest\ClearPropertyTestDeliveries;
+use Siren\Inbound\Service\Rest\ConfigurePropertyIntegration;
+use Siren\Inbound\Service\Rest\ListPropertyTestDeliveries;
+use Siren\Inbound\Service\Rest\DisablePropertyIntegration;
 use Siren\Inbound\Service\Rest\GetInboundConnection;
+use Siren\Inbound\Service\Rest\GetPropertyIntegration;
+use Siren\Inbound\Service\Rest\StartInboundSetup;
+use Siren\Inbound\Service\Rest\StartPropertyIntegrationSetup;
+use Siren\Inbound\Service\Rest\ListCouponCodes;
 use Siren\Inbound\Service\Rest\ListInboundTestDeliveries;
+use Siren\Inbound\Service\Rest\ListProductOwnerCandidates;
 use Siren\Inbound\Service\Rest\ListProductOwners;
 use Siren\Inbound\Service\Rest\ReceiveInboundWebhook;
 use Siren\Inbound\Service\Rest\RecordStorefrontOrderClaim;
 use Siren\Inbound\Service\Rest\RecordStorefrontVisit;
+use Siren\Inbound\Service\Rest\DeleteTestSales;
+use Siren\Inbound\Service\Rest\GetTestSales;
+use Siren\Inbound\Service\Rest\RemoveCouponCode;
+use Siren\Inbound\Service\Rest\SendTestSale;
+use Siren\Inbound\Service\Rest\SetCouponCode;
 use Siren\Inbound\Service\Rest\SetProductOwners;
 use Siren\Inbound\Service\Services\DefaultCommerceMappingService;
 use Siren\Transactions\Core\Events\RevenueLinesSelected;
@@ -40,12 +64,13 @@ use Siren\Transactions\Core\Events\RevenueLinesSelected;
  *
  * Registers the inbound webhook receiving endpoint, the public storefront
  * visit and order claim endpoints, the connection management endpoints, the
- * product owner endpoints, the core source registrations, and the handler
+ * product owner endpoints, the coupon code endpoints, the core source registrations, and the handler
  * for the sweep that settles held orders whose hold ended unclaimed.
  *
  * Binds only domain-internal services: the CommerceMappingService the generic
  * sources drive, the datastore test-mode deliveries are recorded in, and the
- * datastore paid orders are held in until an order claim arrives. The
+ * datastore paid orders are held in until an order claim arrives, and the
+ * datastore an order's alias is kept in when it arrives before the order. The
  * platform-specific seams (InboundRequestAuthMiddleware, StorefrontVisitGuard,
  * InboundUrlProvider)
  * are intentionally NOT bound here: the platform initializer
@@ -89,6 +114,11 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             DefaultCommerceMappingService::class => CommerceMappingService::class,
             InboundTestDeliveryDatabaseDatastoreHandler::class => InboundTestDeliveryDatastore::class,
             InboundHeldOrderDatabaseDatastoreHandler::class => InboundHeldOrderDatastore::class,
+            InboundPendingAliasDatabaseDatastoreHandler::class => InboundPendingAliasDatastore::class,
+            InboundPendingRefundDatabaseDatastoreHandler::class => InboundPendingRefundDatastore::class,
+            InboundConnectionRecordDatabaseDatastoreHandler::class => InboundConnectionRecordDatastore::class,
+            // A source's plain product owners count only while one Property has it.
+            \Siren\Inbound\Service\Services\InboundPlainProductOwnersFallback::class => \Siren\EventForwarding\Core\Services\PlainProductOwnersFallback::class,
         ];
     }
 
@@ -104,12 +134,27 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             RecordStorefrontVisit::class,
             RecordStorefrontOrderClaim::class,
             GetInboundConnection::class,
+            StartInboundSetup::class,
             ConfigureInboundConnection::class,
             DisableInboundConnection::class,
+            GetPropertyIntegration::class,
+            StartPropertyIntegrationSetup::class,
+            ConfigurePropertyIntegration::class,
+            DisablePropertyIntegration::class,
+            ListPropertyTestDeliveries::class,
+            ClearPropertyTestDeliveries::class,
             ListInboundTestDeliveries::class,
             ClearInboundTestDeliveries::class,
             ListProductOwners::class,
+            ListProductOwnerCandidates::class,
             SetProductOwners::class,
+            ListCouponCodes::class,
+            SetCouponCode::class,
+            RemoveCouponCode::class,
+            // A test sale, so a merchant can watch Siren work before a store is connected.
+            SendTestSale::class,
+            GetTestSales::class,
+            DeleteTestSales::class,
         ];
     }
 
@@ -123,7 +168,17 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
         return [
             InboundSourceRegistryInitiated::class => RegisterCoreInboundSources::class,
             RevenueLinesSelected::class => LeaveOutForeignCurrencyLines::class,
+            // An alias that arrived before its order is applied once the order is recorded.
+            TransactionLinesRecorded::class => ApplyPendingOrderAliases::class,
+            // A refund that arrived before its order is decided once the sale is complete.
+            TransactionCompleted::class => ReplayPendingRefunds::class,
             NoteBlueprintRegistryInitiated::class => RegisterInboundNoteBlueprints::class,
+            // A shopper's erasure reaches held orders and test deliveries.
+            \Siren\Customers\Core\Events\CustomerDataSourceRegistryInitiated::class => \Siren\Inbound\Service\Listeners\RegisterInboundCustomerData::class,
+            // The visits and engagements a test opens are kept for deleting the test data.
+            \Siren\Vendor\PHPNomad\Datastore\Events\RecordCreated::class => \Siren\Inbound\Service\Listeners\RememberTestRecords::class,
+            // A deleted test sale's link comes off the Test mode tab's log.
+            \Siren\Vendor\PHPNomad\Datastore\Events\RecordDeleted::class => \Siren\Inbound\Service\Listeners\UnlinkDeletedTestSales::class,
         ];
     }
 

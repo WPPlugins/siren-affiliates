@@ -32,10 +32,8 @@ class ObligationAdapter implements ModelAdapter
             'payoutId' => $model->getPayoutId(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
             'dateModified' => $this->dateFormatterService->getDateStringOrNull($model->getModifiedDate()),
-            // Set while a store's migration brought it in store credit and an
-            // org admin has not approved the store's imported store credit.
-            // It can't be paid out.
-            'heldForProperty' => $model->getHeldForProperty(),
+            // Why the engine held the reward for an admin's review, or null.
+            'holdReason' => $model->getHoldReason(),
         ];
     }
 
@@ -54,7 +52,7 @@ class ObligationAdapter implements ModelAdapter
             Arr::get($array, 'payoutId'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
-            Arr::get($array, 'heldForProperty') !== null ? (int) Arr::get($array, 'heldForProperty') : null
+            Arr::get($array, 'holdReason') !== null ? (string) Arr::get($array, 'holdReason') : null
         );
     }
 }

@@ -13,6 +13,7 @@ use Siren\Engagements\Core\Models\Engagement;
 use Siren\Reporting\Core\Interfaces\CollaboratorActivityPeriodDatastore;
 use Siren\Reporting\Core\Models\CollaboratorActivityPeriod;
 use Siren\Reporting\Service\Services\ActivityPeriodKeys;
+use Siren\Transactions\Core\Services\TestSaleContext;
 
 /**
  * Updates collaborator activity period aggregates when engagements are triggered.
@@ -53,7 +54,8 @@ class UpdateActivityPeriodOnEngagementCreated implements CanHandle
     public function __construct(
         CollaboratorActivityPeriodDatastore $activityDatastore,
         LoggerStrategy $logger,
-        ActivityPeriodKeys $keys = new ActivityPeriodKeys()
+        ActivityPeriodKeys $keys = new ActivityPeriodKeys(),
+        protected ?TestSaleContext $testSales = null
     ) {
         $this->activityDatastore = $activityDatastore;
         $this->logger = $logger;
@@ -65,7 +67,8 @@ class UpdateActivityPeriodOnEngagementCreated implements CanHandle
      */
     public function handle(Event $event): void
     {
-        if (!$event instanceof EngagementsTriggered) {
+        // A test sale's visit is not a collaborator's real activity.
+        if (!$event instanceof EngagementsTriggered || $this->testSales?->isActive()) {
             return;
         }
 

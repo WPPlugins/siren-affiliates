@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Auth\Services\AuthPolicyEvaluatorService;
 use Siren\Vendor\PHPNomad\Auth\Traits\CanCreateAuthMiddlewareFromCurrentContext;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
@@ -18,8 +19,10 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
+use Siren\Collaborators\Core\Events\CollaboratorCodeHeld;
 use Siren\Collaborators\Core\Models\Adapters\AliasAdapter;
 use Siren\Collaborators\Core\Models\Alias;
+use Siren\Collaborators\Service\Services\CouponAliasUsage;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Core\Service\Rest\ApiErrorCode;
 use Siren\Validations\Core\IsText;
@@ -46,7 +49,9 @@ class CreateCollaboratorAlias implements Controller, HasMiddleware, HasValidatio
         protected AliasAdapter $adapter,
         protected ReferencedRecordsMiddlewareFactory $references,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
-        CurrentContextResolverStrategy $currentContextResolver
+        CurrentContextResolverStrategy $currentContextResolver,
+        protected ?EventStrategy $events = null,
+        protected ?CouponAliasUsage $couponUsage = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolver;
@@ -56,6 +61,7 @@ class CreateCollaboratorAlias implements Controller, HasMiddleware, HasValidatio
     {
         $code = trim((string) $request->getParam('code'));
         $type = trim((string) $request->getParam('type'));
+        $this->couponUsage?->note($request, $this->response, $type, 'create');
 
         try {
             // The datastore refuses a code held under this type in any
@@ -79,6 +85,10 @@ class CreateCollaboratorAlias implements Controller, HasMiddleware, HasValidatio
         if (!$alias instanceof Alias) {
             return $this->response->setError('Something went wrong while saving the code.', 500);
         }
+
+        // The code is held. Siren Cloud writes it to the activity of the
+        // collaborator and the Property it belongs to.
+        $this->events?->broadcast(new CollaboratorCodeHeld($alias->getCode(), $alias->getType(), $alias->getCollaboratorId()));
 
         return $this->response->setJson($this->adapter->toArray($alias))->setStatus(201);
     }

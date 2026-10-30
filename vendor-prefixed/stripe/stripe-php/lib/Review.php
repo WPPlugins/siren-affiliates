@@ -26,7 +26,7 @@ namespace Siren\Vendor\Stripe;
  * @property null|\Siren\Vendor\Stripe\StripeObject $session Information related to the browsing session of the user who initiated the payment.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Review extends ApiResource
 {

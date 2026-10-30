@@ -28,6 +28,9 @@ class ObligationsTable extends Table
      */
     public const AWARD_TYPE_LENGTH = Obligation::AWARD_TYPE_LENGTH;
 
+    /** The width of the hold reason column. Each reason is a short key. */
+    public const HOLD_REASON_LENGTH = 64;
+
     use HasTenantColumns;
     use HasPropertyColumns;
 
@@ -60,7 +63,7 @@ class ObligationsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '5';
+        return '6';
     }
 
     /** @inheritDoc */
@@ -73,10 +76,10 @@ class ObligationsTable extends Table
             new Column('status', 'VARCHAR', [255]),
             new Column('awardType', 'VARCHAR', [self::AWARD_TYPE_LENGTH]),
             new Column('value', 'BIGINT', null),
-            // The Property whose migration brought it in store credit, while
-            // an org admin has not approved that store's imported store
-            // credit. Negative once rejected. Held money can't be paid out.
-            new Column('heldForProperty', 'BIGINT', null, 'NULL DEFAULT NULL'),
+            // Why the engine held the reward for an admin's review, such as
+            // a sale in a currency the program does not pay in. Null for a
+            // reward that was never held.
+            new Column('holdReason', 'VARCHAR', [self::HOLD_REASON_LENGTH], 'NULL DEFAULT NULL'),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn()
         ]));
@@ -88,7 +91,6 @@ class ObligationsTable extends Table
         return $this->mergeTenantIndices($this->mergePropertyIndices([
             new Index(['collaboratorId'], 'collaboratorIndex', 'INDEX'),
             new Index(['payoutId'], 'payoutIndex', 'INDEX'),
-            new Index(['heldForProperty'], 'heldForPropertyIndex', 'INDEX'),
         ]));
     }
 

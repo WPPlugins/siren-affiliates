@@ -2,6 +2,8 @@
 
 namespace Siren\Recipes\Service\Middleware;
 
+use Siren\Engagements\Core\Services\CouponAliasType;
+use Siren\Recipes\Core\Events\RecipeCollaboratorCouponsExportRequested;
 use DateTime;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
@@ -31,6 +33,7 @@ class PrepareCollaboratorRecipeDataMiddleware implements Middleware
     public const ALIASES_PARAM = 'preparedCollaboratorAliases';
     public const PROGRAM_BINDINGS_PARAM = 'preparedCollaboratorProgramBindings';
     public const OTHER_BINDINGS_PARAM = 'preparedCollaboratorOtherBindings';
+    public const COUPONS_PARAM = 'preparedCollaboratorCoupons';
 
     public function __construct(
         protected CollaboratorAliasesDatastore $aliases,
@@ -41,7 +44,14 @@ class PrepareCollaboratorRecipeDataMiddleware implements Middleware
 
     public function process(Request $request): void
     {
-        $request->setParam(self::ALIASES_PARAM, $this->groupAliases());
+        $coupons = new RecipeCollaboratorCouponsExportRequested();
+        $this->events->broadcast($coupons);
+        $fromRecords = $coupons->getCoupons()->wasAnswered();
+
+        // Where coupon records answer, coupon codes leave `aliases` for the
+        // `coupons` list.
+        $request->setParam(self::ALIASES_PARAM, $this->groupAliases($fromRecords));
+        $request->setParam(self::COUPONS_PARAM, $fromRecords ? $coupons->getCoupons()->all() : []);
         $request->setParam(self::PROGRAM_BINDINGS_PARAM, $this->groupProgramBindings());
         $request->setParam(self::OTHER_BINDINGS_PARAM, $this->groupOtherBindings());
     }
@@ -49,13 +59,17 @@ class PrepareCollaboratorRecipeDataMiddleware implements Middleware
     /**
      * @return array<int, list<array{type: string, code: string, issuedDate: string}>>
      */
-    protected function groupAliases(): array
+    protected function groupAliases(bool $withoutCoupons = false): array
     {
         /** @var list<Alias> $records */
         $records = $this->aliases->andWhere([]);
 
         $map = [];
         foreach ($records as $alias) {
+            if ($withoutCoupons && CouponAliasType::isCoupon($alias->getType())) {
+                continue;
+            }
+
             $map[$alias->getCollaboratorId()][] = [
                 'type' => $alias->getType(),
                 'code' => $alias->getCode(),

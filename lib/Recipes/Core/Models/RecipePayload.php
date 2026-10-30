@@ -7,7 +7,8 @@ namespace Siren\Recipes\Core\Models;
  * recipe configuration through the event pipeline. Covers the declarative
  * surface defined by recipe.schema.json: programs, program groups,
  * distributors, collaborators (with nested aliases and bindings),
- * cross-system mappings, plus site-wide tracking and commerce settings.
+ * cross-system mappings, plus site-wide tracking and commerce settings,
+ * and, on Siren Cloud, notification rules.
  *
  * @see \Siren\Recipes\Core\Models\Builders\RecipePayloadBuilder
  * @see \Siren\Recipes\Core\Events\RecipeApplyRequested
@@ -36,6 +37,8 @@ class RecipePayload
     protected array $currencies;
     /** @var array<string, array<mixed>> */
     protected array $autofulfillers;
+    /** @var array<string, array<mixed>> */
+    protected array $notifications;
     protected int $version;
     protected ?string $recipeId;
 
@@ -56,6 +59,7 @@ class RecipePayload
      * @param array<string, mixed> $commerce Site-wide commerce settings.
      * @param array<string, array<mixed>> $currencies Keyed custom-currency definitions.
      * @param array<string, array<mixed>> $autofulfillers Keyed autofulfiller definitions.
+     * @param array<string, array<mixed>> $notifications Keyed notification rule definitions.
      */
     public function __construct(
         string  $name,
@@ -71,7 +75,8 @@ class RecipePayload
         array   $tracking = [],
         array   $commerce = [],
         array   $currencies = [],
-        array   $autofulfillers = []
+        array   $autofulfillers = [],
+        array   $notifications = []
     ) {
         if ($version < 1) {
             throw new \InvalidArgumentException('Recipe version must be at least 1.');
@@ -84,6 +89,7 @@ class RecipePayload
         $this->distributors = $distributors;
         $this->currencies = $currencies;
         $this->autofulfillers = $autofulfillers;
+        $this->notifications = $notifications;
         $this->version = $version;
         $this->recipeId = $recipeId;
         $this->collaboratorGroups = $collaboratorGroups;
@@ -150,6 +156,17 @@ class RecipePayload
     public function getAutofulfillers(): array
     {
         return $this->autofulfillers;
+    }
+
+    /**
+     * Returns the notification rule definitions keyed by recipe-local
+     * identifier. Only Siren Cloud applies them.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public function getNotifications(): array
+    {
+        return $this->notifications;
     }
 
     /**

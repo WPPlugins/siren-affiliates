@@ -65,6 +65,13 @@ final class Composition implements CompositionInterface
             new \Siren\Mappings\Database\Package(),
             new \Siren\Opportunities\Package(),
             new \Siren\Opportunities\Database\Package(),
+            new \Siren\Coupons\Package(),
+            new \Siren\Coupons\Database\Package(),
+            new \Siren\Customers\Package(),
+            new \Siren\Customers\Database\Package(),
+            new \Siren\Products\Package(),
+            new \Siren\Products\Database\Package(),
+            new \Siren\Products\Engine\Package(),
         ];
     }
 }

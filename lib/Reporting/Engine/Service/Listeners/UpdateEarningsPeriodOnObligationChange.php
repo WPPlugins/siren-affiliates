@@ -107,6 +107,11 @@ class UpdateEarningsPeriodOnObligationChange implements CanHandle
             /** @var Obligation $obligation */
             $obligation = $this->obligationDatastore->find($obligationId);
 
+            // A test sale's reward is never earned, whatever its status.
+            if ($obligation->isFromTestSale()) {
+                return;
+            }
+
             $currentStatus = $obligation->getStatus();
             $isCurrentlyEarning = in_array($currentStatus, self::EARNING_STATUSES, true);
             $wasEarning = $previousStatus !== null
@@ -136,7 +141,7 @@ class UpdateEarningsPeriodOnObligationChange implements CanHandle
                     $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'day', $dayValue, -$value);
                     $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'month', $monthValue, -$value);
                 } elseif (!$wasEarning && $isCurrentlyEarning) {
-                    // Transitioned into earning (e.g., pending → approved, draft → complete): add value.
+                    // Transitioned into earning (e.g., draft → approved, approved → complete): add value.
                     $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'day', $dayValue, $value);
                     $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'month', $monthValue, $value);
                 }

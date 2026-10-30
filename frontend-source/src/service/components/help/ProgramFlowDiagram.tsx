@@ -1,4 +1,5 @@
 import { cn } from '@service/components/lib/utils'
+import { FlowArrow, FlowChart, FlowStep } from './FlowChart'
 import { useTranslation } from '@service/i18n'
 import {
   Tooltip,
@@ -31,7 +32,7 @@ interface ProgramFlowDiagramProps {
     categoryIds?: string
     skuList?: string
   }
-  /** Commission configuration values */
+  /** Commission configuration values. Fixed payouts are stored amounts, as the API returns them. */
   commissionConfig?: {
     transactionPercent?: number
     payoutPerTransaction?: number
@@ -46,10 +47,12 @@ interface ProgramFlowDiagramProps {
   engagementFilters?: string[]
   /** Readable labels for engagement filter ids (id → name); falls back to the id when absent */
   engagementFilterLabels?: Record<string, string>
-  /** Currency code (for fallback) */
-  currency?: string
-  /** Currency symbol from registry (preferred over currency code) */
-  currencySymbol?: string
+  /**
+   * Draws a stored fixed payout in the program's currency, such as "$5.00"
+   * or "5 FZ". The diagram knows nothing about currencies. Without this it
+   * shows the bare number.
+   */
+  formatAmount?: (stored: number) => string
   /** Callback when a step is clicked */
   onStepClick?: (stepId: string) => void
   /** Currently active/visible section in the form (for scroll sync) */
@@ -104,15 +107,9 @@ const resolverLabels: Record<string, { short: string; detail: string }> = {
 const isSplitResolver = (type: string) =>
   ['evenlySharedPool', 'performanceSharedPool'].includes(type)
 
-/**
- * Format currency value using the provided symbol
- * @param value - The numeric value to format
- * @param symbol - The currency symbol (e.g., '$', '€', or custom like 'SC' for store credit)
- */
-function formatCurrency(value: number, symbol = '$'): string {
-  // Format the number with appropriate decimal places
-  const formatted = value % 1 === 0 ? value.toString() : value.toFixed(2)
-  return `${symbol}${formatted}`
+/** The bare number, for a diagram drawn before its currency is known. */
+function formatBareAmount(stored: number): string {
+  return stored.toLocaleString('en-US')
 }
 
 /**
@@ -121,7 +118,7 @@ function formatCurrency(value: number, symbol = '$'): string {
 function getCommissionText(
   incentiveType: string,
   config?: ProgramFlowDiagramProps['commissionConfig'],
-  currencySymbol = '$',
+  formatAmount: (stored: number) => string = formatBareAmount,
   conversionTypes?: string[]
 ): string {
   const hasSale = conversionTypes?.includes('sale') ?? false
@@ -143,37 +140,37 @@ function getCommissionText(
     case 'saleFixedPerTransaction': {
       const perTx = config?.payoutPerTransaction
       if (saleScope === 'initial') {
-        return perTx ? `${formatCurrency(perTx, currencySymbol)} per initial order` : 'per initial order'
+        return perTx ? `${formatAmount(perTx)} per initial order` : 'per initial order'
       }
       if (saleScope === 'recurring') {
-        return perTx ? `${formatCurrency(perTx, currencySymbol)} per renewal` : 'per renewal'
+        return perTx ? `${formatAmount(perTx)} per renewal` : 'per renewal'
       }
       if (saleScope === 'initial + recurring') {
-        return perTx ? `${formatCurrency(perTx, currencySymbol)} per order (initial + renewals)` : 'per order (initial + renewals)'
+        return perTx ? `${formatAmount(perTx)} per order (initial + renewals)` : 'per order (initial + renewals)'
       }
-      return perTx ? `${formatCurrency(perTx, currencySymbol)} per order` : 'per order'
+      return perTx ? `${formatAmount(perTx)} per order` : 'per order'
     }
     case 'saleFixedPerProduct': {
       const perProduct = config?.payoutPerProduct
       if (saleScope === 'initial') {
-        return perProduct ? `${formatCurrency(perProduct, currencySymbol)} per product (initial)` : 'per product (initial)'
+        return perProduct ? `${formatAmount(perProduct)} per product (initial)` : 'per product (initial)'
       }
       if (saleScope === 'recurring') {
-        return perProduct ? `${formatCurrency(perProduct, currencySymbol)} per product (recurring)` : 'per product (recurring)'
+        return perProduct ? `${formatAmount(perProduct)} per product (recurring)` : 'per product (recurring)'
       }
       if (saleScope === 'initial + recurring') {
         return perProduct
-          ? `${formatCurrency(perProduct, currencySymbol)} per product (initial + recurring)`
+          ? `${formatAmount(perProduct)} per product (initial + recurring)`
           : 'per product (initial + recurring)'
       }
-      return perProduct ? `${formatCurrency(perProduct, currencySymbol)} per product` : 'per product'
+      return perProduct ? `${formatAmount(perProduct)} per product` : 'per product'
     }
     case 'leadFixed': {
       const perLead = config?.payoutPerLead
       if (hasLead) {
-        return perLead ? `${formatCurrency(perLead, currencySymbol)} per lead` : 'per lead'
+        return perLead ? `${formatAmount(perLead)} per lead` : 'per lead'
       }
-      return perLead ? `${formatCurrency(perLead, currencySymbol)} per lead` : 'per lead'
+      return perLead ? `${formatAmount(perLead)} per lead` : 'per lead'
     }
     default:
       return ''
@@ -192,7 +189,7 @@ export function ProgramFlowDiagram({
   transactionCompilers = [],
   lineItemFilters,
   commissionConfig,
-  currencySymbol,
+  formatAmount,
   conversionTypes,
   postConversionActions = [],
   engagementFilters = [],
@@ -202,8 +199,6 @@ export function ProgramFlowDiagram({
   className,
 }: ProgramFlowDiagramProps) {
   const { translate } = useTranslation()
-  // Use provided symbol, or default to $ (don't use currency code as symbol)
-  const symbol = currencySymbol || '$'
   const resolverTypeId = resolverType
 
   const hasEngagements = engagementTypes.length > 0
@@ -315,346 +310,268 @@ export function ProgramFlowDiagram({
     : translate('Complete your product filters to continue.')
 
   return (
-    <div className={cn('p-4 bg-muted/30 rounded-lg border', className)}>
-      <div className="text-xs font-medium text-muted-foreground mb-4 uppercase tracking-wide">
-        {translate('How This Program Works')}
-      </div>
-
-      <div className="flex flex-col items-center gap-0">
-        {/* Step 1: Engagement */}
-        <FlowStep
-          active
-          highlight={hasEngagements}
-          warning={!hasEngagements}
-          onClick={() => onStepClick?.('engagement-tracking')}
-          clickable={!!onStepClick}
-          focused={hasFocusedStep ? activeStep === 'engagement' : undefined}
-        >
-          <div className="text-center">
-            <div className="text-xs text-muted-foreground mb-1">{translate('When someone')}</div>
-            <div className="font-medium text-sm">
-              {hasEngagements ? (
-                activeEngagements.length === 1 ? (
-                  activeEngagements[0]
-                ) : activeEngagements.length === 2 ? (
-                  <>{activeEngagements[0]}
-                  <span className="text-muted-foreground"> {translate('or')} </span>
-                  {activeEngagements[1]}</>
-                ) : (
-                  <TooltipProvider delayDuration={200}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="cursor-help">
-                          {activeEngagements[0]}
-                          <span className="text-muted-foreground"> or {activeEngagements.length - 1} more</span>
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="max-w-xs bg-popover text-popover-foreground border p-2">
-                        <ul className="text-xs space-y-1">
-                          {activeEngagements.map((label, i) => (
-                            <li key={i}>{label}</li>
-                          ))}
-                        </ul>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                )
+    <FlowChart
+      title={translate('How This Program Works')}
+      className={className}
+      footer={
+        <>
+          {/* Summary */}
+          {hasEngagements && (
+            <div className={cn(
+              'mt-4 pt-3 border-t text-xs text-center text-muted-foreground'
+            )}>
+              {hasCreditedConversions && commissionConfigValid ? (
+                <>
+                  <span className="font-medium text-foreground">
+                    {resolverLabels[resolverTypeId]?.short || resolverTypeId}
+                  </span>
+                  {' → '}
+                  <span className="font-medium text-foreground">
+                    {getCommissionText(incentiveType, commissionConfig, formatAmount, conversionTypes)}
+                  </span>
+                  {isAllGetPaid && (
+                    <span> {translate('x each')}</span>
+                  )}
+                </>
               ) : (
-                <span className="text-amber-700 dark:text-amber-400">{translate('Select engagement type')}</span>
+                <span className="font-medium text-amber-700 dark:text-amber-400">
+                  {!hasCreditedConversions
+                    ? translate('No commissions: no credited conversion types selected.')
+                    : translate('No commissions: commission amount not set.')}
+                </span>
               )}
             </div>
+          )}
+        </>
+      }
+    >
+      {/* Step 1: Engagement */}
+      <FlowStep
+        active
+        highlight={hasEngagements}
+        warning={!hasEngagements}
+        onClick={() => onStepClick?.('engagement-tracking')}
+        clickable={!!onStepClick}
+        focused={hasFocusedStep ? activeStep === 'engagement' : undefined}
+      >
+        <div className="text-center">
+          <div className="text-xs text-muted-foreground mb-1">{translate('When someone')}</div>
+          <div className="font-medium text-sm">
+            {hasEngagements ? (
+              activeEngagements.length === 1 ? (
+                activeEngagements[0]
+              ) : activeEngagements.length === 2 ? (
+                <>{activeEngagements[0]}
+                <span className="text-muted-foreground"> {translate('or')} </span>
+                {activeEngagements[1]}</>
+              ) : (
+                <TooltipProvider delayDuration={200}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="cursor-help">
+                        {activeEngagements[0]}
+                        <span className="text-muted-foreground"> or {activeEngagements.length - 1} more</span>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-xs bg-popover text-popover-foreground border p-2">
+                      <ul className="text-xs space-y-1">
+                        {activeEngagements.map((label, i) => (
+                          <li key={i}>{label}</li>
+                        ))}
+                      </ul>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )
+            ) : (
+              <span className="text-amber-700 dark:text-amber-400">{translate('Select engagement type')}</span>
+            )}
           </div>
-        </FlowStep>
+        </div>
+      </FlowStep>
 
-        {/* Engagement condition contributed by a customer filter — reads as
-            "and only if the customer …". The veto runs before the engagement is created,
-            so it qualifies the engagement step rather than replacing it. Only shown when
-            a customer filter is set. */}
-        {hasEngagementFilters && (
-          <>
-            <AnimatedArrow />
-            <FlowStep
-              active
-              highlight
-              onClick={() => onStepClick?.('customer-filters')}
-              clickable={!!onStepClick}
-              focused={hasFocusedStep ? activeStep === 'customer-filters' : undefined}
-            >
-              <div className="text-center">
-                <div className="text-xs text-muted-foreground mb-1">{translate('and only if the customer')}</div>
-                <div className="font-medium text-sm text-primary">
-                  {activeEngagementFilterConditions.length === 1 ? (
-                    activeEngagementFilterConditions[0]
-                  ) : (
-                    <ul className="space-y-0.5">
-                      {activeEngagementFilterConditions.map((label, i) => (
-                        <li key={i}>{label}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+      {/* Engagement condition contributed by a customer filter — reads as
+          "and only if the customer …". The veto runs before the engagement is created,
+          so it qualifies the engagement step rather than replacing it. Only shown when
+          a customer filter is set. */}
+      {hasEngagementFilters && (
+        <>
+          <FlowArrow />
+          <FlowStep
+            active
+            highlight
+            onClick={() => onStepClick?.('customer-filters')}
+            clickable={!!onStepClick}
+            focused={hasFocusedStep ? activeStep === 'customer-filters' : undefined}
+          >
+            <div className="text-center">
+              <div className="text-xs text-muted-foreground mb-1">{translate('and only if the customer')}</div>
+              <div className="font-medium text-sm text-primary">
+                {activeEngagementFilterConditions.length === 1 ? (
+                  activeEngagementFilterConditions[0]
+                ) : (
+                  <ul className="space-y-0.5">
+                    {activeEngagementFilterConditions.map((label, i) => (
+                      <li key={i}>{label}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            </FlowStep>
-          </>
-        )}
+            </div>
+          </FlowStep>
+        </>
+      )}
 
-        <AnimatedArrow />
+      <FlowArrow />
 
-        {/* Step 2: Purchase/Conversion */}
+      {/* Step 2: Purchase/Conversion */}
+      <FlowStep
+        active
+        onClick={() => onStepClick?.('commission-calculation')}
+        clickable={!!onStepClick}
+        focused={hasFocusedStep ? activeStep === 'commission-calc' : undefined}
+      >
+        <div className="text-center">
+          <div className="text-xs text-muted-foreground mb-1">{translate('And then')}</div>
+          <div className="font-medium text-sm">{conversionActionLabel}</div>
+        </div>
+      </FlowStep>
+
+      <FlowArrow />
+
+      {/* Step 3: Attribution */}
+      <FlowStep
+        active
+        highlight
+        onClick={() => onStepClick?.('attribution-model')}
+        clickable={!!onStepClick}
+        focused={hasFocusedStep ? activeStep === 'attribution' : undefined}
+      >
+        <div className="text-center">
+          <div className="text-xs text-muted-foreground mb-1">{translate('Credit goes to')}</div>
+          <div className="font-medium text-sm text-primary">
+            {resolverLabels[resolverTypeId]?.detail || resolverTypeId}
+          </div>
+          {collaboratorGroupName && (
+            <div className="text-xs text-muted-foreground mt-1">
+              {translate('in')} {collaboratorGroupName}
+            </div>
+          )}
+        </div>
+      </FlowStep>
+
+      <FlowArrow />
+
+      {/* Step 4: Commission Calculation (moved before Gets Commission) */}
+      <>
         <FlowStep
           active
+          warning={calculationWarning}
           onClick={() => onStepClick?.('commission-calculation')}
           clickable={!!onStepClick}
           focused={hasFocusedStep ? activeStep === 'commission-calc' : undefined}
         >
           <div className="text-center">
-            <div className="text-xs text-muted-foreground mb-1">{translate('And then')}</div>
-            <div className="font-medium text-sm">{conversionActionLabel}</div>
+            <div className="text-xs text-muted-foreground mb-1">{translate('Commission calculated on')}</div>
+            <div className="font-medium text-sm text-foreground">
+              {hasCompilers ? (
+                hasLineItemFilters ? (
+                  <>
+                    {lineItemFilterText!.slice(0, 2).join(', ')}
+                    {lineItemFilterText!.length > 2 && (
+                      <span className="text-muted-foreground"> +{lineItemFilterText!.length - 2} more</span>
+                    )}
+                  </>
+                ) : (
+                  translate('transaction components')
+                )
+              ) : (
+                <span className="text-amber-700 dark:text-amber-400">{translate('Select commission inputs')}</span>
+              )}
+              {hasCompilers && commissionModifiers.length > 0 && (
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  + {commissionModifiers.join(', ')}
+                </div>
+              )}
+              {calculationWarning && (
+                <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                  {calculationWarningMessage}
+                </div>
+              )}
+            </div>
           </div>
         </FlowStep>
 
-        <AnimatedArrow />
+        <FlowArrow />
+      </>
 
-        {/* Step 3: Attribution */}
-        <FlowStep
-          active
-          highlight
-          onClick={() => onStepClick?.('attribution-model')}
-          clickable={!!onStepClick}
-          focused={hasFocusedStep ? activeStep === 'attribution' : undefined}
-        >
-          <div className="text-center">
-            <div className="text-xs text-muted-foreground mb-1">{translate('Credit goes to')}</div>
-            <div className="font-medium text-sm text-primary">
-              {resolverLabels[resolverTypeId]?.detail || resolverTypeId}
-            </div>
-            {collaboratorGroupName && (
-              <div className="text-xs text-muted-foreground mt-1">
-                {translate('in')} {collaboratorGroupName}
+      {/* Step 5: Commission */}
+      <FlowStep
+        active
+        highlight
+        onClick={() => onStepClick?.('incentive-structure')}
+        clickable={!!onStepClick}
+        focused={hasFocusedStep ? activeStep === 'incentive' : undefined}
+        warning={commissionWarning}
+      >
+        <div className="text-center">
+          <div className="text-xs text-muted-foreground mb-1">
+            {isAllGetPaid ? translate('Each gets full commission') : isSplit ? translate('Commission split') : translate('Gets commission')}
+          </div>
+          <div className="font-medium text-sm text-primary">
+            {!hasCreditedConversions
+              ? translate('None')
+              : !commissionConfigValid
+                ? translate('Not set')
+                : getCommissionText(incentiveType, commissionConfig, formatAmount, conversionTypes)}
+            {resolverType === 'performanceSharedPool' && (
+              <div className="text-xs text-muted-foreground mt-0.5">
+                ({translate('based on score')})
+              </div>
+            )}
+            {resolverType === 'evenlySharedPool' && (
+              <div className="text-xs text-muted-foreground mt-0.5">
+                ({translate('split evenly')})
+              </div>
+            )}
+            {commissionWarning && (
+              <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                {!hasCreditedConversions
+                  ? translate('Select at least one conversion type to enable commissions.')
+                  : translate('Set a commission amount to enable payouts.')}
               </div>
             )}
           </div>
-        </FlowStep>
+        </div>
+      </FlowStep>
 
-        <AnimatedArrow />
-
-        {/* Step 4: Commission Calculation (moved before Gets Commission) */}
+      {/* Step 6: Post-conversion actions (only when configured) */}
+      {hasPostConversionActions && (
         <>
+          <FlowArrow />
           <FlowStep
             active
-            warning={calculationWarning}
-            onClick={() => onStepClick?.('commission-calculation')}
+            highlight
+            onClick={() => onStepClick?.('post-conversion-actions')}
             clickable={!!onStepClick}
-            focused={hasFocusedStep ? activeStep === 'commission-calc' : undefined}
           >
             <div className="text-center">
-              <div className="text-xs text-muted-foreground mb-1">{translate('Commission calculated on')}</div>
-              <div className="font-medium text-sm text-foreground">
-                {hasCompilers ? (
-                  hasLineItemFilters ? (
-                    <>
-                      {lineItemFilterText!.slice(0, 2).join(', ')}
-                      {lineItemFilterText!.length > 2 && (
-                        <span className="text-muted-foreground"> +{lineItemFilterText!.length - 2} more</span>
-                      )}
-                    </>
-                  ) : (
-                    translate('transaction components')
-                  )
+              <div className="text-xs text-muted-foreground mb-1">{translate('After approval')}</div>
+              <div className="font-medium text-sm text-primary">
+                {activePostConversionActions.length === 1 ? (
+                  activePostConversionActions[0]
                 ) : (
-                  <span className="text-amber-700 dark:text-amber-400">{translate('Select commission inputs')}</span>
-                )}
-                {hasCompilers && commissionModifiers.length > 0 && (
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    + {commissionModifiers.join(', ')}
-                  </div>
-                )}
-                {calculationWarning && (
-                  <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                    {calculationWarningMessage}
-                  </div>
+                  <ul className="space-y-0.5">
+                    {activePostConversionActions.map((label, i) => (
+                      <li key={i}>{label}</li>
+                    ))}
+                  </ul>
                 )}
               </div>
             </div>
           </FlowStep>
-
-          <AnimatedArrow />
         </>
-
-        {/* Step 5: Commission */}
-        <FlowStep
-          active
-          highlight
-          onClick={() => onStepClick?.('incentive-structure')}
-          clickable={!!onStepClick}
-          focused={hasFocusedStep ? activeStep === 'incentive' : undefined}
-          warning={commissionWarning}
-        >
-          <div className="text-center">
-            <div className="text-xs text-muted-foreground mb-1">
-              {isAllGetPaid ? translate('Each gets full commission') : isSplit ? translate('Commission split') : translate('Gets commission')}
-            </div>
-            <div className="font-medium text-sm text-primary">
-              {!hasCreditedConversions
-                ? translate('None')
-                : !commissionConfigValid
-                  ? translate('Not set')
-                  : getCommissionText(incentiveType, commissionConfig, symbol, conversionTypes)}
-              {resolverType === 'performanceSharedPool' && (
-                <div className="text-xs text-muted-foreground mt-0.5">
-                  ({translate('based on score')})
-                </div>
-              )}
-              {resolverType === 'evenlySharedPool' && (
-                <div className="text-xs text-muted-foreground mt-0.5">
-                  ({translate('split evenly')})
-                </div>
-              )}
-              {commissionWarning && (
-                <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                  {!hasCreditedConversions
-                    ? translate('Select at least one conversion type to enable commissions.')
-                    : translate('Set a commission amount to enable payouts.')}
-                </div>
-              )}
-            </div>
-          </div>
-        </FlowStep>
-
-        {/* Step 6: Post-conversion actions (only when configured) */}
-        {hasPostConversionActions && (
-          <>
-            <AnimatedArrow />
-            <FlowStep
-              active
-              highlight
-              onClick={() => onStepClick?.('post-conversion-actions')}
-              clickable={!!onStepClick}
-            >
-              <div className="text-center">
-                <div className="text-xs text-muted-foreground mb-1">{translate('After approval')}</div>
-                <div className="font-medium text-sm text-primary">
-                  {activePostConversionActions.length === 1 ? (
-                    activePostConversionActions[0]
-                  ) : (
-                    <ul className="space-y-0.5">
-                      {activePostConversionActions.map((label, i) => (
-                        <li key={i}>{label}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </FlowStep>
-          </>
-        )}
-      </div>
-
-      {/* Summary */}
-      {hasEngagements && (
-        <div className={cn(
-          'mt-4 pt-3 border-t text-xs text-center text-muted-foreground'
-        )}>
-          {hasCreditedConversions && commissionConfigValid ? (
-            <>
-              <span className="font-medium text-foreground">
-                {resolverLabels[resolverTypeId]?.short || resolverTypeId}
-              </span>
-              {' → '}
-              <span className="font-medium text-foreground">
-                {getCommissionText(incentiveType, commissionConfig, symbol, conversionTypes)}
-              </span>
-              {isAllGetPaid && (
-                <span> {translate('x each')}</span>
-              )}
-            </>
-          ) : (
-            <span className="font-medium text-amber-700 dark:text-amber-400">
-              {!hasCreditedConversions
-                ? translate('No commissions: no credited conversion types selected.')
-                : translate('No commissions: commission amount not set.')}
-            </span>
-          )}
-        </div>
       )}
-    </div>
-  )
-}
-
-interface FlowStepProps {
-  children: React.ReactNode
-  active?: boolean
-  highlight?: boolean
-  warning?: boolean
-  clickable?: boolean
-  onClick?: () => void
-  /** Whether this step is currently focused (based on scroll position) */
-  focused?: boolean
-}
-
-function FlowStep({ children, active = false, highlight = false, warning = false, clickable = false, onClick, focused }: FlowStepProps) {
-  return (
-    <div
-      onClick={clickable ? onClick : undefined}
-      className={cn(
-        'w-full px-4 py-3 rounded-lg transition-all duration-300',
-        active
-          ? warning
-            ? 'bg-amber-50 border border-amber-300 dark:bg-amber-950/30 dark:border-amber-700'
-            : highlight
-              ? 'bg-primary/5 border border-primary/20'
-              : 'bg-background border border-border'
-          : 'bg-muted/50 border border-border',
-        clickable && 'cursor-pointer hover:bg-primary/10 hover:border-primary/30',
-        focused === true && 'ring-2 ring-primary/50 shadow-md'
-      )}
-    >
-      {children}
-    </div>
-  )
-}
-
-function AnimatedArrow() {
-  return (
-    <div className="py-2 flex flex-col items-center">
-      <svg
-        className="w-4 h-8 text-primary/60"
-        viewBox="0 0 16 32"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <style>
-          {`
-            @keyframes flowDown {
-              0% { stroke-dashoffset: 12; }
-              100% { stroke-dashoffset: 0; }
-            }
-            .flow-line {
-              animation: flowDown 1s linear infinite;
-            }
-          `}
-        </style>
-        {/* Animated dashed line */}
-        <line
-          x1="8"
-          y1="0"
-          x2="8"
-          y2="24"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeDasharray="4 2"
-          className="flow-line"
-        />
-        {/* Arrow head */}
-        <path
-          d="M4 20L8 28L12 20"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-      </svg>
-    </div>
+    </FlowChart>
   )
 }

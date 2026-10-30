@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Shuffle } from 'lucide-react'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
 import { useProgramsStore } from '@service/stores/programs'
 import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
 import { collaboratorsApi } from '@service/api/collaborators'
+import { programsApi } from '@service/api/programs'
 import type { CollaboratorInput, CollaboratorStatus } from '@core/types/collaborator'
 import type { Program } from '@core/types/program'
 import type { CollaboratorGroup } from '@core/types/collaborator-group'
@@ -28,6 +29,7 @@ import {
 } from '@service/components/ui'
 import { FormField } from '@service/components/form-field'
 import type { ColumnDef } from '@service/components/data-table'
+import { ProgramStatusBadge } from '@service/screens/programs/ProgramStatusBadge'
 import {
   StagedMembershipManager,
   useStagedMembership,
@@ -95,12 +97,17 @@ export function CollaboratorsEditScreen() {
   } = useCollaboratorGroupsStore()
 
   const [distributors, setDistributors] = useState<Distributor[]>([])
+  // Programs the collaborator is in that the picker's first page doesn't hold.
+  const [loadedPrograms, setLoadedPrograms] = useState<Map<number, Program>>(new Map())
+  const requestedPrograms = useRef(new Set<number>())
 
+  // A collaborator the merchant adds by hand starts active. Applications
+  // and form sign-ups decide their own starting status on the server.
   const [formData, setFormData] = useState<CollaboratorInput>({
     email: '',
     fullName: '',
     nickname: '',
-    status: 'pending',
+    status: 'active',
     trackingId: '',
     distributorIds: [],
   })
@@ -171,7 +178,7 @@ export function CollaboratorsEditScreen() {
         email: '',
         fullName: '',
         nickname: '',
-        status: 'pending',
+        status: 'active',
         trackingId: '',
         distributorIds: [],
       })
@@ -267,25 +274,51 @@ export function CollaboratorsEditScreen() {
   }
 
   // The manager renders a DataTable of "currently bound" memberships. For
-  // programs the API returns lightweight `{id, name?}` rows on `current.programs`
-  // — we enrich them with description/status from the programs store when
-  // the picker has loaded that record, otherwise we fall back to em-dash.
+  // programs the API returns lightweight `{id, name?}` rows on `current.programs`.
+  // We fill in the description and status from the picker's programs, or from
+  // a request for the program itself when the picker's page doesn't hold it.
+  // A program we haven't loaded yet shows only its name.
+  const currentProgramRefs = current?.programs
+  useEffect(() => {
+    if (programsLoading) return
+    const known = new Set(programs.map((p) => p.id))
+    // Ask for each program once, and cap the requests so a collaborator in
+    // many programs doesn't start a flood.
+    const missing = (currentProgramRefs ?? [])
+      .filter((p) => !known.has(p.id) && !requestedPrograms.current.has(p.id))
+      .slice(0, 25)
+    if (missing.length === 0) return
+
+    missing.forEach((p) => requestedPrograms.current.add(p.id))
+    void Promise.all(
+      missing.map((p) => programsApi.get(p.id).catch(() => null))
+    ).then((results) => {
+      setLoadedPrograms((prev) => {
+        const next = new Map(prev)
+        results.forEach((program) => {
+          if (program) next.set(program.id, program)
+        })
+        return next
+      })
+    })
+  }, [currentProgramRefs, programs, programsLoading])
+
   const currentProgramRows = useMemo<Program[]>(() => {
-    const byId = new Map(programs.map((p) => [p.id, p]))
-    return (current?.programs ?? []).map((p) => {
+    const byId = new Map([...loadedPrograms, ...programs.map((p) => [p.id, p] as const)])
+    return (currentProgramRefs ?? []).map((p) => {
       const enriched = byId.get(p.id)
       if (enriched) return enriched
       return {
         id: p.id,
         name: p.name ?? `${translate('Program')} #${p.id}`,
         description: '',
-        status: 'active',
+        status: '',
         incentiveType: '',
         incentiveResolverType: '',
         units: '',
-      } as Program
+      } as unknown as Program
     })
-  }, [current?.programs, programs, translate])
+  }, [currentProgramRefs, programs, loadedPrograms, translate])
 
   // Groups arrive as bare ids on `current.groupIds`. Resolve to full records
   // when we have them in the picker store; otherwise synthesize a placeholder
@@ -311,7 +344,11 @@ export function CollaboratorsEditScreen() {
       header: translate('Description'),
       cell: (p) => p.description || '—',
     },
-    { id: 'status', header: translate('Status'), cell: (p) => p.status },
+    {
+      id: 'status',
+      header: translate('Status'),
+      cell: (p) => (p.status ? <ProgramStatusBadge status={p.status} /> : '—'),
+    },
   ]
 
   const currentGroupColumns: ColumnDef<CollaboratorGroup>[] = [
@@ -331,7 +368,11 @@ export function CollaboratorsEditScreen() {
       header: translate('Description'),
       cell: (p) => p.description || '—',
     },
-    { id: 'status', header: translate('Status'), cell: (p) => p.status },
+    {
+      id: 'status',
+      header: translate('Status'),
+      cell: (p) => (p.status ? <ProgramStatusBadge status={p.status} /> : '—'),
+    },
   ]
 
   const groupPickerColumns: ColumnDef<CollaboratorGroup>[] = [

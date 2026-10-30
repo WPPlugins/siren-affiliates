@@ -10,6 +10,8 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Core\Support\DuplicateKeyError;
 use Siren\Inbound\Core\Datastores\InboundHeldOrder\Interfaces\InboundHeldOrderDatastore;
 use Siren\Inbound\Core\Models\InboundHeldOrder;
+use Siren\EventForwarding\Core\Services\ForwardedBinding;
+use Siren\Inbound\Core\Support\InboundPropertyContext;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 
 /**
@@ -74,6 +76,8 @@ class StorefrontAttributionService
     protected StorefrontVisitRecorder $visits;
     protected StorefrontVisitTokenService $tokens;
     protected LoggerStrategy $logger;
+    protected InboundPropertyContext $context;
+    protected InboundBindingTypes $types;
 
     public function __construct(
         MappingDatastore            $mappings,
@@ -81,8 +85,14 @@ class StorefrontAttributionService
         InboundConnectionService    $connections,
         StorefrontVisitRecorder     $visits,
         StorefrontVisitTokenService $tokens,
-        LoggerStrategy              $logger
+        LoggerStrategy              $logger,
+        ?InboundBindingTypes        $types = null,
+        ?InboundPropertyContext     $context = null
     ) {
+        // Without the shared context, records are kept under the plain type and
+        // held orders are not told apart by Property, as before Properties.
+        $this->context = $context ?? new InboundPropertyContext();
+        $this->types = $types ?? new InboundBindingTypes($this->context);
         $this->tokens = $tokens;
         $this->mappings = $mappings;
         $this->heldOrders = $heldOrders;
@@ -191,21 +201,28 @@ class StorefrontAttributionService
      */
     public function findClaim(string $sourceSlug, string $orderId, int $total, string $currency): ?int
     {
-        try {
-            $mapping = $this->mappings->findUniqueByExternalIdentity(
-                $this->claimKey($orderId, $total, $currency),
-                $this->claimType($sourceSlug),
-                'opportunity'
-            );
+        // A claim written before its Property was known holds the plain type.
+        foreach (ForwardedBinding::candidates($this->claimType($sourceSlug)) as $type) {
+            try {
+                $mapping = $this->mappings->findUniqueByExternalIdentity(
+                    $this->claimKey($orderId, $total, $currency),
+                    $type,
+                    'opportunity'
+                );
 
-            return $mapping === null ? null : $mapping->getLocalId();
-        } catch (RecordNotFoundException $e) {
-            return null;
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
+                if ($mapping !== null) {
+                    return $mapping->getLocalId();
+                }
+            } catch (RecordNotFoundException $e) {
+                continue;
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
 
-            return null;
+                return null;
+            }
         }
+
+        return null;
     }
 
     /**
@@ -231,6 +248,8 @@ class StorefrontAttributionService
                     'claimCurrency' => $order->getClaimCurrency(),
                     'customerId' => $order->getCustomerId(),
                     'orderLines' => $order->getOrderLines() === null ? null : json_encode($order->getOrderLines()),
+                    'couponCodes' => $order->getCouponCodes() === [] ? null : json_encode($order->getCouponCodes()),
+                    'propertyId' => $order->getPropertyId() ?? $this->context->propertyId(),
                 ]);
             }
 
@@ -323,6 +342,7 @@ class StorefrontAttributionService
 
         /** @var array<mixed> $rows */
         $rows = $this->heldOrders->where([[
+            'type' => 'AND',
             'clauses' => [
                 ['column' => 'dateCreated', 'operator' => '<', 'value' => $cutoff],
                 ['column' => 'id', 'operator' => '>', 'value' => $afterId],
@@ -344,6 +364,7 @@ class StorefrontAttributionService
         // returned even when its model is still cached.
         /** @var array<mixed> $rows */
         $rows = $this->heldOrders->where([[
+            'type' => 'AND',
             'clauses' => [
                 ['column' => 'id', 'operator' => '=', 'value' => $held->getId()],
             ],
@@ -381,9 +402,11 @@ class StorefrontAttributionService
 
         /** @var array<mixed> $rows */
         $rows = $this->heldOrders->where([[
+            'type' => 'AND',
             'clauses' => [
                 ['column' => 'sourceSlug', 'operator' => '=', 'value' => $sourceSlug],
                 ['column' => 'dateCreated', 'operator' => '>=', 'value' => $since],
+                ...$this->ownProperty(),
             ],
         ]], 50);
 
@@ -449,9 +472,11 @@ class StorefrontAttributionService
     {
         /** @var array<mixed> $rows */
         $rows = $this->heldOrders->where([[
+            'type' => 'AND',
             'clauses' => [
                 ['column' => 'sourceSlug', 'operator' => '=', 'value' => $sourceSlug],
                 ['column' => 'externalId', 'operator' => '=', 'value' => $orderId],
+                ...$this->ownProperty(),
             ],
         ]], 1);
 
@@ -475,9 +500,11 @@ class StorefrontAttributionService
 
         /** @var array<mixed> $stale */
         $stale = $this->heldOrders->where([[
+            'type' => 'AND',
             'clauses' => [
                 ['column' => 'sourceSlug', 'operator' => '=', 'value' => $sourceSlug],
                 ['column' => 'dateCreated', 'operator' => '<', 'value' => $cutoff],
+                ...$this->ownProperty(),
             ],
         ]], 100);
 
@@ -498,6 +525,20 @@ class StorefrontAttributionService
 
     protected function claimType(string $sourceSlug): string
     {
-        return $sourceSlug . '_order_claim';
+        return $this->types->orderClaim($sourceSlug);
+    }
+
+    /**
+     * The clause that keeps a held order lookup to the request's Property,
+     * so two stores of one source never hold or release each other's orders.
+     * Empty where the request names no Property.
+     *
+     * @return list<array{column: string, operator: string, value: mixed}>
+     */
+    protected function ownProperty(): array
+    {
+        $propertyId = $this->context->propertyId();
+
+        return $propertyId === null ? [] : [['column' => 'propertyId', 'operator' => '=', 'value' => $propertyId]];
     }
 }

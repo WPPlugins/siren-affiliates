@@ -35,7 +35,7 @@ namespace Siren\Vendor\Stripe\Forwarding;
  * @property null|string $url The destination URL for the forwarded request. Must be supported by the config.
  *
  * @license MIT
- * Modified by Alex Standiford on 18-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 class Request extends \Siren\Vendor\Stripe\ApiResource
 {
