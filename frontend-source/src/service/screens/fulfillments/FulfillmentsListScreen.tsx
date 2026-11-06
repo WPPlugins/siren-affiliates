@@ -19,6 +19,7 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
 import { AutofulfillersModal } from './AutofulfillersModal'
 import { AutofulfillResultNotice } from './AutofulfillResultNotice'
+import { FulfillmentsAutoRefresh } from './FulfillmentsAutoRefresh'
 
 type SortField = 'dateCreated'
 type SortOrder = 'asc' | 'desc'
@@ -206,12 +207,12 @@ export function FulfillmentsListScreen() {
         <div className="flex flex-wrap items-center gap-2">
         <ActivityDrawer sourceType="fulfillment" contextLabel="all fulfillments" />
         {import.meta.env.FEATURE_AUTOFULFILLERS ? (
-          <Button variant="outline" onClick={() => setShowAutofulfillers(true)}>
+          <Button variant="outline" onClick={() => setShowAutofulfillers(true)} data-tour="autofulfillers">
             <Settings2 className="h-4 w-4 mr-2" />
             {translate('Manage Autofulfillers')}
           </Button>
         ) : (
-          <Button variant="ghost" disabled className="opacity-60">
+          <Button variant="ghost" disabled className="opacity-60" data-tour="autofulfillers">
             <Sparkles className="h-4 w-4 mr-2" />
             {translate('Manage Autofulfillers')}
             <span className="ml-1.5 text-[10px] font-normal px-1.5 py-0.5 rounded bg-primary/10 text-primary">
@@ -225,6 +226,7 @@ export function FulfillmentsListScreen() {
       {import.meta.env.FEATURE_AUTOFULFILLERS && (
         <AutofulfillersModal open={showAutofulfillers} onOpenChange={setShowAutofulfillers} />
       )}
+      {import.meta.env.FEATURE_AUTOFULFILLERS && <FulfillmentsAutoRefresh />}
 
       {error && (
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
@@ -232,7 +234,7 @@ export function FulfillmentsListScreen() {
         </div>
       )}
 
-      <div className="flex gap-2 mb-4 flex-wrap">
+      <div className="flex gap-2 mb-4 flex-wrap" data-tour="fulfillments-filters">
         <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
           <SelectTrigger className="w-[190px]" aria-label={translate('Filter fulfillments')}>
             <SelectValue placeholder={translate('Status')} />
@@ -273,6 +275,7 @@ export function FulfillmentsListScreen() {
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="fulfillments"
         isLoading={isLoading}
         selectable={import.meta.env.FEATURE_AUTOFULFILLERS}
         selectedIds={selectedIds}

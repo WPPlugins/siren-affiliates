@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Engagements\Core\Interfaces\CouponCodeHolder;
+use Siren\Inbound\Core\Models\SiteCheck;
 
 /**
  * Middleware that resolves collaborator alias references to numeric IDs.
@@ -96,6 +97,13 @@ class CollaboratorAliasResolverMiddleware implements Middleware
 
         $type = $matches[1];
         $code = $matches[2];
+
+        // A one-time check code proves a site runs Siren's code. It is
+        // reserved, so it never resolves to a collaborator, even one whose
+        // own code happens to share the prefix. The visit factory records it.
+        if ($type === 'tracking' && SiteCheck::isCheckCode($code)) {
+            return null;
+        }
 
         if ($type === 'coupon' && $this->couponHolders !== null) {
             return $this->couponHolders->soleHolderOf($code);

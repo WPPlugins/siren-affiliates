@@ -2,6 +2,7 @@
 
 namespace Siren\Inbound\Service\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -98,7 +99,7 @@ class ProductOwnerCatalogService
 
     /** Platform names a merchant knows, by source slug, beside the connected platforms'. */
     protected const LABELS = [
-        'stripe' => 'Siren\Vendor\Stripe',
+        'stripe' => 'Stripe',
         'shopify' => 'Shopify',
     ];
 
@@ -334,14 +335,14 @@ class ProductOwnerCatalogService
     /**
      * The collaborators who may own a source's products, by name, for the
      * owner picker: anyone in the organization, whatever the source. Deleted
-     * collaborators are left out.
+     * collaborators are left out, and so is anyone only invited.
      *
      * @return array{items: list<array{id: int, name: string, email: string|null, status: string|null}>, total: int}
      * @throws DatastoreErrorException
      */
     public function candidates(string $source, string $search, int $page, int $perPage): array
     {
-        $clauses = [['column' => 'status', 'operator' => '!=', 'value' => 'deleted']];
+        $clauses = [['column' => 'status', 'operator' => 'NOT IN', 'value' => ['deleted', \Siren\Collaborators\Core\Models\Collaborator::INVITED]]];
         $conditions = [['type' => 'AND', 'clauses' => $clauses]];
         $search = mb_substr(trim($search), 0, ConnectedStoreProductCatalog::MAX_SEARCH_LENGTH);
 
@@ -889,11 +890,9 @@ class ProductOwnerCatalogService
      */
     protected function describeOwner(Collaborator $collaborator): array
     {
-        $name = trim((string) $collaborator->getFullName());
-
         return [
             'id' => $collaborator->getId(),
-            'name' => $name !== '' ? $name : (string) ($collaborator->getEmail() ?? ('Collaborator #' . $collaborator->getId())),
+            'name' => CollaboratorDisplayName::forMerchant($collaborator),
             'email' => $collaborator->getEmail(),
             'status' => $collaborator->getStatus(),
         ];
@@ -976,6 +975,7 @@ class ProductOwnerCatalogService
             'productType' => $row->getProductType(),
             'status' => $row->getStatus(),
             'editUrl' => $row->getEditUrl(),
+            'parentProductId' => $row->getParentExternalId(),
         ] + $product;
     }
 

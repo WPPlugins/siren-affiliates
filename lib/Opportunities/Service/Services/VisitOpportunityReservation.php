@@ -3,7 +3,7 @@
 namespace Siren\Opportunities\Service\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Opportunities\Core\Interfaces\OpportunityLocatorService;
+use Siren\Opportunities\Core\Interfaces\VisitorOpportunityResolver;
 use Siren\Opportunities\Core\Locators\OpportunityFromCookie;
 use Siren\Opportunities\Core\Services\OpportunityCreateOrUpdateService;
 use Siren\Opportunities\Service\LocatorGroups\VisitorOpportunity;
@@ -19,8 +19,10 @@ use Siren\Opportunities\Service\LocatorGroups\VisitorOpportunity;
  *
  * The opportunity is the one the visit would have used: the visitor's
  * existing active opportunity, found by the same locators the visit uses,
- * or a new empty one. Creating the row is not engine work. No engagement,
- * metric, or event comes of it until the visit replays.
+ * or a new empty one when it has none, or only a missing or expired one
+ * ({@see VisitorOpportunityResolver::live()}). Creating the row is not
+ * engine work. No engagement, metric, or event comes of it until the visit
+ * replays.
  *
  * @see \Siren\Opportunities\Core\TriggerStrategies\SiteVisit The live path this mirrors.
  */
@@ -29,7 +31,7 @@ class VisitOpportunityReservation
     protected const ACTIVE = 'active';
 
     public function __construct(
-        protected OpportunityLocatorService $locators,
+        protected VisitorOpportunityResolver $resolver,
         protected VisitorOpportunity $visitorLocators,
         protected OpportunityCreateOrUpdateService $opportunities,
         protected OpportunityFromCookie $cookie
@@ -43,7 +45,7 @@ class VisitOpportunityReservation
      */
     public function reserve(?int $userId): int
     {
-        $existing = $this->locators->locateUsing(...$this->visitorLocators->build($userId));
+        $existing = $this->resolver->live(...$this->visitorLocators->build($userId));
 
         $opportunity = $existing !== null && $existing->getStatus() === self::ACTIVE
             ? $existing

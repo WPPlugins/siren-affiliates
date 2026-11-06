@@ -4,6 +4,7 @@ namespace Siren\Core\Service\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasPrimaryKey;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
@@ -111,8 +112,10 @@ class ExistingRecords
             $found = [];
             /** @var array<int, mixed> $models */
             foreach ($models as $model) {
-                if ($model instanceof HasSingleIntIdentity) {
-                    $found[] = $model->getId();
+                $id = $this->idOf($model);
+
+                if ($id !== null) {
+                    $found[] = $id;
                 }
             }
 
@@ -130,5 +133,28 @@ class ExistingRecords
         }
 
         return $found;
+    }
+
+    /**
+     * The id of a record the lookup returned.
+     *
+     * A model that declares a single int identity reports its id directly.
+     * One that only uses the trait still carries `id` in its identity, so a
+     * missing declaration cannot make every record look absent and turn a
+     * bulk action into one that changes nothing.
+     */
+    private function idOf(mixed $model): ?int
+    {
+        if ($model instanceof HasSingleIntIdentity) {
+            return $model->getId();
+        }
+
+        if ($model instanceof DataModel) {
+            $id = $model->getIdentity()['id'] ?? null;
+
+            return is_numeric($id) ? (int) $id : null;
+        }
+
+        return null;
     }
 }

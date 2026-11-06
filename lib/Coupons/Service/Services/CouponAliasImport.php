@@ -140,7 +140,7 @@ class CouponAliasImport
             ), Alias::class);
 
             foreach ($page as $alias) {
-                if (str_starts_with($alias->getType(), 'coupon')) {
+                if (str_starts_with($alias->getType(), 'coupon') && trim($alias->getCode()) !== '') {
                     yield $alias;
                 }
             }

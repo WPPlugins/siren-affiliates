@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Properties\Core\Datastores\Property\Interfaces\PropertyDatastore;
+use Siren\Properties\Core\Enums\PropertyKind;
 use Siren\Properties\Core\Events\PropertyCreated;
 use Siren\Properties\Core\Events\PropertyUpdated;
 use Siren\Properties\Core\Models\Property;
@@ -30,14 +31,21 @@ class PropertyService
     }
 
     /**
+     * Makes a Property. A storefront has no address, so one given for it is
+     * dropped.
+     *
+     * @param string $kind A {@see PropertyKind} value. Anything else makes a website.
      * @throws DatastoreErrorException
      */
-    public function create(string $name, string $siteUrl, string $platform = 'wordpress', ?string $activationId = null): Property
+    public function create(string $name, string $siteUrl, string $platform = 'wordpress', ?string $activationId = null, string $kind = PropertyKind::Site): Property
     {
+        $kind = PropertyKind::fromStored($kind);
+
         /** @var Property $property */
         $property = $this->properties->create([
             'name' => $name,
-            'siteUrl' => $siteUrl,
+            'siteUrl' => $kind === PropertyKind::Storefront ? '' : $siteUrl,
+            'kind' => $kind,
             // Retired: a Property has no platform of its own, and what it
             // connects to is read from its integrations. The column stays one
             // release so a rollback finds it, and nothing reads it. The
@@ -123,19 +131,34 @@ class PropertyService
     }
 
     /**
-     * Changes a Property's name, address and status.
+     * Changes a Property's name, address, status and kind.
      *
      * A change is announced with {@see PropertyUpdated}, so it shows in the
      * Property's activity. Saving the values it already has writes nothing.
+     * A storefront has no address, so one given for a Property that is to stay
+     * a storefront is dropped. A storefront given an address with no kind
+     * becomes a website, such as when a Shopify store's address is saved on it.
      *
+     * @param string|null $kind A {@see PropertyKind} value, or null to keep the one it has.
      * @throws DatastoreErrorException
      */
-    public function update(int $propertyId, string $name, string $siteUrl, string $status): Property
+    public function update(int $propertyId, string $name, string $siteUrl, string $status, ?string $kind = null): Property
     {
         /** @var Property $current */
         $current = $this->properties->find($propertyId);
+        // An address makes a storefront a website, unless the caller says
+        // it stays a storefront.
+        $kind = $kind !== null
+            ? PropertyKind::fromStored($kind)
+            : ($current->isStorefront() && trim($siteUrl) !== '' ? PropertyKind::Site : $current->getKind());
+        $siteUrl = $kind === PropertyKind::Storefront ? '' : $siteUrl;
 
-        if ($current->getName() === $name && $current->getSiteUrl() === $siteUrl && $current->getStatus() === $status) {
+        if (
+            $current->getName() === $name
+            && $current->getSiteUrl() === $siteUrl
+            && $current->getStatus() === $status
+            && $current->getKind() === $kind
+        ) {
             return $current;
         }
 
@@ -143,6 +166,7 @@ class PropertyService
             'name' => $name,
             'siteUrl' => $siteUrl,
             'status' => $status,
+            'kind' => $kind,
         ]);
 
         /** @var Property $property */
@@ -224,6 +248,28 @@ class PropertyService
     }
 
     /**
+     * Whether the org sells only in person: it has a storefront and no
+     * Property with an address. Its collaborators share coupon codes, since a
+     * referral link would have nowhere to point.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function sellsOnlyInPerson(): bool
+    {
+        $storefront = false;
+
+        foreach ($this->all() as $property) {
+            if (trim($property->getSiteUrl()) !== '') {
+                return false;
+            }
+
+            $storefront = $storefront || $property->isStorefront();
+        }
+
+        return $storefront;
+    }
+
+    /**
      * Finds the property for a site URL in the current org, creating it if absent.
      *
      * A connected WordPress site IS a property — its domain identifies it — so
@@ -251,7 +297,65 @@ class PropertyService
             return $existing[0];
         }
 
-        return $this->create($name, $siteUrl, $platform);
+        return $this->findBySameSite($siteUrl) ?? $this->create($name, $siteUrl, $platform);
+    }
+
+    /**
+     * The property in the current org at this site, whatever its scheme or
+     * `www.`. The wizard saves what a merchant types, as `https://mystore.com`,
+     * and their WordPress site may report `https://www.mystore.com`. Both are
+     * one site, so both are one property. A property at a path, such as
+     * `mystore.com/shop`, is a site of its own.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function findBySameSite(string $siteUrl): ?Property
+    {
+        $host = self::siteHost($siteUrl);
+
+        if ($host === null) {
+            return null;
+        }
+
+        foreach ($this->all() as $property) {
+            if (self::siteHost($property->getSiteUrl()) === $host) {
+                return $property;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * What identifies a site: its host, in lower case and without `www.`, and
+     * any port. Null for an address with a path, or no host at all.
+     */
+    public static function siteHost(string $siteUrl): ?string
+    {
+        $parts = parse_url($siteUrl);
+
+        if (!is_array($parts) || !isset($parts['host']) || trim($parts['path'] ?? '', '/') !== '') {
+            return null;
+        }
+
+        $host = strtolower($parts['host']);
+        $host = str_starts_with($host, 'www.') ? substr($host, 4) : $host;
+
+        return isset($parts['port']) ? $host . ':' . $parts['port'] : $host;
+    }
+
+    /**
+     * Whether an address is a web page a link can open: http or https, with
+     * a host. Screens turn a property's address into links, so any other
+     * scheme, such as `javascript:`, must never be stored.
+     */
+    public static function isWebAddress(string $siteUrl): bool
+    {
+        $parts = parse_url(trim($siteUrl));
+
+        return is_array($parts)
+            && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            && ($parts['host'] ?? '') !== '';
     }
 
     /**

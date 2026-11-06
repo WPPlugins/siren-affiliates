@@ -134,6 +134,9 @@ final class ConditionShape
             }
         }
 
+        if (!array_key_exists('type', $group)) {
+            $group = ['type' => 'AND'] + $group;
+        }
         $group['clauses'] = array_values($group['clauses']);
 
         return $group;

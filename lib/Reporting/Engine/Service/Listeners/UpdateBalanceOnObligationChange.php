@@ -3,8 +3,6 @@
 namespace Siren\Reporting\Engine\Service\Listeners;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
-use Siren\Core\Support\DuplicateKeyError;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
@@ -16,8 +14,7 @@ use Siren\Obligations\Core\Events\ObligationStatusChanged;
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Obligations\Service\Rest\Events\ObligationActionEvent;
 use Siren\Obligations\Service\Services\ObligationLifecycleReader;
-use Siren\Reporting\Core\Interfaces\CollaboratorBalanceDatastore;
-use Siren\Reporting\Core\Models\CollaboratorBalance;
+use Siren\Reporting\Service\Services\RecalculateCollaboratorBalanceService;
 
 /**
  * Updates collaborator balance aggregates when obligations change.
@@ -34,7 +31,11 @@ use Siren\Reporting\Core\Models\CollaboratorBalance;
  * (collaborator, currency, status) bucket the obligation now occupies.
  * For status transitions it also recalculates the PREVIOUS bucket so a
  * draft → approved move shifts balance out of draft and into approved —
- * without that, the previous bucket would stay stale.
+ * without that, the previous bucket would stay stale. The recalc itself
+ * lives in {@see RecalculateCollaboratorBalanceService}, in this domain's
+ * Service layer rather than only here in its Engine package, so a caller
+ * outside Reporting (a migration, a repair) can bring a bucket current
+ * without reaching into the engine.
  *
  * Per-event branching is delegated to {@see ObligationLifecycleReader}; this
  * class focuses on the recalc itself.
@@ -54,23 +55,20 @@ use Siren\Reporting\Core\Models\CollaboratorBalance;
  */
 class UpdateBalanceOnObligationChange implements CanHandle
 {
-    /** How often a balance is rewritten when its sum moves under it. */
-    protected const MAX_ATTEMPTS = 3;
-
     protected ObligationDatastore $obligationDatastore;
-    protected CollaboratorBalanceDatastore $balanceDatastore;
+    protected RecalculateCollaboratorBalanceService $recalculator;
     protected ObligationLifecycleReader $reader;
     protected LoggerStrategy $logger;
 
     public function __construct(
         ObligationDatastore $obligationDatastore,
-        CollaboratorBalanceDatastore $balanceDatastore,
+        RecalculateCollaboratorBalanceService $recalculator,
         ObligationLifecycleReader $reader,
         LoggerStrategy $logger
     )
     {
         $this->obligationDatastore = $obligationDatastore;
-        $this->balanceDatastore = $balanceDatastore;
+        $this->recalculator = $recalculator;
         $this->reader = $reader;
         $this->logger = $logger;
     }
@@ -98,7 +96,7 @@ class UpdateBalanceOnObligationChange implements CanHandle
                 return;
             }
 
-            $this->recalculateBalance(
+            $this->recalculator->recalculateBalance(
                 $obligation->getCollaboratorId(),
                 $obligation->getAwardType(),
                 $obligation->getStatus()
@@ -109,7 +107,7 @@ class UpdateBalanceOnObligationChange implements CanHandle
             // status would stay stale.
             $previousStatus = $this->reader->previousStatusOf($event);
             if ($previousStatus !== null && $previousStatus !== $obligation->getStatus()) {
-                $this->recalculateBalance(
+                $this->recalculator->recalculateBalance(
                     $obligation->getCollaboratorId(),
                     $obligation->getAwardType(),
                     $previousStatus
@@ -120,114 +118,5 @@ class UpdateBalanceOnObligationChange implements CanHandle
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }
-    }
-
-    /**
-     * Recalculate the balance for a specific collaborator/currency/status combination.
-     *
-     * @param int $collaboratorId
-     * @param string $currency
-     * @param string $status
-     * @return void
-     */
-    protected function recalculateBalance(int $collaboratorId, string $currency, string $status): void
-    {
-        try {
-            // The balance is the sum of the obligations in this bucket, read
-            // and then written. Two changes arriving together can write in
-            // the other order than they read, which leaves the older sum in
-            // place. So after writing, the sum is read once more, and when it
-            // has moved the balance is written again. The request that writes
-            // last always checks after its write, so the row ends on the sum
-            // of everything that was committed.
-            for ($attempt = 0; $attempt < self::MAX_ATTEMPTS; $attempt++) {
-                $total = $this->sumObligations($collaboratorId, $currency, $status);
-
-                $this->writeBalance($collaboratorId, $currency, $status, $total);
-
-                if ($this->sumObligations($collaboratorId, $currency, $status) === $total) {
-                    return;
-                }
-            }
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-        }
-    }
-
-    /**
-     * @throws DatastoreErrorException
-     */
-    protected function sumObligations(int $collaboratorId, string $currency, string $status): int
-    {
-        $obligations = $this->obligationDatastore->andWhere([
-            ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaboratorId],
-            ['column' => 'awardType', 'operator' => '=', 'value' => $currency],
-            ['column' => 'status', 'operator' => '=', 'value' => $status],
-        ]);
-
-        $total = 0;
-        foreach ($obligations as $obligation) {
-            /** @var Obligation $obligation */
-            if ($obligation->isFromTestSale()) {
-                continue;
-            }
-
-            $total += $obligation->getValue();
-        }
-
-        return $total;
-    }
-
-    /**
-     * @throws DatastoreErrorException
-     */
-    protected function writeBalance(int $collaboratorId, string $currency, string $status, int $total): void
-    {
-        $balance = $this->findBalance($collaboratorId, $currency, $status);
-
-        if ($balance === null) {
-            try {
-                $this->balanceDatastore->create([
-                    'collaboratorId' => $collaboratorId,
-                    'currency' => $currency,
-                    'status' => $status,
-                    'totalValue' => $total,
-                ]);
-
-                return;
-            } catch (DatastoreErrorException $e) {
-                if (!$e instanceof DuplicateEntryException && !DuplicateKeyError::matches($e)) {
-                    throw $e;
-                }
-            }
-
-            // Another request created the row between the look and the
-            // insert. Write this total to that row, and do not drop it.
-            $balance = $this->findBalance($collaboratorId, $currency, $status);
-
-            if ($balance === null) {
-                throw new DatastoreErrorException('The balance could not be read back after a duplicate-key error.');
-            }
-        }
-
-        $this->balanceDatastore->update($balance->getId(), [
-            'totalValue' => $total,
-        ]);
-    }
-
-    /**
-     * @throws DatastoreErrorException
-     */
-    protected function findBalance(int $collaboratorId, string $currency, string $status): ?CollaboratorBalance
-    {
-        $balances = $this->balanceDatastore->andWhere([
-            ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaboratorId],
-            ['column' => 'currency', 'operator' => '=', 'value' => $currency],
-            ['column' => 'status', 'operator' => '=', 'value' => $status],
-        ]);
-
-        $balance = $balances[0] ?? null;
-
-        return $balance instanceof CollaboratorBalance ? $balance : null;
     }
 }

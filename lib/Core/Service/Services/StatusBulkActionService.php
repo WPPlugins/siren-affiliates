@@ -2,6 +2,8 @@
 
 namespace Siren\Core\Service\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
+use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Core\Models\DeletionBlocker;
 use Siren\Core\Core\Models\PermanentDeletePolicy;
@@ -21,10 +23,9 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
  * behavior identical across resources and testable in one place, leaving each
  * controller to declare only its own action→status and action→auth maps.
  *
- * Actions with side-effects beyond a plain status write (event broadcasts,
- * obligation transitions, junction-table changes) are NOT handled here — those
- * belong in the resource's own domain service, which may still call this for the
- * plain-status portion of its action set.
+ * Resource-specific side effects may be supplied as an after-write callback.
+ * More involved transitions and junction-table changes remain in the resource's
+ * own domain service.
  */
 class StatusBulkActionService
 {
@@ -57,6 +58,7 @@ class StatusBulkActionService
      * @param array<string,string> $actionStatusMap action name => status value
      * @param string[]            $deleteActions   action names that hard-delete
      * @param PermanentDeletePolicy|null $policy   rules a permanent delete must satisfy
+     * @param callable(int,string):void|null $afterStatusWrite runs after each successful status write
      * @return int Number of records changed.
      * @throws DeletionBlockedException When the policy refuses the permanent delete.
      */
@@ -66,7 +68,8 @@ class StatusBulkActionService
         array $ids,
         array $actionStatusMap,
         array $deleteActions = ['permanent_delete'],
-        ?PermanentDeletePolicy $policy = null
+        ?PermanentDeletePolicy $policy = null,
+        ?callable $afterStatusWrite = null
     ): int {
         if (in_array($action, $deleteActions, true)) {
             if ($policy !== null) {
@@ -92,7 +95,58 @@ class StatusBulkActionService
             return 0;
         }
 
-        return $this->each($ids, static fn(int $id) => $datastore->update($id, ['status' => $status]));
+        if ($action === 'restore' && $policy !== null && $policy->requiresTrash()) {
+            return $this->restoreTrashed($datastore, $ids, $status, $policy->getTrashedStatuses(), $afterStatusWrite);
+        }
+
+        return $this->each($ids, static function (int $id) use ($datastore, $status, $afterStatusWrite): void {
+            $datastore->update($id, ['status' => $status]);
+
+            if ($afterStatusWrite !== null) {
+                $afterStatusWrite($id, $status);
+            }
+        });
+    }
+
+    /**
+     * Restores only records that are currently in the trash.
+     *
+     * @param array<int|string> $ids
+     * @param string[] $trashedStatuses
+     * @param callable(int,string):void|null $afterStatusWrite runs after each successful status write
+     */
+    private function restoreTrashed(
+        DatastoreHasPrimaryKey $datastore,
+        array $ids,
+        string $status,
+        array $trashedStatuses,
+        ?callable $afterStatusWrite = null
+    ): int {
+        $affected = 0;
+
+        foreach ($ids as $id) {
+            try {
+                $record = $datastore->find((int) $id);
+
+                if (!in_array($this->statusOf($record), $trashedStatuses, true)) {
+                    continue;
+                }
+
+                $datastore->update((int) $id, ['status' => $status]);
+
+                if ($afterStatusWrite !== null) {
+                    $afterStatusWrite((int) $id, $status);
+                }
+
+                $affected++;
+            } catch (RecordNotFoundException $e) {
+                // Skip records that no longer exist.
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
+            }
+        }
+
+        return $affected;
     }
 
     /**
@@ -161,6 +215,10 @@ class StatusBulkActionService
      */
     private function labelFor(object $record, int $id): string
     {
+        if ($record instanceof Collaborator) {
+            return CollaboratorDisplayName::forMerchant($record);
+        }
+
         foreach (['getFullName', 'getName'] as $getter) {
             if (method_exists($record, $getter)) {
                 $name = trim((string) $record->$getter());

@@ -2,6 +2,7 @@
 
 namespace Siren\Inbound\Service\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
@@ -682,11 +683,9 @@ class CouponCodeCatalogService
      */
     protected function describeCollaborator(Collaborator $collaborator): array
     {
-        $name = trim((string) $collaborator->getFullName());
-
         return [
             'id' => $collaborator->getId(),
-            'name' => $name !== '' ? $name : (string) ($collaborator->getEmail() ?? ('Collaborator #' . $collaborator->getId())),
+            'name' => CollaboratorDisplayName::forMerchant($collaborator),
             'email' => $collaborator->getEmail(),
             'status' => $collaborator->getStatus(),
         ];

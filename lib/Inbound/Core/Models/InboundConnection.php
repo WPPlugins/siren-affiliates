@@ -28,6 +28,7 @@ final class InboundConnection
     protected string $signingSecret;
     protected string $mode;
     protected ?int $propertyId;
+    protected ?int $id;
 
     /**
      * @param string $sourceSlug The inbound source slug (e.g., 'stripe').
@@ -35,9 +36,11 @@ final class InboundConnection
      * @param string $signingSecret The signing secret for the source.
      * @param string $mode The connection's mode, one of the InboundMode constants.
      * @param int|null $propertyId The Property the connection belongs to.
+     * @param int|null $id The connection's stored row, or null for a connection built without one.
      */
-    public function __construct(string $sourceSlug, string $token, string $signingSecret, string $mode = InboundMode::LIVE, ?int $propertyId = null)
+    public function __construct(string $sourceSlug, string $token, string $signingSecret, string $mode = InboundMode::LIVE, ?int $propertyId = null, ?int $id = null)
     {
+        $this->id = $id;
         $this->propertyId = $propertyId;
         $this->sourceSlug = $sourceSlug;
         $this->token = $token;
@@ -53,6 +56,18 @@ final class InboundConnection
     public function getPropertyId(): ?int
     {
         return $this->propertyId;
+    }
+
+    /**
+     * The connection's stored row. A disconnect deletes the row, so a later
+     * reconnect has another id, and nothing kept under the old one carries
+     * over.
+     *
+     * @return int|null Null for a connection built without one.
+     */
+    public function getId(): ?int
+    {
+        return $this->id;
     }
 
     /**

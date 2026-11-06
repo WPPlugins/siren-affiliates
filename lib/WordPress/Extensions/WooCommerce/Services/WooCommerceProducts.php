@@ -14,8 +14,8 @@ use WC_Product;
 /**
  * The store's WooCommerce products, as Siren records them.
  *
- * Owners and sales name a product by its own id, never a variation's, so a
- * variation is no product here. WooCommerce's own create and update hooks
+ * Products and variations each use their own id. Variations name their parent
+ * so the product index can group them and inherit owners. WooCommerce hooks
  * carry every save, from the admin, the REST API or the command line, and
  * the trash, its restore and deletion for good are the `product` post's.
  */
@@ -30,7 +30,7 @@ class WooCommerceProducts
 
     public function __construct()
     {
-        $this->posts = new PostTypeProducts(self::INTEGRATION, ['product']);
+        $this->posts = new PostTypeProducts(self::INTEGRATION, ['product', 'product_variation']);
     }
 
     /**
@@ -41,9 +41,11 @@ class WooCommerceProducts
         return [
             ProductCreated::class => [
                 ['action' => 'woocommerce_new_product', 'transformer' => fn($productId) => $this->created($productId)],
+                ['action' => 'woocommerce_new_product_variation', 'transformer' => fn($productId) => $this->created($productId)],
             ],
             ProductUpdated::class => [
                 ['action' => 'woocommerce_update_product', 'transformer' => fn($productId) => $this->updated($productId)],
+                ['action' => 'woocommerce_update_product_variation', 'transformer' => fn($productId) => $this->updated($productId)],
                 ['action' => 'trashed_post', 'transformer' => fn($postId) => $this->updated($postId)],
                 ['action' => 'untrashed_post', 'transformer' => fn($postId) => $this->updated($postId)],
             ],
@@ -74,8 +76,7 @@ class WooCommerceProducts
     }
 
     /**
-     * One product as the store has it now, or null for a variation or no
-     * product at all.
+     * One product or variation as the store has it now.
      *
      * @param mixed $productId
      */
@@ -122,18 +123,18 @@ class WooCommerceProducts
     }
 
     /**
-     * The product types that are products, never variations.
+     * Every product type, including variations.
      *
      * @return list<string>
      */
     protected function types(): array
     {
-        return array_values(array_filter(array_map('strval', array_keys(wc_get_product_types())), fn(string $type) => $type !== 'variation'));
+        return array_values(array_unique([...array_map('strval', array_keys(wc_get_product_types())), 'variation']));
     }
 
     protected function describe(WC_Product $product): ?StoreProduct
     {
-        if ($product->is_type('variation') || $product->get_status() === 'auto-draft') {
+        if ($product->get_status() === 'auto-draft') {
             return null;
         }
 
@@ -143,9 +144,10 @@ class WooCommerceProducts
             self::INTEGRATION,
             (string) $product->get_id(),
             (string) $product->get_name(),
-            (string) $product->get_sku(),
-            $product->get_status() !== 'trash',
-            $modified instanceof DateTimeInterface ? DateTimeImmutable::createFromInterface($modified) : null
+            WooCommerceVariations::skuOf($product),
+            StoreProduct::offeredAtStatus(self::INTEGRATION, $product->get_status()),
+            $modified instanceof DateTimeInterface ? DateTimeImmutable::createFromInterface($modified) : null,
+            WooCommerceVariations::parentIdOf($product)
         );
     }
 }

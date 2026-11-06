@@ -16,6 +16,7 @@ use Siren\Customers\Core\Models\CustomerDataItem;
 use Siren\Customers\Core\Models\CustomerDataSubject;
 use Siren\Customers\Core\Models\CustomerErasureOutcome;
 use Siren\Customers\Core\Models\CustomerIdentity;
+use Siren\StoreRecords\Core\Interfaces\StoreNames;
 
 /**
  * Siren's own customer records: the customer, each store's identity of them
@@ -33,7 +34,8 @@ class CustomerRecordsSource implements CustomerDataSource
         protected CustomerOpportunityDatastore $opportunities,
         protected CustomerCollaboratorDatastore $collaborators,
         protected CustomerTransactionDatastore $transactions,
-        protected CustomerMergeSuggestionDatastore $suggestions
+        protected CustomerMergeSuggestionDatastore $suggestions,
+        protected StoreNames $storeNames
     ) {
     }
 
@@ -76,8 +78,8 @@ class CustomerRecordsSource implements CustomerDataSource
                     'Referral program: how stores know you',
                     'customer-identity-' . $identity->getId(),
                     [
-                        'Store' => (string) $identity->getPropertyId(),
-                        'Integration' => $identity->getIntegration(),
+                        'Store' => $this->storeNames->nameOf($identity->getPropertyId()) ?? 'This store',
+                        'Integration' => OpportunityIdentifiersSource::integrationName($identity->getIntegration()),
                         'Store customer ID' => $identity->getPlatformId() ?? '',
                         'Name' => $identity->getName(),
                         // The hash is not the email, and nobody can turn it back into one.

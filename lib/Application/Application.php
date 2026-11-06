@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Core\Bootstrap\CoreInitializer as PHPNomadCoreInitiali
 use Siren\Vendor\PHPNomad\Di\Container\Container;
 use Siren\Vendor\PHPNomad\Integrations\WordPress\Strategies\WordPressInitializer;
 use Siren\Vendor\PHPNomad\Loader\Bootstrapper;
+use Siren\Core\Facades\SirenInstanceProvider;
 use Siren\Vendor\PHPNomad\Loader\Exceptions\LoaderException;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Core\Installer as SirenBasicInstaller;
@@ -48,6 +49,11 @@ final class Application
 
     protected function initBaseDependencies()
     {
+        // Siren's own container, for code that can't take it by injection.
+        // PHPNomad's facades are shared with every other plugin built on
+        // PHPNomad, and the one that boots last owns them.
+        SirenInstanceProvider::instance()->setContainer($this->getContainer());
+
         (new Bootstrapper(
             $this->getContainer(),
             new PHPNomadCoreInitializer(),

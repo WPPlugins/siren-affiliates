@@ -3,7 +3,7 @@
 namespace Siren\Collaborators\Core\Models;
 
 use DateTime;
-use Siren\Vendor\PHPNomad\Core\Facades\InstanceProvider;
+use Siren\Core\Facades\SirenInstanceProvider;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 
@@ -60,7 +60,7 @@ class Alias implements DataModel
             'code' => $this->code,
             'type' => $this->type,
             'collaboratorId' => $this->collaboratorId,
-            'dateIssued' => InstanceProvider::get(DateFormatterService::class)->getDateStringOrNull($this->issuedDate)
+            'dateIssued' => SirenInstanceProvider::get(DateFormatterService::class)->getDateStringOrNull($this->issuedDate)
         ];
     }
 }

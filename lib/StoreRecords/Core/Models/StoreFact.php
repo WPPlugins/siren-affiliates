@@ -3,6 +3,7 @@
 namespace Siren\StoreRecords\Core\Models;
 
 use DateTime;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\StoreRecords\Core\Support\StoreIdentityFields as Fields;
 
 /**
@@ -30,7 +31,8 @@ final class StoreFact
      * @param string|null $platformId The store's own id for its copy, or null when the store didn't name one.
      * @param array<string, string|null> $values The kind's own values, keyed by identity column. Empty ones are dropped.
      * @param bool|null $deleted True when the store deleted or trashed its copy, false when it exists, null when the fact doesn't say.
-     * @param DateTime|null $changedAt When the store made the change. Defaults to now.
+     * @param DateTime|null $changedAt When the store made the change. Defaults to now, or to the
+     *                             time of a replayed event (see {@see OccurredAtContext::recordNow()}).
      */
     public function __construct(
         private int $propertyId,
@@ -41,7 +43,7 @@ final class StoreFact
         ?DateTime $changedAt = null
     ) {
         $this->platformId = Fields::platformIdOrNull($platformId);
-        $this->changedAt = $changedAt ?? new DateTime();
+        $this->changedAt = $changedAt ?? OccurredAtContext::recordNow();
 
         $kept = [];
         foreach ($values as $column => $value) {

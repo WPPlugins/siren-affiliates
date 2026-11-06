@@ -2,7 +2,7 @@
 
 namespace Siren\Transactions\Engine\Service\Services;
 
-use RuntimeException;
+use Siren\Transactions\Core\Exceptions\TransactionRefundBusyException;
 use Siren\Transactions\Core\Interfaces\TransactionRefundLock;
 use Siren\Utilities\Service\Services\LockService;
 
@@ -53,7 +53,7 @@ class LockedTransactionRefunds implements TransactionRefundLock
         }
 
         if ($token === null) {
-            throw new RuntimeException(\esc_html(sprintf('Transaction %d is busy with another refund. Send this one again.', $transactionId)));
+            throw new TransactionRefundBusyException(\esc_html(sprintf('Transaction %d is busy with another refund. Send this one again.', $transactionId)));
         }
 
         $this->held[$transactionId] = true;

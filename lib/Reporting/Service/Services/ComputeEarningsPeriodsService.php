@@ -35,9 +35,11 @@ class ComputeEarningsPeriodsService
      * Compute earnings periods for obligations modified since the given timestamp.
      *
      * @param DateTime|null $since Only process obligations modified after this time (null = all)
-     * @return void
+     * @param int|null $collaboratorId Only process this collaborator's obligations (null = every collaborator)
+     * @return bool False when the work failed. The failure is logged, so a
+     *              caller that only needs it tried can ignore the answer.
      */
-    public function compute(?DateTime $since = null): void
+    public function compute(?DateTime $since = null, ?int $collaboratorId = null): bool
     {
         try {
             // Get all approved/complete obligations (optionally filtered by modification time)
@@ -47,6 +49,10 @@ class ComputeEarningsPeriodsService
 
             if ($since) {
                 $conditions[] = ['column' => 'dateModified', 'operator' => '>=', 'value' => $since->format('Y-m-d H:i:s')];
+            }
+
+            if ($collaboratorId !== null) {
+                $conditions[] = ['column' => 'collaboratorId', 'operator' => '=', 'value' => $collaboratorId];
             }
 
             $obligations = $this->obligationDatastore->andWhere($conditions);
@@ -99,7 +105,11 @@ class ComputeEarningsPeriodsService
             }
         } catch (\Exception $e) {
             $this->logger->logException($e);
+
+            return false;
         }
+
+        return true;
     }
 
     /**

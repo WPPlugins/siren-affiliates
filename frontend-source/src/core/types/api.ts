@@ -33,4 +33,12 @@ export interface ApiConfig {
    * like any other.
    */
   onUnauthorized?: (failedToken?: string) => Promise<boolean>
+  /**
+   * Called when a request comes back 403 with a refusal code. A platform
+   * where some actions wait for the person to do something first, such as
+   * confirm their email address, sets this. It resolves true once that is
+   * done, and the client then sends the request once more, so the action
+   * finishes. Unset, a 403 is an error like any other.
+   */
+  onRefusal?: (code: string) => Promise<boolean>
 }

@@ -71,7 +71,7 @@ class ConversionDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHa
             ? $this->bookkeepingRows($this->table, ['obligationId'], 'id', [(int) $ids['id']])
             : [];
 
-        if ($tracksStore && isset($attributes['engagementId'])) {
+        if ($tracksStore && $this->namesEngagement($attributes)) {
             $attributes['propertyId'] = $this->engagementProperty((int) $attributes['engagementId']);
         }
 
@@ -88,11 +88,22 @@ class ConversionDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHa
     /** @inheritDoc */
     protected function deriveAttributes(array $attributes): array
     {
-        if ($this->stampsProperties() && isset($attributes['engagementId'])) {
+        if ($this->stampsProperties() && $this->namesEngagement($attributes)) {
             $attributes['propertyId'] = $this->engagementProperty((int) $attributes['engagementId']);
         }
 
         return $attributes;
+    }
+
+    /**
+     * Whether the row names a real engagement. One a move landed ahead of its
+     * engagement holds 0 for now, and keeps the Property it was written under.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    protected function namesEngagement(array $attributes): bool
+    {
+        return (int) ($attributes['engagementId'] ?? 0) > 0;
     }
 
     /**

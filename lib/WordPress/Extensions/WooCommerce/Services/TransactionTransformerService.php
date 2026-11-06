@@ -47,15 +47,16 @@ class TransactionTransformerService
      * Locates the opportunity associated with a WooCommerce order.
      *
      * Retrieves the user ID from the order and uses visitor opportunity locators to identify
-     * the corresponding opportunity, if one exists.
+     * the corresponding opportunity. A shopper with none, or only an expired one, gets a
+     * fresh opportunity.
      *
      * @param int $orderId The WooCommerce order ID.
-     * @return Opportunity|null Returns the located opportunity, or null if no opportunity is found.
+     * @return Opportunity|null Returns the opportunity, or null if a fresh one could not be written.
      */
     public function locateOpportunity($orderId): ?Opportunity
     {
         $userId = (new \WC_Order($orderId))->get_user_id();
-        return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
+        return $this->opportunityLocator->resolve(...$this->visitorLocators->build($userId));
     }
 
     /**
@@ -100,12 +101,6 @@ class TransactionTransformerService
             return null;
         }
 
-        $opportunity = $this->locateOpportunity($orderId);
-
-        if (!$opportunity) {
-            return null;
-        }
-
         // Don't trigger a sale if the order has already been bound. This means this already happened.
         if ($this->orderHasTransaction($orderId)) {
             return null;
@@ -127,6 +122,13 @@ class TransactionTransformerService
         });
 
         if (empty($hasProductDetails)) {
+            return null;
+        }
+
+        // Found last, so a fresh opportunity is only opened for a sale that is raised.
+        $opportunity = $this->locateOpportunity($orderId);
+
+        if (!$opportunity) {
             return null;
         }
 

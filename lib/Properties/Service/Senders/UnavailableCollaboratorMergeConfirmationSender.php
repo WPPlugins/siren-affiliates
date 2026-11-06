@@ -12,7 +12,7 @@ use Siren\Properties\Core\Interfaces\CollaboratorMergeConfirmationSender;
  */
 class UnavailableCollaboratorMergeConfirmationSender implements CollaboratorMergeConfirmationSender
 {
-    public function send(Collaborator $into, int $storeCollaboratorId, int $propertyId): InviteOutcome
+    public function send(Collaborator $into, int $storeCollaboratorId, int $propertyId, ?string $deliveryKey = null): InviteOutcome
     {
         return InviteOutcome::failed('This platform sends no merge confirmations.');
     }

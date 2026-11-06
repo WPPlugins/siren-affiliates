@@ -31,6 +31,7 @@ class RecipeStanzaCounter
                 'collaborators' => $payload->getCollaborators(),
                 'mappings' => $payload->getMappings(),
                 'notifications' => $payload->getNotifications(),
+                'products' => $payload->getProducts(),
             ] as $stanza => $items
         ) {
             if (count($items) > 0) {

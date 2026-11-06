@@ -39,6 +39,11 @@ class MapUserToCollaborator implements CanHandle
                 /** @var Collaborator $collaborator */
                 $collaborator = $this->collaborators->findBy('email', $user->getEmail());
 
+                // Someone only invited is not a collaborator until they accept.
+                if ($collaborator->getStatus() === Collaborator::INVITED) {
+                    return;
+                }
+
                 $this->mappingService->mapCollaboratorToUser($collaborator, $user->getId());
             } catch (RecordNotFoundException $e) {
             } catch (DatastoreErrorException $e) {

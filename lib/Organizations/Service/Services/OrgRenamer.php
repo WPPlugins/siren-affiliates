@@ -20,9 +20,9 @@ use Siren\Organizations\Core\Models\Org;
  * clears the cached copy of that record, so the new name shows on the next
  * read without anyone signing in again.
  *
- * The slug is left alone. Public application links, the `?org=` sign-in
- * link, and the provisioning engine's retry key are all built from it, and
- * changing it would break every one of them.
+ * The slug is left alone. A rename does not touch the public application
+ * links or the `?org=` sign-in link built from it. Changing the slug is its
+ * own act, with its own warning: {@see OrgSlugChanger}.
  *
  * A rename to the name the org already has writes nothing and announces
  * nothing, so saving the form twice leaves one note.

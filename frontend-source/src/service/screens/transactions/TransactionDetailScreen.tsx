@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
 import { ArrowLeft } from 'lucide-react'
@@ -23,6 +23,8 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { propertiesApi, type Property } from '@service/api/properties'
+import { isOrderSource, orderAdminUrl } from './order-link'
 
 const conversionStatusColors: Record<string, string> = {
   pending: 'status-badge status-yellow',
@@ -47,6 +49,7 @@ export function TransactionDetailScreen() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { isWordPress } = usePlatform()
+  const [properties, setProperties] = useState<Property[]>([])
 
   const {
     current,
@@ -70,13 +73,19 @@ export function TransactionDetailScreen() {
     if (id) {
       const transactionId = parseInt(id)
       fetchOne(transactionId)
-      fetchConversions({ transactionId, perPage: 20 })
+      fetchConversions({ transactionId, perPage: 20, orderBy: 'dateCreated', order: 'desc' })
     }
 
     return () => {
       clearCurrent()
     }
   }, [id, fetchOne, clearCurrent, fetchConversions])
+
+  useEffect(() => {
+    if (current?.sourcePropertyId) {
+      void propertiesApi.list().then(setProperties).catch(() => setProperties([]))
+    }
+  }, [current?.sourcePropertyId])
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -162,10 +171,12 @@ export function TransactionDetailScreen() {
     })
     return Array.from(totals.entries())
   }
-  const subtotals = current.subtotal === undefined ? detailTotals(['line_item', 'product']) : [[current.currency || '', current.subtotal] as [string, number]]
+  const subtotals = current.subtotal == null ? detailTotals(['line_item', 'product', 'subscription']) : [[current.currency || '', current.subtotal] as [string, number]]
   const taxes = current.taxTotal === undefined ? detailTotals(['tax']) : [[current.currency || '', current.taxTotal] as [string, number]]
   const shipping = current.shippingTotal === undefined ? detailTotals(['shipping']) : [[current.currency || '', current.shippingTotal] as [string, number]]
   const discounts = current.discountTotal === undefined ? detailTotals(['discount'], true) : [[current.currency || '', current.discountTotal] as [string, number]]
+  const adminUrl = orderAdminUrl(current, properties)
+  const fees = current.feeTotal === undefined ? detailTotals(['fee']) : [[current.currency || '', current.feeTotal] as [string, number]]
   // Refund lines carry negative values, so the refunded amount is their
   // total turned positive.
   const refunded = detailTotals(['refund']).map(([currency, value]) => [currency, -value] as [string, number])
@@ -219,12 +230,21 @@ export function TransactionDetailScreen() {
                   <dd className="text-sm mt-1">{sourceLabels[current.source] || current.source}</dd>
                 </div>
               )}
-              {current.sourceId && (
+              {current.sourceId && (isOrderSource(current.source) ? (
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Order')}</dt>
+                  <dd className="text-sm mt-1 font-mono">
+                    {adminUrl
+                      ? <a href={adminUrl} className="text-primary hover:underline">#{current.sourceId}</a>
+                      : <>#{current.sourceId}</>}
+                  </dd>
+                </div>
+              ) : (
                 <div>
                   <dt className="text-sm font-medium text-muted-foreground">{translate('Source ID')}</dt>
                   <dd className="text-sm mt-1 font-mono">{current.sourceId}</dd>
                 </div>
-              )}
+              ))}
             </dl>
           </CardContent>
         </Card>
@@ -277,6 +297,12 @@ export function TransactionDetailScreen() {
                     <div key={'shipping-' + currency} className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Shipping</span>
                       <span>{formatAmount(shippingTotal, currency)}</span>
+                    </div>
+                  ))}
+                  {fees.map(([currency, feeTotal]) => feeTotal > 0 && (
+                    <div key={'fees-' + currency} className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">{translate('Fee')}</span>
+                      <span>{formatAmount(feeTotal, currency)}</span>
                     </div>
                   ))}
                   {taxes.map(([currency, taxTotal]) => taxTotal > 0 && (

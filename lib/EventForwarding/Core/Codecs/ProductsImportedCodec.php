@@ -61,7 +61,7 @@ class ProductsImportedCodec implements EventCodec
         $products = [];
 
         foreach ($reader->listOfObjects('products', self::MAX_PRODUCTS) as $product) {
-            $product->refuseUnknown(['platformId', 'name', 'sku', 'offered', 'changedAt']);
+            $product->refuseUnknown(self::PRODUCT_FIELDS);
             $products[] = $this->readProduct($product, $integration);
         }
 

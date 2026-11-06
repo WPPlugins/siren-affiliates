@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
+import { csvProblemMessage, parseCsv, type LoadedFile } from '../csv-import'
 
 function readFileAsText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -25,13 +26,16 @@ function readFileAsText(file: File): Promise<string> {
  * user's filesystem (via drag-drop or file picker), parses it client-side, and
  * forwards the decoded recipe to the store.
  *
- * CSV support is planned as the first migration integration — the component is
- * shaped to grow a CSV branch once the column mapping is defined.
+ * A CSV file goes to the shared CSV import instead: a file named .csv, or
+ * one that isn't JSON but reads as CSV.
  */
 export function UploadView({
   onRecipeLoaded,
+  onCsvLoaded,
 }: {
   onRecipeLoaded: (recipe: RecipeData) => void
+  /** A CSV file, read and parsed. Without it the view takes JSON only. */
+  onCsvLoaded?: (file: LoadedFile) => void
 }) {
   const { translate } = useTranslation()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -49,16 +53,38 @@ export function UploadView({
       return
     }
 
+    const named = file.name.toLowerCase()
+    const csvByName = /\.(csv|tsv|txt)$/.test(named)
+    if (onCsvLoaded && csvByName) {
+      loadCsv(file.name, text)
+      return
+    }
+
     let recipe: RecipeData
     try {
       recipe = JSON.parse(text) as RecipeData
     } catch (err) {
+      // Text that isn't JSON but reads as CSV goes to the CSV import.
+      const asCsv = onCsvLoaded && !named.endsWith('.json') ? parseCsv(text) : null
+      if (asCsv?.ok) {
+        onCsvLoaded?.({ name: file.name, text, csv: asCsv.csv })
+        return
+      }
       const detail = err instanceof Error ? err.message : translate('Unknown parse error.')
       setParseError(translate(`That file is not valid JSON: ${detail}`))
       return
     }
 
     onRecipeLoaded(recipe)
+  }
+
+  const loadCsv = (name: string, text: string) => {
+    const parsed = parseCsv(text)
+    if (!parsed.ok) {
+      setParseError(translate(csvProblemMessage(parsed.problem, parsed.rowCount)))
+      return
+    }
+    onCsvLoaded?.({ name, text, csv: parsed.csv })
   }
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -118,16 +144,13 @@ export function UploadView({
           <Upload className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
           <div className="space-y-1">
             <p className="text-sm font-medium">
-              {translate('Drop a recipe JSON file here, or click to browse')}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {translate('CSV import coming soon.')}
+              {onCsvLoaded ? translate('Drop a recipe JSON or a CSV file here, or click to browse') : translate('Drop a recipe JSON file here, or click to browse')}
             </p>
           </div>
           <input
             ref={inputRef}
             type="file"
-            accept=".json,application/json"
+            accept={onCsvLoaded ? '.json,application/json,.csv,text/csv,.tsv,.txt' : '.json,application/json'}
             className="hidden"
             onChange={handleChange}
             data-testid="recipe-upload-input"
@@ -154,6 +177,12 @@ export function UploadView({
             {translate('Choose file')}
           </Button>
         </div>
+
+        {onCsvLoaded && (
+          <p className="text-sm text-muted-foreground">
+            {translate('A CSV file from a spreadsheet or another platform works too. Siren asks what it holds and helps you match its columns.')}
+          </p>
+        )}
       </CardContent>
     </Card>
   )

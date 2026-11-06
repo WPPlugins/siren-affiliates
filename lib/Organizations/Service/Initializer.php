@@ -7,14 +7,18 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
 use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
 use Siren\Organizations\Core\Events\OrgRenamed;
+use Siren\Organizations\Core\Events\OrgSlugChanged;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore as OrgDatastoreInterface;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastoreHandler;
 use Siren\Organizations\Core\Datastores\Org\OrgDatastore;
 use Siren\Organizations\Service\Datastores\Org\OrgDatabaseDatastoreHandler;
 use Siren\Organizations\Service\Listeners\CreateNoteForOrgRenamed;
+use Siren\Organizations\Service\Listeners\CreateNoteForOrgSlugChanged;
 use Siren\Organizations\Service\Listeners\RegisterOrgNoteSourceDataResolver;
 use Siren\Organizations\Service\Rest\GetOrgById;
 use Siren\Organizations\Service\Rest\GetOrgs;
+use Siren\Organizations\Service\Rest\ChangeOrgSlug;
+use Siren\Organizations\Service\Rest\CheckOrgSlug;
 use Siren\Organizations\Service\Rest\LookupOrg;
 use Siren\Organizations\Service\Rest\UpdateOrg;
 
@@ -38,7 +42,9 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
         return [
             GetOrgs::class,
             UpdateOrg::class,
+            ChangeOrgSlug::class,
             LookupOrg::class,    // Must come before GetOrgById: /orgs/lookup vs /orgs/{id}
+            CheckOrgSlug::class, // Likewise: /orgs/slug-check vs /orgs/{id}
             GetOrgById::class,
         ];
     }
@@ -55,6 +61,8 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
             NoteSourceDataResolverRegistryInitiated::class => RegisterOrgNoteSourceDataResolver::class,
             // An admin renamed the org. The note keeps both names and who did it.
             OrgRenamed::class => CreateNoteForOrgRenamed::class,
+            // An admin changed the org's slug. The note keeps both slugs and who did it.
+            OrgSlugChanged::class => CreateNoteForOrgSlugChanged::class,
         ];
     }
 }

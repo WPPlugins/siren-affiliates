@@ -43,6 +43,8 @@ interface CollaboratorsState {
   bulkPermanentDelete: (ids: number[]) => Promise<void>
   bulkRestore: (ids: number[]) => Promise<void>
   bulkSendSignupEmail: (ids: number[]) => Promise<void>
+  resendInvitation: (id: number) => Promise<void>
+  cancelInvitation: (id: number) => Promise<void>
   clearCurrent: () => void
   clearError: () => void
 }
@@ -347,6 +349,34 @@ export const useCollaboratorsStore = create<CollaboratorsState>((set, get) => ({
       set({ error: message, isSubmitting: false })
       toast.error(message)
       throw err
+    }
+  },
+
+  resendInvitation: async (id) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await collaboratorsApi.resendInvitation(id)
+      set({ isSubmitting: false })
+      toast.success('Invitation sent again')
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : 'The invitation could not be sent again.'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
+    }
+  },
+
+  cancelInvitation: async (id) => {
+    set({ isSubmitting: true, error: null })
+    try {
+      await collaboratorsApi.cancelInvitation(id)
+      set({ isSubmitting: false })
+      toast.success('Invitation cancelled')
+      get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : 'The invitation could not be cancelled.'
+      set({ error: message, isSubmitting: false })
+      toast.error(message)
     }
   },
 }))

@@ -2,6 +2,7 @@
 
 namespace Siren\Recipes\Service\Adapters;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Distributions\Core\Models\Distributor;
 use Siren\Programs\Core\Models\Program;
@@ -95,7 +96,7 @@ class RecipeResultAdapter
             $summaries[] = [
                 'key' => (string) $key,
                 'id' => $entity->getId(),
-                'name' => $entity->getFullName() ?? $entity->getEmail() ?? $key,
+                'name' => CollaboratorDisplayName::forMerchant($entity),
             ];
         }
         return $summaries;

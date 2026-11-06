@@ -36,6 +36,18 @@ interface ZitadelConfigProvider
     public function getManagementPat(): string;
 
     /**
+     * Gets the personal access token used for one call only: deleting a
+     * login an unconfirmed signup created. It is a separate credential
+     * because deleting needs `user.delete`, which the shared login service
+     * account does not and should not hold. ORG_USER_MANAGER is the narrowest
+     * Zitadel role with it. Empty string when not configured, and logins are
+     * then left in place and the delete is retried.
+     *
+     * @return string
+     */
+    public function getErasePat(): string;
+
+    /**
      * The app screen the link in Zitadel's confirmation email opens, without
      * a query string. Zitadel adds the account id and the code. Empty when the
      * deployment has not said where the app lives, and Zitadel then uses the

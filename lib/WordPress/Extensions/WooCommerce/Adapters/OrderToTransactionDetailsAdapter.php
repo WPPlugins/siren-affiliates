@@ -105,26 +105,38 @@ class OrderToTransactionDetailsAdapter
                 $categories = $this->termProvider->getSlugs($item->get_product_id(), 'product_cat');
                 $type = class_exists(WC_Subscriptions_Product::class) && WC_Subscriptions_Product::is_subscription($product) ? 'subscription' : 'product';
 
+                $parentId = (int) $item->get_product_id();
+                $variationId = method_exists($item, 'get_variation_id') ? (int) $item->get_variation_id() : 0;
+                $lineProductId = $variationId ?: ($parentId ?: (int) $product->get_id());
+
                 //TODO: MAYBE WE SHOULD REFACTOR THESE ARRAYS INTO PROPER OBJECTS. SEE TRANSACTION DETAIL FLOW.
                 $result[] = [
                     'name' => $item->get_name(),
-                    // Owners are kept for the product, never for a variation,
-                    // and a variation's line names the variation as its
-                    // product. The line carries the parent's id, as the
-                    // collaborators and categories below are read by it.
-                    'externalId' => $item->get_product_id() ?: $product->get_id(),
+                    'externalId' => $lineProductId,
                     'description' => $item->get_quantity() . ' X Product ' . $item->get_name(),
                     'type' => $type,
                     'value' => $total / $item->get_quantity(),
                     'quantity' => $item->get_quantity(),
                     'units' => $currency,
                     'attributes' => [
-                        'collaborators' => $this->getProductCollaborators($item->get_product_id()),
+                        // A variation may override its parent's owners. Most
+                        // stores keep owners on the parent, so an unowned
+                        // variation inherits them.
+                        'collaborators' => $this->getProductCollaborators($lineProductId, $parentId),
                         'categories' => $categories,
                         'sku' => $product->get_sku() ? $product->get_sku() : null,
+                        // A variation's parent product, which its owners
+                        // fall back to and the product screens group it by.
+                        'parentProductId' => $variationId && $parentId ? (string) $parentId : null,
                         // The order line's own id, which a refund names the
                         // line by. See RefundTransformerService.
                         'lineId' => $item->get_id() ? (string) $item->get_id() : null,
+                        // The product the line sold, the variation when it
+                        // names one, as externalId above. The stored line
+                        // keeps it because a moved line has no event to
+                        // carry externalId through, and the move links the
+                        // line to its product by it.
+                        'productId' => (string) $lineProductId,
                     ]
                 ];
             }
@@ -191,11 +203,21 @@ class OrderToTransactionDetailsAdapter
      * @param $productId
      * @return array
      */
-    protected function getProductCollaborators($productId): array
+    protected function getProductCollaborators(int|string $productId, int|string $parentProductId = 0): array
     {
         try {
-            return Arr::pluck($this->mappings->andWhere([
+            $owners = Arr::pluck($this->mappings->andWhere([
                 ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
+                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
+                ['column' => 'externalType', 'operator' => '=', 'value' => 'wc_product']
+            ]), 'localId');
+
+            if ($owners !== [] || !$parentProductId || (string) $parentProductId === (string) $productId) {
+                return $owners;
+            }
+
+            return Arr::pluck($this->mappings->andWhere([
+                ['column' => 'externalId', 'operator' => '=', 'value' => $parentProductId],
                 ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
                 ['column' => 'externalType', 'operator' => '=', 'value' => 'wc_product']
             ]), 'localId');

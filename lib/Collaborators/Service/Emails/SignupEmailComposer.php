@@ -112,7 +112,7 @@ abstract class SignupEmailComposer implements EmailComposer
      * ({@see SignupMembershipsNaming}).
      *
      * @param array<string, mixed> $data The job's data, with `distributorIds` and `groupIds` when the signup named any.
-     * @return array{distributorIds: int[], groupIds: int[], distributors: list<string>, groups: list<string>}
+     * @return array{distributorIds: list<int>, groupIds: list<int>, distributors: list<string>, groups: list<string>}
      */
     protected function memberships(EventStrategy $events, array $data): array
     {
@@ -144,19 +144,31 @@ abstract class SignupEmailComposer implements EmailComposer
      */
     protected function render(string $template, string $subject, Collaborator $collaborator, array $variables): ComposedEmail
     {
-        $headers = ['Content-Type: text/html; charset=UTF-8'];
-
-        foreach ($this->envelope->headers($template, $collaborator) as $name => $value) {
-            $headers[] = $name . ': ' . $value;
-        }
-
         return new ComposedEmail(
             $this->envelope->subject($template, $subject),
             $this->canRender->render(
                 $this->templates->getPath($template),
                 $this->envelope->variables($template) + $variables
             ),
-            $headers
+            $this->headers($template, $collaborator)
         );
+    }
+
+    /**
+     * The email's headers, with the platform's own, such as a Reply-To on
+     * Siren Cloud.
+     *
+     * @param string $template One of the {@see SignupEmailTemplates} constants.
+     * @return list<string>
+     */
+    protected function headers(string $template, Collaborator $collaborator): array
+    {
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+
+        foreach ($this->envelope->headers($template, $collaborator) as $name => $value) {
+            $headers[] = $name . ': ' . $value;
+        }
+
+        return $headers;
     }
 }

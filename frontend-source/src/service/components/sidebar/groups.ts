@@ -9,7 +9,7 @@ import { supports } from '@core/constants/features'
 export interface SidebarPageFlags {
   showProperties: boolean
   showCouponCodes: boolean
-  showProductOwners: boolean
+  showProducts: boolean
   showCustomers: boolean
   showApplicationForms: boolean
   showApplications: boolean
@@ -67,11 +67,12 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: 'Track',
     icon: Target,
     pages: [
-      { to: '/conversions', label: 'Conversions', shows: () => !!supports.conversions },
       { to: '/engagements', label: 'Engagements', shows: () => !!supports.engagements },
+      { to: '/metrics', label: 'Metrics', shows: () => !!supports.distributors },
+      { to: '/conversions', label: 'Conversions', shows: () => !!supports.conversions },
       { to: '/transactions', label: 'Transactions', shows: () => !!supports.transactions },
       { to: '/customers', label: 'Customers', shows: (flags) => flags.showCustomers },
-      { to: '/products', label: 'Products', shows: (flags) => flags.showProperties && flags.showProductOwners },
+      { to: '/products', label: 'Products', shows: (flags) => flags.showProperties && flags.showProducts },
       { to: '/coupon-codes', label: 'Coupon codes', shows: (flags) => flags.showProperties && flags.showCouponCodes },
     ],
   },

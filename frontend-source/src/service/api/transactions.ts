@@ -17,6 +17,8 @@ export interface ListTransactionsParams {
   // Filters
   search?: string
   status?: string
+  /** True for sales a conversion credits to a collaborator, false for the rest. */
+  credited?: boolean
   orderBy?: string
   order?: 'asc' | 'desc'
 }
@@ -54,9 +56,10 @@ export const transactionsApi = {
       number,
       s: params?.search,
       status: params?.status,
+      credited: params?.credited === undefined ? undefined : params.credited ? '1' : '0',
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: 'id,status,dateCreated,details,totalValue,totalsByCurrency,currency,source,isTest',
+      fields: 'id,status,dateCreated,details,totalValue,totalsByCurrency,currency,source,sourceId,sourcePropertyId,isTest',
     }).then(response => transactionListResponse.parse(response) as ApiListResponse<Transaction>)
   },
 
@@ -64,7 +67,7 @@ export const transactionsApi = {
    * Get a single transaction by ID with full details.
    */
   get: (id: number) => api.get<Transaction>(`/transactions/${id}`, {
-    fields: 'id,status,dateCreated,details,detailCount,totalValue,totalsByCurrency,totalQuantity,currency,refunds,refundedValue,isTest',
+    fields: 'id,status,dateCreated,details,detailCount,totalValue,totalsByCurrency,totalQuantity,currency,refunds,refundedValue,isTest,source,sourceId,sourcePropertyId',
   }).then(response => transactionResponse.parse(response) as Transaction),
 
   /**

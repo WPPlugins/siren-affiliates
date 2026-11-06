@@ -24,4 +24,14 @@ interface ShopperOpportunityLocator
      * @param array{locator: string, transformer: callable}|string ...$locators How the site finds the shopper's opportunity in its own records, in order.
      */
     public function locateUsing(...$locators): ?Opportunity;
+
+    /**
+     * The opportunity to raise the shopper's sale, lead or coupon use on,
+     * made fresh when the locators name none, or one that is missing or
+     * expired ({@see VisitorOpportunityResolver::resolve()}). Null only when
+     * a fresh one could not be written.
+     *
+     * @param array{locator: string, transformer: callable}|string ...$locators How the site finds the shopper's opportunity in its own records, in order.
+     */
+    public function resolve(...$locators): ?Opportunity;
 }

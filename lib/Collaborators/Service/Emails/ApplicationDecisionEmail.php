@@ -28,9 +28,7 @@ use Siren\Programs\Core\Models\Program;
  *
  * The approved and declined emails come whole from the platform's
  * {@see ApplicationEmailCopy} when it renders them in a layout of its own,
- * as Siren Cloud does. Otherwise they take their subject and opening from it
- * when it has words of the merchant's, and the template shows that opening
- * as `message` in place of its own.
+ * as Siren Cloud does.
  */
 abstract class ApplicationDecisionEmail extends SignupEmailComposer
 {
@@ -54,8 +52,7 @@ abstract class ApplicationDecisionEmail extends SignupEmailComposer
 
     /**
      * Renders a decision email: the platform's own when it has one, else the
-     * template with the merchant's subject and opening when the platform has
-     * them, or with the fixed wording when it has none.
+     * template with the fixed wording.
      *
      * @param string $template {@see \Siren\Collaborators\Core\Interfaces\SignupEmailTemplates::APPROVED} or DECLINED.
      * @param callable(): array<string, mixed> $variables The template's variables, read only when the template renders.
@@ -63,22 +60,8 @@ abstract class ApplicationDecisionEmail extends SignupEmailComposer
      */
     protected function renderDecision(string $template, string $subject, Collaborator $collaborator, callable $variables): ComposedEmail
     {
-        $own = $this->copy->email($template, $collaborator);
-
-        if ($own !== null) {
-            return $own;
-        }
-
-        $variables = $variables();
-        $text = $this->copy->text($template, $collaborator);
-
-        if ($text === null) {
-            return $this->render($template, $subject, $collaborator, $variables);
-        }
-
-        $email = $this->render($template, $subject, $collaborator, ['message' => $text->messageHtml] + $variables);
-
-        return new ComposedEmail($text->subject, $email->body, $email->headers);
+        return $this->copy->email($template, $collaborator)
+            ?? $this->render($template, $subject, $collaborator, $variables());
     }
 
     /**

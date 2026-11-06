@@ -281,8 +281,13 @@ export function CollaboratorDashboardScreen() {
       )}
 
       {/* Referral URL Generator */}
-      {referralConfig && referralConfig.trackingId && (
+      {referralConfig && referralConfig.trackingId && !referralConfig.inPersonOnly && (
         <ReferralUrlGenerator config={referralConfig} />
+      )}
+      {referralConfig?.inPersonOnly && (
+        <p className="rounded-md border bg-muted/40 px-4 py-3 text-sm text-muted-foreground" data-testid="in-person-only">
+          {translate('This business sells in person, so there’s no link to share. Share your coupon code instead, and each sale with it counts for you.')}
+        </p>
       )}
 
       {/* Help Drawer */}

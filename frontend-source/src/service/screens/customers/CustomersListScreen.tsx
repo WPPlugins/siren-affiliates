@@ -18,11 +18,12 @@ import { HelpTooltip } from '@service/components/help'
 import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { Link } from '@service/components/Link'
+import { RecordsEmptyState } from '@service/components/RecordsEmptyState'
 import { useRecordCapability } from '@service/hooks/useRecordCapability'
 import { useTranslation } from '@service/i18n'
 import { customersApi, customerTitle, type Customer, type CustomerList, type SuggestionPair } from '@service/api/customers'
 import { identityDescription, integrationName, knownIntegrations, useCollaboratorNames, usePropertyNames } from './helpers'
-import { CustomersBanner, NoCustomersProvided } from './CustomersBanner'
+import { CustomersBanner } from './CustomersBanner'
 import { MergeCustomersDialog } from './MergeCustomersDialog'
 import { MergeWithDialog } from './MergeWithDialog'
 import { CrossStoreMatchingCard } from './CrossStoreMatchingCard'
@@ -42,7 +43,12 @@ function wholeNumber(value: string | null): number | null {
  * Possible matches wait above the list, each with Merge and Not the same.
  * Rows can be selected for a bulk Merge, and each has "Merge with…". The
  * filters live in the address, so `/customers?linked=1` opens the linked
- * customers. Only merchants see this screen, and only they see names.
+ * customers, and `?property=5` one store's. Only merchants see this screen,
+ * and only they see names.
+ *
+ * Siren keeps one list of customers for the whole organization, so the
+ * screen shows whichever integrations the org runs. With no customers yet,
+ * it says how they arrive.
  */
 export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfirmCrossStore?: boolean } = {}) {
   const { translate } = useTranslation()
@@ -69,10 +75,11 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
   const properties = usePropertyNames()
   const nameOf = useCollaboratorNames((data?.customers ?? []).flatMap((customer) => customer.collaboratorIds))
 
-  const hidden = capability !== undefined && !capability.shown
+  // The server counts the org's customers at boot. Without its answer, an
+  // empty list with no filters reads as no customers at all.
+  const noCustomers = capability === undefined || !capability.hasRecords
 
   useEffect(() => {
-    if (hidden) return
     let cancelled = false
     setLoading(true)
 
@@ -106,7 +113,7 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
     return () => {
       cancelled = true
     }
-  }, [hidden, appliedSearch, property, integration, linked, matchesOnly, page, reload, translate])
+  }, [appliedSearch, property, integration, linked, matchesOnly, page, reload, translate])
 
   const setParam = useCallback(
     (changes: Record<string, string | null>) => {
@@ -216,15 +223,6 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
     ],
     [nameOf, properties, translate]
   )
-
-  if (hidden) {
-    return (
-      <div>
-        <h1 className="mb-2 text-2xl font-semibold">{translate('Customers')}</h1>
-        <NoCustomersProvided />
-      </div>
-    )
-  }
 
   const filterItems = [
     {
@@ -380,14 +378,19 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
         <DataTable
           columns={columns}
           data={data?.customers ?? []}
+        sampleKey="customers"
           isLoading={loading}
           selectable
           selectedIds={selected}
           onSelectionChange={setSelected}
           emptyMessage={
-            appliedSearch || integration || linked || matchesOnly || property !== null
-              ? translate('No customers match these filters.')
-              : translate('No customers yet. Customers appear here when they buy, sign in after a referral, or are linked to a collaborator.')
+            appliedSearch || integration || linked || matchesOnly || property !== null ? (
+              translate('No customers match these filters.')
+            ) : noCustomers ? (
+              <RecordsEmptyState kind="customer" />
+            ) : (
+              translate('No customers yet. Customers appear here when they buy, sign in after a referral, or are linked to a collaborator.')
+            )
           }
           getRowLabel={(customer) => customerTitle(customer)}
           getRowHref={(customer) => `/customers/${customer.id}`}

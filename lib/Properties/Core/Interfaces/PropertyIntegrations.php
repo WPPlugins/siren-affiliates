@@ -24,6 +24,10 @@ namespace Siren\Properties\Core\Interfaces;
  * - `preview`: true, and only there, on an integration shown for the
  *   integration preview ({@see \Siren\StoreRecords\Core\Interfaces\IntegrationPreview}).
  *   A preview is never connected, and only a screen asks for previews.
+ * - `runs`: on the WordPress connector only, what its site runs, such as
+ *   WooCommerce and Gravity Forms, each with its `id`, `name` and the features
+ *   it `supports`. WordPress itself is not listed. Left out until the site
+ *   reports, and empty when it reported no plugins Siren works with.
  *
  * The integrations of other orgs are never returned: the lookup runs in the
  * current org.
@@ -33,13 +37,13 @@ interface PropertyIntegrations
     /**
      * @param int[] $propertyIds The Properties to describe.
      * @param bool $withPreviews Whether to add, for an org with the integration preview on, each integration a Property doesn't have.
-     * @return array<int, list<array{source: string, label: string, kind: string, connected: bool, testMode: bool, preview?: true}>> The integrations of each Property, by Property id. A Property with none has an empty list.
+     * @return array<int, list<array{source: string, label: string, kind: string, connected: bool, testMode: bool, preview?: true, runs?: list<array{id: string, name: string, supports: list<string>}>}>> The integrations of each Property, by Property id. A Property with none has an empty list.
      */
     public function forProperties(array $propertyIds, bool $withPreviews = false): array;
 
     /**
      * @param bool $withPreviews Whether to add, for an org with the integration preview on, each integration the Property doesn't have.
-     * @return list<array{source: string, label: string, kind: string, connected: bool, testMode: bool, preview?: true}>
+     * @return list<array{source: string, label: string, kind: string, connected: bool, testMode: bool, preview?: true, runs?: list<array{id: string, name: string, supports: list<string>}>}>
      */
     public function forProperty(int $propertyId, bool $withPreviews = false): array;
 

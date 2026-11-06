@@ -50,6 +50,7 @@ use Siren\Inbound\Service\Rest\ListProductOwners;
 use Siren\Inbound\Service\Rest\ReceiveInboundWebhook;
 use Siren\Inbound\Service\Rest\RecordStorefrontOrderClaim;
 use Siren\Inbound\Service\Rest\RecordStorefrontVisit;
+use Siren\Inbound\Service\Rest\DeleteTestSale;
 use Siren\Inbound\Service\Rest\DeleteTestSales;
 use Siren\Inbound\Service\Rest\GetTestSales;
 use Siren\Inbound\Service\Rest\RemoveCouponCode;
@@ -117,6 +118,12 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             InboundPendingAliasDatabaseDatastoreHandler::class => InboundPendingAliasDatastore::class,
             InboundPendingRefundDatabaseDatastoreHandler::class => InboundPendingRefundDatastore::class,
             InboundConnectionRecordDatabaseDatastoreHandler::class => InboundConnectionRecordDatastore::class,
+            // Reads a store's home page to learn which store it is.
+            \Siren\Http\Service\Strategies\GuardedCurlPageReader::class => \Siren\Http\Core\Interfaces\OutboundPageReader::class,
+            \Siren\Inbound\Service\Datastores\InboundDeliveryReceipt\InboundDeliveryReceiptDatabaseDatastoreHandler::class => \Siren\Inbound\Core\Datastores\InboundDeliveryReceipt\Interfaces\InboundDeliveryReceiptDatastore::class,
+            // One-time check codes and what each one saw.
+            \Siren\Inbound\Service\Datastores\SiteCheck\SiteCheckDatabaseDatastoreHandler::class => \Siren\Inbound\Core\Datastores\SiteCheck\Interfaces\SiteCheckDatastore::class,
+            \Siren\Inbound\Service\Services\SiteCheckService::class => \Siren\Inbound\Core\Interfaces\SiteCheckVisits::class,
             // A source's plain product owners count only while one Property has it.
             \Siren\Inbound\Service\Services\InboundPlainProductOwnersFallback::class => \Siren\EventForwarding\Core\Services\PlainProductOwnersFallback::class,
         ];
@@ -140,6 +147,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             GetPropertyIntegration::class,
             StartPropertyIntegrationSetup::class,
             ConfigurePropertyIntegration::class,
+            \Siren\Inbound\Service\Rest\SetInboundStoreAddress::class,
+            \Siren\Inbound\Service\Rest\SetPropertyStoreAddress::class,
             DisablePropertyIntegration::class,
             ListPropertyTestDeliveries::class,
             ClearPropertyTestDeliveries::class,
@@ -155,6 +164,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             SendTestSale::class,
             GetTestSales::class,
             DeleteTestSales::class,
+            DeleteTestSale::class,
         ];
     }
 

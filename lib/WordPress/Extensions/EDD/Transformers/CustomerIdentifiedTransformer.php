@@ -3,6 +3,7 @@
 namespace Siren\WordPress\Extensions\EDD\Transformers;
 
 use Siren\Commerce\Events\CustomerIdentified;
+use Siren\Commerce\Models\CustomerFact;
 use Siren\WordPress\Integration\Customers\WordPressCustomerFacts;
 
 /**
@@ -42,9 +43,21 @@ class CustomerIdentifiedTransformer
             return null;
         }
 
+        $fact = $this->factFor($payment, $opportunityId);
+
+        return $fact->namesSomeone() ? new CustomerIdentified($fact, true) : null;
+    }
+
+    /**
+     * The customer a payment names: the account that made it, or the store's
+     * customer and their email.
+     */
+    public function factFor(object $payment, ?int $opportunityId): CustomerFact
+    {
+        $userId = (int) ($payment->user_id ?? 0);
         $customerId = (int) ($payment->customer_id ?? 0);
 
-        $fact = $this->facts->fact(
+        return $this->facts->fact(
             self::INTEGRATION,
             $userId > 0 ? $userId : null,
             $customerId > 0 ? (string) $customerId : null,
@@ -55,7 +68,5 @@ class CustomerIdentifiedTransformer
             ),
             $opportunityId
         );
-
-        return $fact->namesSomeone() ? new CustomerIdentified($fact, true) : null;
     }
 }

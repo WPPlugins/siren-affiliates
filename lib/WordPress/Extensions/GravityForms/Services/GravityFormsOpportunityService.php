@@ -31,6 +31,6 @@ class GravityFormsOpportunityService
     {
         // Try to locate opportunity from user ID if available
         $userId = $entry['created_by'] ?? null;
-        return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
+        return $this->opportunityLocator->resolve(...$this->visitorLocators->build($userId));
     }
 }

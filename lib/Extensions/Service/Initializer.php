@@ -4,8 +4,6 @@ namespace Siren\Extensions\Service;
 
 use Siren\Extensions\Core\Interfaces\StoreFeatureGate;
 use Siren\Extensions\Core\Services\ShippedStoreFeatures;
-use Siren\Vendor\PHPNomad\Core\Facades\Event;
-use Siren\Vendor\PHPNomad\Core\Facades\Logger;
 use Siren\Vendor\PHPNomad\Di\Exceptions\DiException;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
@@ -15,6 +13,7 @@ use Siren\Vendor\PHPNomad\Facade\Interfaces\HasFacades;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Vendor\PHPNomad\Loader\Traits\CanLoadInitializers;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Utilities\Core\Events\StatusReportRequested;
 use Siren\Extensions\Core\Events\ExtensionAddOnsRequested;
 use Siren\Extensions\Core\Events\ExtensionInit;
@@ -52,8 +51,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
     public function load(): void
     {
         // Each extension loads, then the add-ons a paid edition brings for it,
-        // when the extension is active.
-        Event::attach(ExtensionInit::class, function () {
+        // when the extension is active. Siren's own container, since another
+        // plugin built on PHPNomad may own PHPNomad's facades by then.
+        $this->container->get(EventStrategy::class)->attach(ExtensionInit::class, function () {
             try {
                 $addOns = new ExtensionAddOnsRequested();
                 $this->container->get(EventStrategy::class)->broadcast($addOns);
@@ -63,7 +63,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
                     $this->loadAddOns($extension, $addOns->for($extension::getId()));
                 }
             } catch (DiException $e) {
-                Logger::logException($e);
+                $this->container->get(LoggerStrategy::class)->logException($e);
             }
         });
     }

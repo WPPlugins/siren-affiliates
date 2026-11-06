@@ -151,10 +151,46 @@ class MappingDatastore implements MappingDatastoreInterface
     /** @inheritDoc */
     public function deleteMappingsForLocalId(int $localId, string $localType): void
     {
+        if (in_array($localType, Mapping::DELETE_REMOVES_MAPPINGS, true)) {
+            $this->rememberDeletedMoves($localId, $localType);
+        }
+
         $this->datastoreHandler->deleteWhere([
             ['column' => 'localId', 'operator' => '=', 'value' => $localId],
             ['column' => 'localType', 'operator' => '=', 'value' => $localType]
         ]);
+    }
+
+    /**
+     * Keeps a note of each store row this record was copied from, because the
+     * mappings that say so are about to go ({@see Mapping::DELETED_TYPE_PREFIX}).
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function rememberDeletedMoves(int $localId, string $localType): void
+    {
+        /** @var \Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel[] $mappings */
+        $mappings = $this->mappingHandler->andWhere([
+            ['column' => 'localId', 'operator' => '=', 'value' => $localId],
+            ['column' => 'localType', 'operator' => '=', 'value' => $localType],
+        ]);
+
+        foreach ($mappings as $mapping) {
+            if (!$mapping instanceof Mapping || !str_starts_with($mapping->getExternalType(), Mapping::MOVED_TYPE_PREFIX)) {
+                continue;
+            }
+
+            try {
+                $this->createUnique([
+                    'localId' => 0,
+                    'localType' => $localType,
+                    'externalId' => $mapping->getExternalId(),
+                    'externalType' => Mapping::DELETED_TYPE_PREFIX . substr($mapping->getExternalType(), strlen(Mapping::MOVED_TYPE_PREFIX)),
+                ]);
+            } catch (DuplicateEntryException $e) {
+                // Noted when an earlier copy of the row was deleted.
+            }
+        }
     }
 
     /** @inheritDoc */

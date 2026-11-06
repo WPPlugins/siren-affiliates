@@ -3,7 +3,6 @@
 namespace Siren\Collaborators\Core\Services;
 
 use Siren\Collaborators\Core\Interfaces\ApplicationEmailCopy;
-use Siren\Collaborators\Core\Models\ApplicationEmailText;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Jobs\Core\Models\ComposedEmail;
 
@@ -19,12 +18,12 @@ class FixedApplicationEmailCopy implements ApplicationEmailCopy
         return true;
     }
 
-    public function text(string $template, Collaborator $collaborator): ?ApplicationEmailText
+    public function email(string $template, Collaborator $collaborator): ?ComposedEmail
     {
         return null;
     }
 
-    public function email(string $template, Collaborator $collaborator): ?ComposedEmail
+    public function approvalEmail(Collaborator $collaborator, string $token, array $programIds, array $distributorIds, array $groupIds): ?ComposedEmail
     {
         return null;
     }

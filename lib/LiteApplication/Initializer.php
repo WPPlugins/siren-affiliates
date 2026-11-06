@@ -2,7 +2,6 @@
 
 namespace Siren\LiteApplication;
 
-use Siren\Vendor\PHPNomad\Core\Facades\InstanceProvider;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
@@ -44,21 +43,26 @@ class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners,
         ];
     }
 
+    /**
+     * The hooks resolve through the container Siren booted. Another plugin
+     * built on PHPNomad may boot after Siren and take PHPNomad's facades, so
+     * they are not Siren's by the time the hooks run.
+     */
     public function load(): void
     {
         // Register admin menu
         add_action('admin_menu', function () {
-            InstanceProvider::get(RegisterAdminMenus::class)->register();
+            $this->container->get(RegisterAdminMenus::class)->register();
         });
 
         // Enqueue scripts and styles
         add_action('admin_enqueue_scripts', function () {
-            InstanceProvider::get(EnqueueAdminAssets::class)->enqueue();
+            $this->container->get(EnqueueAdminAssets::class)->enqueue();
         });
 
         // Render footer text
         add_action('admin_footer_text', function ($text) {
-            return InstanceProvider::get(EnqueueAdminAssets::class)->renderFooter($text);
+            return $this->container->get(EnqueueAdminAssets::class)->renderFooter($text);
         });
     }
 }

@@ -32,6 +32,8 @@ class StoreCollaboratorAdapter implements ModelAdapter
             'mergeInto' => $model->getMergeInto(),
             'email' => $model->getEmail(),
             'confirmationSentAt' => $this->dateFormatterService->getDateStringOrNull($model->getConfirmationSentAt()),
+            'moveEmailSentAt' => $this->dateFormatterService->getDateStringOrNull($model->getMoveEmailSentAt()),
+            'moveEmailDueAt' => $this->dateFormatterService->getDateStringOrNull($model->getMoveEmailDueAt()),
         ];
     }
 
@@ -49,6 +51,8 @@ class StoreCollaboratorAdapter implements ModelAdapter
             Arr::get($array, 'mergeInto') === null ? null : (int) Arr::get($array, 'mergeInto'),
             Arr::get($array, 'email') === null ? null : (string) Arr::get($array, 'email'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'confirmationSentAt')),
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'moveEmailSentAt')),
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'moveEmailDueAt')),
         );
     }
 }

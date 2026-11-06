@@ -26,6 +26,11 @@ use Siren\Inbound\Service\Services\InboundConnectionService;
 use Siren\Inbound\Service\Services\StorefrontAttributionWindow;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Inbound\Core\Interfaces\ReportsDeliveries;
+use Siren\Inbound\Service\Services\InboundDeliveryReceiptService;
+use Siren\Properties\Core\Datastores\Property\Interfaces\PropertyDatastore;
+use Siren\Properties\Core\Models\Property;
 
 /**
  * GET /inbound/{sourceSlug} — gets the org's connection status for an inbound source.
@@ -38,6 +43,13 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Reading changes nothing. The webhook URL exists once the merchant starts
  * setup ({@see StartInboundSetup}), so until then it is null. A merchant who
  * only opens a setup screen leaves no connection behind.
+ *
+ * A source that reports its deliveries also gets `deliveries`: each event
+ * type it reads, whether it is required, and when it was first and last
+ * verified, plus the last refused delivery
+ * ({@see InboundDeliveryReceiptService::describe()}). A source whose stores
+ * have their own addresses gets `store`: the address saved on the Property
+ * and the store's handle, when known.
  *
  * Query: ?mode=test reads the separate test-mode connection, for sources
  * that support it. Without it, the live connection is read.
@@ -75,7 +87,9 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
         ?StorefrontAttributionWindow     $attributionWindow = null,
         ?StorefrontTrackerLinks          $trackerLinks = null,
         protected ?InboundPropertyContext $propertyContext = null,
-        protected ?InboundPropertyResolver $propertyResolver = null
+        protected ?InboundPropertyResolver $propertyResolver = null,
+        protected ?InboundDeliveryReceiptService $receipts = null,
+        protected ?PropertyDatastore $properties = null
     ) {
         $this->attributionWindow = $attributionWindow;
         $this->trackerLinks = $trackerLinks;
@@ -120,9 +134,61 @@ class GetInboundConnection implements Controller, HasMiddleware, HasInterceptors
             throw new RestException('Failed to load the inbound connection.', [], 500);
         }
 
+        if ($connection !== null && $strategy instanceof ReportsDeliveries) {
+            $status = $this->describeDeliveries($status, $connection, $strategy);
+        }
+
         return $this->response
             ->setJson($status)
             ->setStatus(200);
+    }
+
+    /**
+     * Adds what reached the connection, and for a source whose stores have
+     * their own addresses, the store's address and handle.
+     *
+     * The handle comes from the saved address when it is on the platform's
+     * own domain, else from the store the first verified delivery named.
+     *
+     * @param array<string, mixed> $status
+     * @return array<string, mixed>
+     */
+    protected function describeDeliveries(array $status, InboundConnection $connection, ReportsDeliveries $strategy): array
+    {
+        $deliveries = null;
+
+        if ($this->receipts !== null) {
+            $deliveries = $this->receipts->describe($connection, $strategy);
+            $status['deliveries'] = $deliveries;
+        }
+
+        $identity = $strategy->storeIdentity();
+
+        if ($identity === null) {
+            return $status;
+        }
+
+        $address = null;
+        $propertyId = $connection->getPropertyId();
+
+        if ($this->properties !== null && $propertyId !== null) {
+            try {
+                $property = $this->properties->find($propertyId);
+                $address = $property instanceof Property && trim($property->getSiteUrl()) !== '' ? trim($property->getSiteUrl()) : null;
+            } catch (RecordNotFoundException | DatastoreErrorException) {
+                $address = null;
+            }
+        }
+
+        $host = $address === null ? '' : (string) parse_url($address, PHP_URL_HOST);
+        $sender = is_array($deliveries) ? $deliveries['sender'] : null;
+
+        $status['store'] = [
+            'address' => $address,
+            'handle' => $identity->handleFromHost($host) ?? ($sender === null ? null : $identity->handleFromHost($sender)),
+        ];
+
+        return $status;
     }
 
     /** @inheritDoc */

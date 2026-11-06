@@ -66,7 +66,7 @@ export const fulfillmentsApi = {
       payoutStatus: params?.payoutStatus,
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: 'id,status,dateCreated,dateModified,payoutCount,paidCount,unpaidCount,failedCount,totalValue,currency',
+      fields: 'id,status,dateCreated,dateModified,payoutCount,paidCount,unpaidCount,failedCount,waitingCount,totalValue,currency',
     }).then(response => fulfillmentListResponse.parse(response) as ApiListResponse<Fulfillment>)
   },
 

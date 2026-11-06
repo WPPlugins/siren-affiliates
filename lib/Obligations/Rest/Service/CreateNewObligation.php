@@ -182,6 +182,8 @@ class CreateNewObligation implements Controller, HasValidations, HasMiddleware, 
                 'collaboratorId' => $this->collaboratorDatastore,
                 'payoutId' => $this->payouts,
             ], ['collaboratorId']),
+            // Someone only invited is not owed anything yet.
+            new \Siren\Collaborators\Service\Middlewares\RefuseInvitedCollaborator($this->collaboratorDatastore),
         ];
     }
 

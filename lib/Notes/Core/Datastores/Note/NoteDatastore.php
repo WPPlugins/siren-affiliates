@@ -10,6 +10,7 @@ use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore as NoteDatastoreIn
 use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastoreHandler;
 use Siren\Notes\Core\Models\Note;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
+use Siren\Notes\Core\Services\NoteFeeds;
 
 class NoteDatastore implements NoteDatastoreInterface
 {
@@ -20,9 +21,14 @@ class NoteDatastore implements NoteDatastoreInterface
 
     protected NoteSourceDatastore $noteSourceDatastore;
 
+    /**
+     * @param NoteFeeds|null $feeds Which other types a zoomed-out feed lists.
+     *                              Without it, a zoomed-out feed lists its own type only.
+     */
     public function __construct(
         NoteDatastoreHandler $datastoreHandler,
         NoteSourceDatastore  $noteSourceDatastore,
+        protected ?NoteFeeds $feeds = null,
     )
     {
         $this->datastoreHandler = $datastoreHandler;
@@ -43,7 +49,8 @@ class NoteDatastore implements NoteDatastoreInterface
      *    entity tables — no denormalised column required).
      *  - $from / $to filter by `created_at` on the notes table directly.
      *
-     * @param int|null $sourceId    When null, returns every note of the given sourceType.
+     * @param int|null $sourceId    When null, returns every note of the given sourceType,
+     *                              and of any type that joins its zoomed-out feed ({@see NoteFeeds}).
      * @param string   $sourceType
      * @param int|null $limit        Page size. Null returns all ids.
      * @param int      $offset       Pagination offset.
@@ -142,7 +149,7 @@ class NoteDatastore implements NoteDatastoreInterface
         ?string $to
     ): array {
         $timelineIds = $sourceId === null
-            ? $this->noteSourceDatastore->getNoteIdsForType($sourceType)
+            ? $this->zoomedOutNoteIds($sourceType)
             : $this->noteSourceDatastore->getNoteIdsFromSource($sourceId, $sourceType);
 
         if (empty($timelineIds)) {
@@ -175,5 +182,20 @@ class NoteDatastore implements NoteDatastoreInterface
         $scoped = $this->datastoreHandler->andWhere($clauses);
 
         return array_map(static fn ($n) => $n->getId(), $scoped);
+    }
+
+    /**
+     * Every note in the zoomed-out feed of a type: those linked to any record
+     * of the type, and to any record of a type that joins its feed.
+     *
+     * @return int[]
+     */
+    public function zoomedOutNoteIds(string $sourceType): array
+    {
+        $types = $this->feeds?->typesFor($sourceType) ?? [$sourceType];
+
+        return count($types) === 1
+            ? $this->noteSourceDatastore->getNoteIdsForType($sourceType)
+            : $this->noteSourceDatastore->getNoteIdsForTypes($types);
     }
 }

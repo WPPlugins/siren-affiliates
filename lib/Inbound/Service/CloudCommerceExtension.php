@@ -21,7 +21,7 @@ use Siren\Transactions\Core\Interfaces\HasTransactionSources;
  *
  *
  * It also names its sources' orders, the way each WordPress integration does,
- * so a Stripe order reads "Siren\Vendor\Stripe" in the transaction lists and not its
+ * so a Stripe order reads "Stripe" in the transaction lists and not its
  * mapping type, `stripe_order`.
  *
  * @see \Siren\Essentials\Core\Conversions\Handlers\RegisterEssentialsConversionTypes
@@ -69,18 +69,28 @@ final class CloudCommerceExtension implements Extension, HasTransactionSources
     }
 
     /**
-     * The order types Cloud's own sources record, by the name a person reads.
+     * The order types Cloud's transactions can carry, by the name a person
+     * reads, without the Property a connected store's types are kept under.
      *
-     * Each is the source's slug with `_order`, as
+     * The WordPress ones arrive from connected stores and stores moved to
+     * Cloud, under the types each plugin's integration writes on the site.
+     * The rest are Cloud's own sources: the source's slug with `_order`, as
      * {@see \Siren\Inbound\Service\Services\InboundBindingTypes::order()}
-     * writes them before it adds the Property.
+     * writes them.
      *
      * @return array<string, string>
      */
     public function getTransactionSources(): array
     {
         return [
-            StripeSourceDefinition::SLUG . '_order' => 'Siren\Vendor\Stripe',
+            'wc_order' => 'WooCommerce',
+            'edd_order' => 'Easy Digital Downloads',
+            'llms_order' => 'LifterLMS',
+            // A LifterLMS renewal is recorded against the recurring payment.
+            'llms_transaction' => 'LifterLMS',
+            'nc_order' => 'North Commerce',
+            'ld_transaction' => 'LearnDash',
+            StripeSourceDefinition::SLUG . '_order' => 'Stripe',
             // A Stripe test-mode purchase, recorded as a test sale.
             \Siren\Transactions\Core\Services\TestSaleContext::testIntegration(StripeSourceDefinition::SLUG) . '_order' => 'Stripe test mode',
             ShopifySourceDefinition::SLUG . '_order' => 'Shopify',

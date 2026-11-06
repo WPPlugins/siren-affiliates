@@ -2,7 +2,6 @@
 
 namespace Siren\Incentives\Service\Services;
 
-use DateTime;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
@@ -11,6 +10,7 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Models\Conversion;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
 use Siren\Programs\Core\Services\ProgramAvailabilityService;
@@ -100,7 +100,7 @@ class ConversionFromBindingsService
     private function createConversionsFromBindings(array $engagements, string $conversionType, ?Transaction $transaction): array
     {
         $conversions = [];
-        $created = $this->dateFormatterService->getDateStringOrNull(new DateTime());
+        $created = $this->dateFormatterService->getDateStringOrNull(OccurredAtContext::recordNow());
         foreach ($engagements as $engagement) {
             try {
                 // An engagement can outlive its collaborator or its program.

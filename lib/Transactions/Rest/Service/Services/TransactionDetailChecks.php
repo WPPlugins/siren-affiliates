@@ -154,7 +154,7 @@ class TransactionDetailChecks
         $known = array_map('strval', $currencyCodes);
 
         foreach ($details as $position => $detail) {
-            $units = $detail['units'] ?? '';
+            $units = is_string($detail['units'] ?? null) ? strtoupper(trim($detail['units'])) : '';
 
             if ($units !== '' && !in_array($units, $known, true)) {
                 return "has a line ($position) whose units is not a currency code this organization uses";

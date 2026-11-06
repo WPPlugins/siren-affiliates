@@ -23,7 +23,7 @@ namespace Siren\Inbound\Core\Models;
  * - `alias` — finds an already-recorded order by external-id candidate and
  *   remembers it under one more id, read from {@see self::getAliasIdPath()}.
  *   For a platform whose payloads name an order under different ids at
- *   different times (Siren\Vendor\Stripe's invoice id on `invoice.paid`, its payment
+ *   different times (Stripe's invoice id on `invoice.paid`, its payment
  *   intent id on `charge.refunded`), this keeps a later lookup from missing
  *   the order it has already recorded. An alias that arrives before its
  *   order is kept until the order is recorded.

@@ -3,6 +3,7 @@ import { propertiesApi } from '@service/api/properties'
 import { collaboratorsApi } from '@service/api/collaborators'
 import { usePlatform } from '@service/contexts/platform'
 import type { CustomerIdentity } from '@service/api/customers'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 const INTEGRATIONS: Record<string, string> = {
   wordpress: 'WordPress account',
@@ -86,7 +87,7 @@ export function useCollaboratorNames(ids: number[]): (id: number) => string {
       missing.map((id) =>
         collaboratorsApi
           .get(id)
-          .then((collaborator) => [id, collaborator.fullName || collaborator.email || `#${id}`] as const)
+          .then((collaborator) => [id, collaboratorDisplayName(collaborator)] as const)
           .catch(() => [id, `#${id}`] as const)
       )
     ).then((found) => {

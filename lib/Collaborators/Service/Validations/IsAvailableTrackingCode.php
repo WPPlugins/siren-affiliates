@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\ValidationException;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Validation;
 use Siren\Collaborators\Core\Services\TrackingCodeService;
+use Siren\Inbound\Core\Models\SiteCheck;
 use Siren\Validations\Core\IsWholeNumber;
 
 /**
@@ -41,6 +42,11 @@ class IsAvailableTrackingCode implements Validation
             return true;
         }
 
+        // Siren keeps this prefix for its one-time site checks.
+        if (SiteCheck::isCheckCode($code)) {
+            return false;
+        }
+
         $collaboratorId = $this->collaboratorIdParam === null
             ? null
             : IsWholeNumber::parse($request->getParam($this->collaboratorIdParam));
@@ -55,6 +61,12 @@ class IsAvailableTrackingCode implements Validation
     /** @inheritDoc */
     public function getErrorMessage(string $key, Request $request): string
     {
+        $code = $request->getParam($key);
+
+        if (SiteCheck::isCheckCode($code)) {
+            return "$key can't start with \"" . SiteCheck::CODE_PREFIX . "\". Siren keeps that prefix for its site checks.";
+        }
+
         return "$key is already in use by another collaborator. Tracking codes ignore upper and lower case.";
     }
 

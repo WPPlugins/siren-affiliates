@@ -20,6 +20,11 @@ use Siren\Transactions\Core\Models\Transaction;
  * GET /test-sales — how many test sales the organization has, so the screen
  * that sends them can offer to delete them.
  *
+ * With `source`, the answer also holds `recent`, the last ten test sales an API
+ * call sent from that source, newest first, and `latest`, the newest of them
+ * or null, so the sender can watch them arrive. Without `source`, `recent=1`
+ * asks for the organization's last ten test sales of any kind, newest first.
+ *
  * @see TestSaleService
  */
 class GetTestSales implements Controller, HasMiddleware
@@ -41,7 +46,17 @@ class GetTestSales implements Controller, HasMiddleware
     public function getResponse(Request $request): Response
     {
         try {
-            return $this->response->setJson(['count' => $this->testSales->count()])->setStatus(200);
+            $source = $request->getParam('source');
+            $answer = ['count' => $this->testSales->count()];
+
+            if (is_string($source) && $source !== '') {
+                $answer['recent'] = $this->testSales->recentFromApi($source);
+                $answer['latest'] = $answer['recent'][0] ?? null;
+            } elseif ($request->getParam('recent')) {
+                $answer['recent'] = $this->testSales->recent();
+            }
+
+            return $this->response->setJson($answer)->setStatus(200);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
 

@@ -12,6 +12,7 @@ use Siren\Conversions\Core\Events\ConversionApproved;
 use Siren\Conversions\Core\Events\ConversionInitialized;
 use Siren\Conversions\Core\Events\ConversionPending;
 use Siren\Conversions\Core\Events\ConversionRenewed;
+use Siren\Conversions\Core\Events\SaleReadyToAward;
 use Siren\Conversions\Engine\Core\Listeners\ApproveTransactionConversions;
 use Siren\Conversions\Engine\Core\Listeners\BuildConversions;
 use Siren\Conversions\Engine\Core\Listeners\CancelConversions;
@@ -20,6 +21,7 @@ use Siren\Conversions\Engine\Core\Listeners\InitializeLeadConversion;
 use Siren\Conversions\Engine\Core\Listeners\InitializeRenewalConversion;
 use Siren\Conversions\Engine\Core\Listeners\InitializeSaleConversion;
 use Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsApproved;
+use Siren\Conversions\Engine\Core\Listeners\RecordSale;
 use Siren\Conversions\Engine\Core\Listeners\RenewConversions;
 
 /**
@@ -43,7 +45,11 @@ class Initializer implements HasListeners
             ConversionPending::class => [
                 DemoteObligationOnConversionPending::class
             ],
+            // Every sale is recorded first, then awarded when it can be.
             SaleTriggered::class => [
+                RecordSale::class,
+            ],
+            SaleReadyToAward::class => [
                 InitializeSaleConversion::class
             ],
             LeadTriggered::class => [

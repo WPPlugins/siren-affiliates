@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 06-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema\Keywords;
@@ -57,14 +57,17 @@ class ContainsKeyword implements Keyword
 
         $context->markAllAsEvaluatedItems();
 
+        $isMaxNull = $this->max === null;
+        if ($this->min === 0 && ($isMaxNull || $count <= $this->max)) {
+            return null;
+        }
+
         if ($this->min > $count) {
             return $this->error($schema, $context, 'minContains', 'Array must have at least {min} items', [
                 'min' => $this->min,
                 'count' => $count,
             ]);
         }
-
-        $isMaxNull = $this->max === null;
 
         if ($this->value === true) {
             if ($count) {

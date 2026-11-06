@@ -21,7 +21,7 @@ defined('ABSPATH') || exit;
 
 $help = trim(__('Each owner earns on every sale of this product through a program that rewards product sales.', 'siren-affiliates') . ' ' . $pickerNote);
 $alsoSold = $otherStores === [] ? '' : sprintf(
-    /* translators: %s: the other stores the product sells on, such as "Shopify, Siren\Vendor\Stripe" */
+    /* translators: %s: the other stores the product sells on, such as "Shopify, Stripe" */
     __('These collaborators also earn when it sells on %s.', 'siren-affiliates'),
     implode(', ', $otherStores)
 );

@@ -206,6 +206,9 @@ export function ActivityTimeline({
     (isZoomedOut
       ? (SOURCE_TYPE_PLURAL[sourceType] ?? `all ${sourceType}s`)
       : (SOURCE_TYPE_NOUN[sourceType] ?? `this ${sourceType}`))
+  // A zoomed-out feed covers more than one record, and in Siren Cloud the
+  // programs feed also lists what happened to the organization itself.
+  const description = isZoomedOut ? 'What happened, newest first' : 'Events that touched this record'
   const [notes, setNotes] = useState<Note[]>([])
   const [total, setTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
@@ -393,12 +396,12 @@ export function ActivityTimeline({
           {embedded ? (
             <>
               <h2 className="text-lg font-semibold">Activity for {subjectLabel}</h2>
-              <p className="text-sm text-muted-foreground">Events that touched this record</p>
+              <p className="text-sm text-muted-foreground">{description}</p>
             </>
           ) : (
             <>
               <CardTitle>Activity for {subjectLabel}</CardTitle>
-              <CardDescription>Events that touched this record</CardDescription>
+              <CardDescription>{description}</CardDescription>
             </>
           )}
         </div>

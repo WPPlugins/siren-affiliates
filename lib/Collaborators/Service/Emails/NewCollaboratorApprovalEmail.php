@@ -28,11 +28,9 @@ use Siren\Programs\Core\Models\Program;
  * collaborator groups, as `distributorIds` and `groupIds`. The link carries
  * them, and the email lists them by name.
  *
- * On Siren Cloud it is the merchant's applied email to admins. A subject and
- * words the merchant saved take the place of Siren's subject and opening
- * ({@see ApplicationEmailCopy::text()}). Everything below them stays
- * Siren's: the line that a reply reaches the applicant, what they applied
- * to, and the approval link, which no merchant's words ever carry.
+ * On Siren Cloud it is the merchant's applied email to admins, rendered
+ * whole from their template ({@see ApplicationEmailCopy::approvalEmail()}),
+ * with the approval link filled in for the manager it goes to.
  *
  * @see \Siren\Collaborators\Service\Listeners\ValidateNewCollaborator Queues it.
  */
@@ -65,6 +63,7 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
 
         /** @var Program[] $programs */
         $programs = $this->programs->findMultiple(Arr::cast((array) ($data['programIds'] ?? []), 'integer'));
+        $programIds = array_map(static fn(Program $program): int => (int) $program->getId(), array_values($programs));
 
         $memberships = $this->memberships($this->events, $data);
 
@@ -73,28 +72,25 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
                 $this->linkBuilder($data)
                     ->setSubject((string) $collaborator->getId())
                     ->set('action', 'approve-new-collaborator')
-                    ->set('programs', Arr::pluck($programs, 'id')),
+                    ->set('programs', $programIds),
                 ['distributorIds' => $memberships['distributorIds'], 'groupIds' => $memberships['groupIds']]
             )
                 ->setIssuer($recipient)
                 ->build()
         );
 
-        $variables = [
+        $own = $this->copy->approvalEmail($collaborator, $token, $programIds, $memberships['distributorIds'], $memberships['groupIds']);
+
+        if ($own !== null) {
+            return new ComposedEmail($own->subject, $own->body, $this->headers(SignupEmailTemplates::APPROVE_NEW, $collaborator), $own->text);
+        }
+
+        return $this->render(SignupEmailTemplates::APPROVE_NEW, 'Action Required: New Collaborator', $collaborator, [
             'token' => $token,
             'collaborator' => $collaborator,
             'programs' => $programs,
             'distributors' => $memberships['distributors'],
             'groups' => $memberships['groups'],
-        ];
-        $text = $this->copy->text(SignupEmailTemplates::APPROVE_NEW, $collaborator);
-
-        if ($text === null) {
-            return $this->render(SignupEmailTemplates::APPROVE_NEW, 'Action Required: New Collaborator', $collaborator, $variables);
-        }
-
-        $email = $this->render(SignupEmailTemplates::APPROVE_NEW, 'Action Required: New Collaborator', $collaborator, ['message' => $text->messageHtml] + $variables);
-
-        return new ComposedEmail($text->subject, $email->body, $email->headers);
+        ]);
     }
 }

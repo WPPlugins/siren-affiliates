@@ -30,6 +30,9 @@ final class CollaboratorLinkOutcome
     /** The collaborator is in the trash, so no account is attached to it. */
     public const TRASHED = 'trashed';
 
+    /** The person was invited and has not accepted, so they are not a collaborator yet. */
+    public const INVITED = 'invited';
+
     /** A datastore error stopped the link. It is logged. */
     public const FAILED = 'failed';
 

@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Service\Listeners;
 
+use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -45,7 +46,10 @@ class RegisterCollaboratorsUtilitiesCounts implements CanHandle
     protected function safeCount(): array
     {
         try {
-            return ['count' => (int) $this->datastore->countAndWhere([])];
+            // Someone only invited is not a collaborator yet.
+            return ['count' => (int) $this->datastore->countAndWhere([
+                ['column' => 'status', 'operator' => '!=', 'value' => Collaborator::INVITED],
+            ])];
         } catch (\Exception $e) {
             $this->logger->logException($e);
             return ['error' => $e->getMessage()];

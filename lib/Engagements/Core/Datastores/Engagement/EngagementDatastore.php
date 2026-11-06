@@ -30,6 +30,12 @@ class EngagementDatastore implements EngagementDatastoreInterface
     /** @inheritDoc */
     public function getBindings(int $opportunityId, int $programId, string $orderBy = 'dateCreated', string $order = 'ASC', ?int $limit = null): array
     {
+        // A moved engagement holds opportunity 0 until its opportunity lands.
+        // A sale with no opportunity must never find those.
+        if ($opportunityId < 1) {
+            return [];
+        }
+
         return $this->datastoreHandler->getBindings($opportunityId, $programId, $orderBy, $order);
     }
 

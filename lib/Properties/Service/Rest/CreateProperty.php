@@ -12,6 +12,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Memberships\Core\Interfaces\AdminAuthMiddleware;
+use Siren\Properties\Core\Enums\PropertyKind;
 use Siren\Properties\Service\Formatters\PropertyFormatter;
 use Siren\Properties\Core\Services\PropertyService;
 use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
@@ -19,11 +20,12 @@ use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
 /**
  * Creates a property in the authenticated admin's org.
  *
- * POST /siren/v1/properties  { name, siteUrl }
+ * POST /siren/v1/properties  { name, siteUrl, kind }
  *
  * A Property is a name and an address. It has no platform, so a `platform`
  * in the body is ignored. What it connects to is added afterwards, as
- * integrations.
+ * integrations. `kind` is `site`, the default, or `storefront` for a shop
+ * people visit in person, which has no address ({@see PropertyKind}).
  *
  * The org comes from the session (never the request), and the tenant-scoped
  * datastore stamps it, so an admin can only ever create a property in their own
@@ -69,13 +71,27 @@ class CreateProperty implements Controller, HasMiddleware, HasInterceptors
         // form calls it. A Property needs only a name and an address.
         $siteUrl = trim((string) ($request->getParam('siteUrl') ?? $request->getParam('url') ?? ''));
 
+        $kind = trim((string) ($request->getParam('kind') ?? PropertyKind::Site));
+
         if ($name === '') {
             $this->response->setError('A property name is required.', 400);
             return $this->response;
         }
 
+        if (!PropertyKind::isValid($kind)) {
+            $this->response->setError('A property is a website or a storefront.', 400);
+            return $this->response;
+        }
+
+        if ($kind === PropertyKind::Site && $siteUrl !== '' && !PropertyService::isWebAddress($siteUrl)) {
+            $this->response->setError('A site URL starts with http:// or https://.', 400);
+            return $this->response;
+        }
+
         try {
-            $property = $this->properties->create($name, $siteUrl);
+            $property = $kind === PropertyKind::Storefront
+                ? $this->properties->create($name, '', 'wordpress', null, PropertyKind::Storefront)
+                : $this->properties->create($name, $siteUrl);
             $this->response->setJson($this->formatter->toArray($property, []))->setStatus(201);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);

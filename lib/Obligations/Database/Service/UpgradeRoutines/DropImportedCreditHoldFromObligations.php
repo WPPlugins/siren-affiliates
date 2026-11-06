@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Database\Interfaces\TableUpdateStrategy;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Update\Interfaces\UpgradeRoutine;
 use Siren\Obligations\Database\Service\Datastores\Obligation\ObligationsTable;
+use Siren\Core\Support\RetiredColumns;
 
 /**
  * Drops the `heldForProperty` column, and its index, from a `obligations` table that
@@ -14,10 +15,9 @@ use Siren\Obligations\Database\Service\Datastores\Obligation\ObligationsTable;
  *
  * A migration now imports store credit with the statuses it had on the site, so
  * nothing reads or writes the column. The table definition no longer carries
- * it, and the column sync removes what the definition lacks. A fresh install
- * never had it, and the SaaS syncs every table's columns on each boot, so
- * this routine is for a WordPress install upgrading across the version that
- * removed it.
+ * it, and {@see RetiredColumns} removes what the definition lacks. A fresh
+ * install never had it, so this routine is for a WordPress install upgrading
+ * across the version that removed it.
  */
 class DropImportedCreditHoldFromObligations implements UpgradeRoutine
 {
@@ -37,7 +37,7 @@ class DropImportedCreditHoldFromObligations implements UpgradeRoutine
     public function up(): void
     {
         try {
-            $this->strategy->syncColumns($this->table);
+            RetiredColumns::sync($this->strategy, $this->table);
         } catch (DatastoreErrorException $e) {
             // The table may not exist yet (fresh install), and a fresh table
             // never had the column.

@@ -25,6 +25,8 @@ use Siren\Recipes\Service\Adapters\RecipeResultAdapter;
  *    seeds the first batch of collaborators.
  *  - collaborators: processes one page of collaborators; re-continues
  *    until drained.
+ *  - products: processes one page of products, after the collaborators
+ *    their owners may name; re-continues until drained.
  *  - mappings: processes one page of mappings; re-continues until
  *    drained.
  *  - finalize: notifies Beacon; returns normally so the framework
@@ -53,6 +55,7 @@ class RecipeImportJobExecutor implements JobExecutor
     public const PHASE_SETUP = 'setup';
     public const PHASE_COLLABORATORS = 'collaborators';
     public const PHASE_COLLABORATOR_GROUP_MEMBERS = 'collaboratorGroupMembers';
+    public const PHASE_PRODUCTS = 'products';
     public const PHASE_MAPPINGS = 'mappings';
     public const PHASE_FINALIZE = 'finalize';
 
@@ -94,6 +97,9 @@ class RecipeImportJobExecutor implements JobExecutor
                 return;
             case self::PHASE_COLLABORATOR_GROUP_MEMBERS:
                 $this->runCollaboratorGroupMembers($job, $context, $recipePayload, $recipe, $totals);
+                return;
+            case self::PHASE_PRODUCTS:
+                $this->runProducts($job, $context, $recipePayload, $recipe, $totals, $offset);
                 return;
             case self::PHASE_MAPPINGS:
                 $this->runMappings($job, $context, $recipePayload, $recipe, $totals, $offset);
@@ -300,6 +306,62 @@ class RecipeImportJobExecutor implements JobExecutor
         array $recipe,
         array $totals
     ): void {
+        if (count($recipePayload->getProducts()) > 0) {
+            $context->continueAs([
+                'recipe' => $recipe,
+                'phase' => self::PHASE_PRODUCTS,
+                'offset' => 0,
+                'totals' => $totals,
+            ]);
+            return;
+        }
+
+        $this->advancePastProducts($context, $recipePayload, $recipe, $totals);
+    }
+
+    /**
+     * Products are applied in pages, like collaborators, since an import
+     * of a store's catalog can hold thousands.
+     *
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function runProducts(
+        Job $job,
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals,
+        int $offset
+    ): void {
+        $processed = $this->perStanzaProcessed($job);
+
+        $this->runBatch($job, $context, $recipePayload, 'products', $offset, $this->collaboratorBatchLimit(), $processed, $totals);
+
+        $nextOffset = $processed['products'] ?? $offset;
+        if ($nextOffset < count($recipePayload->getProducts())) {
+            $context->continueAs([
+                'recipe' => $recipe,
+                'phase' => self::PHASE_PRODUCTS,
+                'offset' => $nextOffset,
+                'totals' => $totals,
+            ]);
+            return;
+        }
+
+        $this->advancePastProducts($context, $recipePayload, $recipe, $totals);
+    }
+
+    /**
+     * @param array<mixed> $recipe
+     * @param array<string, int> $totals
+     */
+    private function advancePastProducts(
+        JobContext $context,
+        RecipePayload $recipePayload,
+        array $recipe,
+        array $totals
+    ): void {
         $phase = count($recipePayload->getMappings()) > 0 ? self::PHASE_MAPPINGS : self::PHASE_FINALIZE;
         $context->continueAs([
             'recipe' => $recipe,
@@ -329,10 +391,11 @@ class RecipeImportJobExecutor implements JobExecutor
     ): void {
         $event = $this->newEvent($recipePayload, $context, $stanza, $offset, $limit);
 
-        $event->onProgress(function (string $_stanza, int $n, array $_totals) use (&$processed, $totals, $context): void {
+        $failed = $this->failedCount($context);
+        $event->onProgress(function (string $_stanza, int $n, array $_totals) use (&$processed, $totals, $context, $failed): void {
             $processedCopy = $processed;
             $processedCopy[$_stanza] = ($processedCopy[$_stanza] ?? 0) + $n;
-            $context->updateProgress($this->progressSnapshot($totals, $processedCopy));
+            $context->updateProgress($this->progressSnapshot($totals, $processedCopy, $failed));
         });
 
         $this->events->broadcast($event);
@@ -365,10 +428,26 @@ class RecipeImportJobExecutor implements JobExecutor
         ];
         $context->mergeResult(['createdEntities' => $merged]);
 
+        // What happened to each collaborator and product, by recipe key,
+        // so the result can say what was added, updated, skipped or failed.
+        // A batch run again after a crash writes its entries over the first
+        // run's.
+        foreach (['collaboratorResults' => $event->getCollaboratorResults(), 'productResults' => $event->getProductResults()] as $name => $batchResults) {
+            if ($batchResults === []) {
+                continue;
+            }
+
+            $results = $this->results($context, $name);
+            foreach ($batchResults as $result) {
+                $results[$result['key']] = $result;
+            }
+            $context->mergeResult([$name => $results]);
+        }
+
         // End-of-batch flush: push the latest cumulative counters
         // through so the polling UI reflects progress even if the
         // listener's onProgress callbacks didn't cross FLUSH_THRESHOLD.
-        $context->updateProgress($this->progressSnapshot($totals, $processed));
+        $context->updateProgress($this->progressSnapshot($totals, $processed, $this->failedCount($context)));
     }
 
     /**
@@ -381,12 +460,12 @@ class RecipeImportJobExecutor implements JobExecutor
      * @param array<string, int> $processed
      * @return array<string, mixed>
      */
-    private function progressSnapshot(array $totals, array $processed): array
+    private function progressSnapshot(array $totals, array $processed, int $failed = 0): array
     {
         return [
             JobContext::KEY_TOTAL => (int) array_sum($totals),
             JobContext::KEY_PROCESSED => (int) array_sum($processed),
-            JobContext::KEY_FAILED => 0,
+            JobContext::KEY_FAILED => $failed,
             'perStanzaTotals' => $totals,
             'perStanzaProcessed' => $processed,
         ];
@@ -448,6 +527,33 @@ class RecipeImportJobExecutor implements JobExecutor
         /** @var array<string, list<array{key: string, id: int, name: string}>> $map */
         $map = $context->getResult()['createdEntities'] ?? [];
         return $map;
+    }
+
+    /**
+     * The results so far under the given name, by recipe key.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function results(JobContext $context, string $name): array
+    {
+        /** @var array<string, array<string, mixed>> $results */
+        $results = $context->getResult()[$name] ?? [];
+
+        return $results;
+    }
+
+    /**
+     * How many collaborator and product entries failed so far.
+     */
+    private function failedCount(JobContext $context): int
+    {
+        $failed = 0;
+
+        foreach (['collaboratorResults', 'productResults'] as $name) {
+            $failed += count(array_filter($this->results($context, $name), static fn (array $result): bool => ($result['outcome'] ?? null) === 'failed'));
+        }
+
+        return $failed;
     }
 
     private function collaboratorBatchLimit(): int

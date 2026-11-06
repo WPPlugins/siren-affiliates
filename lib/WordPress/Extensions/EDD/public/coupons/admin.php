@@ -27,7 +27,7 @@ defined('ABSPATH') || exit;
             <option value=""></option>
             <?php
             if (isset($collaborator)): ?>
-                <option value="<?php echo esc_attr((string) $collaborator->getId()); ?>" selected><?php echo esc_html((string) $collaborator->getFullName()); ?>
+                <option value="<?php echo esc_attr((string) $collaborator->getId()); ?>" selected><?php echo esc_html(\Siren\Collaborators\Core\Services\CollaboratorDisplayName::forMerchant($collaborator)); ?>
                     (<?php echo esc_html((string) $collaborator->getId()); ?>)
                 </option>
             <?php

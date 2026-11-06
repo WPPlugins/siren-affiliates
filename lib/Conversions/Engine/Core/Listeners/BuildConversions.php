@@ -63,12 +63,16 @@ class BuildConversions implements CanHandle
             $programs = $this->programsFromConversionTypeService->getProgramsForConversionType($event->getConversionType());
             $programs = Arr::filter($programs, fn(Program $program) => $this->shouldRun($program));
 
-            // If there's no programs compatible with this conversion, don't track it.
+            // No program takes this conversion, so nothing is awarded. A
+            // sale's transaction is already recorded by RecordSale, so the
+            // gate decides awards only.
             if (empty($programs)) {
                 return;
             }
 
-            // Get or create the transaction associated with this conversion.
+            // A sale and a manual credit carry their recorded transaction.
+            // The lines are written here only for a caller that passes
+            // details, such as a lead.
             if($event->getTransaction()){
                 $transaction = $event->getTransaction();
             }else {

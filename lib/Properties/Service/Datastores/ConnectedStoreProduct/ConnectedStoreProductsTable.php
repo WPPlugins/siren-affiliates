@@ -57,7 +57,7 @@ class ConnectedStoreProductsTable extends Table implements PropertyReferenceTabl
 
     public function getTableVersion(): string
     {
-        return '1';
+        return '2';
     }
 
     public function getColumns(): array
@@ -67,6 +67,7 @@ class ConnectedStoreProductsTable extends Table implements PropertyReferenceTabl
             new Column('propertyId', 'BIGINT', null, 'NOT NULL'),
             new Column('platform', 'VARCHAR', [20], 'NOT NULL'),
             new Column('externalId', 'VARCHAR', [32], 'NOT NULL'),
+            new Column('parentExternalId', 'VARCHAR', [32], 'NULL'),
             new Column('name', 'VARCHAR', [255], 'NOT NULL'),
             new Column('sku', 'VARCHAR', [100], 'NULL'),
             new Column('productType', 'VARCHAR', [40], 'NULL'),

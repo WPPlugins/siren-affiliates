@@ -104,6 +104,48 @@ class CustomerLinkService
     }
 
     /**
+     * Binds an opportunity of the customer's to each collaborator the
+     * customer is linked to, before a sale on it is scored.
+     *
+     * A customer's links are copied onto their opportunities when the link
+     * is made, so an opportunity the customer gains later has none. A sale
+     * on such an opportunity, such as a linked customer buying through
+     * another collaborator's referral, would then score as if the customer
+     * had no link. This adds the missing bindings only. It removes nothing,
+     * because the opportunity may carry bindings of its own, and it does
+     * nothing for an opportunity another customer holds.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function copyLinksOnto(int $customerId, int $opportunityId): void
+    {
+        $holders = Rows::of($this->opportunities->andWhere([
+            ['column' => 'opportunityId', 'operator' => '=', 'value' => $opportunityId],
+        ], 1), CustomerOpportunity::class);
+
+        if ($holders === [] || $holders[0]->getCustomerId() !== $customerId) {
+            return;
+        }
+
+        $linked = $this->linksOf($customerId);
+
+        if ($linked === []) {
+            return;
+        }
+
+        $this->legacy->during(function () use ($linked, $opportunityId): void {
+            foreach ($linked as $collaboratorId) {
+                $this->mappingSet->createIfMissing([
+                    'localId' => $opportunityId,
+                    'localType' => Opportunity::MAPPING_LOCAL_TYPE,
+                    'externalId' => $collaboratorId,
+                    'externalType' => self::BINDING_TYPE,
+                ]);
+            }
+        });
+    }
+
+    /**
      * Puts the older bindings of the customer's opportunities in step with
      * the customer's links: one binding per opportunity and linked
      * collaborator, and none to anyone else.

@@ -22,14 +22,15 @@ class CouponTransformerService
     }
 
     /**
-     * Locates an opportunity using the current user locator strategies.
+     * Locates an opportunity using the current user locator strategies, or
+     * opens a fresh one when the shopper has none, or only an expired one.
      *
-     * @return Opportunity|null The located opportunity if found, null otherwise.
-     * @see ShopperOpportunityLocator::locateUsing()
+     * @return Opportunity|null The opportunity, or null if a fresh one could not be written.
+     * @see ShopperOpportunityLocator::resolve()
      */
     public function locateOpportunity(): ?Opportunity
     {
-        return $this->opportunityLocator->locateUsing(...$this->currentUserLocators->build());
+        return $this->opportunityLocator->resolve(...$this->currentUserLocators->build());
     }
 
     /**

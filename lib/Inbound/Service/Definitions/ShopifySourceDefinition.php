@@ -13,6 +13,7 @@ use Siren\Inbound\Core\Models\RefundCoverage;
 use Siren\Inbound\Core\Models\SignatureScheme;
 use Siren\Inbound\Core\Models\SourceDefinition;
 use Siren\Inbound\Core\Models\StorefrontAttribution;
+use Siren\Inbound\Core\Models\StoreIdentity;
 use Siren\Mappings\Core\Enums\ProductIdFormat;
 
 /**
@@ -67,6 +68,19 @@ use Siren\Mappings\Core\Enums\ProductIdFormat;
  * Shopify numbers its products, so a product owner is keyed by a whole
  * number, the line item's `product_id`.
  *
+ * Refused deliveries. Shopify deletes a webhook made in its admin when
+ * deliveries to it keep failing, and it sends no email about webhooks made
+ * there. A delivery that arrives before the merchant saves the store's
+ * signing key, or whose signature does not match it, is answered with 200,
+ * so a mistyped key never costs the merchant their webhooks. Nothing is
+ * recorded from it. The connection keeps a note of it, which the setup
+ * screen shows.
+ *
+ * Store identity. A store's handle is the part of its `myshopify.com`
+ * address before the domain. Siren reads it from the address the merchant
+ * gives, from the `Shopify.shop` line a theme prints on the home page, and
+ * from the `X-Shopify-Shop-Domain` header on each delivery.
+ *
  * Native subscriptions on Shopify are app-driven, so renewal is intentionally
  * absent until a subscription app is in scope. `customerIdPath` is declared so
  * the customer→opportunity mapping is remembered now, ready for that day.
@@ -87,6 +101,9 @@ final class ShopifySourceDefinition
      * from the shopper at checkout.
      */
     public const TRACKING_ATTRIBUTE = '__siren_tracking_id';
+
+    /** The header each delivery names the sending store in, as `example.myshopify.com`. */
+    public const SHOP_DOMAIN_HEADER = 'X-Shopify-Shop-Domain';
 
     /** The visible cart attribute earlier storefront snippets wrote. Still read. */
     public const LEGACY_TRACKING_ATTRIBUTE = 'siren_tracking_id';
@@ -214,6 +231,13 @@ final class ShopifySourceDefinition
             ProductRecordMapping::saved('products/create', ProductRecordMapping::CREATED, 'id', ['title'], 'status', ['active'], 'updated_at', 'variants', 'sku'),
             ProductRecordMapping::saved('products/update', ProductRecordMapping::UPDATED, 'id', ['title'], 'status', ['active'], 'updated_at', 'variants', 'sku'),
             ProductRecordMapping::deleted('products/delete', 'id'),
-        ]);
+        ])->withStoreIdentity(new StoreIdentity(
+            self::SHOP_DOMAIN_HEADER,
+            '.myshopify.com',
+            // Online Store themes print the store's own address in a script
+            // tag on every page, as `Shopify.shop = "example.myshopify.com";`.
+            '/Shopify\\.shop\\s*=\\s*["\']([a-z0-9][a-z0-9-]*)\\.myshopify\\.com["\']/i',
+            '#^/password(/|$)#'
+        ))->withRefusedDeliveriesAcknowledged();
     }
 }

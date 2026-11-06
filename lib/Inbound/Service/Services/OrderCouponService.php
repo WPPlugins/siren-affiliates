@@ -7,6 +7,7 @@ use Siren\Collaborators\Core\Models\Alias;
 use Siren\Commerce\Events\CouponApplied;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Conversions\Core\Interfaces\SaleIngestion;
+use Siren\Conversions\Core\Services\CouponSaleAnswer;
 use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Engagements\Core\Interfaces\CouponCodeLocator;
 use Siren\Events\Core\Services\ForwardedCouponAttribution;
@@ -147,7 +148,8 @@ class OrderCouponService
      * undone with the rest of this call's writes, because that delivery
      * raised them already. When the opportunity was opened for the coupon,
      * they are also undone when nothing was recorded, so an order no program
-     * takes leaves no opportunity or engagement behind.
+     * takes leaves no opportunity or engagement behind (see
+     * {@see CouponSaleAnswer}).
      *
      * @param SaleTriggered $sale The sale.
      * @param string[] $codes The codes to raise on its opportunity.
@@ -165,8 +167,9 @@ class OrderCouponService
         $sale = $sale->withCouponCodes($codes);
 
         return $this->unitOfWork->run(
-            fn(): array => $this->store->runFor($store, function () use ($sale, $codes): array {
-                $opportunity = $this->opportunity($sale->getOpportunityId());
+            fn(): array => $this->store->runFor($store, function () use ($sale, $codes, $openedForCoupon): array {
+                $opportunityId = $sale->getOpportunityId();
+                $opportunity = $opportunityId === null ? null : $this->opportunity($opportunityId);
 
                 if ($opportunity !== null) {
                     foreach ($this->usesOn($codes, $opportunity) as $use) {
@@ -174,7 +177,10 @@ class OrderCouponService
                     }
                 }
 
-                return $this->sales->ingest($sale);
+                $answer = $this->sales->ingest($sale);
+
+                // An opportunity opened for the coupon stays only with a sale a program takes.
+                return $openedForCoupon ? CouponSaleAnswer::afterCouponWrites($answer) : $answer;
             }),
             fn(array $answer): bool => self::keepsCouponUses($answer['status'], $openedForCoupon)
         );

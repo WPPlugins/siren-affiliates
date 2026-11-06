@@ -45,7 +45,7 @@ class MappingsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '4';
+        return '5';
     }
 
     /** @inheritDoc */
@@ -78,6 +78,12 @@ class MappingsTable extends Table
             new Index($identity, 'identity_index', 'INDEX'),
             // One per org on the SaaS, where scopeIndex() puts orgId first.
             new Index($this->tenantColumns->scopeIndex(['uniqueKey']), Mapping::UNIQUE_KEY_INDEX, 'UNIQUE'),
+            // Finds a mapping from its external record. The primary key leads
+            // with localId, so without this each lookup walks all of an org's
+            // mappings. externalId comes first because it narrows the most,
+            // and externalType before localType because some lookups and
+            // deletes give the external id and type alone.
+            new Index($this->tenantColumns->scopeIndex(['externalId', 'externalType', 'localType']), Mapping::EXTERNAL_LOOKUP_INDEX, 'INDEX'),
         ]);
     }
 

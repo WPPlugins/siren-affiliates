@@ -25,12 +25,13 @@ export function CreateProgramChooser({
 }) {
   const { translate } = useTranslation()
   const { status, recipes, load } = useRecipeCatalogStore()
-  const { isWordPress } = usePlatform()
+  const { isWordPress, capabilities } = usePlatform()
+  const canBrowseRecipes = capabilities.recipeExport === true
 
   // Pull the catalog so we can show how many recipes are on offer; cheap + cached.
   useEffect(() => {
-    if (status === 'idle') void load({ isWordPress })
-  }, [status, load, isWordPress])
+    if (canBrowseRecipes && status === 'idle') void load({ isWordPress })
+  }, [canBrowseRecipes, status, load, isWordPress])
 
   const noun = kind === 'distributors' ? translate('distributor') : translate('program')
   const recipeCount = recipes.length
@@ -43,17 +44,19 @@ export function CreateProgramChooser({
         description={`${translate('Build a custom')} ${noun} ${translate('from a blank canvas. You control every rule.')}`}
         onClick={onBlank}
       />
-      <ChooserCard
-        icon={Library}
-        title={translate('Browse ready-made recipes')}
-        description={
-          recipeCount > 0
-            ? `${recipeCount} ${translate('proven setups for affiliate, referral, rewards, and more. Apply one in a single step. Tune it later.')}`
-            : translate('Proven setups for affiliate, referral, rewards, and more. Apply one in a single step. Tune it later.')
-        }
-        cta={translate('Browse recipes')}
-        onClick={onBrowse}
-      />
+      {canBrowseRecipes && (
+        <ChooserCard
+          icon={Library}
+          title={translate('Browse ready-made recipes')}
+          description={
+            recipeCount > 0
+              ? `${recipeCount} ${translate('proven setups for affiliate, referral, rewards, and more. Apply one in a single step. Tune it later.')}`
+              : translate('Proven setups for affiliate, referral, rewards, and more. Apply one in a single step. Tune it later.')
+          }
+          cta={translate('Browse recipes')}
+          onClick={onBrowse}
+        />
+      )}
       <ChooserCard
         icon={Bot}
         title={translate('Describe what you want')}

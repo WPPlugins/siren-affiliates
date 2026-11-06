@@ -21,6 +21,15 @@ final class Collaborator implements DataModel, HasSingleIntIdentity
     public const EMAIL_LENGTH = 255;
     public const STATUS_LENGTH = 255;
 
+    /**
+     * The status of someone who was sent an invitation and has not accepted
+     * it. They are on the collaborator list so the merchant sees who they
+     * invited, but they are not a collaborator yet: they have no referral
+     * code, earn nothing, and are left out of reports, payouts and exports.
+     * Accepting gives them the status the invitation names.
+     */
+    public const INVITED = 'invited';
+
     use WithSingleIntIdentity;
     use WithCreatedDate;
     use WithModifiedDate;

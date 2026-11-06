@@ -60,6 +60,14 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             \Siren\Products\Core\Events\ProductIdentitySplit::class => \Siren\Products\Service\Listeners\FollowProductMerges::class,
             // A collaborator's fields name the products they earn from.
             \Siren\Collaborators\Core\Events\CollaboratorResolverRegistryInitiated::class => \Siren\Products\Service\Listeners\RegisterOwnedProductsResolver::class,
+            // A recipe's products, previewed and applied where product
+            // records are kept.
+            \Siren\Recipes\Service\Events\RecipeValidationRequested::class => \Siren\Products\Service\Listeners\HandleRecipeProducts::class,
+            \Siren\Recipes\Core\Events\RecipePreviewRequested::class => \Siren\Products\Service\Listeners\AddProductsToRecipePreview::class,
+            \Siren\Recipes\Core\Events\RecipeApplyRequested::class => \Siren\Products\Service\Listeners\ApplyRecipeProducts::class,
+            // An earlier sale's lines move to the variations its store says
+            // they sold, on this install or for a store that sends them.
+            \Siren\Commerce\Events\SaleLineVariationsIdentified::class => \Siren\Products\Service\Listeners\MoveSaleLinesToVariations::class,
         ];
     }
 
@@ -92,6 +100,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // After the tables, so the owners and the store's products have
             // somewhere to go.
             ImportProductRecords::class,
+            // Variations become products under their parents.
+            \Siren\Products\Database\Service\UpgradeRoutines\AddProductListingParents::class,
         ];
     }
 }

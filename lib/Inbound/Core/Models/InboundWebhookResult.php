@@ -27,6 +27,8 @@ final class InboundWebhookResult
 
     protected bool $openedForCoupon = false;
 
+    protected bool $openedForProductOwner = false;
+
     /**
      * Creates a result carrying the given events.
      *
@@ -118,6 +120,28 @@ final class InboundWebhookResult
     public function isOpenedForCoupon(): bool
     {
         return $this->openedForCoupon;
+    }
+
+    /**
+     * Marks the sale's opportunity as opened only because an order line has an owner.
+     *
+     * The receiver keeps this opportunity only when the sale is recorded on it.
+     *
+     * @return $this
+     */
+    public function openedForProductOwner(): self
+    {
+        $this->openedForProductOwner = true;
+
+        return $this;
+    }
+
+    /**
+     * Whether mapping opened the sale's opportunity for a product owner.
+     */
+    public function isOpenedForProductOwner(): bool
+    {
+        return $this->openedForProductOwner;
     }
 
     /**

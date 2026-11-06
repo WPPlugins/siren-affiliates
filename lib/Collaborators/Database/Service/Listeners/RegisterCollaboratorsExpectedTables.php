@@ -8,6 +8,7 @@ use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Collaborators\Database\Service\Datastores\Collaborator\CollaboratorsTable;
 use Siren\Collaborators\Database\Service\Datastores\CollaboratorsPrograms\CollaboratorsProgramsTable;
 use Siren\Collaborators\Database\Service\Datastores\CollaboratorAliases\CollaboratorAliasesTable;
+use Siren\Collaborators\Database\Service\Datastores\CollaboratorFields\CollaboratorFieldsTable;
 
 /**
  * Contributes Collaborators tables to the Utilities Status tables report.
@@ -20,6 +21,7 @@ class RegisterCollaboratorsExpectedTables implements CanHandle
         protected CollaboratorsTable $collaboratorsTable,
         protected CollaboratorsProgramsTable $collaboratorsProgramsTable,
         protected CollaboratorAliasesTable $collaboratorAliasesTable,
+        protected ?CollaboratorFieldsTable $collaboratorFieldsTable = null,
     ) {
     }
 
@@ -31,5 +33,9 @@ class RegisterCollaboratorsExpectedTables implements CanHandle
         $event->addTable($this->collaboratorsTable);
         $event->addTable($this->collaboratorsProgramsTable);
         $event->addTable($this->collaboratorAliasesTable);
+
+        if ($this->collaboratorFieldsTable !== null) {
+            $event->addTable($this->collaboratorFieldsTable);
+        }
     }
 }

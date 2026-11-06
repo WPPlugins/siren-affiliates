@@ -49,6 +49,9 @@ use Siren\Validations\Core\IsText;
 use Siren\Collaborators\Service\Providers\CollaboratorsServiceConfigurationProvider;
 use Siren\Collaborators\Core\Services\ApplicationDecisions;
 use Siren\Collaborators\Core\Services\CollaboratorJoins;
+use Siren\Collaborators\Core\Services\CollaboratorFields;
+use Siren\Validations\Core\IsMap;
+use InvalidArgumentException;
 use Siren\Collaborators\Core\Models\CollaboratorMemberships;
 use Siren\Core\Service\Interceptors\AfterSuccess;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
@@ -92,6 +95,7 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
     protected ReferencedRecordsMiddlewareFactory $references;
     protected ApplicationDecisions $decisions;
     protected CollaboratorJoins $joins;
+    protected CollaboratorFields $fields;
 
     /** What the collaborator belonged to before this request changed it, when it names memberships. */
     protected ?CollaboratorMemberships $membershipsBefore = null;
@@ -114,9 +118,11 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
         ReferencedRecordsMiddlewareFactory $references,
         TrackingCodeService $trackingCodes,
         ApplicationDecisions $decisions,
-        CollaboratorJoins $joins
+        CollaboratorJoins $joins,
+        CollaboratorFields $fields
     )
     {
+        $this->fields = $fields;
         $this->joins = $joins;
         $this->decisions = $decisions;
         $this->references = $references;
@@ -144,7 +150,8 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
     {
         return [
             'id' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsWholeNumber(1, Limits::MAX_SAFE_INTEGER)),
-            'fullName' => (new ValidationSet())->addValidation(fn() => new IsText(Collaborator::FULL_NAME_LENGTH, 1)),
+            // May be cleared: a full name is optional.
+            'fullName' => (new ValidationSet())->addValidation(fn() => new IsText(Collaborator::FULL_NAME_LENGTH)),
             'nickname' => (new ValidationSet())->addValidation(fn() => new IsText(Collaborator::NICKNAME_LENGTH)),
             'programs' => (new ValidationSet())->addValidation(fn() => (new InOrder(
                 IsListOf::ofIds(),
@@ -157,13 +164,18 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
                 new IsEmailAddress(Collaborator::EMAIL_LENGTH),
                 new IsUniqueDatabaseValue($this->datastore, 'id')
             )),
-            'status' => (new ValidationSet())->addValidation(fn() => new IsOneOf($this->statusProvider->getUpdateStatuses())),
+            // Invited passes here so an edit of an invited person can send it
+            // back unchanged. Nobody is moved into or out of it by an edit.
+            'status' => (new ValidationSet())->addValidation(fn() => new IsOneOf([...$this->statusProvider->getUpdateStatuses(), Collaborator::INVITED])),
             // A tracking code has one holder. An empty code is allowed: on
             // create it means "generate one", on update "leave it as it is".
             'trackingId' => (new ValidationSet())->addValidation(fn() => new InOrder(
                 (new IsText(Alias::CODE_LENGTH))->nullable(),
                 new IsAvailableTrackingCode($this->trackingCodes, 'id')
             )),
+            // Custom fields to set, by key. Keys not sent are left as they
+            // are, and an empty value removes its key.
+            'fields' => (new ValidationSet())->addValidation(fn() => new IsMap(null, [self::class, 'customFieldFailures'])),
         ];
     }
 
@@ -175,6 +187,10 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
 
     /**
      * Override UpdateController::getResponse to return the updated record in the response body.
+     *
+     * `fields` sets custom fields by key, merging with the ones the
+     * collaborator holds. An empty value removes its key. When it is sent,
+     * the response carries every custom field as it now stands.
      * The base trait only sets status 200 without a body, which causes frontend JSON parse errors.
      *
      * A status change that approves or declines an application is announced
@@ -200,6 +216,22 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
             $record = $this->datastore->find($request->getParam('id'));
             $attributes = $this->buildAttributes($request);
 
+            // An invited person becomes a collaborator only by accepting,
+            // and nobody else becomes invited by an edit.
+            if (isset($attributes['status']) && $record instanceof Collaborator && $attributes['status'] !== $record->getStatus()
+                && ($record->getStatus() === Collaborator::INVITED || $attributes['status'] === Collaborator::INVITED)) {
+                return $this->response->setError(
+                    $record->getStatus() === Collaborator::INVITED
+                        ? 'This person was invited and has not accepted yet. They become a collaborator when they accept.'
+                        : 'Only an invitation can make someone invited.',
+                    422
+                );
+            }
+
+            if (($attributes['status'] ?? null) === Collaborator::INVITED) {
+                unset($attributes['status']);
+            }
+
             // What they belong to now, so what this edit adds can be
             // announced once the listeners have bound it.
             $this->membershipsBefore = $this->namesMemberships($request)
@@ -219,6 +251,10 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
                 $this->datastore->update($request->getParam('id'), $attributes);
             }
 
+            if ($request->hasParam('fields')) {
+                $this->fields->setMany((int) $request->getParam('id'), (array) $request->getParam('fields'));
+            }
+
             // A status change can approve or decline an application. That
             // is announced once, with the record after the change, and the
             // collaborator is emailed. Then re-fetch to get the updated record.
@@ -227,10 +263,18 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
             }
 
             $record = $this->datastore->find($request->getParam('id'));
+            $json = $this->adapter->toArray($record);
+
+            if ($request->hasParam('fields')) {
+                $fields = $this->fields->get((int) $request->getParam('id'));
+                $json['fields'] = $fields === [] ? new \stdClass() : $fields;
+            }
 
             $this->response
-                ->setJson($this->adapter->toArray($record))
+                ->setJson($json)
                 ->setStatus(200);
+        } catch (InvalidArgumentException $e) {
+            $this->response->setError($e->getMessage(), 422);
         } catch (RecordNotFoundException $e) {
             $this->response
                 ->setError('No record found with that ID.', 404);
@@ -289,6 +333,32 @@ class UpdateCollaborator implements Controller, HasValidations, HasMiddleware, H
             new AfterSuccess(fn() => $this->joins->announceSince($this->membershipsBefore)),
             $this->responseNormalizerInterceptor, $this->opportunityIdResponseInterceptor
         ];
+    }
+
+    /**
+     * What is wrong with one custom field in the request, for {@see IsMap}.
+     *
+     * @return array<int, array{field: string, message: string}>
+     */
+    public static function customFieldFailures(mixed $value, string $key): array
+    {
+        if (!CollaboratorFields::isValidKey($key)) {
+            return [['field' => '', 'message' => sprintf(
+                'is not a valid key. Use lower case letters, digits and underscores, up to %d characters, starting with a letter',
+                CollaboratorFields::KEY_LENGTH
+            )]];
+        }
+
+        try {
+            CollaboratorFields::normalizeValue($key, $value);
+        } catch (InvalidArgumentException $e) {
+            return [['field' => '', 'message' => sprintf(
+                'must be text of up to %d characters, or empty to remove it',
+                CollaboratorFields::VALUE_LENGTH
+            )]];
+        }
+
+        return [];
     }
 
     /**

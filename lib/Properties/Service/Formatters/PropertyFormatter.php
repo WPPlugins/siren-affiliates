@@ -8,7 +8,8 @@ use Siren\Properties\Core\Models\Property;
 /**
  * A Property as the REST API returns it.
  *
- * A Property is a site or business location: a name, an address and a status.
+ * A Property is a site or business location: a name, an address, a status and
+ * a kind, `site` or `storefront`.
  * It has no platform. What it connects to is the list of integrations, which
  * the caller supplies. The stored `platform` column is retired and never
  * leaves the server.

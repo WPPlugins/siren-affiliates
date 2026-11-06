@@ -31,13 +31,15 @@ class WordPressCustomerFacts
     }
 
     /**
-     * The shopper's opportunity in this request, or null when the request
-     * isn't a tracked shopper's. On a site that forwards to Siren Cloud it is
-     * the stand-in `0`, which the forwarder swaps for the shopper's token.
+     * The shopper's opportunity in this request, made fresh when they have
+     * none, or only an expired one, so the customer is never linked to an
+     * opportunity pruning could remove. Null only when a fresh one could not
+     * be written. On a site that forwards to Siren Cloud it is the stand-in
+     * `0`, which the forwarder swaps for the shopper's token.
      */
     public function shopperOpportunity(?int $userId = null): ?int
     {
-        return $this->opportunities->locateUsing(...$this->visitorLocators->build($userId))?->getId();
+        return $this->opportunities->resolve(...$this->visitorLocators->build($userId))?->getId();
     }
 
     /**

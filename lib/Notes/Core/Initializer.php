@@ -14,6 +14,7 @@ use Siren\Notes\Core\Listeners\RegisterBlueprintKeyNoteSearcher;
 use Siren\Notes\Core\Listeners\RegisterCoreNoteBlueprints;
 use Siren\Notes\Core\Listeners\RegisterCoreNoteResolvers;
 use Siren\Notes\Core\Listeners\RegisterNoteFieldStrategies;
+use Siren\Notes\Core\Listeners\RegisterSetupNoteBlueprints;
 
 class Initializer implements HasFacades, HasListeners
 {
@@ -31,7 +32,7 @@ class Initializer implements HasFacades, HasListeners
     public function getListeners(): array
     {
         return [
-            NoteBlueprintRegistryInitiated::class => RegisterCoreNoteBlueprints::class,
+            NoteBlueprintRegistryInitiated::class => [RegisterCoreNoteBlueprints::class, RegisterSetupNoteBlueprints::class],
             NoteResolverRegistryInitiated::class => RegisterCoreNoteResolvers::class,
             NoteSearchRegistryInitiated::class => RegisterBlueprintKeyNoteSearcher::class,
             FieldStrategyRegistryInitiated::class => RegisterNoteFieldStrategies::class,

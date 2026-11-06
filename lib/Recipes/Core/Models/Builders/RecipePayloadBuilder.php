@@ -42,6 +42,9 @@ class RecipePayloadBuilder
     /** @var array<string, array<mixed>> */
     private array $notifications = [];
 
+    /** @var array<string, array<mixed>> */
+    private array $products = [];
+
     /**
      * Sets the recipe name.
      *
@@ -246,6 +249,19 @@ class RecipePayloadBuilder
     }
 
     /**
+     * Adds a product definition to the recipe under the given key.
+     *
+     * @param array<mixed> $definition How to find the product, and what to set on it.
+     * @return $this
+     */
+    public function addProduct(string $key, array $definition): self
+    {
+        $this->products[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
      * Builds and returns the RecipePayload from the accumulated configuration.
      *
      * Validates builder state before constructing the payload.
@@ -272,7 +288,8 @@ class RecipePayloadBuilder
             $this->commerce,
             $this->currencies,
             $this->autofulfillers,
-            $this->notifications
+            $this->notifications,
+            $this->products
         );
     }
 

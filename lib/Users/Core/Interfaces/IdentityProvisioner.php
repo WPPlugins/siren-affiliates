@@ -72,11 +72,27 @@ interface IdentityProvisioner
     public function provisionUserWithConfirmedEmail(string $email, string $password): IdentityProvisionResult;
 
     /**
+     * Creates an account that holds no password, with its address unconfirmed.
+     *
+     * Nobody can sign in to it with a password until its owner sets one
+     * through the authority's reset email. Otherwise this behaves as
+     * {@see provisionUser()}, including leaving an existing account alone.
+     *
+     * @param string $email The address, which also becomes the username.
+     * @return IdentityProvisionResult
+     */
+    public function provisionUserWithoutPassword(string $email): IdentityProvisionResult;
+
+    /**
      * Whether the owner of the account with exactly this address has
      * confirmed it.
      *
      * Returns Confirmed, Unconfirmed, NoAccount or Unavailable. A provisioner
      * that is not authoritative has nothing to confirm and returns Confirmed.
+     *
+     * A Confirmed or Unconfirmed answer also carries when the account's
+     * password last changed, when the authority knows it, so sessions from
+     * before a password reset can be ended.
      *
      * @param string $email The account's email address.
      * @return EmailConfirmationResult
@@ -117,4 +133,77 @@ interface IdentityProvisioner
      * @return EmailConfirmationResult
      */
     public function confirmEmailForAccount(string $accountId, string $code): EmailConfirmationResult;
+
+    /**
+     * The address of an account nobody has confirmed yet, found by the id a
+     * confirmation link carries.
+     *
+     * @param string $accountId The identity authority's id for the account.
+     * @return string|null Null when there is no such account, its address is
+     *         confirmed, or the authority could not be asked.
+     */
+    public function unconfirmedAddress(string $accountId): ?string;
+
+    /**
+     * Moves an account whose address nobody has confirmed to a new address,
+     * such as when the person mistyped it at signup. The new address is
+     * unconfirmed too, and the authority emails a code to it. Signing in
+     * uses the new address afterwards.
+     *
+     * Never moves a confirmed address, since other systems trust it.
+     *
+     * Returns Sent, Confirmed (refused, nothing changed), AddressTaken,
+     * NoAccount or Unavailable.
+     *
+     * @param string $email The account's current address.
+     * @param string $newEmail The address to move it to.
+     * @return EmailConfirmationResult
+     */
+    public function changeUnconfirmedEmail(string $email, string $newEmail): EmailConfirmationResult;
+
+    /**
+     * Deletes an account whose address nobody has confirmed, so the address
+     * is free again.
+     *
+     * Never deletes an account with a confirmed address, since other systems
+     * share the authority and may know that person.
+     *
+     * Named by the authority's id, so the delete can be retried after the
+     * Siren account and its address are gone, and so only the login a signup
+     * created is ever named.
+     *
+     * Returns Deleted, NoAccount (nothing to delete), Confirmed (refused,
+     * nothing deleted) or Unavailable. The result's reason says why it was
+     * Unavailable, such as a missing delete credential.
+     *
+     * @param string $accountId The authority's id for the account.
+     * @return EmailConfirmationResult
+     */
+    public function deleteUnconfirmedAccountById(string $accountId): EmailConfirmationResult;
+
+    /**
+     * Stops an account whose address nobody has confirmed from signing in,
+     * keeping the account, so support can bring it back. Deactivating one
+     * already inactive reports Deactivated.
+     *
+     * Never deactivates an account with a confirmed address.
+     *
+     * Returns Deactivated, NoAccount, Confirmed (refused, nothing changed)
+     * or Unavailable.
+     *
+     * @param string $email The account's address.
+     * @return EmailConfirmationResult
+     */
+    public function deactivateUnconfirmedAccount(string $email): EmailConfirmationResult;
+
+    /**
+     * Lets a deactivated account sign in again, for support reopening it.
+     * Reactivating one already active reports Reactivated.
+     *
+     * Returns Reactivated, NoAccount or Unavailable.
+     *
+     * @param string $email The account's address.
+     * @return EmailConfirmationResult
+     */
+    public function reactivateAccount(string $email): EmailConfirmationResult;
 }

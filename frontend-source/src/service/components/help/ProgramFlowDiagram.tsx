@@ -115,7 +115,8 @@ function formatBareAmount(stored: number): string {
 /**
  * Get commission display text based on incentive type and config
  */
-function getCommissionText(
+// eslint-disable-next-line react-refresh/only-export-components
+export function getCommissionText(
   incentiveType: string,
   config?: ProgramFlowDiagramProps['commissionConfig'],
   formatAmount: (stored: number) => string = formatBareAmount,

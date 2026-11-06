@@ -39,6 +39,21 @@ class WordPressUniqueIndexSyncStrategy implements UniqueIndexSyncStrategy
     /** @inheritDoc */
     public function addUniqueIndexIfMissing(string $tableName, string $indexName, array $columns): void
     {
+        $this->addIfMissing('UNIQUE INDEX', $tableName, $indexName, $columns);
+    }
+
+    /** @inheritDoc */
+    public function addIndexIfMissing(string $tableName, string $indexName, array $columns): void
+    {
+        $this->addIfMissing('INDEX', $tableName, $indexName, $columns);
+    }
+
+    /**
+     * @param 'INDEX'|'UNIQUE INDEX' $kind
+     * @param string[] $columns
+     */
+    protected function addIfMissing(string $kind, string $tableName, string $indexName, array $columns): void
+    {
         $wpdb = $this->wpdb();
 
         if ($wpdb === null) {
@@ -56,10 +71,10 @@ class WordPressUniqueIndexSyncStrategy implements UniqueIndexSyncStrategy
             // not user input, so direct interpolation here matches the core
             // table strategies.
             $wpdb->query(
-                "ALTER TABLE `{$tableName}` ADD UNIQUE INDEX `{$indexName}` ({$columnSql})"
+                "ALTER TABLE `{$tableName}` ADD {$kind} `{$indexName}` ({$columnSql})"
             );
         } catch (\Exception $e) {
-            $this->logger->logException($e, "Failed to add unique index {$indexName} to {$tableName}");
+            $this->logger->logException($e, "Failed to add index {$indexName} to {$tableName}");
         }
     }
 

@@ -129,7 +129,7 @@ class CollaboratorBulkActionService
 
             case 'activate':
             case 'reject':
-                return $this->applyDecision(self::DECISION_STATUS_MAP[$action], $ids);
+                return $this->applyDecision(self::DECISION_STATUS_MAP[$action], $this->withoutInvited($ids));
 
             case 'permanent_delete':
                 // Ask about every collaborator before deleting any, so a refusal
@@ -143,10 +143,16 @@ class CollaboratorBulkActionService
             case 'deactivate':
             case 'restore':
             case 'delete':
-                return $this->statusBulkActions->apply(
+                // An invited person becomes a collaborator only by accepting,
+                // so no status is written to them here. Deleting one cancels
+                // their invitation, which removes the record.
+                $invited = $this->invitedAmong($ids);
+                $cancelled = $action === 'delete' ? $this->cancelInvitations($invited) : 0;
+
+                return $cancelled + $this->statusBulkActions->apply(
                     $this->collaborators,
                     $action,
-                    $ids,
+                    array_values(array_diff(array_map('intval', $ids), $invited)),
                     self::ACTION_STATUS_MAP,
                     ['permanent_delete'],
                     // Only trashed collaborators go. Money still owed is refused above.
@@ -189,6 +195,70 @@ class CollaboratorBulkActionService
         }
 
         return $request->getAffected();
+    }
+
+    /**
+     * The ids that belong to someone only invited.
+     *
+     * @param array<int|string> $ids
+     * @return list<int>
+     */
+    private function invitedAmong(array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        try {
+            /** @var list<Collaborator> $invited */
+            $invited = $this->collaborators->andWhere([
+                ['column' => 'id', 'operator' => 'IN', 'value' => $ids],
+                ['column' => 'status', 'operator' => '=', 'value' => Collaborator::INVITED],
+            ]);
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+
+            return [];
+        }
+
+        return array_map(static fn(Collaborator $collaborator): int => $collaborator->getId(), $invited);
+    }
+
+    /**
+     * The ids less those of anyone only invited.
+     *
+     * @param array<int|string> $ids
+     * @return list<int>
+     */
+    private function withoutInvited(array $ids): array
+    {
+        return array_values(array_diff(array_map('intval', $ids), $this->invitedAmong($ids)));
+    }
+
+    /**
+     * Cancels each invitation by removing its invited record, with the
+     * programs, distributors and groups it was put in.
+     *
+     * @param list<int> $ids
+     */
+    private function cancelInvitations(array $ids): int
+    {
+        $cancelled = 0;
+
+        foreach ($ids as $id) {
+            try {
+                $this->collaborators->delete($id);
+                $cancelled++;
+            } catch (RecordNotFoundException $e) {
+                // Gone already.
+            } catch (DatastoreErrorException $e) {
+                $this->logger->logException($e);
+            }
+        }
+
+        return $cancelled;
     }
 
     /**
@@ -320,6 +390,13 @@ class CollaboratorBulkActionService
                 $collaborator = $this->collaborators->find((int) $id);
 
                 if (!$collaborator instanceof Collaborator) {
+                    continue;
+                }
+
+                // Someone only invited gets their invitation again from the
+                // list's Resend, not a signup email.
+                if ($collaborator->getStatus() === Collaborator::INVITED) {
+                    $skipped++;
                     continue;
                 }
 

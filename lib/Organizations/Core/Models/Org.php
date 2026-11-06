@@ -17,6 +17,13 @@ final class Org implements DataModel, HasSingleIntIdentity
 
     protected string $name;
     protected string $slug;
+    /**
+     * An org closed because its founder never confirmed their email. Its
+     * data is kept for a while so support can reopen it, and nothing runs for
+     * it. Only `reopen-org` brings it back.
+     */
+    public const STATUS_CLOSED = 'closed';
+
     protected string $status;
     protected string $apiKey;
     protected string $apiSecret;

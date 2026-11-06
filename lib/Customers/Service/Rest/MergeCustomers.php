@@ -20,6 +20,8 @@ use Siren\Customers\Service\Services\CustomerPresenter;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\StoreRecords\Core\Models\MergeAnswers;
 use Siren\StoreRecords\Service\Services\StoreRecordMergeService;
+use Siren\Users\Core\Enums\Capabilities;
+use Siren\Users\Service\Middleware\RequiresCapabilityMiddlewareFactory;
 use Throwable;
 
 /**
@@ -50,6 +52,7 @@ class MergeCustomers implements Controller, HasMiddleware, RunsInUnitOfWork
         protected CustomerPresenter $presenter,
         protected LoggerStrategy $logger,
         protected CurrentUserResolverStrategy $users,
+        protected RequiresCapabilityMiddlewareFactory $capabilityMiddleware,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
         CurrentContextResolverStrategy $currentContextResolver
     ) {
@@ -109,6 +112,11 @@ class MergeCustomers implements Controller, HasMiddleware, RunsInUnitOfWork
 
     public function getMiddleware(Request $request): array
     {
-        return [$this->createAuthMiddlewareFromCurrentContext(ActionTypes::Update, Opportunity::class)];
+        return [
+            ...($request->hasParam('collaboratorIds')
+                ? [$this->capabilityMiddleware->forOrganization(Capabilities::CustomerLinking)]
+                : []),
+            $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Update, Opportunity::class),
+        ];
     }
 }

@@ -14,6 +14,7 @@ import {
 } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
 import { UploadView } from './UploadView'
+import { CsvImport, type LoadedFile } from '../csv-import'
 import { SectionCard } from './SectionCard'
 
 /**
@@ -21,23 +22,38 @@ import { SectionCard } from './SectionCard'
  *
  * Entry points:
  *   1. `?recipe=<base64-json>` URL param — Beacon / UseRecipeModal handoff.
- *      Auto-previews on mount, bypassing upload. Add `&apply=1` and the
- *      screen approves the preview on its own, so a "try it in the demo"
- *      link lands straight on the finished import with no click.
+ *      Auto-previews on mount, bypassing upload. The preview always waits
+ *      for the admin's click. Only a platform that runs a sandbox with no
+ *      real organization behind it, such as the demo, passes
+ *      `allowAutoApply`, and there `&apply=1` approves the preview on its
+ *      own, so a "try it in the demo" link lands straight on the finished
+ *      import. A link can never create programs in a live organization by
+ *      itself.
  *   2. No token — the user uploads a JSON file via UploadView.
+ *   3. A CSV file dropped on UploadView runs the shared CSV import, which
+ *      asks what the file holds, maps its columns and builds a recipe that
+ *      goes through the same preview and apply.
  *
  * On approve, the screen dispatches the apply task and navigates to
  * /import/imports/{jobId} (the detail screen) which owns the
  * progress / complete views. This keeps one canonical URL per job and lets
  * users navigate away without losing the running import.
  */
-export function ImportRecipeScreen({ payload: payloadProp }: { payload?: string | null }) {
+export function ImportRecipeScreen({
+  payload: payloadProp,
+  allowAutoApply = false,
+}: {
+  payload?: string | null
+  /** Let `&apply=1` approve without a click. Only for a sandbox with no live organization. */
+  allowAutoApply?: boolean
+}) {
   const { translate } = useTranslation()
   const navigate = useNavigate()
   const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const payload = payloadProp ?? search?.get('recipe') ?? null
-  const autoApply = payload !== null && search?.get('apply') === '1'
+  const autoApply = allowAutoApply && payload !== null && search?.get('apply') === '1'
   const autoApplied = useRef(false)
+  const [csvFile, setCsvFile] = useState<LoadedFile | null>(null)
 
   const {
     step,
@@ -103,7 +119,9 @@ export function ImportRecipeScreen({ payload: payloadProp }: { payload?: string 
         </Button>
       </div>
 
-      {step === 'idle' && !payload && <UploadView onRecipeLoaded={loadFromJson} />}
+      {step === 'idle' && !payload && csvFile && <CsvImport key={csvFile.name + csvFile.text.length} initialFile={csvFile} onExit={() => setCsvFile(null)} />}
+
+      {step === 'idle' && !payload && !csvFile && <UploadView onRecipeLoaded={loadFromJson} onCsvLoaded={setCsvFile} />}
 
       {step === 'previewing' && (
         <LoadingView message={translate('Generating preview...')} />

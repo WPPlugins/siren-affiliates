@@ -132,6 +132,18 @@ class RefundTriggeredTransformer
     }
 
     /**
+     * The money an EDD 3 refund order gave back, in minor units of its own
+     * currency, or null when it cannot be read. Used to fill in refunds made
+     * before Siren wrote refund lines.
+     *
+     * @param object $refund An EDD 3 refund order.
+     */
+    public function amountOf(object $refund): ?int
+    {
+        return isset($refund->total) ? $this->toMinor($refund->total, $this->currencyOf($refund)) : null;
+    }
+
+    /**
      * The currency an EDD 3 order was placed in, or null when it does not say.
      *
      * @param mixed $order An EDD order object.

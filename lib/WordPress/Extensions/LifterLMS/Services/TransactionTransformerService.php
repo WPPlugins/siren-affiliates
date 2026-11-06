@@ -60,7 +60,7 @@ class TransactionTransformerService
             ];
         }
 
-        return $this->opportunityLocator->locateUsing(...$locators);
+        return $this->opportunityLocator->resolve(...$locators);
     }
 
 
@@ -85,14 +85,14 @@ class TransactionTransformerService
             return null;
         }
 
-        $opportunity = $this->locateOpportunity($order->id);
-
-        if (!$opportunity) {
+        // Don't trigger a sale if the order has already been bound. This means this already happened.
+        if ($this->orderHasTransaction($order->id)) {
             return null;
         }
 
-        // Don't trigger a sale if the order has already been bound. This means this already happened.
-        if ($this->orderHasTransaction($order->id)) {
+        $opportunity = $this->locateOpportunity($order->id);
+
+        if (!$opportunity) {
             return null;
         }
 

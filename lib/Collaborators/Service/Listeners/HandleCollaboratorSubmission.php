@@ -56,7 +56,8 @@ class HandleCollaboratorSubmission implements CanHandle
                     $event->submissionBuilder->approveOnSignup,
                     $event->submissionBuilder->programIds,
                     $event->submissionBuilder->distributorIds,
-                    $event->submissionBuilder->groupIds
+                    $event->submissionBuilder->groupIds,
+                    $event->submissionBuilder->confirmationPage
                 );
 
                 try {
@@ -64,6 +65,11 @@ class HandleCollaboratorSubmission implements CanHandle
                      * @var Collaborator $collaborator
                      */
                     $collaborator = $this->collaborators->findBy('email', $event->collaboratorBuilder->getEmail());
+
+                    // Someone who was only invited signs up as if new.
+                    if ($collaborator->getStatus() === Collaborator::INVITED) {
+                        throw new RecordNotFoundException('Only invited.');
+                    }
 
                     // If the collaborator exists, set the action to add to programs.
                     $this->jwtProvider->getBuilder()
@@ -91,12 +97,17 @@ class HandleCollaboratorSubmission implements CanHandle
      * the approval email can list them and approving adds them. A signup that
      * names none carries no claim for them.
      *
+     * A Siren Cloud form may also send its applicants to a confirmation page
+     * on the merchant's own site. The link carries that page, so the
+     * confirmation email, rendered later by a job, links there. A signup
+     * that names none carries no claim for it.
+     *
      * @param $approveOnSignup
      * @param $programs
      * @param int[] $distributors
      * @param int[] $groups
      */
-    private function createJwtPayload($approveOnSignup, $programs, array $distributors = [], array $groups = []): void
+    private function createJwtPayload($approveOnSignup, $programs, array $distributors = [], array $groups = [], ?string $confirmationPage = null): void
     {
         $now = new DateTime();
         $this->jwtProvider->startOver()
@@ -113,6 +124,10 @@ class HandleCollaboratorSubmission implements CanHandle
 
         if ($groups !== []) {
             $this->jwtProvider->getBuilder()->set('groups', array_values($groups));
+        }
+
+        if ($confirmationPage !== null && $confirmationPage !== '') {
+            $this->jwtProvider->getBuilder()->set('confirmationPage', $confirmationPage);
         }
 
         // On a multi-org platform the confirmation link must name the org the

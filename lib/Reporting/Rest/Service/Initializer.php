@@ -13,6 +13,8 @@ final class Initializer implements HasControllers
     {
         return [
             QueryReporting::class,
+            GetProgramSummary::class,
+            GetConnectionHealth::class,
         ];
     }
 }

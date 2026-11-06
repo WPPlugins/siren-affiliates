@@ -12,11 +12,18 @@ use Siren\Reporting\Database\Service\Datastores\CollaboratorActivityPeriod\Colla
 use Siren\Reporting\Database\Service\Datastores\CollaboratorBalance\CollaboratorBalanceDatabaseHandler;
 use Siren\Reporting\Database\Service\Datastores\CollaboratorEarningsPeriod\CollaboratorEarningsPeriodDatabaseHandler;
 use Siren\Reporting\Database\Service\Datastores\CollaboratorStanding\CollaboratorStandingDatabaseHandler;
+use Siren\Reporting\Core\Datastores\ConnectionHealth\Interfaces\ConnectionHealthDatastoreHandler;
+use Siren\Reporting\Core\Interfaces\ProgramSummaryQueries;
+use Siren\Reporting\Core\Interfaces\PropertyActivity;
+use Siren\Reporting\Database\Service\Datastores\ConnectionHealth\ConnectionHealthDatabaseHandler;
+use Siren\Reporting\Database\Service\Queries\PropertyActivityDatabaseQueries;
+use Siren\Reporting\Database\Service\Queries\ProgramSummaryDatabaseQueries;
 use Siren\Reporting\Database\Service\UpgradeRoutines\InstallReportingService;
 
 /**
  * The reporting aggregates, stored in their own tables, and the upgrade
- * routine that creates and backfills them.
+ * routine that creates and backfills them. The program summary's sums are
+ * read straight from the records' own tables.
  */
 final class Initializer implements HasClassDefinitions, HasUpdates
 {
@@ -27,6 +34,9 @@ final class Initializer implements HasClassDefinitions, HasUpdates
             CollaboratorEarningsPeriodDatabaseHandler::class => CollaboratorEarningsPeriodDatastoreHandler::class,
             CollaboratorActivityPeriodDatabaseHandler::class => CollaboratorActivityPeriodDatastoreHandler::class,
             CollaboratorStandingDatabaseHandler::class => CollaboratorStandingDatastoreHandler::class,
+            ProgramSummaryDatabaseQueries::class => ProgramSummaryQueries::class,
+            ConnectionHealthDatabaseHandler::class => ConnectionHealthDatastoreHandler::class,
+            PropertyActivityDatabaseQueries::class => PropertyActivity::class,
         ];
     }
 

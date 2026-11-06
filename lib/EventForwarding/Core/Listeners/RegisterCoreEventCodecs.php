@@ -52,6 +52,13 @@ class RegisterCoreEventCodecs implements CanHandle
         OrderDiscountsDetectedCodec::class,
         OrderDiscountsReversedCodec::class,
         CustomerIdentifiedCodec::class,
+        \Siren\EventForwarding\Core\Codecs\EarlierSaleCustomerIdentifiedCodec::class,
+        // A moved store's refunds from before Siren wrote refund lines.
+        \Siren\EventForwarding\Core\Codecs\EarlierOrderRefundsFoundCodec::class,
+        \Siren\EventForwarding\Core\Codecs\EarlierSaleCouponsIdentifiedCodec::class,
+        // The variations an earlier order's lines sold, so Siren Cloud moves
+        // the moved sale's lines to them.
+        \Siren\EventForwarding\Core\Codecs\SaleLineVariationsIdentifiedCodec::class,
         CustomerCreatedCodec::class,
         CustomerUpdatedCodec::class,
         CustomerDeletedCodec::class,

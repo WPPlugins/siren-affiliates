@@ -48,6 +48,14 @@ class NullIdentityProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
+    public function provisionUserWithoutPassword(string $email): IdentityProvisionResult
+    {
+        return new IdentityProvisionResult(ProvisionOutcome::Skipped);
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function emailConfirmation(string $email): EmailConfirmationResult
     {
         return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
@@ -75,5 +83,54 @@ class NullIdentityProvisioner implements IdentityProvisioner
     public function confirmEmailForAccount(string $accountId, string $code): EmailConfirmationResult
     {
         return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function unconfirmedAddress(string $accountId): ?string
+    {
+        return null;
+    }
+
+    /**
+     * With no authority, the local user record is the account and its
+     * address changes there.
+     *
+     * @inheritDoc
+     */
+    public function changeUnconfirmedEmail(string $email, string $newEmail): EmailConfirmationResult
+    {
+        return new EmailConfirmationResult(EmailConfirmationOutcome::Sent);
+    }
+
+    /**
+     * With no authority there is no account to delete.
+     *
+     * @inheritDoc
+     */
+    public function deleteUnconfirmedAccountById(string $accountId): EmailConfirmationResult
+    {
+        return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
+    }
+
+    /**
+     * With no authority there is no login to deactivate.
+     *
+     * @inheritDoc
+     */
+    public function deactivateUnconfirmedAccount(string $email): EmailConfirmationResult
+    {
+        return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
+    }
+
+    /**
+     * With no authority there is no login to reactivate.
+     *
+     * @inheritDoc
+     */
+    public function reactivateAccount(string $email): EmailConfirmationResult
+    {
+        return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
     }
 }

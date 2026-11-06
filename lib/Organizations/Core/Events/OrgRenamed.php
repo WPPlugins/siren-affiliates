@@ -10,7 +10,7 @@ use Siren\Organizations\Core\Models\Org;
  *
  * Carries the org as it reads now, the name it had before, and the user who
  * renamed it, so a listener can say who changed what without reading the
- * record again. The slug stays as it was.
+ * record again. The slug is not part of a rename.
  *
  * @see \Siren\Organizations\Service\Services\OrgRenamer
  */

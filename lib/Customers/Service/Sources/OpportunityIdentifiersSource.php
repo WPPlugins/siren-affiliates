@@ -130,8 +130,27 @@ class OpportunityIdentifiersSource implements CustomerDataSource
 
         return match (true) {
             $base === 'user', $base === 'wordpress_user' => 'Account on this site',
-            str_ends_with($base, '_customer') => 'Customer id at ' . ucfirst(substr($base, 0, -strlen('_customer'))),
+            str_ends_with($base, '_customer') => 'Customer id at ' . self::integrationName(substr($base, 0, -strlen('_customer'))),
             default => $base,
+        };
+    }
+
+    /**
+     * The name a shopper knows an integration by.
+     */
+    public static function integrationName(string $integration): string
+    {
+        $integration = strtolower(trim($integration));
+
+        return match ($integration) {
+            'wc', 'woocommerce' => 'WooCommerce',
+            'edd' => 'Easy Digital Downloads',
+            'llms', 'lifterlms' => 'LifterLMS',
+            'nc', 'northcommerce', 'north_commerce' => 'North Commerce',
+            'stripe' => 'Stripe',
+            'shopify' => 'Shopify',
+            'wp', 'wordpress' => 'WordPress',
+            default => ucwords(str_replace(['_', '-'], ' ', $integration)),
         };
     }
 

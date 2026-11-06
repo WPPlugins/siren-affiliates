@@ -5,7 +5,7 @@ namespace Siren\WordPress\Extensions\WooCommerce;
 use Siren\Products\Core\Interfaces\HasProductRecords;
 use Siren\WordPress\Extensions\WooCommerce\Services\WooCommerceProducts;
 use Siren\Vendor\PHPNomad\Core\Events\ItemLogged;
-use Siren\Vendor\PHPNomad\Core\Facades\Logger;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
@@ -119,6 +119,10 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
                 ['action' => 'woocommerce_order_status_completed_to_failed', 'transformer' => $refundTransformerCallback],
                 ['action' => 'woocommerce_order_status_completed_to_cancelled', 'transformer' => $refundTransformerCallback],
                 ['action' => 'woocommerce_order_status_completed_to_refunded', 'transformer' => $refundTransformerCallback],
+                ['action' => 'woocommerce_order_status_processing_to_cancelled', 'transformer' => $refundTransformerCallback],
+                ['action' => 'woocommerce_order_status_processing_to_refunded', 'transformer' => $refundTransformerCallback],
+                ['action' => 'woocommerce_order_status_on-hold_to_cancelled', 'transformer' => $refundTransformerCallback],
+                ['action' => 'woocommerce_order_status_on-hold_to_refunded', 'transformer' => $refundTransformerCallback],
                 ['action' => 'wc-completed_to_trash', 'transformer' => $refundTransformerCallback],
                 ['action' => 'wc-pending_to_trash', 'transformer' => $refundTransformerCallback],
                 ['action' => 'wc-processing_to_trash', 'transformer' => $refundTransformerCallback],
@@ -149,6 +153,9 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
             // The store's own symbol, position and decimals become the currency's definition.
             CurrencyRegistryInitiated::class => RegisterWooCommerceStoreCurrency::class,
             ItemLogged::class => LogToWooCommerceLogger::class,
+            // Earlier sales of variations move from the parent product to
+            // the variation, once.
+            \Siren\Vendor\PHPNomad\Core\Events\Ready::class => \Siren\WordPress\Extensions\WooCommerce\Listeners\SendVariationSaleLines::class,
         ];
     }
 
@@ -193,7 +200,7 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
             } catch (RecordNotFoundException $e) {
                 return;
             } catch (DatastoreErrorException $e) {
-                Logger::logException($e);
+                $this->container->get(LoggerStrategy::class)->logException($e);
                 return;
             }
 

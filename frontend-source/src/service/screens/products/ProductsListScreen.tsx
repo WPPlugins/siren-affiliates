@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Plus, Search } from 'lucide-react'
+import { Plus, Search, Upload } from 'lucide-react'
 import {
   Button,
   Checkbox,
@@ -17,13 +17,19 @@ import { BulkActionBar, DataTable, FilterContextBanner, ListPager, type ColumnDe
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview'
+import { RecordsEmptyState } from '@service/components/RecordsEmptyState'
+import { usePlatform } from '@service/contexts/platform'
 import { useTranslation } from '@service/i18n'
+import { Link } from '@service/components/Link'
 import { MAX_MERGE_PRODUCTS, productsApi, liveListings, type Product, type ProductList } from '@service/api/products'
 import { integrationName, knownIntegrations } from './integrationLabels'
 import { ListingBadge } from './ListingBadge'
 import { AddProductDialog } from './AddProductDialog'
 import { MergeProductsDialog } from './MergeProductsDialog'
 import { usePropertyNames } from './usePropertyNames'
+
+/** The plan capability for choosing who owns a product. */
+const PRODUCT_OWNERSHIP = 'product-ownership'
 
 /** Rows on one page of the list. */
 const PER_PAGE = 25
@@ -49,13 +55,20 @@ function wholeNumber(value: string | null): number | null {
  * changed. Selecting rows offers "Merge", which merges them into the one the
  * merchant keeps. `propertyId` holds an embedded list to one store.
  *
- * When no active integration provides products any more, a banner says the
- * products are kept from before, and their owners still earn.
+ * Siren keeps one list of products for the whole organization, so the page
+ * shows whichever integrations the org runs. With no products yet, it says
+ * how they arrive. When no active integration provides products any more, a
+ * banner says the products are kept from before, and their owners still earn.
+ * Owners show only where the plan includes product ownership.
  */
 export function ProductsListScreen({ propertyId, embedded = false }: { propertyId?: number; embedded?: boolean } = {}) {
   const { translate } = useTranslation()
   const navigate = useNavigate()
+  const { planAllows } = usePlatform()
+  const showsOwners = planAllows(PRODUCT_OWNERSHIP)
   const [searchParams, setSearchParams] = useSearchParams()
+  // The import runs as a recipe. A platform that says this person can't import hides it.
+  const canImport = usePlatform().capabilities.recipeImport !== false
 
   const property = propertyId ?? wholeNumber(searchParams.get('property'))
   const integration = searchParams.get('integration') ?? ''
@@ -108,6 +121,26 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
   }, [appliedSearch, property, integration, matchesOnly, soldNow, page, version, translate])
 
   const capability = data?.capability ?? null
+  const displayedProducts = useMemo(() => {
+    const products = data?.products ?? []
+    const children = new Map<number, Product[]>()
+    for (const product of products) {
+      if (product.parentId == null) continue
+      children.set(product.parentId, [...(children.get(product.parentId) ?? []), product])
+    }
+
+    const ordered: Product[] = []
+    const seen = new Set<number>()
+    const add = (product: Product) => {
+      if (seen.has(product.id)) return
+      seen.add(product.id)
+      ordered.push(product)
+      for (const child of children.get(product.id) ?? []) add(child)
+    }
+    for (const product of products.filter((item) => item.parentId == null || !products.some((parent) => parent.id === item.parentId))) add(product)
+    for (const product of products) add(product)
+    return ordered
+  }, [data?.products])
 
   /** Changes the query string. A new filter or search goes back to page one. */
   const setParam = useCallback(
@@ -131,8 +164,9 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
         id: 'product',
         header: translate('Product'),
         cell: (product) => (
-          <div className="flex min-w-0 max-w-xs items-center gap-2">
+          <div className={`flex min-w-0 max-w-xs items-center gap-2 ${product.parentId != null ? 'pl-5' : ''}`}>
             <span className="truncate font-medium">{product.name}</span>
+            {product.parentId != null && <span className="text-xs text-muted-foreground">{translate('Variation')}</span>}
             {product.openSuggestions > 0 && (
               <span className="status-badge status-yellow shrink-0">
                 {translate('Possible match')}
@@ -158,19 +192,28 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
           )
         },
       },
-      {
-        id: 'owners',
-        header: translate('Owners'),
-        cell: (product) =>
-          product.owners.length === 0 ? (
-            <span className="text-sm text-muted-foreground">{translate('No owners')}</span>
-          ) : (
-            <span className="text-sm">{product.owners.map((owner) => owner.name).join(', ')}</span>
-          ),
-      },
+      ...(showsOwners
+        ? [
+            {
+              id: 'owners',
+              header: translate('Owners'),
+              cell: (product: Product) =>
+                product.owners.length === 0 ? (
+                  <span className="text-sm text-muted-foreground">{translate('No owners')}</span>
+                ) : (
+                  <span className="text-sm">{product.owners.map((owner) => owner.name).join(', ')}</span>
+                ),
+            },
+          ]
+        : []),
     ],
-    [properties, translate]
+    [properties, showsOwners, translate]
   )
+
+  const filtered = Boolean(appliedSearch || integration || matchesOnly || (property !== null && !embedded))
+  // The server counts the org's products. Without its answer, an empty list
+  // with no filters reads as no products at all.
+  const noProducts = capability === null || !capability.hasRecords
 
   const filterItems = [
     ...(embedded
@@ -213,6 +256,14 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
         )}
         <div className="flex flex-wrap items-center gap-2">
           {embedded ? null : <ActivityDrawer sourceType="product" contextLabel={translate('all products')} />}
+          {!embedded && canImport && (
+            <Button variant="outline" asChild>
+              <Link to="/products/import">
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                {translate('Import')}
+              </Link>
+            </Button>
+          )}
           <Button onClick={() => setAdding(true)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             {translate('Add product')}
@@ -315,15 +366,22 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
         />
         <DataTable
           columns={columns}
-          data={data?.products ?? []}
+          data={displayedProducts}
+        sampleKey="products"
           selectable
           selectedIds={selected}
           onSelectionChange={setSelected}
           isLoading={loading}
           emptyMessage={
-            appliedSearch || integration || matchesOnly || (property !== null && !embedded)
-              ? translate('No products match these filters.')
-              : translate('No products yet. A product shows up here when a store saves it or sells it.')
+            filtered ? (
+              translate('No products match these filters.')
+            ) : noProducts && !embedded ? (
+              <RecordsEmptyState kind="product" />
+            ) : soldNow ? (
+              translate('No products are sold now. Clear Sold now to see every product.')
+            ) : (
+              translate('No products yet. A product shows up here when a store saves it or sells it.')
+            )
           }
           getRowLabel={(product) => product.name}
           getRowHref={(product) => `/products/${product.id}`}

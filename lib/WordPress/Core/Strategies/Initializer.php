@@ -104,6 +104,8 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
 
         return $definitions + [
             \Siren\Collaborators\Core\Services\NullSignupFormTenantBinding::class => \Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding::class,
+            // Siren Cloud's setup makes site check codes. A site has none.
+            \Siren\Inbound\Core\Services\NullSiteCheckVisits::class => \Siren\Inbound\Core\Interfaces\SiteCheckVisits::class,
             PlatformInstallerService::class => PlatformInstaller::class,
             ActionSchedulerDelayedTaskStrategy::class => DelayedTaskStrategy::class,
         ];
@@ -143,6 +145,8 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
             RecordCreated::class => [
                 MapCollaboratorToUser::class
             ],
+            // An invited person is mapped once they accept.
+            \Siren\Vendor\PHPNomad\Datastore\Events\RecordUpdated::class => MapCollaboratorToUser::class,
             UserPermissionsInitialized::class => [
                 SetCollaboratorRole::class
             ],

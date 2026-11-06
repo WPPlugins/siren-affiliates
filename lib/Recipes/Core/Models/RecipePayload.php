@@ -39,6 +39,9 @@ class RecipePayload
     protected array $autofulfillers;
     /** @var array<string, array<mixed>> */
     protected array $notifications;
+
+    /** @var array<string, array<mixed>> */
+    protected array $products;
     protected int $version;
     protected ?string $recipeId;
 
@@ -60,6 +63,7 @@ class RecipePayload
      * @param array<string, array<mixed>> $currencies Keyed custom-currency definitions.
      * @param array<string, array<mixed>> $autofulfillers Keyed autofulfiller definitions.
      * @param array<string, array<mixed>> $notifications Keyed notification rule definitions.
+     * @param array<string, array<mixed>> $products Keyed product definitions.
      */
     public function __construct(
         string  $name,
@@ -76,7 +80,8 @@ class RecipePayload
         array   $commerce = [],
         array   $currencies = [],
         array   $autofulfillers = [],
-        array   $notifications = []
+        array   $notifications = [],
+        array   $products = []
     ) {
         if ($version < 1) {
             throw new \InvalidArgumentException('Recipe version must be at least 1.');
@@ -90,6 +95,7 @@ class RecipePayload
         $this->currencies = $currencies;
         $this->autofulfillers = $autofulfillers;
         $this->notifications = $notifications;
+        $this->products = $products;
         $this->version = $version;
         $this->recipeId = $recipeId;
         $this->collaboratorGroups = $collaboratorGroups;
@@ -156,6 +162,17 @@ class RecipePayload
     public function getAutofulfillers(): array
     {
         return $this->autofulfillers;
+    }
+
+    /**
+     * Returns the product definitions keyed by recipe-local identifier: each
+     * names a product by SKU or by its store's id, and what to set on it.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public function getProducts(): array
+    {
+        return $this->products;
     }
 
     /**

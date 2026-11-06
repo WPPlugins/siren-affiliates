@@ -2,12 +2,12 @@
 
 namespace Siren\Fulfillments\Core\Services;
 
-use DateTime;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Fulfillments\Core\Events\PayoutPaid;
 use Siren\Fulfillments\Core\Events\PayoutSent;
@@ -82,7 +82,7 @@ class PayoutBulkActionService
                 if ($action === 'markPaid' && $payout->getStatus() !== 'paid') {
                     $this->datastore->update((int) $id, [
                         'status' => 'paid',
-                        'datePaid' => $this->dateFormatterService->getDateStringOrNull(new DateTime()),
+                        'datePaid' => $this->dateFormatterService->getDateStringOrNull(OccurredAtContext::recordNow()),
                         // A failed automatic attempt no longer describes
                         // this payout once an admin has settled it by hand.
                         'failureReason' => null,

@@ -8,24 +8,32 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Commerce\Models\CustomerFact;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Customers\Core\Datastores\Customer\Interfaces\CustomerDatastore;
 use Siren\Customers\Core\Datastores\CustomerOpportunity\Interfaces\CustomerOpportunityDatastore;
+use Siren\Customers\Core\Datastores\CustomerTransaction\Interfaces\CustomerTransactionDatastore;
 use Siren\Customers\Core\Kinds\CustomerRecordKind;
+use Siren\Customers\Core\Models\Customer;
 use Siren\Customers\Core\Models\CustomerOpportunity;
+use Siren\Customers\Core\Models\CustomerTransaction;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
 use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 use Siren\StoreRecords\Core\Interfaces\StoreIdentity;
 use Siren\StoreRecords\Core\Models\StoreFact;
+use Siren\StoreRecords\Core\Exceptions\LiveMatchTakenException;
 use Siren\StoreRecords\Core\Support\Rows;
+use Siren\StoreRecords\Core\Support\StoreIdentityFields as Fields;
 use Siren\StoreRecords\Service\Services\StoreIdentityService;
 
 /**
  * Writes what a store reported about a customer into Siren's customer
  * records, through the shared identity service.
  *
- * Siren keeps a customer only for a shopper who touches its data. So a
+ * Siren keeps a customer only for a shopper who touches its data. Every
+ * sale is Siren data, so the customer a sale names is kept, with or without
+ * an opportunity, and linked to the sale (see {@see recordSale()}). A
  * shopper identified in a tracked session, such as a sign-in or a checkout
  * on an opportunity, becomes a customer and is linked to that opportunity.
  * A store's change or deletion only reaches a customer Siren already keeps.
@@ -45,8 +53,55 @@ class CustomerRecorder
         protected OpportunityDatastore $opportunities,
         protected PropertyContextProvider $properties,
         protected DateFormatterService $dates,
-        protected EngagementDatastore $engagements
+        protected EngagementDatastore $engagements,
+        protected CustomerTransactionDatastore $customerTransactions,
+        protected CustomerLinkService $links
     ) {
+    }
+
+    /**
+     * The customer a recorded sale names. Creates the customer when there is
+     * none, links the sale to them, and links the sale's opportunity to them
+     * when the sale has one.
+     *
+     * A sale is Siren data whether or not a collaborator referred it, so the
+     * customer is kept either way. The opportunity is linked only when no
+     * other customer holds it.
+     *
+     * @param int $transactionId The sale's transaction.
+     * @param int|null $opportunityId The sale's opportunity, or null when it has none.
+     * @param DateTime|null $seenAt When the shopper was seen, for a sale recorded
+     *        after the fact, such as one brought over from before customer
+     *        records. Now when null.
+     * @return int|null The customer, or null when the fact names no one.
+     * @throws DatastoreErrorException
+     */
+    public function recordSale(CustomerFact $fact, int $transactionId, ?int $opportunityId, ?DateTime $seenAt = null): ?int
+    {
+        if (!$fact->namesSomeone()) {
+            return null;
+        }
+
+        $storeFact = $this->storeFact($fact, false, $seenAt);
+        $this->adoptPlaceholder($storeFact, $this->liveOpportunity($opportunityId));
+        $identity = $this->identities->record($this->kind, $storeFact)->identity;
+
+        if (!$identity instanceof StoreIdentity) {
+            return null;
+        }
+
+        $customerId = $identity->getRecordId();
+        $this->linkTransaction($customerId, $transactionId, $identity->getId());
+
+        $opportunityId = $this->liveOpportunity($opportunityId);
+
+        if ($opportunityId !== null) {
+            $this->link($customerId, $opportunityId, $identity->getId());
+        }
+
+        $this->touch($customerId, $seenAt);
+
+        return $customerId;
     }
 
     /**
@@ -77,6 +132,7 @@ class CustomerRecorder
             return null;
         }
 
+        $this->adoptPlaceholder($storeFact, $opportunityId);
         $outcome = $this->identities->record($this->kind, $storeFact);
         $identity = $outcome->identity;
 
@@ -85,8 +141,34 @@ class CustomerRecorder
         }
 
         $customerId = $identity->getRecordId();
-        $this->link($customerId, $opportunityId, $identity->getId());
+        if ($this->link($customerId, $opportunityId, $identity->getId())) {
+            $this->links->syncLegacy($customerId);
+        }
         $this->touch($customerId);
+
+        return $customerId;
+    }
+
+    /**
+     * Links an opportunity opened for a sale, such as one a merchant credits
+     * to a collaborator by hand, to the customer the sale names. Later sales
+     * by that customer then find it.
+     *
+     * @return int|null The customer, or null when the sale names none.
+     * @throws DatastoreErrorException
+     */
+    public function linkSaleOpportunity(int $transactionId, int $opportunityId): ?int
+    {
+        $links = Rows::of($this->customerTransactions->andWhere([
+            ['column' => 'transactionId', 'operator' => '=', 'value' => $transactionId],
+        ], 1), CustomerTransaction::class);
+
+        if ($links === []) {
+            return null;
+        }
+
+        $customerId = $links[0]->getCustomerId();
+        $this->link($customerId, $opportunityId, $links[0]->getCustomerIdentityId());
 
         return $customerId;
     }
@@ -115,7 +197,7 @@ class CustomerRecorder
         return $identity instanceof StoreIdentity ? $identity->getRecordId() : null;
     }
 
-    protected function storeFact(CustomerFact $fact, bool $deleted): StoreFact
+    protected function storeFact(CustomerFact $fact, bool $deleted, ?DateTime $seenAt = null): StoreFact
     {
         return new StoreFact(
             $fact->getPropertyId() ?? $this->properties->getWritePropertyId() ?? 0,
@@ -125,11 +207,61 @@ class CustomerRecorder
                 'emailHash' => $fact->getEmailHash(),
                 'emailKeyId' => $fact->getEmailKeyId(),
                 'name' => $fact->getName(),
-                'lastSeenAt' => $this->dates->getDateStringOrNull(new DateTime()),
+                'lastSeenAt' => $this->dates->getDateStringOrNull($seenAt ?? OccurredAtContext::recordNow()),
             ],
             $deleted,
             $fact->getChangedAt()
         );
+    }
+
+    /**
+     * Gives the shopper's first identity to the customer that holds their
+     * opportunity when that customer has no identity at all.
+     *
+     * Such a customer is a placeholder: a binding of a guest Siren knew
+     * nothing else about made it, so a lifetime link has a customer to hang
+     * on (see {@see LegacyCustomerMirror}). The shopper a store now names on
+     * that opportunity is that guest, so they become that customer, with its
+     * link, instead of a second customer for the same person. A shopper Siren
+     * already knows keeps their own customer, and a customer that has any
+     * identity is never given another this way.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function adoptPlaceholder(StoreFact $fact, ?int $opportunityId): void
+    {
+        if ($opportunityId === null || $this->identities->find($this->kind, $fact) !== null) {
+            return;
+        }
+
+        $held = Rows::of($this->customerOpportunities->andWhere([
+            ['column' => 'opportunityId', 'operator' => '=', 'value' => $opportunityId],
+        ], 1), CustomerOpportunity::class);
+
+        if ($held === []) {
+            return;
+        }
+
+        $customerId = $held[0]->getCustomerId();
+        $identities = $this->kind->getIdentities();
+
+        if ($identities->countAndWhere([['column' => 'customerId', 'operator' => '=', 'value' => $customerId]]) > 0) {
+            return;
+        }
+
+        try {
+            $identities->create([
+                ...$this->kind->identityValues($fact),
+                'customerId' => $customerId,
+                Fields::PROPERTY_ID => $fact->getPropertyId(),
+                Fields::INTEGRATION => $fact->getIntegration(),
+                Fields::PLATFORM_ID => $fact->getPlatformId(),
+                Fields::DELETED => 0,
+                Fields::DATE_MODIFIED => $this->dates->getDateStringOrNull($fact->getChangedAt()),
+            ]);
+        } catch (DuplicateEntryException | LiveMatchTakenException $e) {
+            // Another request recorded the shopper first. They keep that customer.
+        }
     }
 
     /**
@@ -165,7 +297,7 @@ class CustomerRecorder
     /**
      * @throws DatastoreErrorException
      */
-    protected function link(int $customerId, int $opportunityId, int $identityId): void
+    protected function link(int $customerId, int $opportunityId, ?int $identityId): bool
     {
         $existing = Rows::of($this->customerOpportunities->andWhere([
             ['column' => 'opportunityId', 'operator' => '=', 'value' => $opportunityId],
@@ -173,7 +305,7 @@ class CustomerRecorder
 
         if ($existing !== []) {
             // Linked already, to this customer or to another, which keeps it.
-            return;
+            return $existing[0]->getCustomerId() === $customerId;
         }
 
         try {
@@ -184,14 +316,47 @@ class CustomerRecorder
             ]);
         } catch (DuplicateEntryException $e) {
             // Another request linked it first.
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Links the sale to its customer. A sale has one customer, so a sale
+     * already linked keeps the customer it has.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function linkTransaction(int $customerId, int $transactionId, int $identityId): void
+    {
+        try {
+            $this->customerTransactions->create([
+                'transactionId' => $transactionId,
+                'customerId' => $customerId,
+                'customerIdentityId' => $identityId,
+            ]);
+        } catch (DuplicateEntryException $e) {
+            // Linked already, by an earlier delivery of the same sale.
         }
     }
 
     /**
      * @throws DatastoreErrorException
      */
-    protected function touch(int $customerId): void
+    protected function touch(int $customerId, ?DateTime $seenAt = null): void
     {
-        $this->customers->update($customerId, ['lastSeenAt' => $this->dates->getDateStringOrNull(new DateTime())]);
+        if ($seenAt !== null) {
+            // A sale from before customer records never makes a customer
+            // look seen later than it was.
+            $customer = $this->customers->find($customerId);
+            $last = $customer instanceof Customer ? $customer->getLastSeenAt() : null;
+
+            if ($last !== null && $last >= $seenAt) {
+                return;
+            }
+        }
+
+        $this->customers->update($customerId, ['lastSeenAt' => $this->dates->getDateStringOrNull($seenAt ?? OccurredAtContext::recordNow())]);
     }
 }

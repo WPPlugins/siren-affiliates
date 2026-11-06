@@ -46,6 +46,6 @@ class TransactionDetailAttribute implements DataModel
 
     public function getIdentity(): array
     {
-        return ['transactionDetailId' => $this->getTransactionDetailId(), 'key' => $this->getKey()];
+        return ['transactionDetailId' => $this->getTransactionDetailId(), 'detailKey' => $this->getKey()];
     }
 }

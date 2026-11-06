@@ -39,8 +39,10 @@ class CollaboratorRegistrationTokens
     /** The kind under which a used invite is recorded as spent. */
     public const SPENT_KIND = 'collaborator-invite';
 
-    /** A week, the same window an org invitation gets. */
-    private const EXPIRY_SECONDS = 604800;
+    /** How long a token works. A week, the same window an org invitation gets. */
+    public const LIFETIME_DAYS = 7;
+
+    private const EXPIRY_SECONDS = self::LIFETIME_DAYS * 86400;
 
     public function __construct(
         protected JwtService $jwt,

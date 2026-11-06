@@ -27,6 +27,12 @@ class ActionSchedulerDelayedTaskStrategy implements DelayedTaskStrategy
     /** The Action Scheduler group the held tasks are listed under. */
     public const GROUP = 'siren';
 
+    /** Action Scheduler sets up its store on init at priority 1. */
+    public const SCHEDULE_PRIORITY = 10;
+
+    /** @var list<array{task: Task, delay: int}> */
+    protected array $pending = [];
+
     public function __construct(
         protected TaskStrategy $tasks,
         protected SecretProvider $secrets,
@@ -38,6 +44,45 @@ class ActionSchedulerDelayedTaskStrategy implements DelayedTaskStrategy
      * @inheritDoc
      */
     public function dispatchAfter(Task $task, int $delaySeconds): void
+    {
+        if (!did_action('init')) {
+            $this->pending[] = ['task' => $task, 'delay' => $delaySeconds];
+
+            if (count($this->pending) === 1) {
+                add_action('init', [$this, 'schedulePending'], self::SCHEDULE_PRIORITY);
+            }
+
+            return;
+        }
+
+        $this->schedule($task, $delaySeconds);
+    }
+
+    /**
+     * Stores tasks requested before Action Scheduler initialized.
+     *
+     * This runs on init, after the code that asked for each task has
+     * returned, so nothing upstream can catch a failure. A task that cannot
+     * be stored is logged and the rest are still stored.
+     */
+    public function schedulePending(): void
+    {
+        $pending = $this->pending;
+        $this->pending = [];
+
+        foreach ($pending as $request) {
+            try {
+                $this->schedule($request['task'], $request['delay']);
+            } catch (TaskDispatchFailedException $e) {
+                $this->logger->logException($e, 'A delayed task requested before init could not be held.');
+            }
+        }
+    }
+
+    /**
+     * Stores a delayed task once Action Scheduler has initialized.
+     */
+    protected function schedule(Task $task, int $delaySeconds): void
     {
         if (!function_exists('as_schedule_single_action')) {
             throw new TaskDispatchFailedException('Action Scheduler is not available.');

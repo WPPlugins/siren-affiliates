@@ -14,6 +14,10 @@ use Siren\Coupons\Core\Datastores\CouponUse\CouponUseDatastore;
 use Siren\Coupons\Core\Datastores\CouponUse\Interfaces\CouponUseDatastore as CouponUseDatastoreInterface;
 use Siren\Coupons\Service\Listeners\RegisterCouponCustomerData;
 use Siren\Customers\Core\Events\CustomerDataSourceRegistryInitiated;
+use Siren\Coupons\Core\Interfaces\SaleCouponCodes;
+use Siren\Coupons\Core\Interfaces\SaleOrderSummaries;
+use Siren\Coupons\Service\Services\NoSaleCouponCodes;
+use Siren\Coupons\Service\Services\NoSaleOrderSummaries;
 
 /**
  * The Coupons contracts package's Service layer: the datastores, over
@@ -42,6 +46,10 @@ final class Initializer implements HasClassDefinitions, HasListeners
             CouponIdentityDatastore::class => CouponIdentityDatastoreInterface::class,
             CouponUseDatastore::class => CouponUseDatastoreInterface::class,
             CouponMergeSuggestionDatastore::class => CouponMergeSuggestionDatastoreInterface::class,
+            // No store to read earlier orders from, as on Siren Cloud. The
+            // WordPress platform binds its own (see PlatformOverrides).
+            NoSaleCouponCodes::class => SaleCouponCodes::class,
+            NoSaleOrderSummaries::class => SaleOrderSummaries::class,
         ];
     }
 }

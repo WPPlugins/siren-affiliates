@@ -3,7 +3,7 @@ Contributors: alexstandiford, skagia
 Tags: affiliate, referral, affiliate marketing, commission, partner program
 Requires at least: 6.4
 Tested up to: 7.1
-Stable tag: 3.6.265
+Stable tag: 3.6.267
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -222,6 +222,34 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 22. Siren Cloud: move the commission and payout work off your store
 
 == Changelog ==
+
+= 3.6.267 =
+
+* New: Import collaborators from a CSV file on the Collaborators screen. Match your columns to Siren's fields, keep referral codes and coupon codes from another platform, check every row before anything saves, and download what happened to each row.
+* New: Collaborators can hold custom fields, so you can keep extra details on their page. In Siren Cloud, notification emails can use each field as a merge tag.
+* New: In Siren Cloud, the dashboard shows this month's referred revenue, conversions, what you owe collaborators and how many are active, each compared with last month. It also lists what needs your attention and your top collaborators.
+* New: In Siren Cloud, import products from a CSV file on the Products screen or under Import & Export. Siren finds each product by its SKU or store id, renames it, and sets its owners by email address or referral code.
+* New: In Siren Cloud, Metrics under Track shows each distributor's leaderboard and the pool share each collaborator is on track for, on plans that include distributors.
+* New: In Siren Cloud, a property can be a storefront, a shop people visit in person with no website. Add one from Properties, and collaborators there share coupon codes instead of links.
+* New: In Siren Cloud, application forms can run on your own website. Your pages can read a form's fields, send applications and confirm them from the visitor's browser, and the Applications screen shows which collaborator referred an applicant.
+* New: Siren Cloud checks any store connection or connected WordPress site that goes a day without activity. Each connection's screen shows its last activity and what the check found, and the dashboard lists a connection that stopped sending sales.
+* New: The Transactions screen has a Credited filter that shows only the sales credited to a collaborator, or only the ones that are not.
+* Improved: In Siren Cloud, you write every word of each notification. Siren's suggested wording sits in the email editor for you to change or delete, and Siren adds only a short line naming who sent it and the link to email preferences. During a free trial, links you write are left out of emails, and their words stay.
+* Improved: Moving a WordPress store to Siren Cloud through the connector copies your setup first, then your sales and commissions, and the move card shows each stage. Earlier buyers, refunds, coupon codes and reward balances come with the store.
+* Improved: Collaborators get an email about a move to Siren Cloud after the store switches over, saying their referral links and earnings came with them. To hold it back, turn off "Email my collaborators about the move" under Settings, Organization in Siren Cloud, and send it later from the Collaborators screen.
+* Improved: Siren creates a tracking record only when a visitor follows a referral link, signs in, applies a coupon, submits a form or buys, and removes unused records daily while keeping customer and attribution history.
+* Improved: A sale Siren tracks now shows on the Transactions screen even when no program pays on sales yet, so you can credit it to a collaborator later.
+* Fixed: Refunding or cancelling a processing or on-hold WooCommerce order now reverses its Siren transaction and unpaid rewards.
+* Fixed: Rejecting a complete obligation now removes it from an unpaid payout. Obligations in processing or paid payouts stay as they are.
+* Fixed: Recipes now apply the rates and flat amounts you set, and the program descriptions your collaborators read show the same values. If you applied a flat-amount recipe before this update, check the amount on that program.
+* Fixed: Program groups now use the sale winner to choose which program earns subscription renewals, and grouped lead programs record qualified lead rewards without a purchase.
+* Fixed: In Siren Cloud, Shopify and Stripe sales keep a returning customer's lifetime collaborator link when the sale uses a new referral.
+* Fixed: After you update, earlier WooCommerce and Easy Digital Downloads sales fill in their coupon code uses, refunds and customers on the Coupon codes, Transactions and Customers screens. Rewards and balances stay as they were.
+* Fixed: WooCommerce and Easy Digital Downloads orders show their order number, source and purchased items on Transactions screens, and WooCommerce product variations appear as products.
+* Fixed: The Customers screen shows one customer for each account. If one customer holds several accounts on your site, the update gives each account its own customer and keeps its collaborator links.
+* Fixed: The Approved filter on the Conversions screen now shows approved conversions, bulk restore changes only records in the Trash, and deleting several program groups at once deletes them.
+* Fixed: Siren's admin screens, plugin update checks and scheduled payouts keep working when another plugin built on the same framework is active.
+* Security: Security hardening for customer and transaction records.
 
 = 3.6.265 =
 
@@ -534,11 +562,6 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 
 * Fixed: The collaborator selector on WooCommerce, Easy Digital Downloads, LifterLMS, and North Commerce screens.
 * Improved: More reliable database setup when Siren Lite is installed.
-
-= 3.2.3 =
-
-* Fixed: Recipe exports now follow the recipe format, so they import cleanly.
-* Improved: Maintenance and stability improvements.
 
 == Upgrade Notice ==
 

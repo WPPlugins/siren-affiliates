@@ -69,6 +69,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     public function getClassDefinitions(): array
     {
         return [
+            \Siren\Recipes\Service\Providers\UnavailableRecipeSignupHandoff::class => \Siren\Recipes\Core\Interfaces\RecipeSignupHandoff::class,
             BeaconRecipeSourceStrategy::class => RecipeSourceStrategy::class,
             DefaultRecipeImportBatchLimitProvider::class => RecipeImportBatchLimitProvider::class,
             EnvironmentRecipeSecretProvider::class => RecipeSecretProvider::class,
@@ -108,7 +109,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
      * their place in this order matters when one broadcast runs every
      * stanza.
      * 8. CreateRecipeMappings - creates cross-system mappings (reference all prior)
-     * 9. NotifyBeaconOfAppliedRecipe - tells Beacon the recipe was consumed (must be last)
+     * 9. NotifyBeaconOfAppliedRecipe - tells Beacon the recipe was consumed
+     * 10. CreateNotesForAppliedRecipe - notes the recipe and what it created (after every record exists)
      *
      * @return array<class-string, class-string[]>
      */
@@ -130,6 +132,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
                 CreateRecipeCollaborators::class,
                 CreateRecipeMappings::class,
                 NotifyBeaconOfAppliedRecipe::class,
+                // Notes what the import created once every record is in place.
+                \Siren\Recipes\Service\Listeners\CreateNotesForAppliedRecipe::class,
             ],
             JobExecutorRegistryInitiated::class => [
                 RegisterRecipeImportJobExecutor::class,

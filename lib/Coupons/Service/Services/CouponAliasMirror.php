@@ -3,6 +3,7 @@
 namespace Siren\Coupons\Service\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Coupons\Core\Datastores\Coupon\Interfaces\CouponDatastore;
 use Siren\Coupons\Core\Datastores\CouponIdentity\Interfaces\CouponIdentityDatastore;
@@ -27,6 +28,8 @@ use Siren\StoreRecords\Core\Support\StoreIdentityFields as Fields;
  *   alias only ever spoke for its own scope. When that coupon also works at
  *   stores the caller can't reach, the identity is split off first, so an
  *   older caller's alias still changes only its own store.
+ * - **Moving a code** to a new alias type moves its identity to the new
+ *   scope in place, so the coupon keeps its uses and holder.
  * - **Freeing a code** unlinks the coupon at that scope, when it still
  *   credits the collaborator the alias named.
  * - **Importing** creates the coupon for an alias that has none, and leaves
@@ -78,6 +81,42 @@ class CouponAliasMirror
         }
 
         return $coupon;
+    }
+
+    /**
+     * Moves the coupon of an alias whose type changed to the new type's scope,
+     * by moving its identity in place, so the coupon keeps its uses and holder
+     * and no second coupon is made. When the old scope has no identity with
+     * the code, or the new scope already has one, the code is held at the new
+     * scope instead.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function move(string $fromType, string $toType, string $code, int $holderId): ?Coupon
+    {
+        $from = CouponAliasScope::of($fromType);
+        $to = CouponAliasScope::of($toType);
+        $code = trim($code);
+
+        if ($from === null || $to === null || $code === '') {
+            return null;
+        }
+
+        $identity = $this->identityAt($from, $code);
+
+        if ($identity !== null && $this->identityAt($to, $code) === null) {
+            try {
+                $this->identities->update($identity->getId(), [
+                    Fields::PROPERTY_ID => $to->propertyId,
+                    Fields::INTEGRATION => $to->integration,
+                ]);
+            } catch (DuplicateEntryException $e) {
+                // Another writer took the code at the new scope first. The
+                // hold below links that coupon.
+            }
+        }
+
+        return $this->hold($toType, $code, $holderId);
     }
 
     /**

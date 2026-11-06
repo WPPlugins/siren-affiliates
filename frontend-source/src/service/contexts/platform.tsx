@@ -54,6 +54,17 @@ export interface PlatformCapabilities {
  */
 export type PlanCheck = (capability: string) => boolean
 
+/** What the CSV import hands the platform's invitation message editor. */
+export interface ImportInvitationEditorProps {
+  /** The merchant's own words. Empty keeps Siren's wording. */
+  value: string
+  onChange: (text: string) => void
+  /** The programs everyone joins, for Siren's wording. */
+  programNames: string[]
+  /** Smaller, for a screen with no room to scroll. */
+  compact?: boolean
+}
+
 /**
  * Screens a platform adds to the shared ones. The shared screens render a
  * slot when the platform supplies it and nothing otherwise, so platform code
@@ -64,6 +75,18 @@ export interface PlatformExtensions {
   programApplicationForms?: ComponentType<{ programId: number }>
   /** Links in the header of the Programs list. */
   programsListLinks?: ComponentType
+  /** Actions in the header of the Collaborators list, such as inviting people by email. */
+  collaboratorsListLinks?: ComponentType
+  /** A notice above the Collaborators list, such as the move email a store's moved collaborators wait for. */
+  collaboratorsListNotice?: ComponentType
+  /** A line under a collaborator's status on the Collaborators list, such as sending them the move email. */
+  collaboratorStatusExtra?: ComponentType<{ collaboratorId: number }>
+  /**
+   * The editor for the email a CSV import sends, with a preview of the email
+   * as people get it. Only a platform that sends invitation emails supplies
+   * it, and without it the import offers no email.
+   */
+  collaboratorImportInvitation?: ComponentType<ImportInvitationEditorProps>
   /**
    * A card on a collaborator's page: what they answered on the platform's
    * application forms, with approve and decline while they are pending.

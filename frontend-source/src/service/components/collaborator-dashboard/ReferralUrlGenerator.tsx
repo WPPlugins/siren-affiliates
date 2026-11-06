@@ -7,6 +7,7 @@ import { Button } from '@service/components/ui/button'
 import { useTranslation } from '@service/i18n'
 import type { ReferralConfig } from '@core/types/collaborator-dashboard'
 import { buildReferralUrl } from '@service/utils/referral-url'
+import { writeClipboard } from '@service/lib/clipboard'
 
 interface ReferralUrlGeneratorProps {
   config: ReferralConfig
@@ -65,7 +66,7 @@ export function ReferralUrlGenerator({ config }: ReferralUrlGeneratorProps) {
     if (!referralUrl) return
 
     try {
-      await navigator.clipboard.writeText(referralUrl)
+      await writeClipboard(referralUrl)
       setCopied(true)
       toast.success(translate('Copied to clipboard!'))
 

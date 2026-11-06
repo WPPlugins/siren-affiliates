@@ -29,6 +29,8 @@ use Siren\Transactions\Core\Enums\RefundLines;
  *   included, so every line keeps the same share of the order.
  * - A running total (Stripe). Only the part above what earlier refunds already
  *   gave back is new.
+ * - An earlier refund, written after the fact. The store's own record decides
+ *   the money, so the lines cannot talk it down. See {@see self::earlier()}.
  *
  * @see RefundLineRecorder
  */
@@ -42,9 +44,11 @@ class RefundAllocator
      * @param list<array{refundOf: int, value: int, refundedQuantity: int}> $refundLines The refund lines already recorded. Value is negative when money went back.
      * @param RefundDetails $refund What the platform said.
      * @param bool $whole Give back everything that remains.
+     * @param bool $earlier The refund was made in the past, and is being written from the store's record of it.
+     * @param bool $discountCountedTwice The sale is from before the discount fix, so its lines may take the discount off twice. See {@see RefundLines::DISCOUNT_FIXED_AT}.
      * @return array{allocations: list<array{detailId: int, money: int, quantity: int}>, amount: int, unmatched: int} Money is positive when it goes back to the customer.
      */
-    public function allocate(array $saleLines, array $refundLines, RefundDetails $refund, bool $whole): array
+    public function allocate(array $saleLines, array $refundLines, RefundDetails $refund, bool $whole, bool $earlier = false, bool $discountCountedTwice = false): array
     {
         $remaining = [];
         $remainingUnits = [];
@@ -80,6 +84,13 @@ class RefundAllocator
                 return $this->result([], 0);
             }
 
+            // Everything that charged money already went back, and what is
+            // left is a discount counted twice. Giving that back would write
+            // a refund of the customer's money that is really a charge.
+            if ($discountCountedTwice && $alreadyRefunded > 0 && $this->positive($remaining, fn(int $id) => true) === []) {
+                return $this->result([], 0);
+            }
+
             return $this->result($this->everything($remaining, $remainingUnits), 0);
         }
 
@@ -90,6 +101,14 @@ class RefundAllocator
 
             if ($amount <= 0) {
                 return $this->result([], 0);
+            }
+        }
+
+        if ($earlier && $amount !== null && $refund->getReference() !== null && !$refund->isCumulative()) {
+            $stated = $this->earlier($amount, $net, $discountCountedTwice, $refund, $byId, $remaining, $remainingUnits);
+
+            if ($stated !== null) {
+                return $stated;
             }
         }
 
@@ -142,6 +161,141 @@ class RefundAllocator
         }
 
         return $this->result($allocations, $unmatched);
+    }
+
+    /**
+     * An earlier refund the lines cannot be trusted to measure, or null when
+     * they can.
+     *
+     * A sale recorded before the discount fix of 2026-04-18 took its discount
+     * off twice, so its lines add up to less than the order took, often to
+     * less than nothing, and a refund cannot be measured against them. Those
+     * lines stay as they are. The refund is written at the store's amount,
+     * from the lines that charged money. The discount lines are left out,
+     * since giving back a discount counted twice would shrink the refund. A
+     * sale from after the fix adds up to what the order took, so it keeps the
+     * usual rule, and a refund beyond what it has left stops at what it has.
+     *
+     * A refund of no money is on the store's record too, so it gets its line
+     * of nothing, whether or not it returned a unit.
+     *
+     * Only a refund with an id comes here. Its id stops a second run writing
+     * it again, which a refund with no id could not do.
+     *
+     * @param array<int, array<string, mixed>> $byId
+     * @param array<int, int> $remaining
+     * @param array<int, int> $remainingUnits
+     * @return array{allocations: list<array{detailId: int, money: int, quantity: int}>, amount: int, unmatched: int}|null
+     */
+    protected function earlier(int $amount, int $net, bool $discountCountedTwice, RefundDetails $refund, array $byId, array $remaining, array $remainingUnits): ?array
+    {
+        if ($amount === 0) {
+            return $this->noMoney($refund, $byId, $remaining, $remainingUnits);
+        }
+
+        $discounted = $discountCountedTwice && $this->negative($remaining, fn(int $id) => true) !== [];
+
+        return $discounted && $amount > $net ? $this->fromItems($amount, $refund, $byId, $remaining, $remainingUnits) : null;
+    }
+
+    /**
+     * The line of nothing a refund of no money writes: on the lines it names,
+     * with the units it returned, or else on the sale's largest line.
+     *
+     * @param array<int, array<string, mixed>> $byId
+     * @param array<int, int> $remaining
+     * @param array<int, int> $remainingUnits
+     * @return array{allocations: list<array{detailId: int, money: int, quantity: int}>, amount: int, unmatched: int}
+     */
+    protected function noMoney(RefundDetails $refund, array $byId, array $remaining, array $remainingUnits): array
+    {
+        [$units, $unmatched] = $this->unitsNamedBy($refund, $byId, $remaining, $remainingUnits);
+        $allocations = [];
+
+        foreach ($units as $id => $count) {
+            $allocations[] = ['detailId' => $id, 'money' => 0, 'quantity' => $count];
+        }
+
+        if ($allocations === [] && $remaining !== []) {
+            $allocations[] = ['detailId' => (int) array_keys($remaining, max($remaining), true)[0], 'money' => 0, 'quantity' => 0];
+        }
+
+        return ['allocations' => $allocations, 'amount' => 0, 'unmatched' => $unmatched];
+    }
+
+    /**
+     * The money from what remains of the lines that charged money, the lines
+     * the refund names first, and never more than remains of a line. All of
+     * them going back takes their units with them, as for a whole order.
+     *
+     * @param array<int, array<string, mixed>> $byId
+     * @param array<int, int> $remaining
+     * @param array<int, int> $remainingUnits
+     * @return array{allocations: list<array{detailId: int, money: int, quantity: int}>, amount: int, unmatched: int}
+     */
+    protected function fromItems(int $amount, RefundDetails $refund, array $byId, array $remaining, array $remainingUnits): array
+    {
+        $items = $this->positive($remaining, fn(int $id) => true);
+
+        if ($amount >= array_sum($items)) {
+            return $this->result($this->everything($items, $remainingUnits), 0);
+        }
+
+        [$units, $unmatched] = $this->unitsNamedBy($refund, $byId, $remaining, $remainingUnits);
+        $allocations = [];
+        $left = $this->spread($amount, $this->positive($remaining, fn(int $id) => isset($units[$id])), $remaining, $allocations, true);
+
+        if ($left > 0) {
+            $this->spread($left, $this->positive($remaining, fn(int $id) => true), $remaining, $allocations, true);
+        }
+
+        foreach ($units as $id => $count) {
+            if ($count > 0) {
+                $this->add($allocations, $id, 0, $count);
+            }
+        }
+
+        return $this->result($allocations, $unmatched);
+    }
+
+    /**
+     * The sale lines a refund names, with the units it returned of each, and
+     * how many of the lines it names were not found.
+     *
+     * @param array<int, array<string, mixed>> $byId
+     * @param array<int, int> $remaining
+     * @param array<int, int> $remainingUnits
+     * @return array{0: array<int, int>, 1: int}
+     */
+    protected function unitsNamedBy(RefundDetails $refund, array $byId, array $remaining, array $remainingUnits): array
+    {
+        $units = [];
+        $unmatched = 0;
+
+        foreach ($refund->getLines() as $refunded) {
+            $ids = $this->match($refunded, $byId, $remaining, $remainingUnits);
+
+            if ($ids === []) {
+                $unmatched++;
+                continue;
+            }
+
+            $unitsLeft = $refunded->getQuantity();
+
+            foreach ($ids as $index => $id) {
+                $take = min($unitsLeft, $remainingUnits[$id]);
+                $unitsLeft -= $take;
+                $remainingUnits[$id] -= $take;
+
+                // A line split in two names both. Units are taken in turn,
+                // and a refund of none stays on the first.
+                if ($take > 0 || $index === 0) {
+                    $units[$id] = ($units[$id] ?? 0) + $take;
+                }
+            }
+        }
+
+        return [$units, $unmatched];
     }
 
     /**

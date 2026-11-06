@@ -4,6 +4,7 @@ namespace Siren\Reporting\Core\Interfaces;
 
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasCounts;
+use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasPrimaryKey;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
 
 /**
@@ -12,6 +13,6 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
  * Provides access to pre-aggregated balance data grouped by collaborator,
  * currency, and status.
  */
-interface CollaboratorBalanceDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCounts
+interface CollaboratorBalanceDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCounts, DatastoreHasPrimaryKey
 {
 }

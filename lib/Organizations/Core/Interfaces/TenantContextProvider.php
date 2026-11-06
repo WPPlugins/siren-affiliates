@@ -30,4 +30,12 @@ interface TenantContextProvider
      * @return void
      */
     public function setOrgId(int $orgId): void;
+
+    /**
+     * Clears the current org context.
+     *
+     * Cross-org services use this when the caller had no org context before
+     * they began their work.
+     */
+    public function clearOrgId(): void;
 }

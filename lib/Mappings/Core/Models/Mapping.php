@@ -12,12 +12,34 @@ final class Mapping implements DataModel
     public const EXTERNAL_ID_MAX_LENGTH = 32;
     public const EXTERNAL_TYPE_MAX_LENGTH = 255;
 
+    /** What a store's move remembers a copied row under, before the store's source. */
+    public const MOVED_TYPE_PREFIX = 'wpmig:';
+
+    /**
+     * What remembers that a copied record was deleted here, before the store's
+     * source. It holds the store's row id and the kind of record, with local
+     * id 0, so nothing personal stays and deleting the record's mappings can't
+     * reach it. A move run after the store switched over leaves such a record
+     * deleted.
+     */
+    public const DELETED_TYPE_PREFIX = 'wpmig-deleted:';
+
+    /** The kinds of record whose delete removes their mappings. */
+    public const DELETE_REMOVES_MAPPINGS = ['collaborator', 'conversion', 'opportunity', 'transaction'];
+
     /**
      * Name of the UNIQUE index on the `uniqueKey` column.
      *
      * @see \Siren\Mappings\Database\Service\Datastores\Mapping\MappingsTable
      */
     public const UNIQUE_KEY_INDEX = 'unique_key_unique';
+
+    /**
+     * Name of the index that finds a mapping from its external record.
+     *
+     * @see \Siren\Mappings\Database\Service\Datastores\Mapping\MappingsTable
+     */
+    public const EXTERNAL_LOOKUP_INDEX = 'external_lookup_index';
 
     /** Length of a unique key: a SHA-1 in hex. */
     public const UNIQUE_KEY_LENGTH = 40;

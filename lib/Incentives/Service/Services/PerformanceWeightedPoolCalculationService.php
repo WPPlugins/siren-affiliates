@@ -18,6 +18,10 @@ class PerformanceWeightedPoolCalculationService
    */
   public function calculateAmount(Amount $rewardPool, int $totalBindings, int $currentBinding): Amount
   {
+    if ($totalBindings === 0) {
+      return new Amount(0, $rewardPool->getCurrency());
+    }
+
     $percentOfTriggers = $currentBinding / $totalBindings;
     $share = Num::floatToInt($percentOfTriggers * $rewardPool->getValue());
 

@@ -61,7 +61,7 @@ class CollaboratorBalancesTable extends Table
         return $this->mergeTenantColumns([
             (new PrimaryKeyFactory())->toColumn(),
             new Column('collaboratorId', 'BIGINT', null, 'NOT NULL'),
-            new Column('currency', 'VARCHAR', [10], 'NOT NULL'),
+            new Column('currency', 'VARCHAR', [50], 'NOT NULL'),
             new Column('status', 'VARCHAR', [50], 'NOT NULL'),
             new Column('totalValue', 'BIGINT', null, 'NOT NULL DEFAULT 0'),
             (new DateModifiedFactory())->toColumn(),

@@ -2,6 +2,7 @@
 
 namespace Siren\Users\Core\Services;
 
+use Siren\FeatureFlagDefaults\Core\Services\NewOrgFeatureFlags;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\HashStrategy;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
@@ -16,6 +17,8 @@ use Siren\TermsAcceptances\Core\Enums\AcceptanceContext;
 use Siren\TermsAcceptances\Core\Services\TermsAcceptanceService;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastore;
 use Siren\Users\Core\Events\OrgRegistered;
+use Siren\Users\Core\Interfaces\OrgRegistrationPreparation;
+use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Users\Service\Exceptions\EmailAlreadyRegisteredException;
 use Siren\Users\Service\Exceptions\InvalidCredentialsException;
 use Siren\Users\Service\Exceptions\ProvisioningException;
@@ -61,7 +64,9 @@ class OrgRegistrationService
         TenantContextProvider $tenantContext,
         UserDatastore         $userDatastore,
         LoggerStrategy        $logger,
-        TermsAcceptanceService $termsAcceptances
+        TermsAcceptanceService $termsAcceptances,
+        protected UnitOfWork $unitOfWork,
+        protected ?NewOrgFeatureFlags $newOrgFlags = null
     ) {
         $this->orgDatastore = $orgDatastore;
         $this->hashStrategy = $hashStrategy;
@@ -88,13 +93,18 @@ class OrgRegistrationService
      * `$attribution` is what the signup form passed along from the website,
      * reduced to short strings. It rides {@see OrgRegistered} unchanged.
      *
+     * With `$startWithoutPassword`, a new account takes no password, and any
+     * `$password` only proves ownership of an account the identity authority
+     * already holds.
+     *
+     * @param string|null $password Null when none was given.
      * @param array<string, string> $attribution
      * @return array{org: array{orgId: int, orgName: string, orgSlug: string, role: string}, user: array<string, mixed>, accessToken?: string, refreshToken?: string, emailConfirmationRequired?: true, confirmationToken?: string}
      * @throws EmailAlreadyRegisteredException When the email already has an account.
      * @throws ProvisioningException When the identity authority is unavailable (org rolled back).
      * @throws DatastoreErrorException On a datastore failure (org rolled back if it existed).
      */
-    public function register(string $orgName, string $email, string $password, array $attribution = []): array
+    public function register(string $orgName, string $email, ?string $password, array $attribution = [], ?OrgRegistrationPreparation $preparation = null, bool $startWithoutPassword = false): array
     {
         // Reject a returning email BEFORE creating any org. Signup is for NEW
         // accounts. If the email already exists, register() below would treat a
@@ -114,29 +124,37 @@ class OrgRegistrationService
         $org = null;
 
         try {
-            $slug = $this->uniqueSlug($orgName);
+            // Only local org creation and accepted context share a transaction.
+            // Commit before identity provisioning, mail, terms or announcements.
+            $create = function () use ($orgName, $preparation): Org {
+                $slug = $this->uniqueSlug($orgName);
 
-            $created = $this->orgDatastore->create([
-                'name' => $orgName,
-                'slug' => $slug,
-                'status' => 'active',
-                'apiKey' => $this->hashStrategy->generateHash(32),
-                'apiSecret' => $this->hashStrategy->generateHash(64),
-            ]);
+                $created = $this->orgDatastore->create([
+                    'name' => $orgName,
+                    'slug' => $slug,
+                    'status' => 'active',
+                    'apiKey' => $this->hashStrategy->generateHash(32),
+                    'apiSecret' => $this->hashStrategy->generateHash(64),
+                ]);
 
-            if (!$created instanceof Org) {
-                throw new DatastoreErrorException('Failed to create the organization.');
-            }
+                if (!$created instanceof Org) {
+                    throw new DatastoreErrorException('Failed to create the organization.');
+                }
 
-            // Only track it for rollback once it's a confirmed Org, so the
-            // compensating delete never runs against a half-created record.
-            $org = $created;
+                $this->tenantContext->setOrgId($created->getId());
+                // Signup preparation reads this tenant's flags. Defaults must
+                // be stored before capture and before the session is decided.
+                $this->newOrgFlags?->applyToCurrentOrg();
+                $preparation?->prepare();
+                return $created;
+            };
+            // Assign only after commit. A failed preparation leaves no org to
+            // compensate. Later identity failures retain the established saga.
+            $org = $preparation === null ? $create() : $this->unitOfWork->run($create);
 
-            // Membership creation is tenant-scoped, so point the context at the
-            // new org before registering its first admin.
-            $this->tenantContext->setOrgId($org->getId());
-
-            $authResult = $this->authService->register($email, $password, $org->getId(), 'admin');
+            // The founder may start before confirming when the org's
+            // confirmation window opens. Their session is then pending.
+            $authResult = $this->authService->register($email, $password, $org->getId(), 'admin', false, true, $startWithoutPassword);
 
             // The admin agreed to the current Terms of Service and Privacy
             // Policy to get here. The account exists now, so a failed write is
@@ -152,7 +170,8 @@ class OrgRegistrationService
                 $email,
                 $this->userId($authResult),
                 !isset($authResult['confirmationToken']),
-                $attribution
+                $attribution,
+                !isset($authResult['confirmationToken']) && !isset($authResult['emailConfirmation'])
             ));
 
             $payload = [
@@ -174,10 +193,17 @@ class OrgRegistrationService
                 ];
             }
 
-            return $payload + [
+            $session = [
                 'accessToken' => $authResult['accessToken'] ?? '',
                 'refreshToken' => $authResult['refreshToken'] ?? '',
             ];
+
+            // Signed in before confirming: how long is left to confirm.
+            if (isset($authResult['emailConfirmation'])) {
+                $session['emailConfirmation'] = $authResult['emailConfirmation'];
+            }
+
+            return $payload + $session;
         } catch (ProvisioningException $e) {
             // The org was already persisted above but has no admin; roll it back
             // so a transient provisioning outage doesn't strand an empty org (and

@@ -16,6 +16,9 @@ final class ReportedIntegration
     public const ID_LENGTH = 50;
     public const NAME_LENGTH = 100;
 
+    /** The id WordPress itself reports under, as opposed to a plugin. */
+    public const WORDPRESS_CORE = 'wordpress-core';
+
     /**
      * @param string $id The integration's own id, such as `wc`.
      * @param string $name Its name, such as `WooCommerce`.

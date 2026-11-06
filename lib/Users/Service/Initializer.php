@@ -12,6 +12,7 @@ use Siren\Users\Core\Datastores\RevokedSession\RevokedSessionDatastore;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastore as UserDatastoreInterface;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastoreHandler;
 use Siren\Users\Core\Datastores\User\UserDatastore;
+use Siren\Users\Core\Interfaces\EmailConfirmationWindows;
 use Siren\Users\Core\Interfaces\EntitlementProvider;
 use Siren\Users\Core\Interfaces\ExternalSignInProvider;
 use Siren\Users\Core\Interfaces\LoginHandoffConfigProvider;
@@ -27,6 +28,7 @@ use Siren\Users\Core\Interfaces\PlanGate;
 use Siren\Users\Service\Services\PlanGateService;
 use Siren\Users\Core\Interfaces\CollaboratorAddressLinkSender;
 use Siren\Users\Service\Senders\UnavailableCollaboratorAddressLinkSender;
+use Siren\Users\Service\Providers\NullEmailConfirmationWindows;
 use Siren\Users\Service\Providers\NullEntitlementProvider;
 use Siren\Users\Service\Providers\SessionEntitlementTokenProvider;
 use Siren\Users\Service\Providers\NullIdentityProvider;
@@ -51,6 +53,7 @@ use Siren\Users\Service\Rest\RegisterOrg;
 use Siren\Users\Service\Rest\SelectOrg;
 use Siren\Users\Service\Rest\ConfirmEmail;
 use Siren\Users\Service\Rest\ConfirmEmailFromLink;
+use Siren\Users\Service\Rest\SendConfirmationLink;
 use Siren\Users\Service\Rest\SendEmailConfirmationCode;
 use Siren\Users\Service\Rest\Logout;
 use Siren\Users\Service\Rest\SwitchOrg;
@@ -75,6 +78,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             NullLoginHandoffConfigProvider::class => LoginHandoffConfigProvider::class,
             NullLoginHandoffIdentityAuthority::class => LoginHandoffIdentityAuthority::class,
             NullEntitlementProvider::class => EntitlementProvider::class,
+            NullEmailConfirmationWindows::class => EmailConfirmationWindows::class,
             SessionEntitlementTokenProvider::class => EntitlementTokenProvider::class,
             PlanGateService::class => PlanGate::class,
             UnavailableCollaboratorAddressLinkSender::class => CollaboratorAddressLinkSender::class,
@@ -87,6 +91,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             Login::class,
             Register::class,
             RegisterOrg::class,
+            \Siren\Users\Service\Rest\GetSignupOptions::class,
             RefreshToken::class,
             GetCurrentUser::class,
             SelectOrg::class,
@@ -95,6 +100,11 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             ConfirmEmail::class,
             SendEmailConfirmationCode::class,
             ConfirmEmailFromLink::class,
+            SendConfirmationLink::class,
+            // A founder signed in before confirming confirms from the app's
+            // banner, and can fix a mistyped address first.
+            Rest\IssueSessionConfirmationToken::class,
+            Rest\ChangeUnconfirmedEmail::class,
             ListMemberships::class,
             SwitchOrg::class,
             Logout::class,

@@ -2,7 +2,7 @@
 
 namespace Siren\LiteApplication\Listeners;
 
-use Siren\Vendor\PHPNomad\Core\Facades\PathResolver;
+use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
 use Siren\Roles\Enums\Roles;
 use Siren\Translations\Core\Services\TranslationService;
 
@@ -34,16 +34,19 @@ class RegisterAdminMenus
 
     protected TranslationService $translator;
 
-    public function __construct(TranslationService $translator)
+    protected CanResolvePaths $paths;
+
+    public function __construct(TranslationService $translator, CanResolvePaths $paths)
     {
         $this->translator = $translator;
+        $this->paths = $paths;
     }
 
     private function renderTemplate($template)
     {
         // The screen templates are static React mount containers; include
         // them directly so no variable is echoed.
-        $templateFile = PathResolver::getPath($template) . '.php';
+        $templateFile = $this->paths->getPath($template) . '.php';
 
         if (!is_file($templateFile)) {
             // Fail loud — a silently blank admin page hides a broken build.
@@ -156,20 +159,24 @@ class RegisterAdminMenus
         // hidden slug redirects to the new URL while preserving the payload.
         // Capability matches the Programs submenu — recipes create programs,
         // groups, and distributors.
-        add_submenu_page(
+        $legacyRecipeHook = add_submenu_page(
             self::HIDDEN_PARENT_SLUG,
             $this->translator->translate('Import Recipe'),
             $this->translator->translate('Import Recipe'),
             'siren_' . Roles::ProgramManager,
             'siren-recipe',
-            [$this, 'redirectLegacyImportRecipe']
+            static fn() => null
         );
+
+        if (is_string($legacyRecipeHook) && $legacyRecipeHook !== '') {
+            add_action('load-' . $legacyRecipeHook, [$this, 'redirectLegacyImportRecipe']);
+        }
     }
 
     /**
      * Forward legacy Beacon handoff URLs to the tabbed Siren screen's Import
-     * tab, preserving the recipe payload. Rendered inside the admin page
-     * callback so wp_safe_redirect() fires before any output flushes.
+     * tab, preserving the recipe payload. The page's load hook runs before
+     * WordPress renders the admin header, so redirect headers can still be sent.
      */
     public function redirectLegacyImportRecipe(): void
     {

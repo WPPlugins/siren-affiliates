@@ -22,6 +22,9 @@ use Siren\Collaborators\Core\Models\CollaboratorSubmissionResult;
  * review. Signing up again for a program someone is already in is not an
  * error. They stay in it.
  *
+ * Someone who was only invited signs up as if they were new: the signup
+ * fills in the invited record.
+ *
  * A collaborator who already exists and signs up through Siren's own form
  * joins nothing yet. They confirm the request from their email first, and
  * the approval that follows adds the programs, so the form's choice about
@@ -104,7 +107,37 @@ class CollaboratorSubmissionService
             /** @var Collaborator $collaborator */
             $collaborator = $this->collaborators->findBy('email', $event->collaboratorBuilder->getEmail());
 
+            // Someone who was only invited signs up as if new: the signup
+            // fills in their record and sets the status it chose.
+            if ($collaborator->getStatus() === Collaborator::INVITED) {
+                return [$this->signUpInvited($collaborator, $event), true];
+            }
+
             return [$collaborator, false];
+        }
+    }
+
+    /**
+     * Writes the signup over an invited record, which held only the address.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function signUpInvited(Collaborator $invited, CollaboratorSubmissionReceived $event): Collaborator
+    {
+        $changes = array_diff_key($event->collaboratorBuilder->build(), ['email' => true]);
+
+        if (($changes['status'] ?? Collaborator::INVITED) === Collaborator::INVITED) {
+            $changes['status'] = 'pending';
+        }
+
+        try {
+            $this->collaborators->update($invited->getId(), $changes);
+            /** @var Collaborator $collaborator */
+            $collaborator = $this->collaborators->find($invited->getId());
+
+            return $collaborator;
+        } catch (\Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException $e) {
+            throw new DatastoreErrorException('The invited collaborator was removed while they signed up.', 0, $e);
         }
     }
 }

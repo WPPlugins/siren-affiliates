@@ -53,6 +53,8 @@ final class StoreCollaborator implements DataModel, HasSingleIntIdentity
         protected ?int $mergeInto = null,
         protected ?string $email = null,
         protected ?DateTime $confirmationSentAt = null,
+        protected ?DateTime $moveEmailSentAt = null,
+        protected ?DateTime $moveEmailDueAt = null,
     ) {
         $this->id = $id;
         $this->createdDate = $createdDate ?? new DateTime();
@@ -99,5 +101,26 @@ final class StoreCollaborator implements DataModel, HasSingleIntIdentity
     public function getConfirmationSentAt(): ?DateTime
     {
         return $this->confirmationSentAt;
+    }
+
+    /**
+     * When Siren last emailed the person that the store's affiliate program
+     * moved to Siren Cloud, for a record the store's migration brought. Null
+     * when it hasn't.
+     */
+    public function getMoveEmailSentAt(): ?DateTime
+    {
+        return $this->moveEmailSentAt;
+    }
+
+    /**
+     * When Siren next owes the person word of the store's move, for a record
+     * the store's migration created. Null when nothing is owed, which is
+     * every record that came before Siren kept this, so those are never
+     * emailed on their own.
+     */
+    public function getMoveEmailDueAt(): ?DateTime
+    {
+        return $this->moveEmailDueAt;
     }
 }

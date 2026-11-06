@@ -13,6 +13,8 @@ use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Memberships\Core\Datastores\Membership\Interfaces\MembershipDatastore;
 use Siren\Memberships\Core\Enums\Roles;
 use Siren\Organizations\Core\Interfaces\TenantContextProvider;
+use Siren\Properties\Core\Interfaces\PropertyContextProvider;
+use Siren\Properties\Core\Interfaces\RecordReadRestrictions;
 use Siren\Utilities\Service\Services\LockService;
 
 /**
@@ -57,6 +59,7 @@ class CollaboratorAccountService
         protected LoggerStrategy $logger,
         protected LockService $locks,
         protected CollaboratorPortalAccessService $portalAccess,
+        protected PropertyContextProvider $propertyContext,
     ) {
     }
 
@@ -119,13 +122,11 @@ class CollaboratorAccountService
 
         try {
             foreach ($orgCollaborators as $orgId => $collaboratorId) {
-                $this->tenantContext->setOrgId((int) $orgId);
+                $this->switchToOrg((int) $orgId);
                 $outcomes[] = $this->linkHere($userId, (int) $orgId, (int) $collaboratorId);
             }
         } finally {
-            if ($originalOrgId !== null) {
-                $this->tenantContext->setOrgId($originalOrgId);
-            }
+            $this->restoreOrg($originalOrgId);
         }
 
         return $outcomes;
@@ -264,6 +265,12 @@ class CollaboratorAccountService
                 // Restoring the collaborator reverses it on the next link.
                 $collaborator = $this->collaborators->find($collaboratorId);
 
+                // Someone only invited is not a collaborator until they
+                // accept, which completes the record and links it then.
+                if ($collaborator instanceof Collaborator && $collaborator->getStatus() === Collaborator::INVITED) {
+                    return CollaboratorLinkOutcome::INVITED;
+                }
+
                 if ($collaborator instanceof Collaborator && $this->portalAccess->isTrashed($collaborator)) {
                     $this->portalAccess->sync($collaborator);
 
@@ -308,7 +315,7 @@ class CollaboratorAccountService
 
     /**
      * Runs a callback under an org's tenant context, then puts back the
-     * context the caller had, if it had one.
+     * context the caller had.
      *
      * @template T
      * @param callable(): T $callback
@@ -318,14 +325,46 @@ class CollaboratorAccountService
     {
         $originalOrgId = $this->currentOrgId();
 
-        $this->tenantContext->setOrgId($orgId);
+        $this->switchToOrg($orgId);
 
         try {
             return $callback();
         } finally {
-            if ($originalOrgId !== null) {
-                $this->tenantContext->setOrgId($originalOrgId);
-            }
+            $this->restoreOrg($originalOrgId);
+        }
+    }
+
+    /** Clears lower tenant scope before entering an org. */
+    protected function switchToOrg(int $orgId): void
+    {
+        $this->clearPropertyContext();
+        $this->tenantContext->setOrgId($orgId);
+    }
+
+    /** Restores an org, or the lack of one, without stale property scope. */
+    protected function restoreOrg(?int $orgId): void
+    {
+        $this->clearPropertyContext();
+
+        if ($orgId === null) {
+            $this->tenantContext->clearOrgId();
+
+            return;
+        }
+
+        $this->tenantContext->setOrgId($orgId);
+    }
+
+    /** Leaves no property authorization, filter, write scope, or read rule. */
+    protected function clearPropertyContext(): void
+    {
+        $this->propertyContext->setWritePropertyId(null);
+        $this->propertyContext->setAccessiblePropertyIds(null);
+        $this->propertyContext->setSelectedPropertyId(null);
+        $this->propertyContext->setReadsIncludeUnstamped(false);
+
+        if ($this->propertyContext instanceof RecordReadRestrictions) {
+            $this->propertyContext->clearReadRestrictions();
         }
     }
 

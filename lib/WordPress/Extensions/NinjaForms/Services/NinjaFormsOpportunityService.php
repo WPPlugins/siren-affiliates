@@ -29,6 +29,6 @@ class NinjaFormsOpportunityService
      */
     public function locateOpportunity(?int $userId): ?Opportunity
     {
-        return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
+        return $this->opportunityLocator->resolve(...$this->visitorLocators->build($userId));
     }
 }

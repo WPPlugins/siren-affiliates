@@ -187,13 +187,18 @@ function ProductPicker({
     },
   ]
 
+  const unavailableIds = new Set(excluded)
+  items.forEach((product) => {
+    if (product.owners.length >= MAX_PRODUCT_OWNERS) unavailableIds.add(product.id)
+  })
+
   return (
     <BulkPickerModal
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title={translate('Link to a product')}
       description={translate('This collaborator earns from the products you pick, on every store that sells them.')}
-      excludedIds={excluded}
+      excludedIds={unavailableIds}
       items={items}
       isLoading={loading}
       total={total}

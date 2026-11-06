@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Core\Service\Services\StatusBulkActionService;
+use Siren\Fulfillments\Core\Services\UnsentPayoutService;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Enums\ObligationStatuses;
 use Siren\Obligations\Core\Models\Obligation;
@@ -64,6 +65,7 @@ class ObligationBulkActionService
     protected ObligationDatastore $datastore;
     protected ObligationStatusBroadcaster $broadcaster;
     protected StatusBulkActionService $statusBulkActions;
+    protected UnsentPayoutService $unsentPayouts;
     protected LoggerStrategy $logger;
     protected SupersededObligations $superseded;
 
@@ -72,12 +74,14 @@ class ObligationBulkActionService
         ObligationStatusBroadcaster $broadcaster,
         StatusBulkActionService $statusBulkActions,
         LoggerStrategy $logger,
-        SupersededObligations $superseded
+        SupersededObligations $superseded,
+        UnsentPayoutService $unsentPayouts
     ) {
         $this->superseded = $superseded;
         $this->datastore = $datastore;
         $this->broadcaster = $broadcaster;
         $this->statusBulkActions = $statusBulkActions;
+        $this->unsentPayouts = $unsentPayouts;
         $this->logger = $logger;
     }
 
@@ -87,10 +91,13 @@ class ObligationBulkActionService
      *
      * `permanent_delete` hard-deletes through the shared bulk service. Any other
      * action writes the status mapped in self::ACTION_STATUS_MAP and broadcasts
-     * the transition per record. `approve` and `restore` skip an obligation
-     * they must not change, see self::statusFor(). An action in none of these
-     * is a no-op (upstream validation should prevent it). Missing records are skipped silently and
-     * datastore errors are logged so the remaining records still process.
+     * the transition per record. Reject first releases a complete obligation
+     * from a payout that has not been sent, and leaves processing or paid
+     * payouts unchanged. `approve` and `restore` skip an obligation they must
+     * not change, see self::statusFor(). An action in none of these is a no-op
+     * (upstream validation should prevent it). Missing records are skipped
+     * silently and datastore errors are logged so the remaining records still
+     * process.
      *
      * @param array<int|string> $ids
      * @return int Number of records changed.
@@ -137,7 +144,20 @@ class ObligationBulkActionService
                     continue;
                 }
 
-                $this->datastore->update($obligationId, ['status' => $status]);
+                $attributes = ['status' => $status];
+
+                if ($action === 'reject' && $existing instanceof Obligation && $previousStatus === ObligationStatuses::Complete) {
+                    // A complete obligation belongs to a payout. Take it out
+                    // only while no money has moved; processing and paid
+                    // payouts keep both the obligation and their value.
+                    if (!$this->unsentPayouts->release($existing)) {
+                        continue;
+                    }
+
+                    $attributes['payoutId'] = null;
+                }
+
+                $this->datastore->update($obligationId, $attributes);
                 $affected++;
 
                 $this->broadcaster->broadcastIfChanged($obligationId, $status, $previousStatus);
@@ -160,6 +180,8 @@ class ObligationBulkActionService
      * conversion reopens the conversion. Restore takes a `deleted` obligation
      * out of the trash. Both leave an obligation that is approved already,
      * `complete` or `cancelled` as it is, and Approve leaves a `deleted` one.
+     * Restore returns an obligation with a hold reason to `draft`, so restoring
+     * it cannot bypass the review.
      * An obligation linked to a payout is in that payout, so Approve never
      * changes it and Restore returns it as `complete`. Nothing here can put an
      * obligation in a second payout.
@@ -189,6 +211,12 @@ class ObligationBulkActionService
             return null;
         }
 
-        return $inPayout ? ObligationStatuses::Complete : ObligationStatuses::Approved;
+        if ($inPayout) {
+            return ObligationStatuses::Complete;
+        }
+
+        return $obligation->getHoldReason() !== null
+            ? ObligationStatuses::Draft
+            : ObligationStatuses::Approved;
     }
 }

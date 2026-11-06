@@ -55,7 +55,7 @@ class SaleTriggeredTransformer
         $order = edd_get_payment($orderId);
         $userId = ($order && $order->user_id) ? $order->user_id : null;
 
-        return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
+        return $this->opportunityLocator->resolve(...$this->visitorLocators->build($userId));
     }
 
     /**
@@ -111,14 +111,14 @@ class SaleTriggeredTransformer
             return null;
         }
 
-        $opportunity = $this->locateOpportunity($orderId);
-
-        if (! $opportunity) {
+        // Don't trigger a sale if the order has already been bound. This means this already happened.
+        if ($this->orderHasTransaction($orderId)) {
             return null;
         }
 
-        // Don't trigger a sale if the order has already been bound. This means this already happened.
-        if ($this->orderHasTransaction($orderId)) {
+        $opportunity = $this->locateOpportunity($orderId);
+
+        if (! $opportunity) {
             return null;
         }
 

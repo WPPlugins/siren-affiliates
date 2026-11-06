@@ -113,6 +113,15 @@ class RecipePayloadAdapter
             }
         }
 
+        $products = $data['products'] ?? [];
+        if (is_array($products)) {
+            foreach ($products as $key => $productData) {
+                if (is_array($productData)) {
+                    $builder->addProduct((string) $key, $productData);
+                }
+            }
+        }
+
         return $builder->build();
     }
 }

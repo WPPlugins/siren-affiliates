@@ -22,7 +22,7 @@ const container = document.getElementById('siren-programs')
 if (container) {
   createRoot(container).render(
     <StrictMode>
-      <WordPressRouter defaultRoute="/programs">
+      <WordPressRouter defaultRoute="/programs" capabilities={window.sirenConfig?.capabilities}>
         <Toaster position="top-right" richColors />
         <div className="p-4">
           <Routes>

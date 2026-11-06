@@ -80,6 +80,16 @@ final class ConnectedSiteState implements DataModel, HasSingleIntIdentity
         return $this->cutOverAt !== null || $this->localDataDeletedAt !== null;
     }
 
+    /**
+     * When the site moved to Siren Cloud for good, or null when it hasn't.
+     * A site that forwards has switched over, even when it reported no time,
+     * as a plugin from before the time was reported does.
+     */
+    public function switchedOverAt(): ?DateTime
+    {
+        return $this->cutOverAt ?? $this->localDataDeletedAt ?? ($this->forwarding === true ? ($this->reportedAt ?? new DateTime()) : null);
+    }
+
     /** When the site started deleting its local Siren data, or null. */
     public function getLocalDataDeletedAt(): ?DateTime
     {

@@ -28,6 +28,7 @@ use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Events\NoteResolverRegistryInitiated;
 use Siren\Notes\Core\Models\Note;
+use Siren\Notes\Core\Services\NoteFeeds;
 use Siren\Notes\Core\Services\NoteSearchService;
 use Siren\Notes\Core\Services\NoteSourceReadScope;
 use Siren\Notes\Service\Providers\NotesServiceConfigurationProvider;
@@ -57,6 +58,11 @@ use Siren\Notes\Service\Registries\NoteFieldResolverRegistry;
  * the zoomed-out feed lists only notes linked to a record inside it. Types
  * that set no limit, which is every type but Properties, coupons,
  * application forms and notifications, read as before.
+ *
+ * A zoomed-out feed also lists the notes of any type a module joins to it
+ * ({@see NoteFeeds}). In Siren Cloud that is how notes about the whole
+ * organization, such as a rename or a new store, show in "Activity for all
+ * programs". A single record's feed lists only that record's notes.
  *
  * @see \Siren\Notes\Core\Datastores\Note\NoteDatastore::getNotesForSource()
  */
@@ -89,7 +95,8 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
         AuthPolicyEvaluatorService       $authPolicyEvaluatorService,
         CurrentContextResolverStrategy   $currentContextResolver,
         protected ?NoteSourceReadScope   $readScope = null,
-        protected ?NoteSourceDatastore   $noteSources = null
+        protected ?NoteSourceDatastore   $noteSources = null,
+        protected ?NoteFeeds             $feeds = null
     ) {
         $this->event = $event;
         $this->config = $config;
@@ -158,6 +165,7 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
                     $reachable = $readable === [] || $this->noteSources === null
                         ? []
                         : array_map('intval', $this->noteSources->getNoteIdsForSources($readable, (string) $sourceType));
+                    $reachable = array_values(array_unique([...$reachable, ...$this->joinedNoteIds((string) $sourceType)]));
                     $matchingIds = $matchingIds === null
                         ? $reachable
                         : array_values(array_intersect(array_map('intval', $matchingIds), $reachable));
@@ -179,7 +187,10 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
 
             if ($hidden !== []) {
                 $visible = $matchingIds ?? ($sourceId === null
-                    ? $this->noteSources->getNoteIdsForType((string) $sourceType)
+                    ? array_values(array_unique([
+                        ...array_map('intval', $this->noteSources->getNoteIdsForType((string) $sourceType)),
+                        ...$this->joinedNoteIds((string) $sourceType),
+                    ]))
                     : $this->noteSources->getNoteIdsFromSource($sourceId, (string) $sourceType));
                 $matchingIds = array_values(array_diff(array_map('intval', $visible), $hidden));
 
@@ -220,6 +231,23 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
         }
 
         return $this->response;
+    }
+
+    /**
+     * The notes of the types joined to a type's zoomed-out feed, not counting
+     * the type's own.
+     *
+     * @return list<int>
+     */
+    protected function joinedNoteIds(string $sourceType): array
+    {
+        if ($this->feeds === null || $this->noteSources === null) {
+            return [];
+        }
+
+        $joined = array_values(array_diff($this->feeds->typesFor($sourceType), [$sourceType]));
+
+        return $joined === [] ? [] : array_values(array_map('intval', $this->noteSources->getNoteIdsForTypes($joined)));
     }
 
     /**

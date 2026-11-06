@@ -4,6 +4,7 @@ import type {
   ConfigureInboundInput,
   InboundMode,
   InboundTestDelivery,
+  InboundStoreAddressResult,
 } from '@core/types/inbound'
 
 /** Query params for a mode. Live sends none, which is what every older caller sent. */
@@ -60,4 +61,8 @@ export const inboundApi = {
 
   clearTestDeliveries: (sourceSlug: string) =>
     api.delete<{ success: boolean }>(`${sourcePath(sourceSlug)}/test-deliveries`),
+
+  /** Saves the store's address on the connection's Property and reads which store it is. Setup must have started. */
+  setStoreAddress: (sourceSlug: string, address: string) =>
+    api.put<InboundStoreAddressResult>(`${sourcePath(sourceSlug)}/store`, { address }),
 }

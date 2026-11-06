@@ -8,6 +8,7 @@ use Siren\Commerce\Events\ProductUpdated;
 use Siren\Commerce\Models\StoreProduct;
 use Siren\Inbound\Core\Models\ProductRecordMapping;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Commerce\Events\CouponCreated;
 use Siren\Commerce\Events\CouponUpdated;
@@ -23,6 +24,8 @@ use Siren\Commerce\Events\RenewalTriggered;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Commerce\Models\CustomerFact;
 use Siren\Customers\Service\Services\CustomerEmailHasher;
+use Siren\Inbound\Core\Interfaces\ReportsDeliveries;
+use Siren\Inbound\Core\Models\StoreIdentity;
 use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Extensions\Core\Enums\Features;
 use Siren\Inbound\Core\Interfaces\HasProductIdFormat;
@@ -137,7 +140,7 @@ use Siren\Validations\Core\SaleLineLimits;
  * @see \Siren\Inbound\Service\Definitions\StripeSourceDefinition
  * @see \Siren\Inbound\Service\Definitions\ShopifySourceDefinition
  */
-class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, SupportsStorefrontVisits, HasProductIdFormat, HasSupportedFeatures, ReplaysEarlyRefunds
+class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, SupportsStorefrontVisits, HasProductIdFormat, HasSupportedFeatures, ReplaysEarlyRefunds, ReportsDeliveries
 {
     protected SourceDefinition $definition;
     protected CommerceMappingService $commerce;
@@ -1231,7 +1234,8 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
             return null;
         }
 
-        return InboundWebhookResult::withEvents($this->saleOf($this->owners->openOpportunity(), $lines, $externalId));
+        return InboundWebhookResult::withEvents($this->saleOf($this->owners->openOpportunity(), $lines, $externalId))
+            ->openedForProductOwner();
     }
 
     /**
@@ -1432,10 +1436,9 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
     }
 
     /**
-     * The opportunity, unless it was retired because its shopper's data was
-     * erased. A browser or order that still carries an erased opportunity's
-     * token is treated as carrying none, so the erased shopper is never
-     * linked back to their old sales.
+     * The opportunity, unless it no longer exists or was retired because its
+     * shopper's data was erased. A browser or order that still carries such an
+     * opportunity's token is treated as carrying none.
      */
     protected function unlessErased(?int $opportunityId): ?int
     {
@@ -1445,6 +1448,8 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
 
         try {
             $opportunity = $this->opportunities->find($opportunityId);
+        } catch (RecordNotFoundException $e) {
+            return null;
         } catch (DatastoreErrorException $e) {
             return $opportunityId;
         }
@@ -1715,5 +1720,66 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
         }
 
         return array_keys($features);
+    }
+
+    /** @inheritDoc */
+    public function deliveryTopic(Request $request): ?string
+    {
+        $type = $this->resolveEventType($request, $request->getParams());
+
+        if ($type === null) {
+            return null;
+        }
+
+        foreach ($this->definition->getDeliveryTopics() as $topic) {
+            if ($topic['topic'] === $type) {
+                return $type;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @inheritDoc
+     *
+     * Kept to a host name's characters and length, since a refused
+     * delivery's header has not been verified.
+     */
+    public function deliverySender(Request $request): ?string
+    {
+        $header = $this->definition->getStoreIdentity()?->senderHeader;
+
+        if ($header === null) {
+            return null;
+        }
+
+        $value = $request->getHeader($header);
+
+        if (!is_string($value)) {
+            return null;
+        }
+
+        $value = strtolower(trim($value));
+
+        return preg_match('/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $value) === 1 ? $value : null;
+    }
+
+    /** @inheritDoc */
+    public function deliveryTopics(): array
+    {
+        return $this->definition->getDeliveryTopics();
+    }
+
+    /** @inheritDoc */
+    public function acknowledgesRefusedDeliveries(): bool
+    {
+        return $this->definition->acknowledgesRefusedDeliveries();
+    }
+
+    /** @inheritDoc */
+    public function storeIdentity(): ?StoreIdentity
+    {
+        return $this->definition->getStoreIdentity();
     }
 }

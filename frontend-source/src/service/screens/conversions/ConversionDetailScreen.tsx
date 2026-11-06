@@ -222,12 +222,12 @@ export function ConversionDetailScreen() {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <span className={statusColors[current.status]}>
+          <span className={statusColors[current.status]} data-tour="conversion-status">
             {statusLabels[current.status]}
           </span>
           {current.status === 'pending' && (
             <>
-              <Button size="sm" onClick={() => decide('approve')} disabled={deciding !== null}>
+              <Button size="sm" onClick={() => decide('approve')} disabled={deciding !== null} data-tour="conversion-approve">
                 <Check className="h-4 w-4 mr-1" />
                 {deciding === 'approve' ? translate('Approving...') : translate('Approve')}
               </Button>
@@ -277,7 +277,7 @@ export function ConversionDetailScreen() {
         </Card>
 
         {/* Collaborator */}
-        <Card>
+        <Card data-tour="conversion-collaborator">
           <CardHeader>
             <CardTitle>{translate('Collaborator')}</CardTitle>
             <CardDescription>{translate('Who earned this conversion')}</CardDescription>
@@ -321,7 +321,7 @@ export function ConversionDetailScreen() {
         )}
 
         {/* Transaction Details */}
-        <Card>
+        <Card data-tour="conversion-transaction">
           <CardHeader>
             <CardTitle>{translate('Transaction')}</CardTitle>
             <CardDescription>{translate('The commerce event that triggered this conversion')}</CardDescription>
@@ -372,7 +372,7 @@ export function ConversionDetailScreen() {
         </Card>
 
         {/* Engagement Details */}
-        <Card>
+        <Card data-tour="conversion-attribution">
           <CardHeader>
             <CardTitle>{translate('Engagement')}</CardTitle>
             <CardDescription>{translate('How the collaborator was attributed')}</CardDescription>
@@ -413,7 +413,7 @@ export function ConversionDetailScreen() {
         </Card>
 
         {/* Obligations Table */}
-        <Card>
+        <Card data-tour="conversion-rewards">
           <CardHeader>
             <CardTitle>{translate('Obligations')}</CardTitle>
             <CardDescription>{translate('Reward obligations created from this conversion')}</CardDescription>

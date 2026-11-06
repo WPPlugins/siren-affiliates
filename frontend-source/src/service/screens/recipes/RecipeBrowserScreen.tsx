@@ -35,8 +35,21 @@ import type { TierId } from '@service/api/catalog'
  * client-side (so per-facet counts stay live). Two-column: a sticky filter rail
  * on the left, grouped recipe cards on the right. Clicking a card opens the
  * full-page recipe detail, which owns the apply flow.
+ *
+ * Another flow can host the same browser: with `onPick`, a card hands its
+ * recipe back instead of opening the detail page, and `embedded` leaves out
+ * the page heading and the link back to Programs. The onboarding wizard uses
+ * both.
  */
-export function RecipeBrowserScreen() {
+export function RecipeBrowserScreen({
+  onPick,
+  embedded = false,
+}: {
+  /** Called with the recipe a card was clicked for, instead of opening its detail page. */
+  onPick?: (recipe: CatalogRecipe) => void
+  /** Leaves out the page heading and the link back to Programs, for use inside another screen. */
+  embedded?: boolean
+} = {}) {
   const { translate } = useTranslation()
   const navigate = useNavigate()
   const store = useRecipeCatalogStore()
@@ -58,13 +71,14 @@ export function RecipeBrowserScreen() {
     setPlanOrder,
   } = store
 
-  const { tier: installTier, isWordPress } = usePlatform()
+  const { tier: installTier, isWordPress, capabilities } = usePlatform()
+  const canBrowseRecipes = capabilities.recipeExport === true
 
   useEffect(() => {
-    if (status === 'idle') {
+    if (canBrowseRecipes && status === 'idle') {
       void load({ isWordPress })
     }
-  }, [status, load, isWordPress])
+  }, [canBrowseRecipes, status, load, isWordPress])
 
   // The store defaults to the top tier (SaaS includes everything); once the
   // platform reports an install tier (WordPress today), sync it so "Included
@@ -115,6 +129,21 @@ export function RecipeBrowserScreen() {
     }
   }
 
+  if (!canBrowseRecipes) {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardHeader>
+          <CardTitle>{translate('Recipe access required')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            {translate('Ask an administrator or platform manager for access to browse recipes.')}
+          </p>
+        </CardContent>
+      </Card>
+    )
+  }
+
   if (status === 'loading' || status === 'idle') {
     return (
       <div className="flex items-center justify-center py-24">
@@ -139,21 +168,39 @@ export function RecipeBrowserScreen() {
     )
   }
 
+  if (embedded && recipes.length === 0) {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardHeader>
+          <CardTitle>{translate('No recipes to show yet')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            {translate('The recipe list came back empty. Anything you chose is kept.')}
+          </p>
+          <Button onClick={() => void load({ isWordPress })}>{translate('Try again')}</Button>
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <Link
-          to="/programs"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          {translate('Back to Programs')}
-        </Link>
-        <h1 className="text-2xl font-semibold">{translate('Browse recipes')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {translate('Pick a starting point and launch a fully-configured program in a few clicks.')}
-        </p>
-      </div>
+      {!embedded && (
+        <div className="space-y-2">
+          <Link
+            to="/programs"
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            {translate('Back to Programs')}
+          </Link>
+          <h1 className="text-2xl font-semibold">{translate('Browse recipes')}</h1>
+          <p className="text-sm text-muted-foreground">
+            {translate('Pick a starting point and launch a fully-configured program in a few clicks.')}
+          </p>
+        </div>
+      )}
 
       <div className="relative max-w-md">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -223,7 +270,14 @@ export function RecipeBrowserScreen() {
 
         {/* RIGHT main */}
         <div className="min-w-0 flex-1">
-          {view.isNoResults ? (
+          {view.isEmptyCatalog ? (
+            <Card className="flex flex-col items-center gap-3 p-12 text-center">
+              <p className="text-sm font-medium">{translate('No recipes are available')}</p>
+              <p className="text-sm text-muted-foreground">
+                {translate('Check again later for new recipes.')}
+              </p>
+            </Card>
+          ) : view.isNoResults ? (
             <Card className="flex flex-col items-center gap-3 p-12 text-center">
               <p className="text-sm font-medium">{translate('No recipes match your filters')}</p>
               <p className="text-sm text-muted-foreground">
@@ -246,7 +300,7 @@ export function RecipeBrowserScreen() {
                       <RecipeCard
                         key={recipe.id}
                         recipe={recipe}
-                        onClick={() => navigate(`/recipes/browse/${recipe.slug}`)}
+                        onClick={() => (onPick ? onPick(recipe) : navigate(`/recipes/browse/${recipe.slug}`))}
                       />
                     ))}
                   </div>

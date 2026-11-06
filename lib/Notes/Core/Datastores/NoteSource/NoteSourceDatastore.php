@@ -108,4 +108,30 @@ class NoteSourceDatastore implements NoteSourceDatastoreInterface
             return [];
         }
     }
+
+    /**
+     * Every note id that has at least one source of any of the given types,
+     * for a zoomed-out feed that lists notes of more than its own type.
+     *
+     * @param string[] $sourceTypes
+     * @return int[]
+     */
+    public function getNoteIdsForTypes(array $sourceTypes): array
+    {
+        $sourceTypes = array_values(array_unique($sourceTypes));
+
+        if (count($sourceTypes) <= 1) {
+            return $sourceTypes === [] ? [] : $this->getNoteIdsForType($sourceTypes[0]);
+        }
+
+        try {
+            $noteSources = $this->andWhere([
+                ['column' => 'sourceType', 'operator' => 'IN', 'value' => $sourceTypes],
+            ]);
+
+            return array_values(array_unique(array_map('intval', Arr::pluck($noteSources, 'noteId'))));
+        } catch (\Exception $e) {
+            return [];
+        }
+    }
 }

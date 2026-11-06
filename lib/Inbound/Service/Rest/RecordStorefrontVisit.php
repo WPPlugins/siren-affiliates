@@ -25,6 +25,9 @@ use Siren\Inbound\Core\Interfaces\StorefrontVisitGuard;
 use Siren\Inbound\Core\Interfaces\SupportsStorefrontVisits;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
 use Siren\Inbound\Service\Services\StorefrontAttributionWindow;
+use Siren\Inbound\Core\Interfaces\SiteCheckVisits;
+use Siren\Inbound\Core\Models\SiteCheck;
+use Siren\Inbound\Service\Services\SiteCheckService;
 use Siren\Inbound\Service\Services\StorefrontVisitRecorder;
 use Siren\Inbound\Service\Services\StorefrontVisitTokenService;
 
@@ -69,6 +72,15 @@ use Siren\Inbound\Service\Services\StorefrontVisitTokenService;
  * answer because snippets already in merchants' themes keep the token only
  * when it is. See {@see PausedIngestQueue}.
  *
+ * A one-time check code (`siren-check-…`) is never looked up as a
+ * collaborator's code. Setup opens the merchant's site with one to prove the
+ * snippet runs ({@see SiteCheckService}). It opens a test opportunity, notes
+ * the page's Origin, and answers like a recorded visit with `check: true` and
+ * a one-day window, so the token leaves the shopper's browser within a day.
+ * Opening a test opportunity is not engine work, so a paused org answers it
+ * the same way. A code that is unknown, used up or expired answers
+ * `recorded: false`.
+ *
  * @see \Siren\Inbound\Service\Services\StorefrontVisitRecorder
  * @see \Siren\Inbound\Service\Services\StorefrontVisitTokenService
  */
@@ -84,9 +96,11 @@ class RecordStorefrontVisit implements Controller, HasMiddleware, HasValidations
     protected VisitOpportunityReservation $visitOpportunities;
     protected UnitOfWork $unitOfWork;
     protected ?StorefrontAttributionWindow $attributionWindow;
+    protected ?SiteCheckVisits $siteChecks;
 
     /**
      * @param StorefrontAttributionWindow|null $attributionWindow How long the snippet keeps the token. The container always supplies it.
+     * @param SiteCheckVisits|null $siteChecks Records visits that use a check code. The container always supplies it.
      */
     public function __construct(
         Response                     $response,
@@ -98,9 +112,11 @@ class RecordStorefrontVisit implements Controller, HasMiddleware, HasValidations
         PausedIngestQueue             $pausedEvents,
         VisitOpportunityReservation  $visitOpportunities,
         UnitOfWork                   $unitOfWork,
-        ?StorefrontAttributionWindow $attributionWindow = null
+        ?StorefrontAttributionWindow $attributionWindow = null,
+        ?SiteCheckVisits             $siteChecks = null
     ) {
         $this->attributionWindow = $attributionWindow;
+        $this->siteChecks = $siteChecks;
         $this->pausedEvents = $pausedEvents;
         $this->visitOpportunities = $visitOpportunities;
         $this->unitOfWork = $unitOfWork;
@@ -152,6 +168,10 @@ class RecordStorefrontVisit implements Controller, HasMiddleware, HasValidations
             return $this->response->setError('A referral code is required.', 400);
         }
 
+        if (SiteCheck::isCheckCode($ref)) {
+            return $this->check($slug, $attribute, (string) $ref, $request);
+        }
+
         // Usage standing gates new engine work only. The guard has already
         // resolved the tenant from the storefront key. A paused org's visit
         // is queued. Only when the queue cannot take it does the shopper's
@@ -173,6 +193,40 @@ class RecordStorefrontVisit implements Controller, HasMiddleware, HasValidations
         $opportunityId = $this->visits->record((string) $ref);
 
         return $this->reply($opportunityId !== null, $opportunityId, $slug, $attribute);
+    }
+
+    /**
+     * Records a visit that used a check code. It never names a collaborator.
+     *
+     * @param string $slug The source slug.
+     * @param string $attribute The order attribute the storefront writes the token to.
+     * @param string $code The check code.
+     * @param Request $request The request.
+     * @return Response
+     * @throws DatastoreErrorException When the visit could not be saved.
+     */
+    protected function check(string $slug, string $attribute, string $code, Request $request): Response
+    {
+        $origin = $request->getHeader('Origin');
+        $opportunityId = $this->siteChecks?->recordVisit(
+            $code,
+            SiteCheck::VIA_STOREFRONT,
+            $slug,
+            is_string($origin) ? $origin : null
+        );
+
+        if ($opportunityId === null) {
+            return $this->reply(false, null, $slug, $attribute);
+        }
+
+        return $this->response->setJson([
+            'recorded' => true,
+            'check' => true,
+            'opportunityId' => $opportunityId,
+            'visitToken' => $this->tokens->issue($slug, $opportunityId),
+            'attribute' => $attribute,
+            'attributionWindowDays' => SiteCheckService::TOKEN_DAYS,
+        ])->setStatus(200);
     }
 
     /**

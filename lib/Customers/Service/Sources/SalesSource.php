@@ -17,8 +17,9 @@ use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatasto
 use Siren\Transactions\Core\Models\Transaction;
 
 /**
- * The sales Siren credited from the shopper's activity, and the sales a
- * store named the shopper's customer record on.
+ * The sales Siren credited from the shopper's activity, the sales recorded
+ * on the shopper's opportunities, and the sales a store named the shopper's
+ * customer record on.
  *
  * An export lists each sale by date and status. It says a partner of the
  * store was credited, without naming the partner, whose data that is.
@@ -116,6 +117,18 @@ class SalesSource implements CustomerDataSource
                         $creditedTransactionIds[$conversion->getTransactionId()] = true;
                     }
                 }
+            }
+        }
+
+        // A sale keeps the opportunity it was recorded on, credited or not.
+        foreach (array_chunk($subject->getOpportunityIds(), 100) as $chunk) {
+            /** @var list<Transaction> $recorded */
+            $recorded = $this->transactions->andWhere([
+                ['column' => 'opportunityId', 'operator' => 'IN', 'value' => $chunk],
+            ]);
+
+            foreach ($recorded as $transaction) {
+                $transactionIds[] = $transaction->getId();
             }
         }
 

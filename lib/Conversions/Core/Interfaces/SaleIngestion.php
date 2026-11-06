@@ -23,11 +23,25 @@ interface SaleIngestion
     /** The order was ingested before. Nothing new was recorded. */
     public const STATUS_DUPLICATE = 'duplicate';
 
-    /** The tracking id matches no opportunity. Nothing was recorded. */
+    /**
+     * Nothing ties the event to a shopper and nothing was recorded. Sale
+     * ingestion never answers this, since it records every sale. A
+     * connected site's forwarded sale still does, until its own path records
+     * every sale.
+     */
     public const STATUS_UNATTRIBUTED = 'unattributed';
 
-    /** No active program takes sales, or a listener refused the sale. Nothing was recorded. */
+    /** No transaction could be written, such as when a listener refused the lines. Nothing was recorded. */
     public const STATUS_IGNORED = 'ignored';
+
+    /** The sale had no opportunity. It was recorded and earns nothing. */
+    public const REASON_NO_OPPORTUNITY = 'no_opportunity';
+
+    /** The sale's tracking id names no opportunity Siren has. It was recorded with none and earns nothing. */
+    public const REASON_UNKNOWN_TRACKING_ID = 'unknown_tracking_id';
+
+    /** No active program takes sales. The sale was recorded and earns nothing. */
+    public const REASON_NO_PROGRAM = 'no_program';
 
     /** No collaborator ever had an engagement on the opportunity. */
     public const REASON_NO_ENGAGEMENT = 'no_engagement';

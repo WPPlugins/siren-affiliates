@@ -17,6 +17,7 @@ use Siren\Recipes\Service\Adapters\RecipePayloadAdapter;
 use Siren\Recipes\Service\Middleware\RecipeValidationMiddleware;
 use Siren\Recipes\Service\Providers\RecipesServiceConfigurationProvider;
 use Siren\Recipes\Service\Services\RecipePreviewBuilder;
+use Siren\Recipes\Service\Services\RecipeImportRequestReader;
 use Siren\Recipes\Service\Services\RecipeSchemaValidator;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
@@ -44,6 +45,7 @@ class PreviewRecipe implements Controller, HasMiddleware, HasInterceptors
     protected LoggerStrategy $logger;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected RecipeImportRequestReader $reader;
 
     public function __construct(
         Response                              $response,
@@ -55,8 +57,10 @@ class PreviewRecipe implements Controller, HasMiddleware, HasInterceptors
         AuthPolicyEvaluatorService            $authPolicyEvaluatorService,
         CurrentContextResolverStrategy        $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        RecipeImportRequestReader $reader
     ) {
+        $this->reader = $reader;
         $this->response = $response;
         $this->config = $config;
         $this->payloadAdapter = $payloadAdapter;
@@ -81,7 +85,9 @@ class PreviewRecipe implements Controller, HasMiddleware, HasInterceptors
     public function getResponse(Request $request): Response
     {
         try {
-            $payload = $this->payloadAdapter->fromArray($request->getParams());
+            // The same import options apply takes, so a configuration-only
+            // preview shows what that import brings in and nothing more.
+            $payload = $this->payloadAdapter->fromArray($this->reader->recipe($request->getParams()));
 
             $this->response->setJson([
                 'success' => true,
@@ -118,7 +124,7 @@ class PreviewRecipe implements Controller, HasMiddleware, HasInterceptors
     {
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, RecipeAccess::class),
-            new RecipeValidationMiddleware($this->validator),
+            new RecipeValidationMiddleware($this->validator, $this->reader),
         ];
     }
     public function getInterceptors(Request $request, Response $response): array

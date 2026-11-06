@@ -3,7 +3,7 @@ import { ChevronDown, Layers, Users, Share2 } from 'lucide-react'
 import type { CatalogRecipe } from '@service/api/catalog'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
-import { ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
+import { getCommissionText, ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
 import { ProgramGroupFlowDiagram } from '@service/components/help/ProgramGroupFlowDiagram'
 import { parseRecipeConstructs, type RecipeConstruct } from './catalog-taxonomy'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
@@ -16,6 +16,27 @@ const KIND_ICON = {
 } as const
 
 /**
+ * Writes a program's payout amounts. A currency the recipe brings with it is
+ * not in the org's registry until the recipe is applied. Recipes create those
+ * as whole-unit currencies, so the stored number is the number to show, beside
+ * the recipe's own symbol.
+ */
+function useConstructAmount(construct: RecipeConstruct): (stored: number) => string {
+  const { formatMoney, definitions } = useMoneyFormatter()
+  const units = construct.kind === 'Program' ? construct.program.units : undefined
+  const unitsLabel = construct.kind === 'Program' ? construct.program.unitsLabel : undefined
+  const leads = construct.kind === 'Program' && construct.program.unitsLabelLeads
+  const recipeOwned = Boolean(units && unitsLabel && !findCurrencyDefinition(units, definitions))
+
+  return (stored) => {
+    if (!recipeOwned) return formatMoney(stored, units)
+
+    const amount = stored.toLocaleString('en-US')
+    return leads ? `${unitsLabel}${amount}` : `${amount} ${unitsLabel}`
+  }
+}
+
+/**
  * The expanded body of a construct drawer: the same Siren flow diagram the
  * program / group view screens render for programs and groups, or a spec
  * summary for distributors (whose recipe payload is too sparse to drive their
@@ -23,17 +44,9 @@ const KIND_ICON = {
  */
 function ConstructDetail({ construct }: { construct: RecipeConstruct }) {
   const { translate } = useTranslation()
-  const { formatMoney, definitions } = useMoneyFormatter()
+  const formatAmount = useConstructAmount(construct)
 
   if (construct.kind === 'Program') {
-    const { units, unitsLabel } = construct.program
-    // A currency the recipe brings with it is not in the org's registry until
-    // the recipe is applied. Recipes create those as whole-unit currencies, so
-    // the stored number is the number to show, beside the recipe's own symbol.
-    const recipeOwned = Boolean(units && unitsLabel && !findCurrencyDefinition(units, definitions))
-    const formatAmount = (stored: number) =>
-      recipeOwned ? `${stored.toLocaleString('en-US')} ${unitsLabel}` : formatMoney(stored, units)
-
     return (
       <ProgramFlowDiagram
         formatAmount={formatAmount}
@@ -76,11 +89,18 @@ function ConstructDetail({ construct }: { construct: RecipeConstruct }) {
  * and a one-line summary, expanding to reveal the role note, functional
  * description, and the construct's flow diagram or spec summary.
  */
-function ConstructDrawer({ construct }: { construct: RecipeConstruct }) {
+function ConstructDrawer({ construct, badge, savedSettings = false }: { construct: RecipeConstruct; badge?: string; savedSettings?: boolean }) {
   const { translate } = useTranslation()
   const [open, setOpen] = useState(false)
+  const formatAmount = useConstructAmount(construct)
   const Icon = KIND_ICON[construct.kind]
-  const summary = construct.roleNote || construct.description || ''
+  // Saved settings may differ from the recipe's own words, so the summary
+  // reads the saved reward, which stays in view while the drawer is closed.
+  const savedReward =
+    construct.kind === 'Program' && construct.program.incentiveType
+      ? getCommissionText(construct.program.incentiveType, construct.program.commissionConfig, formatAmount, construct.program.conversionTypes)
+      : ''
+  const summary = savedSettings ? savedReward : construct.roleNote || construct.description || ''
 
   return (
     <div className="overflow-hidden rounded-lg border">
@@ -99,6 +119,11 @@ function ConstructDrawer({ construct }: { construct: RecipeConstruct }) {
             <span className="rounded-full bg-muted px-2 py-0.5 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">
               {translate(construct.kind)}
             </span>
+            {badge && (
+              <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-medium text-primary">
+                {translate(badge)}
+              </span>
+            )}
           </span>
           {summary && !open && (
             <span className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{translate(summary)}</span>
@@ -121,7 +146,7 @@ function ConstructDrawer({ construct }: { construct: RecipeConstruct }) {
             </div>
           )}
 
-          {construct.description && (
+          {!savedSettings && construct.description && (
             <p className="text-sm leading-relaxed text-muted-foreground">{translate(construct.description)}</p>
           )}
 
@@ -136,13 +161,19 @@ function ConstructDrawer({ construct }: { construct: RecipeConstruct }) {
  * The "What this creates" section of the recipe detail page: an expandable
  * drawer per program, group, and distributor the recipe creates. When `values`
  * (the apply-panel edits) are passed, the previews update live to match.
+ * `badges` adds a short label beside a construct's kind, keyed by its name,
+ * such as the plan it needs.
  */
 export function RecipeConstructs({
   recipe,
   values,
+  badges,
+  savedSettings = false,
 }: {
   recipe: CatalogRecipe
   values?: Record<string, string | number>
+  badges?: Record<string, string>
+  savedSettings?: boolean
 }) {
   const constructs = parseRecipeConstructs(recipe, values)
   if (constructs.length === 0) return null
@@ -150,7 +181,12 @@ export function RecipeConstructs({
   return (
     <div className="space-y-2.5">
       {constructs.map((construct) => (
-        <ConstructDrawer key={`${construct.kind}-${construct.name}`} construct={construct} />
+        <ConstructDrawer
+          key={`${construct.kind}-${construct.name}`}
+          construct={construct}
+          badge={badges?.[construct.name]}
+          savedSettings={savedSettings}
+        />
       ))}
     </div>
   )

@@ -136,6 +136,13 @@ final class ApiErrorCode
     public const API_KEY_NOT_ACCEPTED = 'api_key_not_accepted';
 
     /**
+     * 403: the organization's owner has not confirmed their email address
+     * yet, and the request would reach people or move money. Confirming the
+     * address with the emailed code opens it.
+     */
+    public const EMAIL_CONFIRMATION_REQUIRED = \Siren\Organizations\Core\Exceptions\OutreachRequiresConfirmedEmailException::CODE;
+
+    /**
      * Answers with an error that carries a code beside its message:
      * `{"error": {"message", "code"}}`. Clients that read `error` as a plain
      * string read `error.message` instead, as they already do for the

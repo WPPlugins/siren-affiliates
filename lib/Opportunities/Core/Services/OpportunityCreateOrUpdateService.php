@@ -2,12 +2,12 @@
 
 namespace Siren\Opportunities\Core\Services;
 
-use DateTime;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Opportunities\Core\Events\OpportunityCreated;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
@@ -74,7 +74,7 @@ class OpportunityCreateOrUpdateService
     public function createOrUpdateOpportunity(?int $assumedOpportunityId = null): Opportunity
     {
         try {
-            $triggeredDate = new DateTime();
+            $triggeredDate = OccurredAtContext::recordNow();
             $opportunity = null;
 
             if($assumedOpportunityId) {

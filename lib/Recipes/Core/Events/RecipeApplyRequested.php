@@ -52,6 +52,21 @@ class RecipeApplyRequested implements Event
     protected array $createdAutofulfillers = [];
 
     /**
+     * What happened to each collaborator entry this batch handled, by
+     * recipe key, in the order handled.
+     *
+     * @var \ArrayObject<string, array{key: string, email: string, outcome: string, reason: string|null, notes: list<string>, emailed: string|null}>
+     */
+    protected readonly \ArrayObject $collaboratorResults;
+
+    /**
+     * What happened to each product entry this batch handled, by recipe key.
+     *
+     * @var \ArrayObject<string, array{key: string, label: string, outcome: string, reason: string|null, notes: list<string>}>
+     */
+    protected readonly \ArrayObject $productResults;
+
+    /**
      * Progress tallied by stanza type as listeners do work.
      *
      * @var array<string, int>
@@ -72,6 +87,12 @@ class RecipeApplyRequested implements Event
     ) {
         $this->payload = $payload;
         $this->context = $context ?? new RecipeApplyContext();
+        /** @var \ArrayObject<string, array{key: string, email: string, outcome: string, reason: string|null, notes: list<string>, emailed: string|null}> $results */
+        $results = new \ArrayObject();
+        $this->collaboratorResults = $results;
+        /** @var \ArrayObject<string, array{key: string, label: string, outcome: string, reason: string|null, notes: list<string>}> $products */
+        $products = new \ArrayObject();
+        $this->productResults = $products;
     }
 
     public function getContext(): RecipeApplyContext
@@ -179,6 +200,62 @@ class RecipeApplyRequested implements Event
     public function addCreatedCollaborator(string $key, Collaborator $collaborator): void
     {
         $this->createdCollaborators[$key] = $collaborator;
+    }
+
+    /**
+     * Records what happened to one collaborator entry, so the import's
+     * result can say who was added, updated, skipped or failed and why.
+     *
+     * @param string $outcome One of added, updated, skipped or failed.
+     * @param string|null $reason Why it was skipped or failed.
+     * @param list<string> $notes Smaller problems on an entry that was still imported.
+     * @param string|null $emailed What became of its email: queued, alreadyInvited, hasAccount or unavailable.
+     */
+    public function recordCollaboratorResult(string $key, string $email, string $outcome, ?string $reason = null, array $notes = [], ?string $emailed = null): void
+    {
+        $this->collaboratorResults->offsetSet($key, [
+            'key' => $key,
+            'email' => $email,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'notes' => $notes,
+            'emailed' => $emailed,
+        ]);
+    }
+
+    /**
+     * @return list<array{key: string, email: string, outcome: string, reason: string|null, notes: list<string>, emailed: string|null}>
+     */
+    public function getCollaboratorResults(): array
+    {
+        return array_values($this->collaboratorResults->getArrayCopy());
+    }
+
+    /**
+     * Records what happened to one product entry, so the import's result
+     * can say which products were added, updated, skipped or failed and why.
+     *
+     * @param string $label What the merchant knows the entry by, such as its SKU.
+     * @param string $outcome One of added, updated, skipped or failed.
+     * @param list<string> $notes Smaller problems on an entry that was still applied.
+     */
+    public function recordProductResult(string $key, string $label, string $outcome, ?string $reason = null, array $notes = []): void
+    {
+        $this->productResults->offsetSet($key, [
+            'key' => $key,
+            'label' => $label,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'notes' => $notes,
+        ]);
+    }
+
+    /**
+     * @return list<array{key: string, label: string, outcome: string, reason: string|null, notes: list<string>}>
+     */
+    public function getProductResults(): array
+    {
+        return array_values($this->productResults->getArrayCopy());
     }
 
     /**

@@ -50,6 +50,10 @@ use Siren\Utilities\Core\Datastores\Moment\Interfaces\MomentDatastore;
  * store's test mode sent: they mirror the store's test catalog, apart from
  * the live one.
  *
+ * A site check visit opens a test opportunity and no sale
+ * ({@see SiteCheckService}). It is deleted with the rest, even when the org
+ * has sent no test sale, and so is the check's note of it.
+ *
  * Only records tied to a transaction marked as a test, or kept under a test
  * type, are touched. A reward is deleted only when it is a test sale's, so a
  * real reward can never be removed here, and a test sale's reward is never in
@@ -81,7 +85,8 @@ class TestSaleEraser
         protected MomentDatastore $moments,
         protected ?ObligationSupersessionDatastore $supersessions = null,
         protected ?CouponUseDatastore $couponUses = null,
-        protected ?InboundSourceProviderService $sources = null
+        protected ?InboundSourceProviderService $sources = null,
+        protected ?SiteCheckService $siteChecks = null
     ) {
     }
 
@@ -98,12 +103,14 @@ class TestSaleEraser
             ['column' => 'isTest', 'operator' => '=', 'value' => 1],
         ]);
 
-        if ($sales === []) {
+        $opportunityIds = array_values(array_unique($this->testRecords('opportunity')));
+
+        // A site check opens a test opportunity without a sale.
+        if ($sales === [] && $opportunityIds === []) {
             return 0;
         }
 
         $removed = array_fill_keys(self::NOTE_SOURCES, []);
-        $opportunityIds = array_values(array_unique($this->testRecords('opportunity')));
         $momentKeys = [];
         $saleIds = [];
 
@@ -113,8 +120,7 @@ class TestSaleEraser
             $this->eraseConversionsOf($sale->getId(), $removed, $momentKeys);
             $this->eraseLinesOf($sale->getId());
 
-            // Its order mapping goes with it (RemoveDeletedTransactionMappings).
-            $this->transactions->delete($sale->getId());
+            $this->deleteSaleAndItsClaim($sale->getId());
             $removed['transaction'][] = $sale->getId();
         }
 
@@ -151,10 +157,70 @@ class TestSaleEraser
         ]);
 
         $this->eraseTestModeMappings();
+        $this->siteChecks?->forgetOpportunities($removed['opportunity']);
         $this->eraseNotes($removed);
         $this->eraseMoments($momentKeys);
 
         return count($sales);
+    }
+
+    /**
+     * Deletes one test sale an API call sent, and nothing else.
+     *
+     * Such a sale has no opportunity and earns nothing. One that does was made
+     * another way and may be in use, so it stays, and so does anything that
+     * isn't a test.
+     *
+     * @return bool Whether the sale was deleted.
+     * @throws DatastoreErrorException
+     */
+    public function eraseApiSale(int $transactionId): bool
+    {
+        try {
+            /** @var Transaction $sale */
+            $sale = $this->transactions->find($transactionId);
+        } catch (RecordNotFoundException $e) {
+            return false;
+        }
+
+        $earned = $this->conversions->countAndWhere([
+            ['column' => 'transactionId', 'operator' => '=', 'value' => $transactionId],
+        ]);
+
+        if (!$sale->isTest() || $sale->getOpportunityId() !== null || $earned > 0) {
+            return false;
+        }
+
+        $this->deleteSaleAndItsClaim($transactionId);
+        $this->eraseNotes(['transaction' => [$transactionId]]);
+
+        return true;
+    }
+
+    /**
+     * Deletes a sale and the claim on its order id, so the same order id can
+     * be sent again. The sale's lines and order link go with it
+     * ({@see \Siren\Transactions\Core\Listeners\RemoveDeletedTransactionMappings}).
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function deleteSaleAndItsClaim(int $transactionId): void
+    {
+        /** @var Mapping[] $orders */
+        $orders = $this->mappings->andWhere([
+            ['column' => 'localId', 'operator' => '=', 'value' => $transactionId],
+            ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
+        ]);
+
+        $this->transactions->delete($transactionId);
+
+        foreach ($orders as $order) {
+            /** @phpstan-ignore argument.type (deleteWhere's vendor docblock types the conditions as array{string, string, mixed}) */
+            $this->mappings->deleteWhere([
+                ['column' => 'externalType', 'operator' => '=', 'value' => $order->getExternalType()],
+                ['column' => 'externalId', 'operator' => '=', 'value' => $order->getExternalId()],
+            ]);
+        }
     }
 
     /**

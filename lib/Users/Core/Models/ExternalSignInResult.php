@@ -34,6 +34,12 @@ class ExternalSignInResult
     public const REASON_ADDRESS_MISMATCH = 'address-mismatch';
 
     /**
+     * Rejected: the account with the provider's address has an address
+     * nobody has confirmed, so the provider account is not linked to it.
+     */
+    public const REASON_UNCONFIRMED_ACCOUNT = 'unconfirmed-account';
+
+    /**
      * @param string $outcome One of the IdentityOutcome constants.
      * @param ExternalIdentity|null $identity Set for Verified and NoAccount.
      * @param string|null $reason Diagnostic detail, never shown to the person.

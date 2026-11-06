@@ -171,6 +171,11 @@ class WordPressConfigValueProtector extends EncryptingConfigValueProtector
             {
                 // A WordPress site has one tenant, so there is nothing to switch.
             }
+
+            public function clearOrgId(): void
+            {
+                // A WordPress site has one tenant, so there is nothing to clear.
+            }
         };
     }
 

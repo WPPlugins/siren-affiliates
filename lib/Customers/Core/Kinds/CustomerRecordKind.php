@@ -24,6 +24,7 @@ use Siren\Customers\Core\Models\CustomerOpportunity;
 use Siren\Customers\Core\Models\CustomerTransaction;
 use Siren\Extensions\Core\Enums\Features;
 use Siren\StoreRecords\Core\Abstracts\AbstractStoreRecordKind;
+use Siren\StoreRecords\Core\Exceptions\MergeConflictException;
 use Siren\StoreRecords\Core\Exceptions\MergeRefusedException;
 use Siren\StoreRecords\Core\Interfaces\StoreIdentity;
 use Siren\StoreRecords\Core\Interfaces\StoreRecord;
@@ -302,6 +303,10 @@ class CustomerRecordKind extends AbstractStoreRecordKind
         if ($answers->has(self::CONFLICT_COLLABORATORS)) {
             $answer = $answers->get(self::CONFLICT_COLLABORATORS);
             $keep = array_values(array_map('intval', is_array($answer) ? $answer : [$answer]));
+
+            if (array_diff($keep, $linked) !== []) {
+                throw new MergeConflictException(\esc_html([new MergeConflict(self::CONFLICT_COLLABORATORS, $linked, true)]));
+            }
         }
 
         /** @phpstan-ignore argument.type (deleteWhere's vendor docblock types the conditions as array{string, string}; it takes a list of clauses) */

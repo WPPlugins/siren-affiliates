@@ -30,6 +30,13 @@ use Siren\StoreRecords\Core\Support\StoreIdentityFields as Fields;
  *   owner mappings it was kept under, `{integration}_product@property:N`
  *   then `{integration}_product`, by the same rule. The mappings and the
  *   product owners are written together, so both give the same owners.
+ * - **Variations.** A sale of a variation names the variation. A variation
+ *   with no owners of its own is paid to its parent product's owners, so
+ *   owners kept on the parent earn as they did when sales named the parent.
+ *   The parent is the one the line names (`parentProductId`), or else the
+ *   one the variation's listing keeps. A parent and its variations are one
+ *   family, and a collaborator is credited once per family in a sale,
+ *   whether they own the parent, a variation, or both.
  */
 class ProductOwnerLookup
 {
@@ -76,8 +83,149 @@ class ProductOwnerLookup
         $source = ForwardedBinding::unqualify($sale->getSource());
         $propertyId = ForwardedBinding::propertyOf($bindingType);
         $allowWide = $propertyId !== null && $fallback->allows($source, $propertyId);
+        $platformIds = array_values(array_unique(array_filter(array_map('trim', $platformIds), fn(string $id) => $id !== '')));
+        $owners = self::byText($this->ownersByProduct($source, $propertyId, $platformIds, $allowWide));
+        $parentOf = $this->parentsOf($source, $propertyId, $platformIds, self::parentsNamedBy($sale), $allowWide);
+        $unownedParents = [];
 
-        return array_merge([], ...array_values($this->ownersByProduct($source, $propertyId, $platformIds, $allowWide)));
+        foreach ($parentOf as $platformId => $parent) {
+            if (!isset($owners[$platformId])) {
+                $unownedParents[$parent] = $parent;
+            }
+        }
+
+        $inherited = $unownedParents === [] ? [] : self::byText($this->ownersByProduct($source, $propertyId, array_values($unownedParents), $allowWide));
+
+        // A product and its variations are one family. Each collaborator is
+        // credited once for a family, however many of its products the sale
+        // names and whether they own the parent, a variation, or both, as a
+        // sale that named the parent on two lines credited them once. A
+        // variation with no owners of its own credits its parent's. Products
+        // of different families still credit their owners each.
+        $families = [];
+
+        foreach ($platformIds as $platformId) {
+            $family = $parentOf[$platformId] ?? $platformId;
+            $credited = $owners[$platformId] ?? (isset($parentOf[$platformId]) ? ($inherited[$parentOf[$platformId]] ?? []) : []);
+
+            foreach ($credited as $collaboratorId) {
+                $families[$family][$collaboratorId] = $collaboratorId;
+            }
+        }
+
+        return array_merge([], ...array_map('array_values', array_values($families)));
+    }
+
+    /**
+     * Owner ids by product id, the ids as text.
+     *
+     * @param array<array-key, list<int>> $owners
+     * @return array<string, list<int>>
+     */
+    protected static function byText(array $owners): array
+    {
+        $byText = [];
+
+        foreach ($owners as $platformId => $ids) {
+            $byText[(string) $platformId] = $ids;
+        }
+
+        return $byText;
+    }
+
+    /**
+     * The parent of each of these products that is a variation: the one the
+     * sale's line names, or else the one its listing keeps.
+     *
+     * @param list<string> $platformIds
+     * @param array<string, string> $parents The parent each line names, by the line's product id.
+     * @return array<string, string> Parent ids by variation id.
+     */
+    protected function parentsOf(string $integration, ?int $propertyId, array $platformIds, array $parents, bool $allowWide): array
+    {
+        $scopes = $propertyId === null || $propertyId === Fields::EVERY_PROPERTY
+            ? [Fields::EVERY_PROPERTY]
+            : ($allowWide ? [$propertyId, Fields::EVERY_PROPERTY] : [$propertyId]);
+        $parentOf = [];
+
+        try {
+            foreach ($platformIds as $platformId) {
+                $parent = $parents[$platformId] ?? $this->listedParentOf($integration, $platformId, $scopes);
+
+                if ($parent !== null && $parent !== $platformId) {
+                    $parentOf[(string) $platformId] = $parent;
+                }
+            }
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+        }
+
+        return $parentOf;
+    }
+
+    /**
+     * The owners that variations with none of their own inherit: their
+     * parent products' owners, read by the same Property rule, once for each
+     * parent however many of its variations are given.
+     *
+     * @param list<string> $platformIds The store's ids for products that have no owners.
+     * @param array<string, string> $parents The parent each line names, by the line's product id.
+     * @return array<string, list<int>> Owner ids by parent product id. Parents with no owner are left out.
+     */
+    public function inheritedOwners(string $integration, ?int $propertyId, array $platformIds, array $parents, bool $allowWide): array
+    {
+        $parentOf = $this->parentsOf($integration, $propertyId, $platformIds, $parents, $allowWide);
+
+        if ($parentOf === []) {
+            return [];
+        }
+
+        return $this->ownersByProduct($integration, $propertyId, array_values(array_unique($parentOf)), $allowWide);
+    }
+
+    /**
+     * The parent the first listing among the scopes keeps for a variation.
+     *
+     * @param list<int> $scopes
+     * @throws DatastoreErrorException
+     */
+    protected function listedParentOf(string $integration, string $platformId, array $scopes): ?string
+    {
+        if ($this->records === null) {
+            return null;
+        }
+
+        foreach ($scopes as $scope) {
+            $parent = $this->records->find($scope, $integration, $platformId)?->getParentPlatformId();
+
+            if ($parent !== null && $parent !== '') {
+                return $parent;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The parent product each of the sale's lines names, by the line's
+     * product id.
+     *
+     * @return array<string, string>
+     */
+    protected static function parentsNamedBy(SaleInitialized $sale): array
+    {
+        $parents = [];
+
+        foreach ($sale->getTransactionDetails() as $line) {
+            $platformId = ProductSaleLinks::productIdOf($line);
+            $parent = ProductSaleLinks::parentIdOf($line);
+
+            if ($platformId !== null && $parent !== null) {
+                $parents[$platformId] = $parent;
+            }
+        }
+
+        return $parents;
     }
 
     /**

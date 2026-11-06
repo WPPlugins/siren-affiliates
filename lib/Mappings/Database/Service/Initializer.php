@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastoreHandler;
 use Siren\Mappings\Database\Service\Datastores\Mapping\MappingDatabaseDatastoreHandler;
 use Siren\Mappings\Database\Service\Listeners\RegisterMappingsExpectedTables;
+use Siren\Mappings\Database\Service\UpgradeRoutines\AddMappingExternalLookupIndex;
 use Siren\Mappings\Database\Service\UpgradeRoutines\AddMappingUniqueKey;
 use Siren\Mappings\Database\Service\UpgradeRoutines\UpdateMappingTableSchema;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
@@ -46,6 +47,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
         return [
             UpdateMappingTableSchema::class,
             AddMappingUniqueKey::class,
+            AddMappingExternalLookupIndex::class,
         ];
     }
 }

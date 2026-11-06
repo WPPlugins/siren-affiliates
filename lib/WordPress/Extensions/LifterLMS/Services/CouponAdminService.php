@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\LifterLMS\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use LLMS_Coupon;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -57,7 +58,7 @@ class CouponAdminService
         $value = ['' => ''];
 
         if ($collaborator !== null) {
-            $value[$collaborator->getId()] = $collaborator->getFullName() . ' (' . $collaborator->getId() . ')';
+            $value[$collaborator->getId()] = CollaboratorDisplayName::forMerchant($collaborator) . ' (' . $collaborator->getId() . ')';
         }
 
         $desc = 'Any program that uses coupons will award the specified collaborator when this is used at checkout. Clear the choice to stop crediting anyone.';

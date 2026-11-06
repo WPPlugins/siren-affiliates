@@ -89,6 +89,12 @@ export interface ReferralConfig {
   urlReference: string
   /** The site's base URL */
   baseUrl: string
+  /**
+   * The organization sells only in person, at a storefront with no website.
+   * A referral link has nowhere to point, so the dashboard offers the
+   * collaborator's coupon code instead.
+   */
+  inPersonOnly?: boolean
 }
 
 /**

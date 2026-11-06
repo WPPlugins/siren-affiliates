@@ -18,6 +18,9 @@ use Siren\Products\Core\Models\TransactionDetailProduct;
  */
 class ProductSaleLinks
 {
+    /** The line attribute that names a variation's parent product. */
+    public const PARENT_ID_KEY = 'parentProductId';
+
     public function __construct(
         protected ProductRecordService $records,
         protected TransactionDetailProductDatastore $links
@@ -39,7 +42,7 @@ class ProductSaleLinks
 
         $attributes = is_array($line['attributes'] ?? null) ? $line['attributes'] : [];
         $sku = is_string($attributes['sku'] ?? null) ? $attributes['sku'] : '';
-        $listing = $this->records->ensure($propertyId, $integration, $platformId, (string) ($line['name'] ?? ''), $sku);
+        $listing = $this->records->ensure($propertyId, $integration, $platformId, (string) ($line['name'] ?? ''), $sku, true, self::parentIdOf($line));
 
         if ($listing === null) {
             return null;
@@ -57,6 +60,27 @@ class ProductSaleLinks
         } catch (DuplicateEntryException $e) {
             return null;
         }
+    }
+
+    /**
+     * The store's id for the parent of the variation the line sold, which the
+     * line keeps among its attributes as `parentProductId`, or null when it
+     * sold no variation.
+     *
+     * @param array<string, mixed> $line
+     */
+    public static function parentIdOf(array $line): ?string
+    {
+        $attributes = is_array($line['attributes'] ?? null) ? $line['attributes'] : [];
+        $id = $attributes[self::PARENT_ID_KEY] ?? null;
+
+        if (is_int($id) || is_float($id)) {
+            $id = (string) (int) $id;
+        }
+
+        $id = is_string($id) && trim($id) !== '' && trim($id) !== '0' ? trim($id) : null;
+
+        return $id !== null && $id !== self::productIdOf($line) ? $id : null;
     }
 
     /**

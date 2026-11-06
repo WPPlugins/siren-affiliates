@@ -70,12 +70,13 @@ class TransactionCreateService
      * @param array $transactionDetails An array of transaction detail records, each containing keys like 'name', 'description', 'type', 'value', 'quantity', 'units', and optionally 'attributes'.
      * @param int|string|null $bindingId Optional external identifier to create a mapping relationship.
      * @param string|null $bindingDataType Optional external type for the binding relationship.
+     * @param int|null $opportunityId The opportunity the sale was recorded on, or null when it has none.
      * @return Transaction|null The created Transaction instance, or null if creation failed or was prevented.
      * @throws TransactionAlreadyRecorded When the binding already has a transaction. Nothing was recorded by this call.
      * @see TransactionCreateRequested
      * @see TransactionCreated
      */
-    public function maybeCreateTransaction(array $transactionDetails, int|string|null $bindingId = null, ?string $bindingDataType = null): ?Transaction
+    public function maybeCreateTransaction(array $transactionDetails, int|string|null $bindingId = null, ?string $bindingDataType = null, ?int $opportunityId = null): ?Transaction
     {
         $details = new TransactionCreateRequested($transactionDetails, $bindingId, $bindingDataType);
 
@@ -120,8 +121,8 @@ class TransactionCreateService
             $recordedLines = [];
 
             /** @var Transaction $transaction */
-            $transaction = $this->unitOfWork->run(function () use ($transactionDetails, $bindingId, $bindingDataType, &$recordedLines) {
-                return $this->writeTransaction($transactionDetails, $bindingId, $bindingDataType, $recordedLines);
+            $transaction = $this->unitOfWork->run(function () use ($transactionDetails, $bindingId, $bindingDataType, &$recordedLines, $opportunityId) {
+                return $this->writeTransaction($transactionDetails, $bindingId, $bindingDataType, $recordedLines, $opportunityId);
             });
         } catch (TransactionAlreadyRecorded $e) {
             // Another request holds the order. Nothing of this one is left,
@@ -194,17 +195,19 @@ class TransactionCreateService
      *
      * @param array<int, array<string, mixed>> $transactionDetails
      * @param list<array{detailId: int, line: array<string, mixed>}> $recordedLines Filled with each stored line's id and the line it came from.
+     * @param int|null $opportunityId The opportunity the sale was recorded on, or null when it has none.
      * @throws TransactionAlreadyRecorded When another request holds the order.
      * @throws DatastoreErrorException
      */
-    protected function writeTransaction(array $transactionDetails, int|string|null $bindingId, ?string $bindingDataType, array &$recordedLines = []): Transaction
+    protected function writeTransaction(array $transactionDetails, int|string|null $bindingId, ?string $bindingDataType, array &$recordedLines = [], ?int $opportunityId = null): Transaction
     {
         /** @var Transaction $transaction */
         $transaction = $this->transactionDatastore->create([
             // When the sale happened, if a forwarded event said so, otherwise now.
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($this->occurredAt?->now() ?? new DateTime()),
             'status' => 'complete'
-        ] + ($this->testSales?->isActive() ? ['isTest' => 1] : []));
+        ] + ($this->testSales?->isActive() ? ['isTest' => 1] : [])
+          + ($opportunityId !== null ? ['opportunityId' => $opportunityId] : []));
 
         $hasBinding = false;
 

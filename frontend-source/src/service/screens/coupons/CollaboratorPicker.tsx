@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Label } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
 import { collaboratorsApi } from '@service/api/collaborators'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 /** How many collaborators a search shows at once. */
 const SEARCH_RESULTS = 8
@@ -40,13 +41,14 @@ export function CollaboratorPicker({
     let cancelled = false
     const timer = window.setTimeout(() => {
       collaboratorsApi
-        .list({ search: query.trim() || undefined, number: SEARCH_RESULTS, fields: ['id', 'fullName', 'nickname', 'email', 'status'] })
+        // Collaborators only: not the trash, and not anyone only invited.
+        .list({ search: query.trim() || undefined, number: SEARCH_RESULTS, status: 'active,pending,inactive,rejected', fields: ['id', 'fullName', 'nickname', 'email', 'status'] })
         .then((list) => {
           if (cancelled) return
           setResults(
             (list.items ?? []).map((collaborator) => ({
               id: Number(collaborator.id),
-              name: collaborator.fullName || collaborator.nickname || collaborator.email || `#${collaborator.id}`,
+              name: collaboratorDisplayName(collaborator),
               email: collaborator.email ?? null,
               status: collaborator.status ?? null,
             }))

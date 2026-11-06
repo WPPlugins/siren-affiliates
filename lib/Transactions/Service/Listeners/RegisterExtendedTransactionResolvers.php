@@ -222,5 +222,66 @@ class RegisterExtendedTransactionResolvers implements CanHandle
         $event->addResolver('sourceId', function (Transaction $transaction) use ($getMapping) {
             return $getMapping($transaction)?->getExternalId();
         });
+
+        // The store whose order this is. A store moved to Cloud may hold the
+        // order under its plain type from an earlier run, which names no
+        // store. The qualified wc_order@property:5 the move writes for the
+        // same order answers then, and failing that the migration's own
+        // wpmig:property:5 row, which records the store it came from.
+        $event->addResolver('sourcePropertyId', function (Transaction $transaction) use ($getMapping) {
+            $mapping = $getMapping($transaction);
+            if ($mapping === null) {
+                return null;
+            }
+
+            $type = $mapping->getExternalType();
+            $propertyId = ForwardedBinding::propertyOf($type);
+            if ($propertyId !== null) {
+                return $propertyId;
+            }
+
+            /** @param list<array{column: string, operator: string, value: mixed}> $conditions */
+            $find = function (array $conditions) use ($transaction): ?Mapping {
+                try {
+                    $results = $this->mappingDatastore->andWhere(array_merge([
+                        ['column' => 'localId', 'operator' => '=', 'value' => $transaction->getId()],
+                        ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
+                    ], $conditions), 1);
+
+                    return self::firstMapping($results);
+                } catch (DatastoreErrorException $e) {
+                    return null;
+                }
+            };
+
+            $qualified = $find([
+                ['column' => 'externalId', 'operator' => '=', 'value' => $mapping->getExternalId()],
+                ['column' => 'externalType', 'operator' => 'LIKE', 'value' => addcslashes($type, '%_\\') . ForwardedBinding::PROPERTY_SEPARATOR . '%'],
+            ]);
+            if ($qualified instanceof Mapping) {
+                return ForwardedBinding::propertyOf($qualified->getExternalType());
+            }
+
+            $moved = $find([['column' => 'externalType', 'operator' => 'LIKE', 'value' => 'wpmig:property:%']]);
+            if (!$moved instanceof Mapping || preg_match('/^wpmig:property:(\d+)$/', $moved->getExternalType(), $matches) !== 1) {
+                return null;
+            }
+
+            return (int) $matches[1];
+        });
+    }
+
+    /**
+     * @param array<mixed> $rows
+     */
+    protected static function firstMapping(array $rows): ?Mapping
+    {
+        foreach ($rows as $row) {
+            if ($row instanceof Mapping) {
+                return $row;
+            }
+        }
+
+        return null;
     }
 }

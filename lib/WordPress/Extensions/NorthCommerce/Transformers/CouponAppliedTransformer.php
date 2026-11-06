@@ -29,12 +29,12 @@ class CouponAppliedTransformer
     /**
      * Locates an opportunity using the current user locator strategies.
      *
-     * @return Opportunity|null The located opportunity if found, null otherwise.
-     * @see ShopperOpportunityLocator::locateUsing()
+     * @return Opportunity|null The opportunity, fresh when the shopper had none, or null if one could not be written.
+     * @see ShopperOpportunityLocator::resolve()
      */
     public function locateOpportunity() : ?Opportunity
     {
-        return $this->opportunityLocator->locateUsing(...$this->currentUserLocators->build());
+        return $this->opportunityLocator->resolve(...$this->currentUserLocators->build());
     }
 
     /**

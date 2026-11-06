@@ -14,6 +14,7 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Models\StoreProduct;
 use Siren\Core\Exceptions\UnitOfWorkFailedException;
 use Siren\Core\Interfaces\UnitOfWork;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Products\Core\Datastores\Product\Interfaces\ProductDatastore;
 use Siren\Products\Core\Kinds\ProductRecordKind;
 use Siren\Products\Core\Datastores\ProductIdentity\Interfaces\ProductIdentityDatastore;
@@ -101,6 +102,7 @@ class ProductRecordService
                 'name' => self::name($product->getName()),
                 'nameKey' => ProductNameKey::of($product->getName()),
                 'sku' => self::sku($product->getSku()),
+                'parentPlatformId' => self::parentOf($product->getParentPlatformId(), $platformId),
                 Fields::DELETED => $product->isOffered() ? 0 : 1,
                 Fields::DATE_MODIFIED => $this->dateString($changedAt),
                 'lastSeenAt' => $this->now(),
@@ -116,12 +118,19 @@ class ProductRecordService
      * is returned as it is, apart from counting as seen when the caller saw
      * it in the store.
      *
+     * A variation's parent, when the caller knows it, is kept on a new
+     * listing and on a known one that has none yet. The store's own word,
+     * from a store event or import, is never overwritten here.
+     *
      * @param string $name The name to give a new product, such as the sale line's.
      * @param bool $seen Whether the store itself just confirmed the listing, as a sale does.
+     * @param string|null $parentPlatformId The store's id for the variation's parent product, or null.
+     * @param bool $announce False to create a missing listing without announcing it, as a back-fill
+     *        over old sales does, so no merge suggestion is written on its behalf.
      * @return ProductIdentity|null Null when there is no store id.
      * @throws DatastoreErrorException
      */
-    public function ensure(int $propertyId, string $integration, string $platformId, string $name, string $sku = '', bool $seen = true): ?ProductIdentity
+    public function ensure(int $propertyId, string $integration, string $platformId, string $name, string $sku = '', bool $seen = true, ?string $parentPlatformId = null, bool $announce = true): ?ProductIdentity
     {
         $platformId = Fields::platformIdOrNull($platformId);
 
@@ -129,24 +138,31 @@ class ProductRecordService
             return null;
         }
 
+        $parentPlatformId = self::parentOf($parentPlatformId, $platformId);
+
         $existing = $this->find($propertyId, $integration, $platformId);
 
         if ($existing !== null) {
-            if ($seen) {
-                $this->identities->update($existing->getId(), ['lastSeenAt' => $this->now()]);
+            $changes = $seen ? ['lastSeenAt' => $this->now()] : [];
+
+            if ($parentPlatformId !== null && $existing->getParentPlatformId() === null) {
+                $changes['parentPlatformId'] = $parentPlatformId;
             }
 
-            return $existing;
+            return $changes === [] ? $existing : $this->updateListing($existing, $changes);
         }
 
-        return $this->announce(null, $this->createListing($propertyId, $integration, $platformId, [
+        $created = $this->createListing($propertyId, $integration, $platformId, [
             'name' => self::name($name),
             'nameKey' => ProductNameKey::of($name),
             'sku' => self::sku($sku),
+            'parentPlatformId' => $parentPlatformId,
             Fields::DELETED => 0,
             Fields::DATE_MODIFIED => self::NO_STORE_CHANGE_YET,
             'lastSeenAt' => $seen ? $this->now() : null,
-        ], $name));
+        ], $name);
+
+        return $announce ? $this->announce(null, $created) : $created;
     }
 
     /**
@@ -247,6 +263,17 @@ class ProductRecordService
     }
 
     /**
+     * A variation's parent as a listing keeps it: null for none, for `0`,
+     * and for a product named as its own parent.
+     */
+    public static function parentOf(?string $parentPlatformId, string $platformId): ?string
+    {
+        $parentPlatformId = Fields::platformIdOrNull($parentPlatformId);
+
+        return $parentPlatformId === null || $parentPlatformId === '0' || $parentPlatformId === $platformId ? null : $parentPlatformId;
+    }
+
+    /**
      * The listing at a store, by its key, or null.
      */
     public function find(int $propertyId, string $integration, string $platformId): ?ProductIdentity
@@ -289,6 +316,7 @@ class ProductRecordService
         $changes = [
             Fields::DELETED => $product->isOffered() ? 0 : 1,
             'sku' => self::sku($product->getSku()),
+            'parentPlatformId' => self::parentOf($product->getParentPlatformId(), (string) $identity->getPlatformId()),
             Fields::DATE_MODIFIED => $this->dateString($changedAt),
             'lastSeenAt' => $this->now(),
         ];
@@ -467,7 +495,7 @@ class ProductRecordService
 
     protected function now(): string
     {
-        return $this->dateString(new DateTimeImmutable());
+        return $this->dateString(OccurredAtContext::recordNow());
     }
 
     /**

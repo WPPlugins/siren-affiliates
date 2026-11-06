@@ -25,7 +25,7 @@ use Siren\Users\Service\Middleware\RequiresCapabilityMiddlewareFactory;
  * GET /product-owners: the products this organization sells, on every
  * platform, and the collaborators who own each one.
  *
- * Every platform's products are listed the same way. Siren\Vendor\Stripe's and Shopify's
+ * Every platform's products are listed the same way. Stripe's and Shopify's
  * come from the order lines Siren has recorded, newest first, plus any product
  * that has owners but has not sold yet. Each commerce integration of a
  * connected property (WooCommerce, Easy Digital Downloads, North Commerce,

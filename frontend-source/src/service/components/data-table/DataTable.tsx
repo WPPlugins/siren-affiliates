@@ -13,6 +13,8 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { cn } from '@service/components/lib/utils'
+import { useTourSample } from '@service/contexts/tour-sample'
+import { TourSampleBadge, TourSampleBanner } from '@service/components/tour-sample'
 
 export interface ColumnDef<T> {
   id: string
@@ -35,7 +37,8 @@ export interface DataTableProps<T extends { id: number }> {
   columns: ColumnDef<T>[]
   data: T[]
   isLoading?: boolean
-  emptyMessage?: string
+  /** What the table says with no rows: plain text, or a block such as an empty state. */
+  emptyMessage?: React.ReactNode
 
   // Selection
   selectable?: boolean
@@ -51,6 +54,14 @@ export interface DataTableProps<T extends { id: number }> {
    * Defaults to the record's name, or its id when it has no name.
    */
   getRowLabel?: (item: T) => string
+
+  /**
+   * The kind of records this list holds, such as `obligations`, so the
+   * product tour can show its example records in place of an empty list.
+   */
+  sampleKey?: string
+  /** The rows are the product tour's example records, drawn as examples. */
+  sample?: boolean
 
   // Hover actions
   getRowHref?: (item: T) => string
@@ -72,7 +83,7 @@ export interface DataTableProps<T extends { id: number }> {
 
 export function DataTable<T extends { id: number }>({
   columns,
-  data,
+  data: records,
   isLoading = false,
   emptyMessage = 'No items found.',
   selectable = false,
@@ -81,13 +92,22 @@ export function DataTable<T extends { id: number }>({
   isRowSelectable,
   getRowLabel = defaultRowLabel,
   getRowHref,
-  onEdit,
-  onDelete,
+  onEdit: editRecord,
+  onDelete: deleteRecord,
   sortField,
   sortOrder,
   onSort,
   renderExpanded,
+  sampleKey,
+  sample = false,
 }: DataTableProps<T>) {
+  // The tour's example records stand in for an empty list, and never for
+  // real ones. They can't be selected, opened or changed.
+  const tourRows = useTourSample<T[]>(sampleKey)
+  const showsSample = sample || (tourRows !== null && !isLoading && records.length === 0)
+  const data = !sample && showsSample && tourRows ? tourRows : records
+  const onEdit = showsSample ? undefined : editRecord
+  const onDelete = showsSample ? undefined : deleteRecord
   const hasHoverActions = !!(onEdit || onDelete)
   const selectableRows = isRowSelectable ? data.filter(isRowSelectable) : data
   const allSelected = selectableRows.length > 0 && selectableRows.every((item) => selectedIds.has(item.id))
@@ -136,7 +156,14 @@ export function DataTable<T extends { id: number }>({
     columns.length + (selectable ? 1 : 0) + (hasHoverActions ? 1 : 0)
 
   return (
-    <div className="border rounded-lg">
+    // The product tour points at a list once it has rows.
+    <div
+      className="border rounded-lg"
+      data-tour={data.length > 0 ? 'list' : 'list-empty'}
+      data-tour-sample={showsSample ? 'true' : undefined}
+    >
+      {/* A screen that passes its own example rows shows its own notice. */}
+      {showsSample && !sample && <TourSampleBanner className="rounded-t-lg border-b" />}
       <Table>
         <TableHeader>
           <TableRow>
@@ -144,7 +171,7 @@ export function DataTable<T extends { id: number }>({
               <TableHead className="w-[40px]">
                 <Checkbox
                   checked={allSelected}
-                  disabled={selectableRows.length === 0}
+                  disabled={selectableRows.length === 0 || showsSample}
                   aria-label="Select all rows"
                   ref={(el) => {
                     if (el) {
@@ -223,6 +250,7 @@ export function DataTable<T extends { id: number }>({
                     onEdit={onEdit}
                     onDelete={onDelete}
                     hasHoverActions={hasHoverActions}
+                    isSample={showsSample}
                   />
                   {expanded !== null && expanded !== undefined && (
                     <TableRow className="hover:bg-transparent">
@@ -255,6 +283,8 @@ interface DataTableRowProps<T extends { id: number }> {
   onEdit?: (item: T) => void
   onDelete?: (item: T) => void
   hasHoverActions?: boolean
+  /** An example record from the product tour: marked, shaded, and not interactive. */
+  isSample?: boolean
 }
 
 /**
@@ -282,21 +312,27 @@ function DataTableRow<T extends { id: number }>({
   onEdit,
   onDelete,
   hasHoverActions,
+  isSample = false,
 }: DataTableRowProps<T>) {
   const [isHovered, setIsHovered] = React.useState(false)
+  // An example row shows a ticked box where the tour explains selecting.
+  const sampleSelected = isSample && (item as { tourSelected?: boolean }).tourSelected === true
 
   return (
     <TableRow
-      data-state={isSelected ? 'selected' : undefined}
+      data-state={isSelected || sampleSelected ? 'selected' : undefined}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className="group"
+      className={cn('group', isSample && 'bg-primary/5 hover:bg-primary/5')}
+      // Nothing in an example row can be clicked or reached with the keyboard.
+      {...(isSample ? { inert: '', 'data-tour-sample-row': 'true' } : {})}
     >
       {selectable && (
         <TableCell>
           {canSelect && (
             <Checkbox
-              checked={isSelected}
+              checked={isSelected || sampleSelected}
+              disabled={isSample}
               aria-label={`Select ${rowLabel}`}
               onCheckedChange={(checked) => onSelect(checked === true)}
             />
@@ -305,7 +341,12 @@ function DataTableRow<T extends { id: number }>({
       )}
       {columns.map((column, index) => (
         <TableCell key={column.id} className={column.className}>
-          {index === 0 && getRowHref ? (
+          {index === 0 && isSample ? (
+            <span className="inline-flex items-center gap-2">
+              {column.cell(item)}
+              <TourSampleBadge />
+            </span>
+          ) : index === 0 && getRowHref ? (
             <Link
               to={getRowHref(item)}
               className="font-medium text-primary hover:underline"

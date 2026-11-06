@@ -23,6 +23,7 @@ import type { ColumnDef } from '@service/components/data-table'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview'
+import { RecordsEmptyState } from '@service/components/RecordsEmptyState'
 import { previewLabel } from '@service/hooks/useIntegrationPreview'
 import { Link } from '@service/components/Link'
 import { useTranslation } from '@service/i18n'
@@ -84,6 +85,11 @@ function formatDate(value: string | null): string {
  *
  * The list can be narrowed by address: `?property=5&integration=wc`. On a
  * Property's page it is fixed to that Property and drops its heading.
+ *
+ * Siren keeps one list of coupons for the whole organization, so the screen
+ * shows whichever integrations the org runs. With no coupons yet, it says how
+ * they arrive. When nothing provides coupons any more, a banner says the
+ * coupons are kept from before.
  */
 export function CouponCodesScreen({
   propertyId,
@@ -402,30 +408,14 @@ export function CouponCodesScreen({
     propertyFilter !== undefined || integrationFilter !== undefined || appliedSearch !== '' || linkedFilter !== undefined || includeRemoved || suggestedOnly
   const total = data?.total ?? rows.length
   const selectedCoupons = rows.filter((coupon) => selected.has(coupon.id))
-  const hidden = capability !== undefined && !capability.shown
+  // The server counts the org's coupons at boot. Without its answer, an empty
+  // list with no filters reads as no coupons at all.
+  const noCoupons = capability === undefined || !capability.hasRecords
   const orphaned = capability !== undefined && !capability.available && capability.hasRecords
   const filteredStore = propertyFilter !== undefined ? stores.find((store) => store.id === propertyFilter) : undefined
   const shopifyOnly =
     filteredStore !== undefined && filteredStore.integrations.length > 0 && filteredStore.integrations.every((integration) => integration.slug === 'shopify')
   const canAdd = !credit && stores.some((store) => store.integrations.length > 0)
-
-  if (hidden && !embedded) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-semibold">{translate('Coupon codes')}</h1>
-        <div className="rounded-md border p-6 text-sm text-muted-foreground" data-testid="coupon-codes-unavailable">
-          <p>{translate('No active integration provides coupons. Turn on a store integration that has coupons to manage them here.')}</p>
-          {isWordPress ? null : (
-            <p className="mt-2">
-              <Link to="/settings/integrations" className="text-primary hover:underline">
-                {translate('Go to integrations')}
-              </Link>
-            </p>
-          )}
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-4">
@@ -575,16 +565,21 @@ export function CouponCodesScreen({
         <DataTable
           columns={columns}
           data={rows}
+        sampleKey="couponCodes"
           isLoading={loading}
           selectable={!credit}
           selectedIds={selected}
           onSelectionChange={setSelected}
           emptyMessage={
-            filtered
-              ? translate('No coupon codes match these filters.')
-              : embedded
-                ? translate('No coupon codes from this Property yet.')
-                : translate('No coupon codes yet. Coupon codes appear here when your store saves one or a shopper uses one.')
+            filtered ? (
+              translate('No coupon codes match these filters.')
+            ) : embedded ? (
+              translate('No coupon codes from this Property yet.')
+            ) : noCoupons && !credit ? (
+              <RecordsEmptyState kind="coupon" />
+            ) : (
+              translate('No coupon codes yet. Coupon codes appear here when your store saves one or a shopper uses one.')
+            )
           }
           getRowLabel={(coupon) => coupon.code}
         />

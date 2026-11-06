@@ -18,7 +18,10 @@ use Siren\Organizations\Core\Models\Org;
  * straight away, and the attribution the signup form passed along (campaign
  * and analytics ids from the website, never personal data). A typed-in
  * address gets no session until it is confirmed, so `startedSession()` is
- * false on Siren Cloud unless the address was already confirmed.
+ * false on Siren Cloud unless the address was already confirmed, or the org
+ * may start before confirming. In that case `addressConfirmed()` is false
+ * and the address is confirmed later, announced by
+ * {@see EmailAddressConfirmed}.
  */
 final class OrgRegistered implements Event
 {
@@ -31,7 +34,17 @@ final class OrgRegistered implements Event
         private readonly ?int $adminUserId = null,
         private readonly bool $startedSession = false,
         private readonly array $attribution = [],
+        private readonly bool $addressConfirmed = true,
     ) {
+    }
+
+    /**
+     * Whether the founder's address is confirmed. False when signup signed
+     * them in before they confirmed it.
+     */
+    public function addressConfirmed(): bool
+    {
+        return $this->addressConfirmed;
     }
 
     public function getOrg(): Org

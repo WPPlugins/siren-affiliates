@@ -23,7 +23,7 @@ interface TransactionRefundLock
      * @template T
      * @param callable(): T $work
      * @return T
-     * @throws \RuntimeException When the transaction stays held by another request, so the platform's retry can try again.
+     * @throws \Siren\Transactions\Core\Exceptions\TransactionRefundBusyException When the transaction stays held by another request, so the platform's retry can try again. It is a RuntimeException.
      */
     public function run(int $transactionId, callable $work): mixed;
 }

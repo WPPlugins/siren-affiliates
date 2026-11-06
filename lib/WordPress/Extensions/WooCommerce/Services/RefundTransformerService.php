@@ -103,6 +103,23 @@ class RefundTransformerService
     }
 
     /**
+     * What one WooCommerce refund gave back, read the way a live partial
+     * refund is: its id, its amount and the lines it names, in the store
+     * currency. Used to fill in refunds made before Siren wrote refund lines.
+     *
+     * @param object $refund A WC_Order_Refund.
+     * @param object|null $order The WC_Order the refund is for.
+     */
+    public function refundDetailsOf(object $refund, ?object $order = null): RefundDetails
+    {
+        $definition = $this->definition();
+        $amount = method_exists($refund, 'get_amount') ? $this->toMinor($refund->get_amount(), $definition) : null;
+        $id = method_exists($refund, 'get_id') ? (string) $refund->get_id() : null;
+
+        return new RefundDetails($id, $amount, $this->linesOf($refund, $definition, $order), false, self::SOURCE);
+    }
+
+    /**
      * The order lines the refund names: its products, and the shipping and
      * fees it gave back, so a refund of shipping alone comes off the order's
      * shipping line and not its products.

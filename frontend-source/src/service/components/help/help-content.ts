@@ -15,6 +15,7 @@ export type HelpTopic =
   | 'what-is-transaction'
   | 'what-is-fulfillment'
   | 'what-is-distributor'
+  | 'what-is-metric'
   | 'what-is-payout'
   // Collaborator Dashboard
   | 'collab-referral-code'
@@ -224,6 +225,8 @@ export type HelpTopic =
   | 'property-integrations'
   | 'lifetime-attribution'
   // end of moved screen help (type)
+  // Siren Cloud usage
+  | 'engine-activity'
 
 export interface HelpTooltipContent {
   title: string
@@ -284,7 +287,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'what-is-conversion': {
     title: 'What is a Conversion?',
     summary:
-      'A conversion occurs when an engaged customer completes a desired action, like making a purchase. The system uses engagements to determine which collaborator(s) should be credited.',
+      'A conversion is credit: one collaborator earning from one program for a sale or a lead they brought in, decided from their engagements. Unlike a transaction, which is the order itself, it has an approval status, and one order can make several conversions or none, while a lead makes one with no order.',
     learnMoreTopic: 'what-is-conversion',
   },
 
@@ -298,7 +301,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'what-is-transaction': {
     title: 'What is a Transaction?',
     summary:
-      'A transaction represents a customer purchase or order from your store. Transactions contain line items (products, fees, discounts) that are used to calculate commissions.',
+      'A transaction is an order your store sends, with the line items (products, fees, discounts) that commissions are calculated from. Unlike a conversion, which is the credit a collaborator earns, a transaction is recorded for every order, whether or not anyone earns from it.',
     learnMoreTopic: 'what-is-transaction',
   },
 
@@ -312,7 +315,14 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'what-is-distributor': {
     title: 'What is a Distributor?',
     summary:
-      'A distributor is a parent account that manages multiple collaborators and receives their payouts. Useful for agencies, networks, or multi-level marketing structures.',
+      'A distributor shares a reward among collaborators on a schedule, such as a monthly bonus or a share of revenue. It tracks how each collaborator does over the period, then splits the reward by the rule you choose.',
+    learnMoreTopic: 'what-is-distributor',
+  },
+
+  'what-is-metric': {
+    title: 'What is a Metric?',
+    summary:
+      "A metric is a collaborator's points in one period of a distributor. Each action the distributor counts, such as a site visit, a sale or a manual credit, adds points. When the period closes, the distributor splits its pool using those points and its split rule.",
     learnMoreTopic: 'what-is-distributor',
   },
 
@@ -1587,12 +1597,12 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'notification-reply-to': {
     title: 'Reply-to address',
     summary:
-      'When a collaborator replies to one of your emails, the reply goes to this address. Every email also shows it at the bottom as your contact address. Leave it empty to use your first admin.',
+      'When a collaborator replies to one of your emails, the reply goes to this address. Leave it empty to use your first admin. Add it to an email with the Contact email merge tag.',
   },
   'notification-editor': {
     title: 'Writing an email',
     summary:
-      'Siren opens each email with the facts of the event, such as the reward and its program, and ends it with your name, your contact address and a link to the reader\'s email preferences. You write what goes between. Keep it to the update itself: wording that sells, such as a sale or a discount, can make it marketing mail under some countries\' rules, and Siren warns when it sees some.',
+      'You write every word of each email, and it goes out as you wrote it. Siren adds one line below it, a link to the reader\'s email preferences. A line whose merge tags are all empty is left out, so a line that introduces a value goes when the value does. Keep it to the update itself: wording that sells, such as a sale or a discount, can make it marketing mail under some countries\' rules, and Siren warns when it sees some.',
   },
   'notification-new': {
     title: 'New notification',
@@ -1685,10 +1695,16 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   },
   // end of moved screen help
 
+  'engine-activity': {
+    title: 'Engine activity',
+    summary:
+      'The work Siren does for your programs each month. Each engagement it records, such as a referred visit or a coupon use, counts once, and so does each metric it updates, such as a collaborator’s totals. Test sales never count. The count starts again on the first of each month. Past your plan’s allowance, your overage setting under Billing & Usage decides what happens: usage credits pay for more, or new activity waits in a queue until the month resets.',
+  },
+
   'siren-cloud-connector': {
     title: 'What the connector does',
     summary:
-      'It moves your programs, collaborators and history from the Siren plugin to Siren Cloud, then sends your plugins’ sales and activity there in the background. It brings back what Siren Cloud does, such as approved commissions and store credit, and keeps coupon panels, store credit at checkout and the collaborator portal on your store.',
+      'It sends your store’s sales and activity to Siren Cloud in the background. On a site that already runs the Siren plugin, it first moves your programs, collaborators and history there. It brings back what Siren Cloud does, such as approved commissions and store credit, and keeps coupon panels, store credit at checkout and the collaborator portal on your store.',
   },
 
 }

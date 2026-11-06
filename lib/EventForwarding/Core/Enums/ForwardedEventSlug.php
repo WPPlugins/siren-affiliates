@@ -24,6 +24,10 @@ final class ForwardedEventSlug
     public const ORDER_DISCOUNTS_DETECTED = 'order-discounts-detected';
     public const ORDER_DISCOUNTS_REVERSED = 'order-discounts-reversed';
     public const CUSTOMER_IDENTIFIED = 'customer-identified';
+    public const EARLIER_SALE_CUSTOMER_IDENTIFIED = 'earlier-sale-customer-identified';
+    public const EARLIER_ORDER_REFUNDS_FOUND = 'earlier-order-refunds-found';
+    public const EARLIER_SALE_COUPONS_IDENTIFIED = 'earlier-sale-coupons-identified';
+    public const SALE_LINE_VARIATIONS_IDENTIFIED = 'sale-line-variations-identified';
     public const CUSTOMER_CREATED = 'customer-created';
     public const CUSTOMER_UPDATED = 'customer-updated';
     public const CUSTOMER_DELETED = 'customer-deleted';
@@ -55,6 +59,10 @@ final class ForwardedEventSlug
             self::ORDER_DISCOUNTS_DETECTED,
             self::ORDER_DISCOUNTS_REVERSED,
             self::CUSTOMER_IDENTIFIED,
+            self::EARLIER_SALE_CUSTOMER_IDENTIFIED,
+            self::EARLIER_ORDER_REFUNDS_FOUND,
+            self::EARLIER_SALE_COUPONS_IDENTIFIED,
+            self::SALE_LINE_VARIATIONS_IDENTIFIED,
             self::CUSTOMER_CREATED,
             self::CUSTOMER_UPDATED,
             self::CUSTOMER_DELETED,

@@ -2,6 +2,7 @@
 
 namespace Siren\Products\Service\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -322,11 +323,13 @@ class ProductCatalog
         // listings only, as the Coupon codes screen shows coupons.
         $accessible = $this->properties->accessiblePropertyIds();
         $listings = [];
+        $listingProductIds = [];
         foreach ($this->listingsOf($productIds) as $identity) {
             if ($accessible !== null && !in_array($identity->getPropertyId(), $accessible, true)) {
                 continue;
             }
 
+            $listingProductIds[(string) self::listingKey($identity->getPropertyId(), $identity->getIntegration(), $identity->getPlatformId())] = $identity->getProductId();
             $listings[$identity->getProductId()][] = [
                 'id' => $identity->getId(),
                 'propertyId' => $identity->getPropertyId(),
@@ -336,8 +339,11 @@ class ProductCatalog
                 'sku' => $identity->getSku(),
                 'removed' => $identity->isDeleted(),
                 'lastSeenAt' => $identity->getLastSeenAt()?->format(DATE_ATOM),
+                'parentPlatformId' => $identity->getParentPlatformId(),
             ];
         }
+
+        $listingProductIds += $this->parentListingProductIds($listings, $listingProductIds);
 
         $ownerIds = [];
         foreach ($this->ownerRows([['column' => 'productId', 'operator' => 'IN', 'value' => $productIds]]) as $owner) {
@@ -357,11 +363,25 @@ class ProductCatalog
 
             $owners = $ownerIds[$id] ?? [];
             sort($owners);
+            // A variation's Siren product, found through the parent its
+            // store listing names.
+            $parentId = null;
+            foreach ($listings[$id] ?? [] as $listing) {
+                $key = self::listingKey($listing['propertyId'], $listing['integration'], $listing['parentPlatformId']);
+                $parentId = $key === null ? null : ($listingProductIds[$key] ?? null);
+
+                if ($parentId !== null && $parentId !== $id) {
+                    break;
+                }
+
+                $parentId = null;
+            }
 
             $items[] = [
                 'id' => $id,
                 'name' => $product->getName(),
                 'mergedIntoId' => $product->getMergedIntoId(),
+                'parentId' => $parentId,
                 'listings' => $listings[$id] ?? [],
                 'owners' => array_map(fn(int $ownerId) => ['id' => $ownerId, 'name' => $names[$ownerId] ?? ''], $owners),
                 'openSuggestions' => $openSuggestions[$id] ?? 0,
@@ -370,6 +390,60 @@ class ProductCatalog
         }
 
         return $items;
+    }
+
+    /**
+     * The Siren product of each parent listing the page's variations name
+     * that is not on the page itself, by listing key.
+     *
+     * @param array<int, list<array<string, mixed>>> $listings The page's listings, by product.
+     * @param array<string, int> $known The page's own listings' products, by listing key.
+     * @return array<string, int>
+     * @throws DatastoreErrorException
+     */
+    protected function parentListingProductIds(array $listings, array $known): array
+    {
+        $wanted = [];
+
+        foreach (array_merge([], ...array_values($listings)) as $listing) {
+            $key = self::listingKey($listing['propertyId'], $listing['integration'], $listing['parentPlatformId'] ?? null);
+
+            if ($key !== null && !isset($known[$key])) {
+                $wanted[$key] = [(int) $listing['propertyId'], (string) $listing['integration'], (string) $listing['parentPlatformId']];
+            }
+        }
+
+        $found = [];
+
+        foreach ($wanted as $key => [$propertyId, $integration, $platformId]) {
+            $parent = $this->listingRows([
+                ['column' => Fields::PROPERTY_ID, 'operator' => '=', 'value' => $propertyId],
+                ['column' => Fields::INTEGRATION, 'operator' => '=', 'value' => $integration],
+                ['column' => Fields::PLATFORM_ID, 'operator' => '=', 'value' => $platformId],
+            ])[0] ?? null;
+
+            if ($parent !== null) {
+                $found[$key] = $parent->getProductId();
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * One store listing's key: its Property, integration and store id.
+     *
+     * @param mixed $propertyId
+     * @param mixed $integration
+     * @param mixed $platformId
+     */
+    protected static function listingKey($propertyId, $integration, $platformId): ?string
+    {
+        if ($platformId === null || $platformId === '') {
+            return null;
+        }
+
+        return (int) $propertyId . ':' . (string) $integration . ':' . (string) $platformId;
     }
 
     /**
@@ -473,8 +547,6 @@ class ProductCatalog
      */
     protected static function nameOf(Collaborator $collaborator): array
     {
-        $name = trim((string) ($collaborator->getFullName() ?? ''));
-
-        return [$collaborator->getId() => $name !== '' ? $name : (string) ($collaborator->getNickname() ?? $collaborator->getEmail() ?? '')];
+        return [$collaborator->getId() => CollaboratorDisplayName::forMerchant($collaborator)];
     }
 }

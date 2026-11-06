@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\GravityForms\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use GFFeedAddOn;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -227,7 +228,7 @@ class SirenGFAddOn extends GFFeedAddOn
             /** @var Collaborator $collaborator */
             foreach ($collaborators as $collaborator) {
                 $choices[] = [
-                    'label' => $collaborator->getFullName() . ' (' . $collaborator->getId() . ')',
+                    'label' => CollaboratorDisplayName::forMerchant($collaborator) . ' (' . $collaborator->getId() . ')',
                     'value' => $collaborator->getId(),
                 ];
             }

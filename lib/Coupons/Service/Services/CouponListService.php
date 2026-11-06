@@ -2,6 +2,7 @@
 
 namespace Siren\Coupons\Service\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -161,9 +162,7 @@ class CouponListService
             return null;
         }
 
-        $name = trim((string) $collaborator->getFullName());
-
-        return ['id' => $collaborator->getId(), 'name' => $name !== '' ? $name : (string) $collaborator->getEmail(), 'status' => (string) $collaborator->getStatus()];
+        return ['id' => $collaborator->getId(), 'name' => CollaboratorDisplayName::forMerchant($collaborator), 'status' => (string) $collaborator->getStatus()];
     }
 
     /**

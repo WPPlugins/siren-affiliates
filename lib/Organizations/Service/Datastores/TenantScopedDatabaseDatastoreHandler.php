@@ -5,8 +5,11 @@ namespace Siren\Organizations\Service\Datastores;
 use Siren\Vendor\PHPNomad\Cache\Exceptions\CachedItemNotFoundException;
 use Siren\Vendor\PHPNomad\Database\Abstracts\IdentifiableDatabaseDatastoreHandler;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Vendor\PHPNomad\Datastore\Events\RecordDeleted;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
+use Siren\Vendor\PHPNomad\Database\Factories\Column;
 use Siren\Vendor\PHPNomad\Database\Interfaces\Table;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Organizations\Core\Interfaces\TenantScopingStrategy;
 use Siren\Organizations\Core\Services\ConditionShape;
 
@@ -186,7 +189,56 @@ abstract class TenantScopedDatabaseDatastoreHandler extends IdentifiableDatabase
     /** @inheritDoc */
     public function create(array $attributes): DataModel
     {
-        return parent::create($this->deriveAttributes($this->tenantScoping->decorateAttributes($attributes, $this->table)));
+        return parent::create($this->datedAttributes($this->deriveAttributes($this->tenantScoping->decorateAttributes($attributes, $this->table))));
+    }
+
+    /**
+     * Dates a new record by the event being processed, when every record
+     * should carry the event's time.
+     *
+     * Each date column that the database would fill with the current time,
+     * and the caller left out, takes {@see OccurredAtContext::recordTime()}.
+     * That is null in every deployment except while the sandbox replays a
+     * demo's history, so elsewhere nothing changes.
+     *
+     * @param array<string, mixed> $attributes
+     * @return array<string, mixed>
+     */
+    protected function datedAttributes(array $attributes): array
+    {
+        $at = OccurredAtContext::recordTime();
+
+        if ($at === null) {
+            return $attributes;
+        }
+
+        foreach ($this->table->getColumns() as $column) {
+            $name = $column->getName();
+
+            if (!array_key_exists($name, $attributes) && self::defaultsToNow($column)) {
+                $attributes[$name] = $at->format('Y-m-d H:i:s');
+            }
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Whether a column is a date the database fills with the current time.
+     */
+    protected static function defaultsToNow(Column $column): bool
+    {
+        if (!in_array(strtoupper($column->getType()), ['TIMESTAMP', 'DATETIME'], true)) {
+            return false;
+        }
+
+        foreach ($column->getAttributes() as $attribute) {
+            if (stripos($attribute, 'DEFAULT CURRENT_TIMESTAMP') !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -294,6 +346,38 @@ abstract class TenantScopedDatabaseDatastoreHandler extends IdentifiableDatabase
 
         if ($this->countWhere([['type' => 'AND', 'clauses' => $clauses]]) === 0) {
             throw new RecordNotFoundException('Record not found.');
+        }
+    }
+
+    /**
+     * Deletes the rows the conditions match, in this tenant only.
+     *
+     * The vendor method selects through the scoped where() and then deletes by
+     * the record's identity. An identity need not name a tenant or a unique
+     * row: a setting's type, subtype and key, or a mapping, is the same in
+     * every organization that holds it. Deleting by identity alone removed
+     * them all, so the delete key carries the tenant, as updateCompound()'s
+     * does. The null strategy leaves it as the identity, so WordPress, which
+     * has no tenant column, deletes as it always has.
+     *
+     * Cache and listeners keep the bare identity. getCacheContextForItem()
+     * decorates it for the cache itself, and a listener reads the record's
+     * own fields.
+     *
+     * @param array<mixed> $conditions
+     */
+    public function deleteWhere(array $conditions): void
+    {
+        foreach ($this->andWhere($conditions) as $item) {
+            /** @var DataModel $item */
+            $identity = $item->getIdentity();
+
+            $this->serviceProvider->queryStrategy->delete(
+                $this->table,
+                $this->tenantScoping->decorateCompoundKey($identity, $this->table)
+            );
+            $this->serviceProvider->cacheableService->delete($this->getCacheContextForItem($identity));
+            $this->serviceProvider->eventStrategy->broadcast(new RecordDeleted($item::class, $identity));
         }
     }
 

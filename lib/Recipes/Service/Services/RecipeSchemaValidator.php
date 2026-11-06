@@ -108,6 +108,17 @@ class RecipeSchemaValidator
     ];
 
     /**
+     * Collaborator binding target types that only a paid plan covers, and
+     * the capability each one needs.
+     *
+     * @var array<string, string>
+     */
+    private const BINDING_CAPABILITIES = [
+        'distributor' => Capabilities::Distributors,
+        'collaboratorGroup' => Capabilities::CollaboratorGroups,
+    ];
+
+    /**
      * Recipe stanzas that only a domain from a paid edition applies, with the
      * noun a merchant reads and the plan that includes it. That domain says
      * so through {@see RecipeValidationRequested::handles()}. Where it isn't
@@ -131,6 +142,18 @@ class RecipeSchemaValidator
         'notifications' => 'notifications',
     ];
 
+    /**
+     * Recipe stanzas that only a site keeping that kind of record applies,
+     * with the noun a merchant reads. A site that reads its records from
+     * Siren Cloud keeps none of its own, so the owning domain says it
+     * handles the stanza only where its tables are.
+     *
+     * @var array<string, string>
+     */
+    public const RECORD_STANZAS = [
+        'products' => 'products',
+    ];
+
     /** Plain nouns for the message a merchant reads, one per gated capability. */
     private const CAPABILITY_NOUNS = [
         Capabilities::ProgramGroups => 'program groups',
@@ -142,6 +165,7 @@ class RecipeSchemaValidator
         Capabilities::StripePayouts => 'Stripe payouts',
         Capabilities::PayPalPayouts => 'PayPal payouts',
         Capabilities::CustomerLinking => 'lifetime customer links',
+        Capabilities::ProductOwnership => 'product owners',
     ];
 
     /**
@@ -158,6 +182,18 @@ class RecipeSchemaValidator
     private const ENTRY_FIELD_CAPABILITIES = [
         'programs' => ['engagementFilters' => Capabilities::CustomerSuppressionFilters],
         'distributors' => ['metricFilters' => Capabilities::CustomerSuppressionFilters],
+    ];
+
+    /**
+     * Capability-gated triggers whose implementations do not ship in lower
+     * editions. Keep their requirements here so those editions can still
+     * explain which plan a recipe needs when the registry cannot resolve the
+     * strategy class.
+     *
+     * @var array<string, string>
+     */
+    private const ENGAGEMENT_TRIGGER_CAPABILITIES = [
+        'opportunityBoundToCollaborator' => Capabilities::CustomerLinking,
     ];
 
     /**
@@ -271,6 +307,23 @@ class RecipeSchemaValidator
             ];
         }
 
+        foreach (self::RECORD_STANZAS as $stanza => $noun) {
+            if ($this->entriesOf($recipe, $stanza) === [] || $extended->isHandled($stanza)) {
+                continue;
+            }
+
+            $errors[] = [
+                'path' => $stanza,
+                'message' => "Recipe uses '{$stanza}', which this site keeps no records of.",
+                'humanMessage' => sprintf(
+                    'This site keeps no %s of its own, so the recipe\'s %s can\'t be applied here. Apply it where the %s are kept, such as Siren Cloud.',
+                    $noun,
+                    $noun,
+                    $noun
+                ),
+            ];
+        }
+
         foreach (self::CLOUD_STANZAS as $stanza => $noun) {
             if ($this->entriesOf($recipe, $stanza) === [] || $extended->isHandled($stanza)) {
                 continue;
@@ -330,6 +383,87 @@ class RecipeSchemaValidator
                 "Recipe uses '{$stanza}', which this site's plan does not include.",
                 $capability
             );
+        }
+
+        // A collaborator bound to a distributor or a collaborator group,
+        // whether the recipe creates it or names one that exists, needs the
+        // same plan as the stanza. One error per feature is enough, however
+        // many collaborators name it.
+        $refused = [];
+        foreach ($this->entriesOf($recipe, 'collaborators') as $key => $collaborator) {
+            $bindings = $collaborator['bindings'] ?? null;
+            if (!is_array($bindings)) {
+                continue;
+            }
+
+            foreach ($bindings as $i => $binding) {
+                $type = is_array($binding) ? ($binding['targetType'] ?? null) : null;
+                $capability = is_string($type) ? (self::BINDING_CAPABILITIES[$type] ?? null) : null;
+
+                if ($capability === null || isset($refused[$capability]) || $this->capabilities->grants($tokens, $capability)) {
+                    continue;
+                }
+
+                $refused[$capability] = true;
+                $errors[] = $this->planUpgradeError(
+                    "collaborators.{$key}.bindings.{$i}",
+                    "Recipe adds collaborators to {$type} records, which this site's plan does not include.",
+                    $capability
+                );
+            }
+        }
+
+        // Owners on products need product ownership, once however many
+        // products name them.
+        foreach ($this->entriesOf($recipe, 'products') as $key => $product) {
+            if (!is_array($product['owners'] ?? null) || $product['owners'] === []) {
+                continue;
+            }
+
+            if (!$this->capabilities->grants($tokens, Capabilities::ProductOwnership)) {
+                $errors[] = $this->planUpgradeError(
+                    "products.{$key}.owners",
+                    "Recipe sets product owners, which this site's plan does not include.",
+                    Capabilities::ProductOwnership
+                );
+            }
+
+            break;
+        }
+
+        // A trigger from a higher tier needs that tier's capability. An id no
+        // registry holds is reported by the registry checks, not here.
+        foreach ($this->entriesOf($recipe, 'programs') as $key => $program) {
+            if (!isset($program['engagementTypes']) || !is_array($program['engagementTypes'])) {
+                continue;
+            }
+
+            foreach ($program['engagementTypes'] as $i => $engagement) {
+                $type = is_array($engagement) ? ($engagement['type'] ?? null) : null;
+                if (!is_string($type) || $type === '') {
+                    continue;
+                }
+
+                $capability = self::ENGAGEMENT_TRIGGER_CAPABILITIES[$type] ?? null;
+                $strategy = $this->engagementTriggerProvider->get($type);
+                if ($capability === null && $strategy instanceof RequiresCapability) {
+                    $capability = $strategy->getRequiredCapability();
+                }
+
+                if ($capability === null) {
+                    continue;
+                }
+
+                if ($this->capabilities->grants($tokens, $capability)) {
+                    continue;
+                }
+
+                $errors[] = $this->planUpgradeError(
+                    "programs.{$key}.engagementTypes.{$i}.type",
+                    "Recipe uses the '{$type}' engagement trigger, which this site's plan does not include.",
+                    $capability
+                );
+            }
         }
 
         // A calculation from a higher tier (Pro's upline and downline

@@ -12,8 +12,10 @@ use Siren\Transactions\Database\Service\Datastores\TransactionDetailAttribute\Tr
 use Siren\Transactions\Database\Service\Datastores\TransactionDetail\TransactionDetailDatabaseDatastoreHandler;
 use Siren\Transactions\Database\Service\Datastores\Transaction\TransactionDatabaseDatastoreHandler;
 use Siren\Transactions\Database\Service\Listeners\RegisterTransactionsExpectedTables;
+use Siren\Transactions\Database\Service\UpgradeRoutines\AddTransactionOpportunity;
 use Siren\Transactions\Database\Service\UpgradeRoutines\AddTransactionStatusSupport;
 use Siren\Transactions\Database\Service\UpgradeRoutines\AddTransactionTestFlag;
+use Siren\Transactions\Database\Service\UpgradeRoutines\BackfillEarlierRefundLines;
 use Siren\Transactions\Database\Service\UpgradeRoutines\CoerceTransactionDetailNullStrings;
 use Siren\Transactions\Database\Service\UpgradeRoutines\InstallTransactionAttributesTable;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
@@ -55,6 +57,9 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             AddTransactionStatusSupport::class,
             CoerceTransactionDetailNullStrings::class,
             AddTransactionTestFlag::class,
+            AddTransactionOpportunity::class,
+            // Refund lines for refunds made before Siren wrote them.
+            BackfillEarlierRefundLines::class,
         ];
     }
 }

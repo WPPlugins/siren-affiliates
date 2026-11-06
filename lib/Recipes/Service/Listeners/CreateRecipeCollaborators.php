@@ -2,7 +2,13 @@
 
 namespace Siren\Recipes\Service\Listeners;
 
+use Siren\Collaborators\Core\Exceptions\TrackingCodeTakenException;
+use Siren\Collaborators\Core\Services\CollaboratorFields;
 use Siren\Collaborators\Core\Services\CollaboratorJoins;
+use Siren\Collaborators\Core\Services\TrackingCodeService;
+use Siren\Collaborators\Service\Services\ImportedCollaboratorEmails;
+use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
+use Siren\Recipes\Core\Models\RecipeCollaboratorEntry;
 use Siren\Validations\Core\IsEmailAddress;
 use Siren\Core\Interfaces\UnitOfWork;
 use DateTime;
@@ -21,20 +27,37 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Recipes\Core\Events\RecipeCollaboratorBindingRequested;
 use Siren\Recipes\Core\Events\RecipeCollaboratorCouponsRequested;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
+use Siren\Recipes\Service\Exceptions\RecipeCollaboratorRefused;
 
 /**
  * Handler that upserts collaborators from a recipe payload, writes their
- * typed aliases, and wires their bindings to programs created earlier in the
- * event chain. Bindings to other records, such as distributors, are bound by
- * the domain that owns them through {@see RecipeCollaboratorBindingRequested}.
+ * referral code, typed aliases, coupons and custom fields, and wires their
+ * bindings to programs, distributors and groups, whether the recipe created
+ * them or names existing ones by ID. Bindings to records other domains own,
+ * such as distributors, are bound by that domain through
+ * {@see RecipeCollaboratorBindingRequested}.
  *
- * Upsert is by email: a collaborator with the same email as the recipe
- * entry is found and reused rather than duplicated, matching the find-or-
- * create pattern CollaboratorSubmissionService uses. What a recipe adds a
- * collaborator it found to is announced through {@see CollaboratorJoins}. Aliases are created
- * per-entry; duplicate-entry exceptions (same code+type) are swallowed so
- * re-application is idempotent. Bindings with an unknown targetKey or
- * targetType are skipped with a log entry.
+ * Upsert is by email. What happens to someone who already exists follows
+ * the entry's `onExisting` ({@see RecipeCollaboratorEntry}): merge (the
+ * default) reuses them and adds what the entry names, update also sets their
+ * name, status, referral code and custom fields, and skip leaves them alone.
+ * What a recipe adds a collaborator it found to is announced through
+ * {@see CollaboratorJoins}. Aliases are created per-entry. A duplicate alias
+ * (same code and type) counts as written, so re-applying is idempotent.
+ *
+ * A referral code is set exactly as given, and replaces the code Siren
+ * generates for someone new. One another collaborator holds fails the whole
+ * entry rather than giving them a different code, since keeping the codes
+ * people already shared is the reason to import them.
+ *
+ * Each entry is reported once in the import's result
+ * ({@see RecipeApplyRequested::recordCollaboratorResult()}): added, updated,
+ * skipped or failed with the reason, plus notes for smaller problems such as
+ * a coupon code someone else holds. Every entry counts as handled in the
+ * batch's progress, failed or not, so a batch never comes back to it.
+ *
+ * An entry with an `invitation` is emailed a link to set up their account,
+ * once its unit of work is saved ({@see ImportedCollaboratorEmails}).
  *
  * Must run after CreateRecipePrograms and CreateRecipeDistributors so the
  * event's created-entity accumulators contain the targets bindings
@@ -52,6 +75,10 @@ class CreateRecipeCollaborators implements CanHandle
         protected LoggerStrategy $logger,
         protected UnitOfWork $unitOfWork,
         protected CollaboratorJoins $joins,
+        protected TrackingCodeService $trackingCodes,
+        protected CollaboratorFields $fields,
+        protected ProgramDatastore $programs,
+        protected ImportedCollaboratorEmails $emails,
     ) {
     }
 
@@ -69,88 +96,242 @@ class CreateRecipeCollaborators implements CanHandle
         $slice = $event->sliceForBatch('collaborators', $payload->getCollaborators());
 
         foreach ($slice as $key => $data) {
-            try {
-                // One collaborator and everything written with it is one unit
-                // of work. If a write fails part way, the whole record is
-                // undone and reported as not created, so a recipe never
-                // leaves half a collaborator behind.
-                $collaborator = $this->unitOfWork->run(function () use ($event, $data) {
-                    [$collaborator, $created] = $this->upsertCollaborator($data);
-                    if ($collaborator === null) {
-                        return null;
-                    }
+            $this->apply((string) $key, $data, $event);
 
-                    // A collaborator the recipe found already, whose new
-                    // programs and distributors are announced once bound.
-                    $before = $created ? null : $this->joins->snapshot($collaborator->getId());
-
-                    $this->writeAliases($collaborator, $data);
-                    $this->writeCoupons($collaborator, $data);
-                    $this->writeBindings($collaborator, $data, $event);
-
-                    $this->joins->announceSince($before);
-
-                    return $collaborator;
-                });
-
-                if ($collaborator === null) {
-                    continue;
-                }
-
-                // Report the record only once its unit of work has been saved.
-                $event->addCreatedCollaborator((string) $key, $collaborator);
-                $event->reportProgress('collaborators', 1);
-            } catch (\Exception $e) {
-                $this->logger->logException($e);
-            }
+            // Every entry counts, failed or not, so the next batch starts
+            // after it rather than handling it again.
+            $event->reportProgress('collaborators', 1);
         }
     }
 
     /**
-     * Find by email or create. The collaborator is null when the entry lacks
-     * a valid email.
+     * Applies one entry and records what happened to it.
      *
      * @param array<mixed> $data
-     * @return array{0: ?Collaborator, 1: bool} The collaborator, and whether the recipe created them.
      */
-    protected function upsertCollaborator(array $data): array
+    protected function apply(string $key, array $data, RecipeApplyRequested $event): void
     {
-        $email = Arr::get($data, 'email');
-        if (!is_string($email) || $email === '') {
-            return [null, false];
-        }
+        $entry = RecipeCollaboratorEntry::fromArray($data);
 
         // Checked before the lookup: the column's collation treats accented
         // and full-width look-alikes as equal, so an invalid address could
         // land on, or later link to, someone else's collaborator.
-        $email = trim($email);
-        if (!IsEmailAddress::check($email)) {
-            return [null, false];
+        if ($entry->email === '' || !IsEmailAddress::check($entry->email)) {
+            $event->recordCollaboratorResult($key, $entry->email, 'failed', 'The email address is not valid.');
+
+            return;
         }
 
         try {
-            return [$this->collaboratorDatastore->getByEmail($email), false];
-        } catch (RecordNotFoundException $e) {
-            // fall through to create
+            $existing = $this->findByEmail($entry->email);
+
+            if ($existing !== null && $entry->onExisting === RecipeCollaboratorEntry::SKIP) {
+                $event->recordCollaboratorResult($key, $entry->email, 'skipped', 'Already in Siren, so they were left as they are.');
+
+                return;
+            }
+
+            // Checked before anything is written, since WordPress runs the
+            // unit of work below without a transaction and can't undo it.
+            $this->assertReferralCodeUsable($entry, $existing);
+
+            $notes = [];
+
+            // One collaborator and everything written with it is one unit
+            // of work. If a write fails part way, the whole record is
+            // undone and reported as not created, so a recipe never
+            // leaves half a collaborator behind.
+            [$collaborator, $created] = $this->unitOfWork->run(function () use ($event, $data, $entry, $existing, &$notes) {
+                [$collaborator, $created] = $existing === null
+                    ? $this->create($entry)
+                    : [$this->update($existing, $entry, $notes), false];
+
+                // A collaborator the recipe found already, whose new
+                // programs and distributors are announced once bound.
+                $before = $created ? null : $this->joins->snapshot($collaborator->getId());
+
+                $this->writeReferralCode($collaborator, $entry, $created, $notes);
+                $this->writeAliases($collaborator, $data);
+                $this->writeCoupons($collaborator, $data, $notes);
+                $this->writeBindings($collaborator, $data, $event, $notes);
+                $this->writeFields($collaborator, $entry, $created, $notes);
+
+                $this->joins->announceSince($before);
+
+                return [$collaborator, $created];
+            });
+        } catch (RecipeCollaboratorRefused $e) {
+            $event->recordCollaboratorResult($key, $entry->email, 'failed', $e->getMessage());
+
+            return;
+        } catch (\Exception $e) {
+            $this->logger->logException($e);
+            $event->recordCollaboratorResult($key, $entry->email, 'failed', 'Siren could not save this collaborator. Try again, and contact support if it keeps happening.');
+
+            return;
         }
 
+        // Report the record only once its unit of work has been saved.
+        $event->addCreatedCollaborator($key, $collaborator);
+        $emailed = $this->email($collaborator, $entry, $notes);
+        $event->recordCollaboratorResult($key, $entry->email, $created ? 'added' : 'updated', null, $notes, $emailed);
+    }
+
+    /**
+     * @throws DatastoreErrorException
+     */
+    protected function findByEmail(string $email): ?Collaborator
+    {
+        try {
+            return $this->collaboratorDatastore->getByEmail($email);
+        } catch (RecordNotFoundException $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Creates the collaborator, or finds the one another writer created a
+     * moment earlier under the same email.
+     *
+     * @return array{0: Collaborator, 1: bool} The collaborator, and whether the recipe created them.
+     * @throws DatastoreErrorException
+     * @throws RecipeCollaboratorRefused
+     */
+    protected function create(RecipeCollaboratorEntry $entry): array
+    {
         try {
             /** @var Collaborator $collaborator */
             $collaborator = $this->collaboratorDatastore->create([
-                'email' => $email,
-                'fullName' => (string) ($data['fullName'] ?? ''),
-                'nickname' => (string) ($data['nickname'] ?? ''),
-                'status' => (string) ($data['status'] ?? 'active'),
+                'email' => $entry->email,
+                'fullName' => $entry->fullName ?? '',
+                'nickname' => $entry->nickname ?? '',
+                'status' => $entry->statusForNew(),
             ]);
 
             return [$collaborator, true];
         } catch (DuplicateEntryException $e) {
             // Race: another writer inserted the email between our find and create.
-            try {
-                return [$this->collaboratorDatastore->getByEmail($email), false];
-            } catch (RecordNotFoundException $e2) {
-                return [null, false];
+            $collaborator = $this->findByEmail($entry->email);
+
+            if ($collaborator === null) {
+                throw new RecipeCollaboratorRefused('Someone else was saving the same email address at the same moment. Try again.');
             }
+
+            return [$collaborator, false];
+        }
+    }
+
+    /**
+     * Sets the name and status the entry gives on someone who exists, when
+     * it asks for an update. A merge leaves them as they are.
+     *
+     * @param list<string> $notes
+     * @throws DatastoreErrorException
+     */
+    protected function update(Collaborator $collaborator, RecipeCollaboratorEntry $entry, array &$notes): Collaborator
+    {
+        if ($entry->onExisting !== RecipeCollaboratorEntry::UPDATE) {
+            return $collaborator;
+        }
+
+        $changes = [];
+
+        if ($entry->fullName !== null && $entry->fullName !== trim((string) $collaborator->getFullName())) {
+            $changes['fullName'] = $entry->fullName;
+        }
+
+        if ($entry->nickname !== null && $entry->nickname !== trim((string) $collaborator->getNickname())) {
+            $changes['nickname'] = $entry->nickname;
+        }
+
+        $status = $entry->statusForUpdate();
+
+        if ($status !== null && $status !== $collaborator->getStatus()) {
+            if ($collaborator->getStatus() === Collaborator::INVITED) {
+                // Only accepting the invitation makes them a collaborator.
+                $notes[] = 'They have not accepted their invitation yet, so their status was left as invited.';
+            } else {
+                $changes['status'] = $status;
+            }
+        }
+
+        if ($changes === []) {
+            return $collaborator;
+        }
+
+        try {
+            $this->collaboratorDatastore->update($collaborator->getId(), $changes);
+            /** @var Collaborator $updated */
+            $updated = $this->collaboratorDatastore->find($collaborator->getId());
+
+            return $updated;
+        } catch (RecordNotFoundException $e) {
+            throw new DatastoreErrorException('The collaborator was removed while the recipe was applied.', 0, $e);
+        }
+    }
+
+    /**
+     * Makes the entry's referral code the collaborator's current one: in
+     * place of the generated code for someone new, and on someone who exists
+     * only when the entry asks for an update.
+     *
+     * @param list<string> $notes
+     * @throws RecipeCollaboratorRefused When another collaborator holds the code, or it can't be used in a link.
+     * @throws DatastoreErrorException
+     */
+    protected function writeReferralCode(Collaborator $collaborator, RecipeCollaboratorEntry $entry, bool $created, array &$notes): void
+    {
+        if ($entry->referralCode === null) {
+            return;
+        }
+
+        $problem = RecipeCollaboratorEntry::referralCodeProblem($entry->referralCode);
+
+        if ($problem !== null) {
+            throw new RecipeCollaboratorRefused(\esc_html($problem));
+        }
+
+        if (!$created && $entry->onExisting !== RecipeCollaboratorEntry::UPDATE) {
+            if ($this->trackingCodes->holderOf($entry->referralCode) !== $collaborator->getId()) {
+                $notes[] = 'Their referral code was left as it is. Choose to update people already in Siren to change it.';
+            }
+
+            return;
+        }
+
+        try {
+            $this->trackingCodes->assign($collaborator->getId(), $entry->referralCode, $created);
+        } catch (TrackingCodeTakenException $e) {
+            throw new RecipeCollaboratorRefused(\esc_html('Another collaborator already uses the referral code ' . $entry->referralCode . '.'));
+        }
+    }
+
+    /**
+     * Refuses a referral code the entry would set that can't be used in a
+     * link or that another collaborator holds.
+     *
+     * @throws RecipeCollaboratorRefused
+     * @throws DatastoreErrorException
+     */
+    protected function assertReferralCodeUsable(RecipeCollaboratorEntry $entry, ?Collaborator $existing): void
+    {
+        if ($entry->referralCode === null) {
+            return;
+        }
+
+        $problem = RecipeCollaboratorEntry::referralCodeProblem($entry->referralCode);
+
+        if ($problem !== null) {
+            throw new RecipeCollaboratorRefused(\esc_html($problem));
+        }
+
+        // Someone who exists keeps their code on a merge, so it doesn't matter who holds this one.
+        if ($existing !== null && $entry->onExisting !== RecipeCollaboratorEntry::UPDATE) {
+            return;
+        }
+
+        if (!$this->trackingCodes->isAvailableTo($entry->referralCode, $existing?->getId())) {
+            throw new RecipeCollaboratorRefused(\esc_html('Another collaborator already uses the referral code ' . $entry->referralCode . '.'));
         }
     }
 
@@ -195,11 +376,13 @@ class CreateRecipeCollaborators implements CanHandle
     /**
      * Hands the entry's `coupons` list to the domain that keeps coupon
      * records. Coupon codes in `aliases`, the older shape, are written as
-     * aliases above, and the alias mirror records them.
+     * aliases above, and the alias mirror records them. A code that domain
+     * leaves alone, such as one another collaborator holds, becomes a note.
      *
      * @param array<mixed> $data
+     * @param list<string> $notes
      */
-    protected function writeCoupons(Collaborator $collaborator, array $data): void
+    protected function writeCoupons(Collaborator $collaborator, array $data, array &$notes): void
     {
         $coupons = Arr::get($data, 'coupons');
         if (!is_array($coupons)) {
@@ -228,7 +411,9 @@ class CreateRecipeCollaborators implements CanHandle
         }
 
         if ($entries !== []) {
-            $this->events->broadcast(new RecipeCollaboratorCouponsRequested($collaborator, $entries));
+            $request = new RecipeCollaboratorCouponsRequested($collaborator, $entries);
+            $this->events->broadcast($request);
+            array_push($notes, ...$request->getRefusals());
         }
     }
 
@@ -256,8 +441,9 @@ class CreateRecipeCollaborators implements CanHandle
 
     /**
      * @param array<mixed> $data
+     * @param list<string> $notes
      */
-    protected function writeBindings(Collaborator $collaborator, array $data, RecipeApplyRequested $event): void
+    protected function writeBindings(Collaborator $collaborator, array $data, RecipeApplyRequested $event, array &$notes): void
     {
         $bindings = Arr::get($data, 'bindings');
         if (!is_array($bindings)) {
@@ -271,15 +457,23 @@ class CreateRecipeCollaborators implements CanHandle
 
             $targetType = Arr::get($binding, 'targetType');
             $targetKey = Arr::get($binding, 'targetKey');
-            if (!is_string($targetType) || !is_string($targetKey)) {
+            $targetId = Arr::get($binding, 'targetId');
+            $targetKey = is_string($targetKey) && $targetKey !== '' ? $targetKey : null;
+            $targetId = is_int($targetId) && $targetId > 0 ? $targetId : null;
+
+            if (!is_string($targetType) || ($targetKey === null && $targetId === null)) {
                 continue;
             }
 
             try {
-                match ($targetType) {
-                    'program' => $this->bindProgram($collaborator, $targetKey, $event),
-                    default => $this->events->broadcast(new RecipeCollaboratorBindingRequested($collaborator, $targetType, $targetKey, $event)),
-                };
+                if ($targetType === 'program') {
+                    $this->bindProgram($collaborator, $targetKey, $targetId, $event, $notes);
+                    continue;
+                }
+
+                $request = new RecipeCollaboratorBindingRequested($collaborator, $targetType, $targetKey, $event, $targetId);
+                $this->events->broadcast($request);
+                array_push($notes, ...$request->getRefusals());
             } catch (DuplicateEntryException $e) {
                 // Binding already exists; idempotent re-apply.
             } catch (DatastoreErrorException $e) {
@@ -288,11 +482,28 @@ class CreateRecipeCollaborators implements CanHandle
         }
     }
 
-    protected function bindProgram(Collaborator $collaborator, string $programKey, RecipeApplyRequested $event): void
+    /**
+     * @param list<string> $notes
+     * @throws DatastoreErrorException
+     * @throws DuplicateEntryException
+     */
+    protected function bindProgram(Collaborator $collaborator, ?string $programKey, ?int $programId, RecipeApplyRequested $event, array &$notes): void
     {
-        // Use the id-by-key map: the full Program model may not be present in
-        // this batch (it was created in an earlier task invocation).
-        $programId = $event->getProgramIdForKey($programKey);
+        if ($programId !== null) {
+            // An ID from outside the recipe must name a program here.
+            try {
+                $this->programs->find($programId);
+            } catch (RecordNotFoundException $e) {
+                $notes[] = 'Program ' . $programId . ' does not exist, so they were not added to it.';
+
+                return;
+            }
+        } else {
+            // Use the id-by-key map: the full Program model may not be present in
+            // this batch (it was created in an earlier task invocation).
+            $programId = $programKey === null ? null : $event->getProgramIdForKey($programKey);
+        }
+
         if ($programId === null) {
             return;
         }
@@ -301,5 +512,80 @@ class CreateRecipeCollaborators implements CanHandle
             $collaborator->getId(),
             $programId,
         );
+    }
+
+    /**
+     * Keeps the entry's custom fields: all of them for someone new or on an
+     * update, and only the ones they don't have yet on a merge.
+     *
+     * @param list<string> $notes
+     * @throws DatastoreErrorException
+     */
+    protected function writeFields(Collaborator $collaborator, RecipeCollaboratorEntry $entry, bool $created, array &$notes): void
+    {
+        $fields = $entry->meta;
+
+        if ($fields === []) {
+            return;
+        }
+
+        if (!$created && $entry->onExisting !== RecipeCollaboratorEntry::UPDATE) {
+            $fields = array_diff_key($fields, $this->fields->get($collaborator->getId()));
+        }
+
+        $kept = [];
+
+        foreach ($fields as $name => $value) {
+            if (CollaboratorFields::isValidKey($name)) {
+                $kept[$name] = $value;
+            } else {
+                $notes[] = 'The custom field "' . $name . '" has a name Siren can\'t use, so it was left out.';
+            }
+        }
+
+        if ($kept === []) {
+            return;
+        }
+
+        try {
+            $this->fields->setMany($collaborator->getId(), $kept);
+        } catch (\InvalidArgumentException $e) {
+            // A value Siren can't keep, such as one over its length. The
+            // rest of the collaborator still comes in.
+            $notes[] = 'Their custom fields were left out: ' . $e->getMessage();
+        }
+    }
+
+    /**
+     * Emails the collaborator a link to set up their account, when the
+     * entry asks for one. Someone the merchant turned off is not emailed,
+     * since they could not accept.
+     *
+     * @param list<string> $notes
+     * @return string|null What became of the email, or null when the entry asked for none.
+     */
+    protected function email(Collaborator $collaborator, RecipeCollaboratorEntry $entry, array &$notes): ?string
+    {
+        if (!$entry->invite) {
+            return null;
+        }
+
+        $status = (string) $collaborator->getStatus();
+        $statusOnAccept = $status === Collaborator::INVITED ? $entry->statusOnAccept : $status;
+
+        if (!in_array($statusOnAccept, ['active', 'pending'], true)) {
+            $notes[] = 'They were not emailed, because they are ' . $status . '.';
+
+            return null;
+        }
+
+        try {
+            return $this->emails->send($collaborator, $entry->message, $statusOnAccept);
+        } catch (\Exception $e) {
+            $this->logger->logException($e);
+            $notes[] = 'Their email could not be queued. Send it from the Collaborators screen.';
+
+            return null;
+        }
     }
 }

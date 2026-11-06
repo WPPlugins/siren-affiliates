@@ -13,6 +13,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  CodeBlock,
 } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
 import { downloadAsJsonFile } from '@service/lib/download'
@@ -23,6 +24,8 @@ import {
   type LogLevel,
   type LogResponse,
 } from '@service/api/utilities'
+import { toast } from 'sonner'
+import { writeClipboard } from '@service/lib/clipboard'
 
 const PAGE_SIZE = 100
 
@@ -123,21 +126,10 @@ export function LogsTab() {
   async function handleCopy(entry: LogEntry) {
     const payload = formatEntryForClipboard(entry)
     try {
-      await navigator.clipboard.writeText(payload)
+      await writeClipboard(payload)
     } catch {
-      // Fallback for environments without clipboard permissions
-      // (older browsers, insecure contexts).
-      const ta = document.createElement('textarea')
-      ta.value = payload
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      try {
-        document.execCommand('copy')
-      } finally {
-        document.body.removeChild(ta)
-      }
+      toast.error(translate('Copy failed. Select the text and copy it.'))
+      return
     }
     setCopiedId(entry.id)
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
@@ -311,9 +303,13 @@ export function LogsTab() {
                     )}
                   </button>
                   {open && hasContext && (
-                    <pre className="mt-2 overflow-x-auto rounded-md bg-muted/50 p-2 text-[10px] text-muted-foreground">
-                      {JSON.stringify(entry.context, null, 2)}
-                    </pre>
+                    <CodeBlock
+                      className="mt-2"
+                      code={JSON.stringify(entry.context, null, 2)}
+                      language="json"
+                      copy={false}
+                      maxHeight="sm"
+                    />
                   )}
                 </li>
               )

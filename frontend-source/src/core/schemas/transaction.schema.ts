@@ -57,6 +57,7 @@ export const TransactionSchema = z.object({
   dateModified: z.string().nullish(),
   source: z.string().nullish(),
   sourceId: z.string().nullish(),
+  sourcePropertyId: z.number().nullish(),
   details: z.array(TransactionDetailSchema).nullish(),
   totalValue: z.number().nullish(),
   totalsByCurrency: z.record(z.string(), z.number()).nullish(),

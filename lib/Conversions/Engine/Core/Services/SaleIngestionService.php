@@ -15,15 +15,20 @@ use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
+use Siren\Programs\Core\Services\ProgramsFromConversionTypeService;
 use Siren\Transactions\Core\Events\TransactionCreated;
 use Siren\Transactions\Core\Models\Transaction;
 use Siren\Transactions\Core\Services\TransactionCompletionService;
 
 /**
- * Ingests a sale reported over the REST API and says what came of it.
+ * Ingests a sale reported from outside the site's own integrations, such as
+ * the REST API or an inbound store webhook, and says what came of it.
  *
- * It follows the rules the WordPress integrations already apply before they
- * raise a sale (see the WooCommerce TransactionTransformerService):
+ * Every sale is recorded. Its transaction and its customer are written
+ * whether or not the sale has an opportunity, and whether or not a program
+ * takes sales, because a store's sales are Siren data: some distributions
+ * pay on a store's total sales, and a merchant can credit a sale by hand
+ * later (Conversation 9842). Programs decide only what the sale earns.
  *
  *  - A sale whose order already has a transaction is not raised again. Webhook
  *    senders retry, and a store may report one order on both "processing"
@@ -35,13 +40,17 @@ use Siren\Transactions\Core\Services\TransactionCompletionService;
  *    it. The other raises nothing, waits for the first to finish, and answers
  *    "duplicate" with the first one's transaction id. A duplicate always
  *    names its transaction.
- *  - A sale with no opportunity behind it is not raised at all. Nothing is
- *    recorded, so a sale that cannot be attributed leaves no orphan transaction.
- *
- *  - A sale that is recorded and earns nothing says why. An engagement is
- *    spent by the first conversion it earns, so a second purchase by the
+ *  - A sale with no opportunity is recorded and earns nothing. So is a sale
+ *    whose tracking id names no opportunity Siren has: a bad id never costs
+ *    the merchant the sale.
+ *  - A sale that is recorded and earns nothing answers `recorded` and says
+ *    why: it had no opportunity, its tracking id named none, no program
+ *    takes sales, or what its opportunity's engagements say. An engagement
+ *    is spent by the first conversion it earns, so a second purchase by the
  *    same visitor earns nothing unless a new visit, a coupon or a
  *    repeat-sales program gave the opportunity a fresh engagement.
+ *  - A sale answers `ignored` only when no transaction could be written at
+ *    all, such as when a listener refused its lines.
  *
  * A reported sale is a paid sale, so once it is recorded the transaction is
  * announced as complete. That is what applies a program's auto-approve
@@ -72,7 +81,8 @@ class SaleIngestionService implements SaleIngestion
         protected LoggerStrategy $logger,
         protected MappingDatastore $mappings,
         protected EngagementDatastore $engagements,
-        protected UnitOfWork $unitOfWork
+        protected UnitOfWork $unitOfWork,
+        protected ProgramsFromConversionTypeService $programs
     ) {
     }
 
@@ -96,13 +106,13 @@ class SaleIngestionService implements SaleIngestion
             );
         }
 
-        if (!$this->opportunityExists($sale->getOpportunityId())) {
-            return $this->result(
-                self::STATUS_UNATTRIBUTED,
-                false,
-                null,
-                'The trackingId does not match a known opportunity, so the sale could not be attributed. Nothing was recorded.'
-            );
+        // A tracking id that names no opportunity Siren has is recorded as a
+        // sale with none. The sale is the store's, and a bad id must not
+        // lose it.
+        $unknownTrackingId = $sale->hasOpportunity() && !$this->opportunityExists((int) $sale->getOpportunityId());
+
+        if ($unknownTrackingId) {
+            $sale = $sale->withoutOpportunity();
         }
 
         // Claim the order before anything is announced. Raising the sale
@@ -167,7 +177,7 @@ class SaleIngestionService implements SaleIngestion
                 self::STATUS_IGNORED,
                 false,
                 null,
-                'No active program accepts sales, so nothing was recorded.'
+                'The sale could not be recorded, so nothing was saved. It is safe to send it again.'
             );
         }
 
@@ -206,9 +216,57 @@ class SaleIngestionService implements SaleIngestion
         // Recorded, and nothing was earned. Say why, because the commonest
         // cause looks like a fault from outside: a second purchase by a
         // visitor whose referral has already paid.
-        [$reason, $message] = $this->whyNothingWasAwarded($sale->getOpportunityId());
+        [$reason, $message] = $this->whyNothingWasEarned($sale, $unknownTrackingId);
 
         return $this->result(self::STATUS_RECORDED, true, $transaction, $message, $conversions) + ['reason' => $reason];
+    }
+
+    /**
+     * Works out why a recorded sale earned no conversion.
+     *
+     * @return array{0: string, 1: string} The reason code and the message.
+     */
+    protected function whyNothingWasEarned(SaleTriggered $sale, bool $unknownTrackingId): array
+    {
+        if ($unknownTrackingId) {
+            return [
+                self::REASON_UNKNOWN_TRACKING_ID,
+                'The sale was recorded. Nothing was awarded because its tracking id does not match an opportunity Siren has.',
+            ];
+        }
+
+        $opportunityId = $sale->getOpportunityId();
+
+        if ($opportunityId === null) {
+            return [
+                self::REASON_NO_OPPORTUNITY,
+                'The sale was recorded. Nothing was awarded because nothing ties it to a referral.',
+            ];
+        }
+
+        if (!$this->aProgramTakesSales()) {
+            return [
+                self::REASON_NO_PROGRAM,
+                'The sale was recorded. Nothing was awarded because no active program accepts sales.',
+            ];
+        }
+
+        return $this->whyNothingWasAwarded($opportunityId);
+    }
+
+    /**
+     * Whether an active program takes sales. A failed read counts as yes, so
+     * the answer falls back to what the engagements say.
+     */
+    protected function aProgramTakesSales(): bool
+    {
+        try {
+            return $this->programs->getProgramsForConversionType('sale') !== [];
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+
+            return true;
+        }
     }
 
     /**

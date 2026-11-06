@@ -35,9 +35,102 @@ final class RecipeImportJobProjection
             'perStanzaTotals' => is_array($progress['perStanzaTotals'] ?? null) ? $progress['perStanzaTotals'] : [],
             'perStanzaProcessed' => is_array($progress['perStanzaProcessed'] ?? null) ? $progress['perStanzaProcessed'] : [],
             'created' => is_array($result['createdEntities'] ?? null) ? $result['createdEntities'] : [],
+            'collaboratorResults' => $this->collaboratorResults($result),
+            'collaboratorSummary' => $this->collaboratorSummary($this->collaboratorResults($result)),
+            'productResults' => $this->resultsOf($result, 'productResults'),
+            'productSummary' => $this->outcomeCounts($this->resultsOf($result, 'productResults')),
+            'source' => $this->source($result),
             'errorMessage' => $job->getErrorMessage(),
             'dateCreated' => $job->getCreatedDate()->format(\DateTime::ATOM),
         ];
+    }
+
+    /**
+     * What happened to each collaborator the recipe named, in recipe order.
+     *
+     * @param array<mixed> $result
+     * @return list<array<string, mixed>>
+     */
+    protected function collaboratorResults(array $result): array
+    {
+        $results = $result['collaboratorResults'] ?? null;
+
+        return is_array($results) ? array_values(array_filter($results, 'is_array')) : [];
+    }
+
+    /**
+     * How many collaborators were added, updated, skipped, failed and
+     * emailed.
+     *
+     * @param list<array<string, mixed>> $results
+     * @return array{added: int, updated: int, skipped: int, failed: int, emailed: int}
+     */
+    protected function collaboratorSummary(array $results): array
+    {
+        $summary = ['added' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0, 'emailed' => 0];
+
+        foreach ($results as $row) {
+            $outcome = $row['outcome'] ?? null;
+
+            if (is_string($outcome) && isset($summary[$outcome]) && $outcome !== 'emailed') {
+                $summary[$outcome]++;
+            }
+
+            if (($row['emailed'] ?? null) === 'queued') {
+                $summary['emailed']++;
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
+     * The results kept under a name, in recipe order.
+     *
+     * @param array<mixed> $result
+     * @return list<array<string, mixed>>
+     */
+    protected function resultsOf(array $result, string $name): array
+    {
+        $results = $result[$name] ?? null;
+
+        return is_array($results) ? array_values(array_filter($results, 'is_array')) : [];
+    }
+
+    /**
+     * How many entries were added, updated, skipped and failed.
+     *
+     * @param list<array<string, mixed>> $results
+     * @return array{added: int, updated: int, skipped: int, failed: int}
+     */
+    protected function outcomeCounts(array $results): array
+    {
+        $counts = ['added' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0];
+
+        foreach ($results as $row) {
+            $outcome = $row['outcome'] ?? null;
+
+            if (is_string($outcome) && isset($counts[$outcome])) {
+                $counts[$outcome]++;
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Where the recipe came from, such as a CSV file and how its columns
+     * were mapped, when the caller said.
+     *
+     * @param array<mixed> $result
+     * @return array<string, mixed>|null
+     */
+    protected function source(array $result): ?array
+    {
+        $source = $result['source'] ?? null;
+
+        /** @var array<string, mixed>|null $source */
+        return is_array($source) ? $source : null;
     }
 
     /**
@@ -61,6 +154,7 @@ final class RecipeImportJobProjection
             'dateCreated' => $job->getCreatedDate()->format(\DateTime::ATOM),
             'completedDate' => $job->getCompletedDate()?->format(\DateTime::ATOM),
             'errorMessage' => $job->getErrorMessage(),
+            'source' => $this->source($job->getResult()),
         ];
     }
 }

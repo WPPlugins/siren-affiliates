@@ -14,6 +14,7 @@ use Siren\Inbound\Core\Interfaces\CommerceMappingService;
 use Siren\Inbound\Core\Models\InboundWebhookResult;
 use Siren\Transactions\Core\Services\TransactionCompletionService;
 use Siren\Conversions\Core\Interfaces\SaleIngestion;
+use Siren\Conversions\Core\Services\CouponSaleAnswer;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Commerce\Services\CurrencyAmountService;
 use Siren\Validations\Core\SaleLineLimits;
@@ -39,6 +40,9 @@ use Siren\Inbound\Core\Interfaces\SupportsTestMode;
 use Siren\Inbound\Service\Services\InboundConnectionService;
 use Siren\Inbound\Service\Services\InboundSourceProviderService;
 use Siren\Inbound\Service\Services\InboundTestModeService;
+use Siren\Inbound\Service\Services\InboundDeliveryReceiptService;
+use Siren\Inbound\Core\Interfaces\ReportsDeliveries;
+use Siren\Inbound\Core\Models\InboundDeliveryReceipt;
 use Siren\Transactions\Core\Services\TestSaleContext;
 
 /**
@@ -85,6 +89,17 @@ use Siren\Transactions\Core\Services\TestSaleContext;
  * - A live delivery on the test connection is refused the same way, so a
  *   real sale is never filed as a test.
  *
+ * Delivery receipts. A source that reports its deliveries
+ * ({@see ReportsDeliveries}) has each verified delivery noted on its
+ * connection, by event type and sending store, before anything is read from
+ * it, so a setup screen can tick each webhook as it starts working. When
+ * such a source also acknowledges refused deliveries, as Shopify does
+ * because it deletes a webhook whose deliveries keep failing, a delivery
+ * that arrives before the signing key is saved, or whose signature does not
+ * match, is answered with 200, records nothing, and is noted on the
+ * connection as refused. Any other source keeps the 404 and 400 answers
+ * described above. An unknown token is always a 404.
+ *
  * Coupons. A sale that carries coupon codes raises each one as a coupon use
  * on its opportunity before the sale is ingested, as WordPress raises a
  * coupon applied at checkout. Those uses, and an opportunity the source
@@ -126,9 +141,10 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
     /**
      * @param CommerceMappingService|null $commerce Remembers a sale under its subscription id. The container always supplies it.
      * @param TransactionCompletionService|null $completion Completes a recorded renewal. The container always supplies it.
-     * @param UnitOfWork|null $unitOfWork Undoes a repeat's coupon uses. The container always supplies it. Without it they are kept.
+     * @param UnitOfWork|null $unitOfWork Undoes writes that belong to no newly recorded sale. The container always supplies it. Without it they are kept.
      * @param InboundCouponStore|null $couponStore Keeps coupon lookups to the delivery's store. The container always supplies it.
      * @param TestSaleContext|null $testSales Records a test-mode delivery as a test. The container always supplies it. Without it a test delivery is only logged.
+     * @param InboundDeliveryReceiptService|null $receipts Notes what reached each connection. The container always supplies it. Without it nothing is noted.
      */
     public function __construct(
         Response                     $response,
@@ -147,7 +163,8 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
         protected ?InboundPropertyContext $propertyContext = null,
         ?CurrencyProviderService      $currencies = null,
         ?CurrencyAmountService        $amounts = null,
-        protected ?TestSaleContext    $testSales = null
+        protected ?TestSaleContext    $testSales = null,
+        protected ?InboundDeliveryReceiptService $receipts = null
     ) {
         $this->currencies = $currencies;
         $this->amounts = $amounts ?? new CurrencyAmountService();
@@ -191,13 +208,19 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
 
         $connection = $this->connectionFor($slug, $strategy, $request);
 
-        if (!$connection || $connection->getSigningSecret() === '') {
+        if (!$connection) {
             return $this->response->setError('Inbound source is not configured.', 404);
         }
 
-        if (!$strategy->verifySignature($request, $connection->getSigningSecret())) {
-            return $this->response->setError('Invalid signature.', 400);
+        if ($connection->getSigningSecret() === '') {
+            return $this->refuseUnverified($strategy, $connection, $request, InboundDeliveryReceipt::REFUSED_NO_KEY, 'Inbound source is not configured.', 404);
         }
+
+        if (!$strategy->verifySignature($request, $connection->getSigningSecret())) {
+            return $this->refuseUnverified($strategy, $connection, $request, InboundDeliveryReceipt::REFUSED_SIGNATURE, 'Invalid signature.', 400);
+        }
+
+        $this->noteVerified($strategy, $connection, $request);
 
         // Usage standing gates NEW engine work only. Auth middleware has
         // already resolved the tenant from {token}, and the signature is
@@ -220,6 +243,60 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
         }
 
         return $this->receiveVerified($slug, $strategy, $connection, $request);
+    }
+
+    /**
+     * Refuses a delivery whose signature could not be checked or did not match.
+     *
+     * Nothing is read from it. A source that acknowledges refused deliveries
+     * ({@see ReportsDeliveries::acknowledgesRefusedDeliveries()}) gets 200,
+     * so the platform keeps the webhook, and the connection notes the
+     * refusal for its setup screen. Any other source gets the error, as it
+     * always did.
+     *
+     * @param InboundSourceStrategy $strategy The source.
+     * @param InboundConnection $connection The connection the delivery reached.
+     * @param Request $request The delivery.
+     * @param string $reason One of the InboundDeliveryReceipt::REFUSED_ constants.
+     * @param string $message What the error says.
+     * @param int $status The error status for a source that does not acknowledge refusals.
+     * @return Response
+     */
+    protected function refuseUnverified(InboundSourceStrategy $strategy, InboundConnection $connection, Request $request, string $reason, string $message, int $status): Response
+    {
+        if (!$strategy instanceof ReportsDeliveries || !$strategy->acknowledgesRefusedDeliveries()) {
+            return $this->response->setError($message, $status);
+        }
+
+        $this->receipts?->recordRefused(
+            $connection,
+            $strategy->deliveryTopic($request),
+            $strategy->deliverySender($request),
+            $reason
+        );
+
+        return $this->response->setJson([
+            'received' => true,
+            'events' => 0,
+            'ignored' => $message . ' Nothing was recorded.',
+        ])->setStatus(200);
+    }
+
+    /**
+     * Notes a delivery whose signature matched, before anything can ignore
+     * its payload, so its event type ticks on the setup screen.
+     */
+    protected function noteVerified(InboundSourceStrategy $strategy, InboundConnection $connection, Request $request): void
+    {
+        if ($this->receipts === null || !$strategy instanceof ReportsDeliveries) {
+            return;
+        }
+
+        $topic = $strategy->deliveryTopic($request);
+
+        if ($topic !== null) {
+            $this->receipts->recordVerified($connection, $topic, $strategy->deliverySender($request));
+        }
     }
 
     /**
@@ -426,6 +503,13 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             // transaction.completed webhook.
             if ($event instanceof SaleTriggered) {
                 $ingested = $this->sales->ingest($event);
+
+                // An opportunity opened for a coupon stays only with a sale
+                // a program takes.
+                if ($result->isOpenedForCoupon()) {
+                    $ingested = CouponSaleAnswer::afterCouponWrites($ingested);
+                }
+
                 $saleStatus = $ingested['status'];
                 $transactionId = $ingested['transactionId'] ?? null;
                 $outcome = InboundTestDelivery::OUTCOME_SALE;
@@ -467,15 +551,28 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
      *
      * An error answer keeps nothing, as the request's own unit of work
      * would. A delivery that raised coupon uses keeps them only with its sale
-     * ({@see OrderCouponService::keepsCouponUses()}). Any other delivery is
-     * kept as it always was.
+     * ({@see OrderCouponService::keepsCouponUses()}). An opportunity opened
+     * for a product owner is also undone when no program records its sale.
+     * Any other delivery is kept as it always was.
      *
      * @param array{response: Response, result: InboundWebhookResult|null, saleStatus: string|null} $recorded
      */
     protected function keeps(array $recorded): bool
     {
         return $recorded['response']->getStatus() < 400
-            && self::keepsCouponUses($recorded['result'], $recorded['saleStatus']);
+            && self::keepsWrites($recorded['result'], $recorded['saleStatus']);
+    }
+
+    /**
+     * Whether a delivery that recorded without an error keeps its writes.
+     */
+    protected static function keepsWrites(?InboundWebhookResult $result, ?string $saleStatus): bool
+    {
+        if ($result !== null && $result->isOpenedForProductOwner()) {
+            return in_array($saleStatus, [SaleIngestion::STATUS_CREATED, SaleIngestion::STATUS_RECORDED], true);
+        }
+
+        return self::keepsCouponUses($result, $saleStatus);
     }
 
     /**
@@ -580,7 +677,8 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
      * the source's test integration.
      *
      * Its writes are undone, as a live delivery's are, when it is refused or
-     * its coupon uses belong to no sale. The delivery is still logged.
+     * its coupon uses or product-owner opportunity belong to no newly
+     * recorded sale. The delivery is still logged.
      *
      * @return array{transactionId: int|null, outcome: string|null, note: string|null}
      */
@@ -595,7 +693,7 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             ? $record()
             : $this->unitOfWork->run(
                 $record,
-                fn(array $recorded): bool => $recorded['refusal'] === null && self::keepsCouponUses($recorded['result'], $recorded['saleStatus'])
+                fn(array $recorded): bool => $recorded['refusal'] === null && self::keepsWrites($recorded['result'], $recorded['saleStatus'])
             );
 
         if ($recorded['refusal'] !== null) {

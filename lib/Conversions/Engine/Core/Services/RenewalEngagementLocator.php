@@ -107,6 +107,8 @@ class RenewalEngagementLocator
 
         // Every program the sale was decided in, per opportunity, won or lost.
         $decided = [];
+        // Every program that won the sale, per opportunity.
+        $winners = [];
         $earners = [];
 
         foreach ($conversions as $conversion) {
@@ -119,6 +121,7 @@ class RenewalEngagementLocator
             $decided[$engagement->getOpportunityId()][$engagement->getProgramId()] = true;
 
             if (!in_array($conversion->getStatus(), self::VOID_STATUSES, true) && $conversion->hasWon()) {
+                $winners[$engagement->getOpportunityId()][$engagement->getProgramId()] = true;
                 $earners[$engagement->getId()] = $engagement;
             }
         }
@@ -158,7 +161,7 @@ class RenewalEngagementLocator
             }
 
             foreach ($grouped as $groupId => $programs) {
-                if ($this->saleWinnerPaysRenewals($groupId, array_keys($decided[$opportunityId] ?? []))) {
+                if ($this->saleWinnerPaysRenewals($groupId, array_keys($winners[$opportunityId] ?? []))) {
                     continue;
                 }
 
@@ -224,11 +227,11 @@ class RenewalEngagementLocator
      * Whether the program in this group that the sale was decided in pays
      * renewals. It then renews alone in its group.
      *
-     * @param int[] $decidedProgramIds
+     * @param int[] $winnerProgramIds
      */
-    protected function saleWinnerPaysRenewals(int $groupId, array $decidedProgramIds): bool
+    protected function saleWinnerPaysRenewals(int $groupId, array $winnerProgramIds): bool
     {
-        foreach ($decidedProgramIds as $programId) {
+        foreach ($winnerProgramIds as $programId) {
             if ($this->groupOf($programId) !== $groupId) {
                 continue;
             }

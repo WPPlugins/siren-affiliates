@@ -40,10 +40,10 @@ use Siren\Organizations\Service\Services\OrgRenamer;
  * ({@see OrgRenamer::normalize()}). The rename is noted on the org's activity
  * with the old name, the new one and who made it.
  *
- * The slug and the status are not changed here. The slug is in every public
- * application link and `?org=` sign-in link the org has shared, and the
- * provisioning engine finds the org by it on a retry. The status is the
- * operator's switch. A request that sends either with a value other than the
+ * The slug and the status are not changed here. The slug has its own route,
+ * {@see ChangeOrgSlug}, because a change breaks every public application link
+ * and `?org=` sign-in link the org has shared and needs a check and a
+ * confirmation first. The status is the operator's switch. A request that sends either with a value other than the
  * current one is refused with 400, so a client can't believe it changed one.
  * Sending the current value back, as a client that echoes the record does, is
  * allowed.
@@ -55,7 +55,7 @@ class UpdateOrg implements Controller, HasMiddleware, HasInterceptors
 
     /** Fields of the org record no request may change. The message says why. */
     protected const FIXED_FIELDS = [
-        'slug' => 'The organization\'s slug can\'t be changed. Your public application links and sign-in link use it.',
+        'slug' => 'The organization\'s slug is not changed here. Change it from Organization settings, where Siren checks it and asks for a confirmation first.',
         'status' => 'The organization\'s status can\'t be changed here.',
     ];
 

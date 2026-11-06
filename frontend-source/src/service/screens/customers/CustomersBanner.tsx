@@ -22,17 +22,3 @@ export function CustomersBanner() {
     </div>
   )
 }
-
-/**
- * What the Customers screen says when no integration provides customers and
- * none are kept: it is never redirected.
- */
-export function NoCustomersProvided() {
-  const { translate } = useTranslation()
-
-  return (
-    <p className="py-8 text-center text-sm text-muted-foreground">
-      {translate('No active integration provides customers. Turn on a store integration that records customers to manage them here.')}
-    </p>
-  )
-}

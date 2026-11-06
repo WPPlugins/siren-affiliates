@@ -133,8 +133,11 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
     public function getValidations(): array
     {
         return [
-            'fullName' => (new ValidationSet())->setRequired()
-                ->addValidation(fn() => new IsText(Collaborator::FULL_NAME_LENGTH, 1)),
+            // Optional. Someone invited by email, or added to a chain with
+            // only an address, fills in their own name later. Screens and
+            // emails fall back through CollaboratorDisplayName.
+            'fullName' => (new ValidationSet())
+                ->addValidation(fn() => (new IsText(Collaborator::FULL_NAME_LENGTH))->nullable()),
             // Must be sent, and may be empty: the editor leaves it blank when
             // a collaborator has no nickname.
             'nickname' => (new ValidationSet())->setRequired()
@@ -168,7 +171,8 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
     /** @inheritDoc */
     protected function buildAttributes(Request $request): array
     {
-        return $this->collaboratorFromRequestService->getCollaboratorAttributes($request);
+        // A collaborator with no name is stored with an empty one.
+        return $this->collaboratorFromRequestService->getCollaboratorAttributes($request) + ['fullName' => ''];
     }
 
     /** @inheritDoc */

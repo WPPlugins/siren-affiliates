@@ -52,17 +52,63 @@ export interface DistributorDefinition {
   lineItemFilters?: LineItemFilters
 }
 
+/** A link from a collaborator to a program, distributor or collaborator group. */
+export interface CollaboratorBinding {
+  targetType: 'program' | 'distributor' | 'collaboratorGroup'
+  /** A record the recipe creates, by its recipe key. */
+  targetKey?: string
+  /** A record that already exists, by its id. */
+  targetId?: number
+}
+
+/** What happens to someone the recipe names who is already in Siren, matched by email. */
+export type CollaboratorOnExisting = 'merge' | 'update' | 'skip'
+
+/** Emails the collaborator a link to set up their account. */
+export interface CollaboratorInvitationDefinition {
+  /** The organization's own words, as plain text. */
+  message?: string
+  /** The status an invited collaborator gets when they accept. */
+  statusOnAccept?: 'active' | 'pending'
+}
+
 export interface CollaboratorDefinition {
   email: string
   firstName?: string
   lastName?: string
+  fullName?: string
   status?: string
+  /** Set exactly as given. */
+  referralCode?: string
   aliases?: Array<{ type: string; value: string }>
-  bindings?: Array<{
-    programs?: string[]
-    distributors?: string[]
-  }>
+  coupons?: Array<{ code: string; integration?: string; propertyId?: number }>
+  bindings?: Array<CollaboratorBinding | { programs?: string[]; distributors?: string[] }>
+  /** Custom fields, key to text value. */
+  meta?: Record<string, string>
+  onExisting?: CollaboratorOnExisting
+  invitation?: CollaboratorInvitationDefinition
   [key: string]: unknown
+}
+
+/** Who owns a product: a collaborator by email, referral code, id, or recipe key. */
+export type ProductOwnerReference = { email: string } | { referralCode: string } | { collaboratorId: number } | { collaboratorKey: string }
+
+/**
+ * One product, found by its SKU or by its store's id with the integration.
+ * Products come from stores, so a bare SKU never makes one.
+ */
+export interface ProductDefinition {
+  sku?: string
+  platformId?: string
+  integration?: string
+  /** The store (Property). Left out, every store, as on a WordPress site. */
+  propertyId?: number
+  name?: string
+  /** Up to ten. Never empty. */
+  owners?: ProductOwnerReference[]
+  /** `replace`, the default, makes these the product's whole list. `add` keeps the ones it has. */
+  ownersMode?: 'replace' | 'add'
+  onExisting?: 'update' | 'skip'
 }
 
 export interface RecipeMapping {
@@ -121,6 +167,7 @@ export interface RecipeData {
   currencies?: Record<string, CurrencyDefinition>
   autofulfillers?: Record<string, AutofulfillerDefinition>
   collaborators?: Record<string, CollaboratorDefinition>
+  products?: Record<string, ProductDefinition>
   mappings?: RecipeMapping[]
   tracking?: RecipeTrackingSettings
   commerce?: RecipeCommerceSettings
@@ -134,6 +181,7 @@ export type PreviewSectionType =
   | 'currencies'
   | 'autofulfillers'
   | 'collaborators'
+  | 'products'
   | 'mappings'
   | 'tracking'
   | 'commerce'
@@ -147,12 +195,46 @@ export interface PreviewSample {
   meta: string[]
 }
 
+/** One problem or notice the preview found on a collaborator entry. */
+export interface PreviewEntryMessage {
+  field: string
+  message: string
+}
+
+/** What the preview found for one collaborator entry, by its recipe key. */
+export interface CollaboratorPreviewEntry {
+  /** Products also answer `missing` (no store sends it) and `ambiguous` (a SKU several products share), with a problem. */
+  match: 'new' | 'existing' | 'missing' | 'ambiguous'
+  /** The matched collaborator's status, when they are already in Siren. */
+  existingStatus: string | null
+  /** Errors: the entry can't be imported as it stands. */
+  problems: PreviewEntryMessage[]
+  /** Information only. */
+  notices: PreviewEntryMessage[]
+  coupons?: Array<{ code: string; state: 'store' | 'waiting' | 'taken' }>
+  invitation?: 'send' | 'alreadyInvited' | 'hasAccount' | null
+}
+
+/** What the import's invitation emails would do. */
+export interface PreviewInvitations {
+  /** False when this site can't send invitation emails. */
+  available: boolean
+  /** True when the emails wait for the owner to confirm their email address. */
+  held: boolean
+  /** Exactly how many emails the import sends. */
+  count: number
+}
+
 export interface PreviewSection {
   type: PreviewSectionType
   label: string
   count: number
   samples: PreviewSample[]
   category: PreviewSectionCategory
+  /** The collaborators section only: what each entry would do, by recipe key. */
+  entries?: Record<string, CollaboratorPreviewEntry>
+  /** The collaborators section only. */
+  invitations?: PreviewInvitations
 }
 
 export interface PreviewResult {
@@ -162,7 +244,9 @@ export interface PreviewResult {
     description: string
     version: number
     sections: PreviewSection[]
+    invitations?: PreviewInvitations
   }
+  invitations?: PreviewInvitations
 }
 
 export interface CreatedEntity {
@@ -187,6 +271,7 @@ export interface CreatedEntities {
   programs: CreatedEntity[]
   programGroups: CreatedEntity[]
   distributors: CreatedEntity[]
+  collaboratorGroups?: CreatedEntity[]
   collaborators?: CreatedEntity[]
   currencies?: CreatedCurrency[]
   autofulfillers?: CreatedAutofulfiller[]
@@ -195,6 +280,51 @@ export interface CreatedEntities {
 export type ImportJobStatus = 'queued' | 'running' | 'complete' | 'failed'
 
 export type ImportStanzaType = PreviewSectionType
+
+/** Where an import came from. A CSV import keeps its file name and column mapping. */
+export interface RecipeImportSource {
+  kind: 'csv'
+  fileName: string
+  /** Each column header to the field it filled, such as `email` or `meta:tier`. */
+  mapping: Record<string, string>
+}
+
+/** What happened to one collaborator entry. */
+export interface CollaboratorImportResult {
+  key: string
+  email: string
+  outcome: 'added' | 'updated' | 'skipped' | 'failed'
+  /** Why, for skipped and failed. */
+  reason: string | null
+  /** Smaller problems on an entry that was still imported. */
+  notes: Array<string | PreviewEntryMessage>
+  emailed: 'queued' | 'alreadyInvited' | 'hasAccount' | null
+}
+
+export interface CollaboratorImportSummary {
+  added: number
+  updated: number
+  skipped: number
+  failed: number
+  emailed: number
+}
+
+/** What happened to one product entry. */
+export interface ProductImportResult {
+  key: string
+  /** What the row goes by, such as its SKU or name. */
+  label: string
+  outcome: 'added' | 'updated' | 'skipped' | 'failed'
+  reason: string | null
+  notes: Array<string | PreviewEntryMessage>
+}
+
+export interface ProductImportSummary {
+  added: number
+  updated: number
+  skipped: number
+  failed: number
+}
 
 export interface ImportJobSnapshot {
   success: boolean
@@ -208,6 +338,11 @@ export interface ImportJobSnapshot {
   created: CreatedEntities
   errorMessage: string | null
   dateCreated: string | null
+  collaboratorResults?: CollaboratorImportResult[]
+  collaboratorSummary?: CollaboratorImportSummary
+  productResults?: ProductImportResult[]
+  productSummary?: ProductImportSummary
+  source?: RecipeImportSource | null
 }
 
 export interface ImportJobListItem {
@@ -221,6 +356,7 @@ export interface ImportJobListItem {
   dateCreated: string | null
   completedDate: string | null
   errorMessage: string | null
+  source?: RecipeImportSource | null
 }
 
 export interface ImportJobListResponse {
@@ -236,6 +372,7 @@ export const STANZA_LABELS: Record<ImportStanzaType, string> = {
   currencies: 'Custom Currencies',
   autofulfillers: 'Autofulfillers',
   collaborators: 'Collaborators',
+  products: 'Products',
   mappings: 'External mappings',
   tracking: 'Tracking settings',
   commerce: 'Commerce settings',
@@ -279,10 +416,34 @@ export interface ValidationError {
 // ---------------------------------------------------------------------------
 
 /**
- * Preview what a recipe would create (validation + summary) without persisting anything.
+ * How an import should run, sent beside the recipe. The server takes these
+ * off before it reads the recipe.
+ * - `configurationOnly` leaves out the recipe's collaborators, the members of
+ *   its collaborator groups and its mappings, such as sample people.
+ * - `paused` creates its programs and distributors inactive.
+ * - `importKey` names the import. A named import applies once per
+ *   organization, and a second apply under the same key answers 409 with the
+ *   earlier job. An apply with no key runs every time.
+ * - `source` says where the recipe came from, such as a CSV file and its
+ *   column mapping. The job keeps it, so the next CSV import can reuse it.
  */
-export function previewRecipe(recipe: RecipeData): Promise<PreviewResult> {
-  return api.post<PreviewResult>('/recipes/preview', recipe)
+export interface RecipeImportOptions {
+  configurationOnly?: boolean
+  paused?: boolean
+  importKey?: string
+  source?: RecipeImportSource
+}
+
+/** The error type a second apply under the same import key answers with. */
+export const RECIPE_ALREADY_APPLIED = 'RECIPE_ALREADY_APPLIED'
+
+/**
+ * Preview what a recipe would create (validation + summary) without persisting
+ * anything. Pass the same options the apply will use, so the preview shows
+ * what that import brings in.
+ */
+export function previewRecipe(recipe: RecipeData, options: RecipeImportOptions = {}): Promise<PreviewResult> {
+  return api.post<PreviewResult>('/recipes/preview', { ...recipe, ...options })
 }
 
 /**
@@ -293,8 +454,8 @@ export function previewRecipe(recipe: RecipeData): Promise<PreviewResult> {
  * is already terminal on first response. Under an async strategy, the caller
  * polls {@link getRecipeImport} until status reaches `complete` or `failed`.
  */
-export function applyRecipe(recipe: RecipeData): Promise<ImportJobSnapshot> {
-  return api.post<ImportJobSnapshot>('/recipes/apply', recipe)
+export function applyRecipe(recipe: RecipeData, options: RecipeImportOptions = {}): Promise<ImportJobSnapshot> {
+  return api.post<ImportJobSnapshot>('/recipes/apply', { ...recipe, ...options })
 }
 
 /**

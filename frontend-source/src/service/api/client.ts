@@ -103,6 +103,21 @@ export function buildUrl(
 }
 
 /**
+ * The code a refusal carries in `{ error: { code } }`, read from a copy so the
+ * response can still be read after. Null when it carries none.
+ */
+export async function refusalCode(response: Response): Promise<string | null> {
+  try {
+    const json = await response.clone().json()
+    const code = json?.error?.code
+
+    return typeof code === 'string' && code !== '' ? code : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Make an API request.
  */
 async function request<T>(
@@ -162,6 +177,17 @@ async function request<T>(
     const renewed = await apiConfig.onUnauthorized(sentToken)
 
     if (renewed) {
+      response = await send(apiConfig.token)
+    }
+  }
+
+  // A refusal the platform can clear, such as an action that waits for the
+  // person to confirm their email address. Once cleared, the request goes
+  // out once more with the session as it is now.
+  if (response.status === 403 && apiConfig.onRefusal) {
+    const code = await refusalCode(response)
+
+    if (code !== null && (await apiConfig.onRefusal(code))) {
       response = await send(apiConfig.token)
     }
   }
@@ -226,7 +252,16 @@ async function request<T>(
 
   options?.onHeaders?.(response.headers)
 
-  return response.json()
+  try {
+    return await response.json()
+  } catch {
+    // An empty or broken body, such as a server restarting mid-request.
+    throw new ApiRequestError(
+      'invalid_response',
+      'Siren could not finish that. Refresh the page and try again.',
+      response.status
+    )
+  }
 }
 
 /** The response header a list sets to say how many rows it has in all. */

@@ -1,9 +1,29 @@
 import { z } from 'zod'
 
 /**
- * Collaborator status values.
+ * Collaborator status values. An invited person has been sent an invitation
+ * and has not accepted it yet.
  */
-export const CollaboratorStatusSchema = z.enum(['active', 'pending', 'inactive', 'rejected', 'deleted'])
+export const CollaboratorStatusSchema = z.enum(['active', 'pending', 'inactive', 'rejected', 'deleted', 'invited'])
+
+/**
+ * Where an invited person's invitation stands. Sent only for invited people,
+ * when fields=invitation is requested.
+ */
+export const CollaboratorInvitationStateSchema = z.object({
+  state: z.enum(['held', 'sending', 'sent', 'expired', 'failed']).catch('sent'),
+  sentAt: z.string().nullish(),
+  expiresAt: z.string().nullish(),
+})
+
+/**
+ * The custom fields the merchant keeps about a collaborator, by key. An
+ * empty set may arrive as an empty list, which reads as no fields.
+ */
+export const CollaboratorCustomFieldsSchema = z.preprocess(
+  (value) => (Array.isArray(value) && value.length === 0 ? {} : value),
+  z.record(z.string(), z.string()),
+)
 
 /**
  * A collaborator (affiliate, partner, etc.) who participates in programs.
@@ -40,6 +60,8 @@ export const CollaboratorSchema = z.object({
   })).nullish(),
   distributorId: z.number().nullish(),
   distributorName: z.string().nullish(),
+  invitation: CollaboratorInvitationStateSchema.nullish(),
+  fields: CollaboratorCustomFieldsSchema.nullish(),
 })
 
 /**

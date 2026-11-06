@@ -1,3 +1,4 @@
+import type { PropertyKind } from '@core/types/property-kind'
 import { api } from './client'
 
 /**
@@ -6,10 +7,23 @@ import { api } from './client'
  * A Property is a site or business location: a name and an address. It has no
  * platform. What it is connected to is its list of integrations: the WordPress
  * connector, Shopify, Stripe, the hosted tracker, and any source added later,
- * in any combination.
+ * in any combination. A storefront is a shop people visit in person, with no
+ * address, where collaborators share coupon codes instead of links.
  */
 
+export type { PropertyKind }
+
 /** One thing a Property is connected to. */
+/** A plugin a connected WordPress site runs, such as WooCommerce, as the site last reported it. */
+export interface SiteIntegration {
+  /** The integration's own id, such as `wc`. */
+  id: string
+  /** Its name, such as `WooCommerce`. */
+  name: string
+  /** The Siren features it provides, such as `coupons` and `renewals`. */
+  supports: string[]
+}
+
 export interface PropertyIntegration {
   /** What it connects to: `wordpress` for the connector, else an inbound source's slug such as `shopify`. */
   source: string
@@ -23,6 +37,11 @@ export interface PropertyIntegration {
   testMode: boolean
   /** True when it's only shown for the integration preview. It's never connected. */
   preview?: boolean
+  /**
+   * On the WordPress connector only: what its site runs, without WordPress itself.
+   * Left out until the site reports, and by older servers. Empty when it runs nothing Siren works with.
+   */
+  runs?: SiteIntegration[]
 }
 
 export interface Property {
@@ -30,15 +49,19 @@ export interface Property {
   name: string
   siteUrl: string
   status: string
+  /** A website or a storefront. Older servers leave it out, and those are websites. */
+  kind?: PropertyKind
   /** Present where the server lists integrations. */
   integrations?: PropertyIntegration[]
 }
 
-/** What a Property's name, address and status are changed to. */
+/** What a Property's name, address, status and kind are changed to. */
 export interface PropertyInput {
   name: string
   siteUrl: string
   status: PropertyStatus
+  /** Left out, it keeps the kind it has. A storefront drops its address. */
+  kind?: PropertyKind
 }
 
 /** The statuses a Property can have. */
@@ -89,8 +112,9 @@ export const propertiesApi = {
 
   get: (id: number) => api.get<Property>(`/properties/${id}`),
 
-  /** Adds a Property. It needs only a name and an address. */
-  create: (name: string, url: string) => api.post<Property>('/properties', { name, url }),
+  /** Adds a Property. A website needs a name and an address, and a storefront only a name. */
+  create: (name: string, url: string, kind: PropertyKind = 'site') =>
+    api.post<Property>('/properties', kind === 'storefront' ? { name, kind } : { name, url }),
 
   /** Changes a Property's name, address and status. Its integrations stay as they are. */
   update: (id: number, input: PropertyInput) => api.put<Property>(`/properties/${id}`, input),

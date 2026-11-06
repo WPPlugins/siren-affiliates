@@ -26,6 +26,13 @@ interface FulfillmentsState {
   // Actions
   fetchList: (params?: ListFulfillmentsParams) => Promise<void>
   fetchOne: (id: number) => Promise<void>
+  /**
+   * Read the list again with its last params, and show the answer in place.
+   * No spinner and no error page: a failed read leaves the rows as they are.
+   */
+  refreshList: () => Promise<void>
+  /** The same for the open fulfillment. */
+  refreshCurrent: (id: number) => Promise<void>
   update: (id: number, input: Partial<Fulfillment>) => Promise<Fulfillment>
   bulkProcess: (ids: number[]) => Promise<void>
   bulkComplete: (ids: number[]) => Promise<void>
@@ -48,6 +55,9 @@ interface FulfillmentsState {
 
 /** Orders this store's list requests, so a slow answer cannot overwrite a newer one. */
 const listRequests = createRequestSequence()
+
+/** The same for the open fulfillment, so a slow refresh cannot undo a newer load. */
+const detailRequests = createRequestSequence()
 
 export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
   // Initial state
@@ -87,15 +97,50 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
   },
 
   fetchOne: async (id) => {
+    const request = detailRequests.begin()
     set({ isLoading: true, error: null, current: null })
     try {
       const fulfillment = await fulfillmentsApi.get(id)
+      if (!detailRequests.isCurrent(request)) return
       set({ current: fulfillment, isLoading: false })
     } catch (err) {
+      if (!detailRequests.isCurrent(request)) return
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch fulfillment',
         isLoading: false,
       })
+    }
+  },
+
+  refreshList: async () => {
+    // A load in flight owns the list, and only its answer clears isLoading.
+    if (get().isLoading) return
+    const request = listRequests.begin()
+    try {
+      const response = await fulfillmentsApi.list(get().lastListParams || { page: get().page, perPage: get().perPage })
+      if (!listRequests.isCurrent(request)) return
+      set({
+        items: response.items,
+        total: response.total,
+        page: response.page,
+        perPage: response.perPage,
+        totalPages: response.totalPages,
+      })
+    } catch {
+      // The next refresh tries again.
+    }
+  },
+
+  refreshCurrent: async (id) => {
+    // Nothing open means a load is in flight or the screen has closed.
+    if (get().current?.id !== id) return
+    const request = detailRequests.begin()
+    try {
+      const fulfillment = await fulfillmentsApi.get(id)
+      if (!detailRequests.isCurrent(request) || get().current?.id !== id) return
+      set({ current: fulfillment })
+    } catch {
+      // The next refresh tries again.
     }
   },
 

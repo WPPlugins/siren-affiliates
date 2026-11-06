@@ -1,0 +1,56 @@
+<?php
+
+namespace Siren\Notes\Core\Listeners;
+
+use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
+use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
+
+/**
+ * Registers the activity-feed templates for setting up programs and
+ * distributors, by hand or from a recipe, and for inviting collaborators.
+ *
+ * `{programName}` and `{distributorName}` come from the records each note
+ * links to. `{memberEmail}` names the member who did it: it is read from the
+ * member the note links to and, where no member record can be read, from the
+ * address kept with the note. `{recipeName}`, `{createdSummary}` and
+ * `{invitedEmail}` are kept with the note ({@see \Siren\Notes\Core\Support\NoteDetails}).
+ *
+ * @implements CanHandle<NoteBlueprintRegistryInitiated>
+ */
+class RegisterSetupNoteBlueprints implements CanHandle
+{
+    public const PROGRAM_CREATED = 'program_created';
+    public const PROGRAM_CREATED_FROM_RECIPE = 'program_created_from_recipe';
+    public const DISTRIBUTOR_CREATED = 'distributor_created';
+    public const DISTRIBUTOR_CREATED_FROM_RECIPE = 'distributor_created_from_recipe';
+    public const RECIPE_IMPORTED = 'recipe_imported';
+    public const COLLABORATOR_INVITED = 'collaborator_invited';
+
+    /**
+     * Every template, by blueprint key.
+     *
+     * @return array<string, string>
+     */
+    public static function templates(): array
+    {
+        return [
+            self::PROGRAM_CREATED => '{memberEmail} created the program {programName}.',
+            self::PROGRAM_CREATED_FROM_RECIPE => 'The program {programName} was created from the recipe {recipeName}.',
+            self::DISTRIBUTOR_CREATED => '{memberEmail} created the distributor {distributorName}.',
+            self::DISTRIBUTOR_CREATED_FROM_RECIPE => 'The distributor {distributorName} was created from the recipe {recipeName}.',
+            self::RECIPE_IMPORTED => 'The recipe {recipeName} was imported. It created {createdSummary}.',
+            self::COLLABORATOR_INVITED => '{memberEmail} invited {invitedEmail} to join as a collaborator.',
+        ];
+    }
+
+    /**
+     * @param NoteBlueprintRegistryInitiated $event
+     */
+    public function handle(Event $event): void
+    {
+        foreach (self::templates() as $key => $template) {
+            $event->addNote($key, fn(array $data) => $template);
+        }
+    }
+}

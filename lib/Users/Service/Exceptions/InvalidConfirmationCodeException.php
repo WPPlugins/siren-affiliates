@@ -6,7 +6,9 @@ use Exception;
 
 /**
  * Thrown when an email confirmation code is wrong, has been replaced by a
- * newer one, has expired, or was already used.
+ * newer one, has expired, or was already used. Zitadel answers all of these
+ * alike, so the message names the one a person can act on: a code emailed at
+ * signup is often out of date by the time they use it.
  *
  * @see \Siren\Users\Service\Services\AuthService::confirmEmail
  */
@@ -16,7 +18,7 @@ class InvalidConfirmationCodeException extends Exception
     public const CODE = 'invalid_confirmation_code';
 
     public function __construct(
-        string $message = 'That code did not work. Check the newest email from us, or send a new code.',
+        string $message = 'That code did not work. It may have expired. Send a new code, then use the newest email.',
         int $code = 0,
         ?\Throwable $previous = null
     ) {

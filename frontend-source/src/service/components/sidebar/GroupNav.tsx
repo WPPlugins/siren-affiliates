@@ -147,7 +147,7 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
         const Icon = group.icon
 
         return (
-          <li key={group.key}>
+          <li key={group.key} data-tour={`nav-${group.key}`}>
             <button
               type="button"
               aria-expanded={isOpen}
@@ -183,6 +183,8 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
                       <Link
                         to={page.to}
                         aria-current={isActive ? 'page' : undefined}
+                        data-tour-page={page.to}
+                        data-tour={`nav-link-${page.to.replace(/^\//, '').replace(/\//g, '-')}`}
                         className={cn(
                           'flex items-center gap-2 rounded-md pl-9 pr-2.5 transition-colors hover:bg-accent hover:text-accent-foreground',
                           rowHeight,
@@ -326,7 +328,7 @@ function CollapsedGroups({ groups, navBadges }: Pick<GroupNavProps, 'groups' | '
   return (
     <ul className="space-y-px px-2">
       {groups.map((group) => (
-        <li key={group.key}>
+        <li key={group.key} data-tour={`nav-${group.key}`}>
           <GroupFlyout group={group} isCurrent={group.key === currentKey} navBadges={navBadges} />
         </li>
       ))}

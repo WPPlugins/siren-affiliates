@@ -2,13 +2,13 @@
 
 namespace Siren\WordPress\Extensions\WooCommerce\Services;
 
-use Siren\Vendor\PHPNomad\Core\Facades\UrlResolver;
+use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolveUrls;
 use Siren\WordPress\Extensions\Core\Services\CollaboratorSelect2EnqueueService;
 
 class AdminEnqueueService
 {
     public function __construct(
-        protected UrlResolver $urlResolver,
+        protected CanResolveUrls $urlResolver,
         protected CollaboratorSelect2EnqueueService $collaboratorSelect2
     ) {
     }

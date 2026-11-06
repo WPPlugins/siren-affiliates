@@ -40,6 +40,59 @@ export interface InboundConnectionStatus {
    * Starting setup again makes its key, and then `storefront` is present.
    */
   storefrontPending?: boolean
+  /** What reached the connection, for sources that report their deliveries. */
+  deliveries?: InboundDeliveries
+  /** The store's saved address and handle, for sources whose stores have their own addresses. */
+  store?: InboundStore
+}
+
+/** One event type a source reads, and when deliveries of it were verified. */
+export interface InboundDeliveryTopic {
+  /** The platform's name for the event, such as `orders/paid`. */
+  topic: string
+  /** Whether the connection needs it. Product events only keep names current. */
+  required: boolean
+  /** ISO time of the first delivery whose signature matched the saved key, or null. */
+  firstVerifiedAt: string | null
+  lastVerifiedAt: string | null
+}
+
+/** Why a delivery was refused: no key saved yet, or a signature that did not match. */
+export type InboundRefusalReason = 'no_key' | 'signature'
+
+export interface InboundDeliveries {
+  topics: InboundDeliveryTopic[]
+  /** The store the earliest verified delivery named, such as `example.myshopify.com`. */
+  sender: string | null
+  lastVerifiedAt: string | null
+  lastRefused: {
+    at: string
+    topic: string | null
+    reason: InboundRefusalReason | null
+    /** The store the refused delivery named. Not verified. */
+    sender: string | null
+  } | null
+  /** True when the last refusal came after every verified delivery. */
+  refusedSinceVerified: boolean
+}
+
+export interface InboundStore {
+  /** The address saved on the Property, or null. */
+  address: string | null
+  /** The platform's handle for the store, when Siren knows it. */
+  handle: string | null
+}
+
+/** The answer to saving a store's address. */
+export interface InboundStoreAddressResult {
+  siteUrl: string
+  handle: string | null
+  /** Whether the store's home page asks for a password. */
+  passwordProtected: boolean
+  /** Whether Siren could read the home page. */
+  checked: boolean
+  /** Why the page could not be read, or null. */
+  problem: string | null
 }
 
 /** What the storefront script and checkout pixel need to reach Siren. */

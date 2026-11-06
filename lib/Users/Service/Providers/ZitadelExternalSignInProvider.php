@@ -210,8 +210,19 @@ class ZitadelExternalSignInProvider implements ExternalSignInProvider
                     return $failure;
                 }
 
-                $foundEmail = $this->json($found)['user']['human']['email']['email'] ?? null;
+                $foundUser = $this->json($found)['user'] ?? [];
+                $foundEmail = is_array($foundUser) ? ($foundUser['human']['email']['email'] ?? null) : null;
                 if (is_string($foundEmail) && ExactEmailAddress::same(trim($foundEmail), $email)) {
+                    // Someone who only typed this address in, such as at
+                    // signup, may have set the account's password. Linking
+                    // the provider account to it would let the address's
+                    // real owner and that person share one account. The
+                    // owner signs in with the password, or resets it, and
+                    // confirms the address first.
+                    if (($foundUser['human']['email']['isVerified'] ?? false) !== true) {
+                        return new ExternalSignInResult(IdentityOutcome::Rejected, null, ExternalSignInResult::REASON_UNCONFIRMED_ACCOUNT);
+                    }
+
                     $userId = $candidate;
                     break;
                 }
@@ -250,9 +261,16 @@ class ZitadelExternalSignInProvider implements ExternalSignInProvider
             return $failure;
         }
 
-        $accountEmail = $this->json($user)['user']['human']['email']['email'] ?? null;
+        $account = $this->json($user)['user'] ?? [];
+        $accountEmail = is_array($account) ? ($account['human']['email']['email'] ?? null) : null;
         if (!is_string($accountEmail) || trim($accountEmail) === '') {
             return new ExternalSignInResult(IdentityOutcome::Rejected, null, 'account-without-email');
+        }
+
+        // A link made before unconfirmed accounts were refused above still
+        // resolves here. The account's own address must be proven too.
+        if (($account['human']['email']['isVerified'] ?? false) !== true) {
+            return new ExternalSignInResult(IdentityOutcome::Rejected, null, ExternalSignInResult::REASON_UNCONFIRMED_ACCOUNT);
         }
 
         return new ExternalSignInResult(IdentityOutcome::Verified, new ExternalIdentity(

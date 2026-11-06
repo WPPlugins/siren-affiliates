@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Service\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -95,11 +96,7 @@ class AddSharedTrackingCodesNotice implements CanHandle
         }
 
         if ($collaborator instanceof Collaborator) {
-            foreach ([$collaborator->getFullName(), $collaborator->getNickname(), $collaborator->getEmail()] as $name) {
-                if (is_string($name) && trim($name) !== '') {
-                    return trim($name);
-                }
-            }
+            return CollaboratorDisplayName::forMerchant($collaborator);
         }
 
         /* translators: %d: a collaborator's id. */

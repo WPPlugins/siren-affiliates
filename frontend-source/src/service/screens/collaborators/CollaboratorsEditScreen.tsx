@@ -55,10 +55,13 @@ export function CollaboratorsEditScreen() {
     inactive: translate('Inactive'),
     rejected: translate('Rejected'),
     deleted: translate('Trashed'),
+    invited: translate('Invited'),
   }
 
+  // Only an invitation makes someone invited, and only accepting it moves
+  // them on, so neither is offered here.
   const editableStatuses = (Object.entries(statusLabels) as [CollaboratorStatus, string][])
-    .filter(([value]) => value !== 'deleted')
+    .filter(([value]) => value !== 'deleted' && value !== 'invited')
 
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -499,21 +502,27 @@ export function CollaboratorsEditScreen() {
                   : undefined
               }
             >
-              <Select
-                value={formData.status}
-                onValueChange={(value: CollaboratorStatus) => updateField('status', value)}
-              >
-                <SelectTrigger id="status">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {editableStatuses.map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {formData.status === 'invited' ? (
+                <p id="status" className="text-sm text-muted-foreground" data-testid="invited-status">
+                  {translate('Invited. They become a collaborator when they accept the invitation.')}
+                </p>
+              ) : (
+                <Select
+                  value={formData.status}
+                  onValueChange={(value: CollaboratorStatus) => updateField('status', value)}
+                >
+                  <SelectTrigger id="status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {editableStatuses.map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </FormField>
           </CardContent>
         </Card>

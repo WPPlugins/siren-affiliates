@@ -27,6 +27,7 @@ export interface Transaction {
   // Source tracking (e.g., WooCommerce order, EDD payment)
   source?: string       // e.g., 'woocommerce', 'edd', 'manual'
   sourceId?: string     // e.g., WooCommerce order ID
+  sourcePropertyId?: number | null // Property whose connected store supplied the order
 
   // Extended fields - joined from TransactionDetail or computed
   details?: TransactionDetail[]

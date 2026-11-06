@@ -57,13 +57,14 @@ class CustomerParityReport
             }
 
             foreach ($rows as $row) {
-                $scope = LegacyCustomerMirror::scopeOf($row->getExternalType());
+                $storeId = LegacyCustomerMirror::storeIdOf($row);
 
-                if ($scope === null) {
+                if ($storeId === null) {
+                    // The row names no one, such as account `0`.
                     continue;
                 }
 
-                $identity = $this->identities->find($this->kind, new StoreFact($scope[0], $scope[1], trim((string) $row->getExternalId())));
+                $identity = $this->identities->find($this->kind, new StoreFact(...$storeId));
 
                 if ($identity === null && !$bound && !$this->mirror->referred($opportunityId)) {
                     // A visitor Siren never credited is no customer.

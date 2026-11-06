@@ -5,7 +5,7 @@ import { ArrowLeft, RotateCw, Send } from 'lucide-react'
 import { usePlatform } from '@service/contexts/platform'
 import { useFulfillmentsStore } from '@service/stores/fulfillments'
 import { useAutofulfillersStore } from '@service/stores/autofulfillers'
-import type { AutofulfillResult, Payout, PayoutStatus } from '@core/types/fulfillment'
+import type { AutofulfillResult, Fulfillment, Payout, PayoutStatus } from '@core/types/fulfillment'
 import type { FulfillmentMethod } from '@core/types/autofulfiller'
 import { DataTable, BulkActionBar } from '@service/components/data-table'
 import type { ColumnDef } from '@service/components/data-table'
@@ -13,6 +13,8 @@ import { useTranslation } from '@service/i18n'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import { isWaitingOnCollaborator, waitingMethodName } from '@service/utils/payout-waiting'
+import { automaticMethodFor, payoutMaySendSoon } from '@service/utils/payout-refresh'
+import { useBoundedRefresh } from '@service/hooks/useBoundedRefresh'
 import {
   Button,
   Dialog,
@@ -25,6 +27,8 @@ import {
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { AutofulfillResultNotice } from './AutofulfillResultNotice'
+import { useTourSample } from '@service/contexts/tour-sample'
+import { TourSampleBanner } from '@service/components/tour-sample'
 
 const statusColors: Record<PayoutStatus, string> = {
   paid: 'status-badge status-green',
@@ -48,11 +52,12 @@ export function FulfillmentDetailScreen() {
   const { isWordPress } = usePlatform()
 
   const {
-    current,
-    isLoading,
+    current: storedCurrent,
+    isLoading: storeLoading,
     isSubmitting,
-    error,
+    error: storeError,
     fetchOne,
+    refreshCurrent,
     clearCurrent,
     fulfillPayouts,
     bulkPayouts,
@@ -65,6 +70,14 @@ export function FulfillmentDetailScreen() {
     fetchAll: fetchAutofulfillers,
     fetchMethods: fetchFulfillmentMethods,
   } = useAutofulfillersStore()
+
+  // The product tour opens an example fulfillment here. It never comes from
+  // the API, and nothing on it can be changed.
+  const tourSample = useTourSample<Fulfillment>('fulfillmentDetail')
+  const isSample = tourSample !== null
+  const current = tourSample ?? storedCurrent
+  const isLoading = isSample ? false : storeLoading
+  const error = isSample ? null : storeError
 
   const [selectedPayoutIds, setSelectedPayoutIds] = useState<Set<number>>(new Set())
   const [showFulfillConfirm, setShowFulfillConfirm] = useState(false)
@@ -84,14 +97,27 @@ export function FulfillmentDetailScreen() {
   }, [id])
 
   useEffect(() => {
-    if (id) {
+    // Only a real fulfillment's id is asked for. The tour's example page has none.
+    if (id && !isSample && /^\d+$/.test(id)) {
       fetchOne(parseInt(id))
     }
 
     return () => {
       clearCurrent()
     }
-  }, [id, fetchOne, clearCurrent])
+  }, [id, fetchOne, clearCurrent, isSample])
+
+  // The background worker sends an automatic payout seconds after it appears,
+  // so the screen reads it again until it lands. A merchant paying by hand has
+  // nothing that changes on its own, and this stays off. A load clears this
+  // for a moment, so sending payouts from here starts a new period.
+  const payoutsMaySendSoon =
+    Boolean(import.meta.env.FEATURE_AUTOFULFILLERS) &&
+    !isSample &&
+    !storeLoading &&
+    (storedCurrent?.payouts ?? []).some((payout) => payoutMaySendSoon(payout, autofulfillers, fulfillmentMethods))
+
+  useBoundedRefresh(payoutsMaySendSoon, () => (storedCurrent ? refreshCurrent(storedCurrent.id) : undefined))
 
   const formatDate = (dateString: string | undefined) => {
     if (!dateString) return '(none)'
@@ -251,7 +277,7 @@ export function FulfillmentDetailScreen() {
             </p>
           )}
           {import.meta.env.FEATURE_AUTOFULFILLERS && payout.status === 'failed' && (
-            <div className="mt-1 max-w-md" data-testid={`payout-failure-${payout.id}`}>
+            <div className="mt-1 max-w-md" data-testid={`payout-failure-${payout.id}`} data-tour="payout-failed">
               <p className="text-sm text-destructive break-words">
                 {payout.failureReason || translate('No reason was recorded for this failure.')}
               </p>
@@ -300,7 +326,7 @@ export function FulfillmentDetailScreen() {
           <Button
             variant="outline"
             size="sm"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isSample}
             onClick={() => retryPayout(current.id, payout.id)}
           >
             <RotateCw className="h-4 w-4 mr-2" />
@@ -310,20 +336,8 @@ export function FulfillmentDetailScreen() {
     })
   }
 
-  /**
-   * The payout method that sends a currency automatically, the way the
-   * server decides it: an autofulfiller for the currency, a method that is
-   * installed, and a plan that includes it.
-   */
-  const methodFor = (currency: string): FulfillmentMethod | null => {
-    const autofulfiller = autofulfillers.find(
-      (candidate) => candidate.currency.toUpperCase() === currency.toUpperCase()
-    )
-    if (!autofulfiller) return null
-    const method = fulfillmentMethods.find((candidate) => candidate.id === autofulfiller.method)
-    if (!method || method.entitled === false) return null
-    return method
-  }
+  const methodFor = (currency: string): FulfillmentMethod | null =>
+    automaticMethodFor(currency, autofulfillers, fulfillmentMethods)
 
   // The payouts the primary action would send: unpaid ones, and failed ones,
   // which it retries, in a currency that pays automatically.
@@ -355,6 +369,7 @@ export function FulfillmentDetailScreen() {
 
   return (
     <div>
+      {isSample && <TourSampleBanner className="mb-4 rounded-lg border" />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
           <Button variant="ghost" size="icon" onClick={() => navigate('/fulfillments')} aria-label={translate('Back')}>
@@ -365,7 +380,8 @@ export function FulfillmentDetailScreen() {
         {sendsAutomatically && (
           <Button
             onClick={() => setShowAutofulfillConfirm(true)}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isSample}
+            data-tour="fulfillment-send-automatically"
           >
             <Send className="h-4 w-4 mr-2" />
             {automaticLabel}
@@ -374,7 +390,8 @@ export function FulfillmentDetailScreen() {
         <Button
           variant="outline"
           onClick={() => setShowFulfillConfirm(true)}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isSample}
+          data-tour="fulfill-payouts"
         >
           {isSubmitting
             ? 'Processing...'
@@ -385,14 +402,16 @@ export function FulfillmentDetailScreen() {
         <span className="ml-auto text-sm text-muted-foreground">
           {payouts.length} item{payouts.length !== 1 ? 's' : ''}
         </span>
-        <ActivityDrawer
-          sourceType="fulfillment"
-          sourceId={current.id}
-          contextLabel={`fulfillment #${current.id}`}
-        />
+        {!isSample && (
+          <ActivityDrawer
+            sourceType="fulfillment"
+            sourceId={current.id}
+            contextLabel={`fulfillment #${current.id}`}
+          />
+        )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-4 mb-4">
+      <div className="grid gap-4 md:grid-cols-4 mb-4" data-tour="fulfillment-totals">
         <div className="rounded-lg border bg-muted/30 px-4 py-3">
           <div className="text-xs text-muted-foreground">Total Value</div>
           <div className="text-lg font-semibold">{formatAmount(totals.total, fulfillmentCurrency)}</div>
@@ -443,6 +462,7 @@ export function FulfillmentDetailScreen() {
       <DataTable
         columns={columns}
         data={payouts}
+        sample={isSample}
         isLoading={false}
         emptyMessage={translate('No payouts in this fulfillment.')}
         selectable

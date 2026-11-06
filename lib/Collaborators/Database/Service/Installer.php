@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Collaborators\Database\Service\Datastores\Collaborator\CollaboratorsTable;
 use Siren\Collaborators\Database\Service\Datastores\CollaboratorAliases\CollaboratorAliasesTable;
+use Siren\Collaborators\Database\Service\Datastores\CollaboratorFields\CollaboratorFieldsTable;
 
 class Installer implements CanSetContainer, Loadable
 {
@@ -23,6 +24,10 @@ class Installer implements CanSetContainer, Loadable
     {
         return [
             CollaboratorsTable::class,
+            // The custom fields a merchant keeps about each collaborator.
+            // Before the aliases table, so the tables after it keep their
+            // place in the install order.
+            CollaboratorFieldsTable::class,
             CollaboratorAliasesTable::class,
         ];
     }

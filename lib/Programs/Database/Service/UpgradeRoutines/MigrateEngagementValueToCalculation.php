@@ -10,6 +10,7 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Update\Interfaces\UpgradeRoutine;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\Programs\Database\Service\Datastores\ProgramEngagementType\ProgramEngagementTypesTable;
+use Siren\Core\Support\RetiredColumns;
 
 /**
  * Migrates programEngagementType rows from the old static-value shape
@@ -20,14 +21,14 @@ use Siren\Programs\Database\Service\Datastores\ProgramEngagementType\ProgramEnga
  *
  * After this routine:
  * - The table has `calculationType` (default 'fixed') and no
- *   `engagementValue` column (`syncColumns` drops the old / adds new).
+ *   `engagementValue` column ({@see RetiredColumns} drops the old / adds new).
  * - For every pre-existing row, one `wp_siren_configs` row is written
  *   `(type='programEngagementTypeArg', subtype=<rowId>,
  *   configKey='value', value=<oldEngagementValue>)` — preserving the
  *   per-engagement point value under the new args storage.
  *
  * Sequencing matters: row snapshot is read via raw QueryBuilder BEFORE
- * `syncColumns` drops the old column. After sync, config rows are
+ * {@see RetiredColumns} drops the old column. After sync, config rows are
  * written. The routine is idempotent in the fresh-install case (empty
  * snapshot → no config writes) and in the re-run case (setConfig is an
  * upsert).
@@ -56,7 +57,7 @@ class MigrateEngagementValueToCalculation implements UpgradeRoutine
         $snapshot = $this->snapshotExistingValues();
 
         try {
-            $this->strategy->syncColumns($this->table);
+            RetiredColumns::sync($this->strategy, $this->table);
         } catch (DatastoreErrorException $e) {
             // Table may not exist yet (fresh install / Plugin Check env).
             // No data to migrate either, so just bail.

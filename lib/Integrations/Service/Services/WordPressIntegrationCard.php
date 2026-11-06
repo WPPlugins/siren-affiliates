@@ -79,7 +79,7 @@ class WordPressIntegrationCard
     ];
 
     /** The integration id WordPress itself reports under, which needs no plugin name. */
-    private const WORDPRESS_CORE = 'wordpress-core';
+    private const WORDPRESS_CORE = ReportedIntegration::WORDPRESS_CORE;
 
     public function __construct(
         protected ConnectedSiteDirectory $sites,

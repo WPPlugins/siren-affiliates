@@ -114,6 +114,13 @@ class CreateTransaction implements Controller, HasMiddleware, HasValidations, Ha
     public function getResponse(Request $request): Response
     {
         $details = $request->getParam('details') ?? [];
+        $details = array_map(static function (array $detail): array {
+            if (is_string($detail['units'] ?? null)) {
+                $detail['units'] = strtoupper(trim($detail['units']));
+            }
+
+            return $detail;
+        }, $details);
         $bindingId = $request->getParam('bindingId');
         $bindingDataType = $request->getParam('bindingDataType');
 

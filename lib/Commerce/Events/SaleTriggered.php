@@ -3,11 +3,26 @@
 namespace Siren\Commerce\Events;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
-use Siren\Opportunities\Core\Interfaces\HasOpportunityId;
+use Siren\Commerce\Models\CustomerFact;
 
-class SaleTriggered implements Event, HasOpportunityId
+/**
+ * A store reported a sale.
+ *
+ * Every sale is recorded, whether or not a collaborator referred it. The
+ * first step of the sale writes its transaction and records the customer it
+ * names (see {@see \Siren\Conversions\Engine\Core\Listeners\RecordSale}
+ * and {@see SaleRecorded}).
+ * When the sale has an opportunity, conversions, engagements and obligations
+ * follow as programs allow. When it has none, Siren stops after the
+ * transaction and the customer.
+ *
+ * The opportunity is null when nothing ties the order to a shopper Siren
+ * tracks, such as an order placed with no referral, coupon or known
+ * customer behind it.
+ */
+class SaleTriggered implements Event
 {
-    protected int $opportunityId;
+    protected ?int $opportunityId;
 
     /**
      * @var array{description: string, name: string, value: int, type: string}[]
@@ -20,12 +35,15 @@ class SaleTriggered implements Event, HasOpportunityId
     /** @var list<string> */
     protected readonly array $couponCodes;
 
+    protected readonly ?CustomerFact $customer;
+
     /**
-     * @param int $opportunityId
+     * @param int|null $opportunityId The shopper's opportunity, or null when the sale has none.
      * @param array $transactionDetails
      * @param list<string> $couponCodes The coupon codes the order used, as the store's own sale read them.
+     * @param CustomerFact|null $customer The customer the order names, or null when it names none.
      */
-    public function __construct(int $opportunityId, array $transactionDetails, string $source, ?string $bindingId = null, ?string $bindingDataType = null, array $couponCodes = [])
+    public function __construct(?int $opportunityId, array $transactionDetails, string $source, ?string $bindingId = null, ?string $bindingDataType = null, array $couponCodes = [], ?CustomerFact $customer = null)
     {
         $this->couponCodes = self::cleanCodes($couponCodes);
         $this->bindingId = $bindingId;
@@ -33,6 +51,7 @@ class SaleTriggered implements Event, HasOpportunityId
         $this->opportunityId = $opportunityId;
         $this->transactionDetails = $transactionDetails;
         $this->source = $source;
+        $this->customer = $customer;
     }
 
     public function getSource(): string
@@ -50,9 +69,20 @@ class SaleTriggered implements Event, HasOpportunityId
         return $this->bindingDataType;
     }
 
-    public function getOpportunityId(): int
+    /**
+     * The shopper's opportunity, or null when the sale has none.
+     */
+    public function getOpportunityId(): ?int
     {
         return $this->opportunityId;
+    }
+
+    /**
+     * Whether the sale has an opportunity, so it can earn anything.
+     */
+    public function hasOpportunity(): bool
+    {
+        return $this->opportunityId !== null;
     }
 
     /**
@@ -75,6 +105,14 @@ class SaleTriggered implements Event, HasOpportunityId
     }
 
     /**
+     * The customer the order names, or null when it names none.
+     */
+    public function getCustomer(): ?CustomerFact
+    {
+        return $this->customer;
+    }
+
+    /**
      * A copy that carries these coupon codes, such as the ones a connected
      * site or an inbound order sent beside the sale.
      *
@@ -82,7 +120,16 @@ class SaleTriggered implements Event, HasOpportunityId
      */
     public function withCouponCodes(array $couponCodes): self
     {
-        return new self($this->opportunityId, $this->transactionDetails, $this->source, $this->bindingId, $this->bindingDataType, self::cleanCodes($couponCodes));
+        return new self($this->opportunityId, $this->transactionDetails, $this->source, $this->bindingId, $this->bindingDataType, self::cleanCodes($couponCodes), $this->customer);
+    }
+
+    /**
+     * A copy with no opportunity, such as a sale whose tracking id names an
+     * opportunity Siren does not have. It is recorded and earns nothing.
+     */
+    public function withoutOpportunity(): self
+    {
+        return new self(null, $this->transactionDetails, $this->source, $this->bindingId, $this->bindingDataType, $this->couponCodes, $this->customer);
     }
 
     /**

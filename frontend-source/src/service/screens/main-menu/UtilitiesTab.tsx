@@ -31,6 +31,7 @@ import {
   type StatusRow,
   type StatusSection,
 } from '@service/api/utilities'
+import { writeClipboard } from '@service/lib/clipboard'
 
 /**
  * Utilities → Status & Repair tab.
@@ -80,7 +81,7 @@ export function UtilitiesTab({ connectorBlock }: {
   async function copyDump() {
     if (!status || !info) return
     try {
-      await navigator.clipboard.writeText(formatDump(status, info))
+      await writeClipboard(formatDump(status, info))
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {

@@ -20,6 +20,7 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { useTourSample } from '@service/contexts/tour-sample'
 import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
 import { programsApi } from '@service/api/programs'
 import { supports } from '@core/constants/features'
@@ -570,6 +571,30 @@ export function ProgramsListScreen() {
   // has no programs yet.
   const showColdStart =
     hasLoaded && !isLoading && !error && items.length === 0 && !hasActiveListFilters
+  // The product tour shows its example programs in the list instead.
+  const tourRows = useTourSample<unknown[]>('programs')
+  const showsColdStart = showColdStart && tourRows === null
+
+  // An org whose programs are all in the trash also lands on the cold start,
+  // which hides the status filter. It still needs a way into the trash.
+  const [hasTrashed, setHasTrashed] = useState(false)
+  useEffect(() => {
+    if (!showsColdStart) return
+
+    let cancelled = false
+    programsApi
+      .list({ status: 'deleted', perPage: 1, fields: ['id'] })
+      .then((response) => {
+        if (!cancelled) setHasTrashed(response.items.length > 0)
+      })
+      .catch(() => {
+        if (!cancelled) setHasTrashed(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [showsColdStart])
 
   return (
     <div>
@@ -581,12 +606,8 @@ export function ProgramsListScreen() {
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="program" contextLabel="all programs" />
           {ProgramsListLinks && <ProgramsListLinks />}
-          {supports.customCurrencies && currenciesPath ? (
-            <Button variant="outline" onClick={() => navigate(currenciesPath)}>
-              <Coins className="h-4 w-4 mr-2" />
-              {translate('Manage Currencies')}
-            </Button>
-          ) : supports.customCurrencies ? (
+          {/* A platform with its own Currencies screen lists it in its menu, so the list needs no button. */}
+          {currenciesPath ? null : supports.customCurrencies ? (
             <Button variant="outline" onClick={() => setShowCurrencies(true)}>
               <Coins className="h-4 w-4 mr-2" />
               {translate('Manage Currencies')}
@@ -600,7 +621,7 @@ export function ProgramsListScreen() {
               </span>
             </Button>
           )}
-          <Button onClick={() => setShowSplash(true)}>
+          <Button onClick={() => setShowSplash(true)} data-tour="add-program">
             <Plus className="h-4 w-4" />
             {translate('Add Program')}
           </Button>
@@ -615,7 +636,7 @@ export function ProgramsListScreen() {
         onBrowse={() => navigate('/recipes/browse')}
       />
 
-      {showColdStart ? (
+      {showsColdStart ? (
         <div className="animate-in fade-in duration-300">
           <div className="mb-1.5 flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -633,6 +654,14 @@ export function ProgramsListScreen() {
             onBlank={() => navigate('/programs/new')}
             onBrowse={() => navigate('/recipes/browse')}
           />
+          {hasTrashed && (
+            <p className="mt-6 text-sm text-muted-foreground" data-testid="programs-trash-link">
+              {translate('Looking for programs you deleted?')}{' '}
+              <button type="button" className="text-primary hover:underline" onClick={() => handleStatusChange('deleted')}>
+                {translate('View trashed programs')}
+              </button>
+            </p>
+          )}
         </div>
       ) : (
       <>
@@ -644,7 +673,7 @@ export function ProgramsListScreen() {
         </div>
       )}
 
-      <div className="flex gap-2 mb-4 flex-wrap">
+      <div className="flex gap-2 mb-4 flex-wrap" data-tour="programs-filters">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -708,6 +737,7 @@ export function ProgramsListScreen() {
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="programs"
         isLoading={isLoading}
         emptyMessage={translate('No programs found.')}
         selectable

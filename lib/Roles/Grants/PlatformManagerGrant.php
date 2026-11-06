@@ -4,6 +4,7 @@ namespace Siren\Roles\Grants;
 
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\ApiKeys\Core\Models\ApiKey;
+use Siren\Collaborators\Core\Models\Alias;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Commerce\Models\Currency;
 use Siren\Configs\Core\Models\CustomCurrency;
@@ -97,6 +98,10 @@ final class PlatformManagerGrant
         CustomEventType::class,
         Org::class,
         Opportunity::class,
+        // Coupon codes: the Coupon codes screen, a collaborator's coupons and
+        // their codes. Staff manage them on both platforms, and every coupon
+        // route checks this target.
+        Alias::class,
         // Siren's own products: their names, owners and store listings.
         \Siren\Products\Core\Models\Product::class,
         // Utilities tab, log viewer and repair actions. Admin and platform

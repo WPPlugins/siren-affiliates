@@ -2,15 +2,20 @@
 
 namespace Siren\Inbound\Service\Services;
 
+use DateTimeInterface;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\CollaboratorAliasesDatastore;
 use Siren\Commerce\Events\SaleTriggered;
 use Siren\Conversions\Core\Interfaces\SaleIngestion;
 use Siren\EngineActivity\Core\Interfaces\EngineGate;
+use Siren\Events\Core\Factories\SaleEventFactory;
 use Siren\Inbound\Core\Exceptions\TestSaleRefusedException;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Models\Mapping;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
+use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
+use Siren\Transactions\Core\Models\Transaction;
 use Siren\Transactions\Core\Services\TestSaleContext;
 
 /**
@@ -45,6 +50,9 @@ class TestSaleService
     /** The alias type of a collaborator's referral link code. */
     protected const TRACKING_ALIAS = 'tracking';
 
+    /** How many test sales a list of them shows. */
+    private const RECENT_LIMIT = 10;
+
     public function __construct(
         protected TestSaleContext $context,
         protected CollaboratorAliasesDatastore $aliases,
@@ -52,7 +60,8 @@ class TestSaleService
         protected SaleIngestion $sales,
         protected MappingDatastore $mappings,
         protected TransactionDatastore $transactions,
-        protected EngineGate $engineGate
+        protected EngineGate $engineGate,
+        protected ?TransactionDetailDatastore $details = null
     ) {
     }
 
@@ -118,6 +127,118 @@ class TestSaleService
         return $this->transactions->countAndWhere([
             ['column' => 'isTest', 'operator' => '=', 'value' => 1],
         ]);
+    }
+
+    /**
+     * The organization's newest test sales, newest first, however they were
+     * sent: from Siren, by an API call, or in a store's test mode.
+     *
+     * @return list<array{id: int, dateCreated: string, total: int|null, currency: string|null}>
+     * @throws DatastoreErrorException
+     */
+    public function recent(): array
+    {
+        /** @var Transaction[] $sales */
+        $sales = $this->transactions->andWhere(
+            [['column' => 'isTest', 'operator' => '=', 'value' => 1]],
+            self::RECENT_LIMIT,
+            null,
+            'id',
+            'DESC'
+        );
+        $rows = [];
+
+        foreach ($sales as $sale) {
+            $rows[] = [
+                'id' => $sale->getId(),
+                'dateCreated' => $sale->getCreatedDate()->format(DateTimeInterface::ATOM),
+                ...$this->totalOf($sale),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The newest test sale an API call sent from this source, so a merchant
+     * can see their first call arrive.
+     *
+     * @return array{id: int, orderId: string, dateCreated: string, total: int|null, currency: string|null, alreadySeen: bool}|null
+     * @throws DatastoreErrorException
+     */
+    public function latestFromApi(string $source): ?array
+    {
+        return $this->recentFromApi($source)[0] ?? null;
+    }
+
+    /**
+     * The newest test sales an API call sent from this source, newest first.
+     * A sale's `alreadySeen` says the same order id was sent again.
+     *
+     * @return list<array{id: int, orderId: string, dateCreated: string, total: int|null, currency: string|null, alreadySeen: bool}>
+     * @throws DatastoreErrorException
+     */
+    public function recentFromApi(string $source): array
+    {
+        $orderType = SaleEventFactory::testBindingType($source);
+        $sales = [];
+        $repeated = [];
+
+        /** @var Mapping[] $orders */
+        $orders = $this->mappings->andWhere([['column' => 'externalType', 'operator' => '=', 'value' => $orderType]]);
+
+        foreach ($orders as $order) {
+            if ($order->getLocalType() === 'transaction') {
+                $sales[] = $order;
+            } elseif ($order->getLocalType() === SaleEventFactory::REPEAT_MAPPING) {
+                $repeated[$order->getLocalId()] = true;
+            }
+        }
+
+        usort($sales, static fn(Mapping $one, Mapping $other): int => $other->getLocalId() <=> $one->getLocalId());
+        $rows = [];
+
+        foreach (array_slice($sales, 0, self::RECENT_LIMIT) as $order) {
+            try {
+                /** @var Transaction $sale */
+                $sale = $this->transactions->find($order->getLocalId());
+            } catch (RecordNotFoundException $e) {
+                continue;
+            }
+
+            $rows[] = [
+                'id' => $sale->getId(),
+                'orderId' => (string) $order->getExternalId(),
+                'dateCreated' => $sale->getCreatedDate()->format(DateTimeInterface::ATOM),
+                ...$this->totalOf($sale),
+                'alreadySeen' => isset($repeated[$sale->getId()]),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * What a sale came to, in the smallest unit of its currency.
+     *
+     * @return array{total: int|null, currency: string|null}
+     * @throws DatastoreErrorException
+     */
+    protected function totalOf(Transaction $sale): array
+    {
+        $lines = $this->details?->getDetailsForTransactionId($sale->getId()) ?? [];
+
+        if ($lines === []) {
+            return ['total' => null, 'currency' => null];
+        }
+
+        $total = 0;
+
+        foreach ($lines as $line) {
+            $total += $line->getValue()->getValue();
+        }
+
+        return ['total' => $total, 'currency' => $lines[0]->getValue()->getCurrency()->getId()];
     }
 
     /**

@@ -182,6 +182,8 @@ class CreditCollaborator implements Controller, HasMiddleware, HasValidations, H
             // in the caller's scope. The collaborator is looked up in
             // getResponse(), which answers 404 for one that does not exist.
             $this->references->forBulkIds($this->transactions, 'transactionIds'),
+            // Someone only invited is not credited until they accept.
+            new \Siren\Collaborators\Service\Middlewares\RefuseInvitedCollaborator($this->collaboratorDatastore),
         ];
     }
 

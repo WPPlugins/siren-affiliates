@@ -10,7 +10,7 @@ use Siren\Transactions\Core\Models\Transaction;
 /**
  * A refund of part of an order arrived, and nothing was written for it.
  *
- * Either it was already on the transaction (a redelivery), or the platform
+ * Either it was already on the transaction (a redelivery, or a back-fill wrote it), or the platform
  * did not say how much it gave back, or the order had nothing left to give
  * back. The sale's rewards stay as they are.
  *
@@ -20,6 +20,12 @@ final class RefundNotRecorded implements Event, HasTransaction
 {
     /** The refund's id is already on the transaction. */
     public const ALREADY_RECORDED = 'already_recorded';
+
+    /**
+     * The refund's id is already on the transaction, written by a back-fill.
+     * That work changed no reward, on purpose, so there is nothing to retry.
+     */
+    public const ALREADY_BACKFILLED = 'already_backfilled';
 
     /** The platform said neither how much nor which lines. */
     public const AMOUNT_UNKNOWN = 'amount_unknown';

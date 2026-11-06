@@ -1,6 +1,0 @@
-import{c as u,r as o,j as s,aG as d,Z as h,aH as m,ar as w,a as f}from"./wordpress-admin-DNnGQGoM.js";/**
- * @license lucide-react v0.469.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const v=u("Search",[["circle",{cx:"11",cy:"11",r:"8",key:"4ej97u"}],["path",{d:"m21 21-4.3-4.3",key:"1qie3q"}]]),i="route";function l(t){return new URLSearchParams(window.location.search).get(i)||t}function P(t){const e=new URL(window.location.href);t==="/"||t===""?e.searchParams.delete(i):e.searchParams.set(i,t),window.history.replaceState({},"",e.toString())}function x({defaultRoute:t}){const e=w(),r=f();return o.useEffect(()=>{const a=()=>{const n=l(t);n!==e.pathname&&r(n,{replace:!0})};return window.addEventListener("popstate",a),()=>window.removeEventListener("popstate",a)},[e.pathname,r,t]),o.useEffect(()=>{P(e.pathname+e.search)},[e.pathname,e.search]),null}function E({children:t,defaultRoute:e="/",tier:r,capabilities:a}){var c;const[n]=o.useState(()=>l(e)),p=r??((c=window.sirenConfig)==null?void 0:c.tier);return s.jsx(d,{platform:"wordpress",tier:p,capabilities:a,children:s.jsx(h,{children:s.jsxs(m,{initialEntries:[n],children:[s.jsx(x,{defaultRoute:e}),t]})})})}export{v as S,E as W};

@@ -3,8 +3,8 @@
 namespace Siren\Jobs\Core\Exceptions;
 
 /**
- * Thrown by an executor when this try failed in a way the next one may not,
- * such as a mail transport that timed out.
+ * Thrown by an executor, or by what it runs, when this try failed in a way
+ * the next one may not, such as a mail transport that timed out.
  *
  * Only an executor that implements
  * {@see \Siren\Jobs\Core\Interfaces\RetriesFailedJobs} gets another try for

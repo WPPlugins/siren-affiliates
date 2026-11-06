@@ -30,6 +30,13 @@ final class Initializer implements HasControllers
         return [
             SubmitCollaboratorRequest::class,
             CreateSignupFormJwt::class,
+            // Before the by-id routes, which would otherwise take these paths.
+            ReadCollaboratorInvitation::class,
+            AcceptCollaboratorInvitation::class,
+            SendCollaboratorInvitations::class,
+            // An invited person's invitation, sent again or cancelled.
+            ResendCollaboratorInvitation::class,
+            CancelCollaboratorInvitation::class,
             GetCollaboratorStatusTypes::class,
             ...ShippedCode::only([GetGroupSorters::class]),
             GenerateReferralCode::class,

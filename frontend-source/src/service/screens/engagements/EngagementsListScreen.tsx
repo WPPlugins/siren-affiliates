@@ -270,6 +270,7 @@ export function EngagementsListScreen() {
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="engagements"
         isLoading={isLoading}
         emptyMessage={translate('No engagements found.')}
         getRowHref={(engagement) => `/engagements/${engagement.id}`}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { Plus, Search } from 'lucide-react'
+import { Plus, Search, Upload } from 'lucide-react'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
 import { useProgramsStore } from '@service/stores/programs'
 import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
@@ -28,9 +28,12 @@ import {
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
+import { usePlatform } from '@service/contexts/platform'
 import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
 import { collaboratorsApi } from '@service/api/collaborators'
 import { useListRequest } from '@service/hooks/useListRequest'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
+import { InvitedStatus } from './InvitedStatus'
 
 // The columns GET /collaborators can order by. Keep in step with GetCollaborators::SORTABLE_COLUMNS.
 type SortField = 'fullName' | 'email' | 'status'
@@ -42,10 +45,17 @@ const statusColors: Record<CollaboratorStatus, string> = {
   inactive: 'status-badge status-gray',
   rejected: 'status-badge status-red',
   deleted: 'status-badge status-red',
+  invited: 'status-badge status-blue',
 }
 
 export function CollaboratorsListScreen() {
   const { translate } = useTranslation()
+  const { extensions, capabilities } = usePlatform()
+  const CollaboratorsListLinks = extensions.collaboratorsListLinks
+  const CollaboratorsListNotice = extensions.collaboratorsListNotice
+  const CollaboratorStatusExtra = extensions.collaboratorStatusExtra
+  // The import runs as a recipe. A platform that says this person can't import hides it.
+  const canImport = capabilities.recipeImport !== false
 
   const statusLabels: Record<CollaboratorStatus, string> = {
   active: translate('Active'),
@@ -53,6 +63,7 @@ export function CollaboratorsListScreen() {
   inactive: translate('Inactive'),
   rejected: translate('Rejected'),
   deleted: translate('Trashed'),
+  invited: translate('Invited'),
 }
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -80,6 +91,8 @@ export function CollaboratorsListScreen() {
     bulkPermanentDelete,
     bulkRestore,
     bulkSendSignupEmail,
+    resendInvitation,
+    cancelInvitation,
     update,
   } = useCollaboratorsStore()
 
@@ -100,6 +113,8 @@ export function CollaboratorsListScreen() {
   const [programIdFilter, setProgramIdFilter] = useState<string>(initialProgramId)
   const [distributorIdFilter, setDistributorIdFilter] = useState<string>(initialDistributorId)
   const [deleteTarget, setDeleteTarget] = useState<Collaborator | null>(null)
+  // The invited person whose invitation the merchant is about to cancel.
+  const [cancelTarget, setCancelTarget] = useState<Collaborator | null>(null)
   const [localPerPage, setLocalPerPage] = useState(10)
   const [sortField, setSortField] = useState<SortField>('fullName')
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc')
@@ -163,7 +178,8 @@ export function CollaboratorsListScreen() {
     search: appliedSearch,
     orderBy: sortField,
     order: sortOrder,
-    status: statusFilter === 'all' ? 'active,pending,inactive,rejected' : statusFilter,
+    // Everyone the merchant has invited shows too, until they accept.
+    status: statusFilter === 'all' ? 'active,pending,inactive,rejected,invited' : statusFilter,
     programId: programIdFilter ? parseInt(programIdFilter) : undefined,
     distributorId: distributorIdFilter ? parseInt(distributorIdFilter) : undefined,
   })
@@ -227,7 +243,7 @@ export function CollaboratorsListScreen() {
   // Names of the selected collaborators, for the bulk delete confirmation.
   const selectedNames = items
     .filter((collaborator) => selectedIds.has(collaborator.id))
-    .map((collaborator) => collaborator.fullName || collaborator.email)
+    .map((collaborator) => collaboratorDisplayName(collaborator))
 
   const handleEdit = (collaborator: Collaborator) => {
     navigate(`/collaborators/${collaborator.id}/edit`)
@@ -318,7 +334,7 @@ export function CollaboratorsListScreen() {
       id: 'fullName',
       header: translate('Name'),
       sortable: true,
-      cell: (collaborator) => collaborator.fullName,
+      cell: (collaborator) => collaboratorDisplayName(collaborator),
     },
     {
       id: 'id',
@@ -365,7 +381,7 @@ export function CollaboratorsListScreen() {
       id: 'programs',
       header: translate('Programs'),
       cell: (collaborator) => (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1" data-tour="collaborator-programs">
           {collaborator.programs?.map((program) => (
             <Link
               key={program.id}
@@ -447,11 +463,22 @@ export function CollaboratorsListScreen() {
       header: translate('Status'),
       sortable: true,
       cell: (collaborator) => (
-        <FilterLink filterKey="status" filterValue={collaborator.status}>
-          <span className={statusColors[collaborator.status]}>
-            {statusLabels[collaborator.status]}
-          </span>
-        </FilterLink>
+        <>
+          <FilterLink filterKey="status" filterValue={collaborator.status}>
+            <span className={statusColors[collaborator.status]}>
+              {statusLabels[collaborator.status]}
+            </span>
+          </FilterLink>
+          {collaborator.status === 'invited' && (
+            <InvitedStatus
+              collaborator={collaborator}
+              disabled={isSubmitting}
+              onResend={(invited) => resendInvitation(invited.id)}
+              onCancel={setCancelTarget}
+            />
+          )}
+          {CollaboratorStatusExtra && !isDeletedView && <CollaboratorStatusExtra collaboratorId={collaborator.id} />}
+        </>
       ),
     },
     ...(isDeletedView
@@ -592,7 +619,16 @@ export function CollaboratorsListScreen() {
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="collaborator" contextLabel="all collaborators" />
-          <Button asChild>
+          {CollaboratorsListLinks && <CollaboratorsListLinks />}
+          {canImport && (
+            <Button variant="outline" asChild data-tour="import-collaborators">
+              <Link to="/collaborators/import">
+                <Upload className="h-4 w-4" />
+                {translate('Import')}
+              </Link>
+            </Button>
+          )}
+          <Button asChild data-tour="add-collaborator">
             <Link to="/collaborators/new">
               <Plus className="h-4 w-4" />
               {translate('Add Collaborator')}
@@ -609,7 +645,7 @@ export function CollaboratorsListScreen() {
         </div>
       )}
 
-      <div className="flex gap-2 mb-4">
+      <div className="flex gap-2 mb-4" data-tour="collaborators-filters">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -630,6 +666,7 @@ export function CollaboratorsListScreen() {
             <SelectItem value="pending">{translate('Pending')}</SelectItem>
             <SelectItem value="inactive">{translate('Inactive')}</SelectItem>
             <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
+            <SelectItem value="invited">{translate('Invited')}</SelectItem>
             <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
           </SelectContent>
         </Select>
@@ -649,6 +686,8 @@ export function CollaboratorsListScreen() {
         </p>
       )}
 
+      {CollaboratorsListNotice && !isDeletedView && <CollaboratorsListNotice />}
+
       <BulkActionBar
         selectedCount={selectedIds.size}
         actions={bulkActions}
@@ -659,6 +698,7 @@ export function CollaboratorsListScreen() {
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="collaborators"
         isLoading={isLoading}
         emptyMessage={translate('No collaborators found.')}
         selectable
@@ -727,12 +767,43 @@ export function CollaboratorsListScreen() {
         open={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
         noun={translate('collaborator')}
-        name={deleteTarget?.fullName || deleteTarget?.email || ''}
+        name={deleteTarget ? collaboratorDisplayName(deleteTarget) : ''}
         permanent={isDeletedView}
         title={isDeletedView ? translate('Delete Collaborator Permanently') : translate('Delete Collaborator')}
         onConfirm={handleDelete}
         loadBlockers={deleteTarget ? () => collaboratorsApi.deletionBlockers(deleteTarget.id) : undefined}
       />
+
+      {/* Cancel Invitation Dialog */}
+      <Dialog open={cancelTarget !== null} onOpenChange={(open) => !open && setCancelTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{translate('Cancel this invitation?')}</DialogTitle>
+            <DialogDescription>
+              {cancelTarget
+                ? `${cancelTarget.email} ${translate('comes off the list, and the link in their email stops working. You can invite them again later.')}`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelTarget(null)}>
+              {translate('Keep it')}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={isSubmitting}
+              onClick={async () => {
+                if (cancelTarget) {
+                  await cancelInvitation(cancelTarget.id)
+                }
+                setCancelTarget(null)
+              }}
+            >
+              {translate('Cancel invitation')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Program Selection Dialog */}
       <Dialog open={programDialogAction !== null} onOpenChange={() => setProgramDialogAction(null)}>

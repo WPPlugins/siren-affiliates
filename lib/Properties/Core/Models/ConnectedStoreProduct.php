@@ -51,6 +51,7 @@ final class ConnectedStoreProduct implements DataModel, HasSingleIntIdentity
         ?DateTime $syncedAt = null,
         ?DateTime $createdDate = null,
         ?DateTime $modifiedDate = null,
+        protected ?string $parentExternalId = null,
     ) {
         $this->id = $id;
         $this->syncedAt = $syncedAt ?? new DateTime();
@@ -74,6 +75,12 @@ final class ConnectedStoreProduct implements DataModel, HasSingleIntIdentity
     public function getExternalId(): string
     {
         return $this->externalId;
+    }
+
+    /** The parent product's platform id when this row is a variation. */
+    public function getParentExternalId(): ?string
+    {
+        return $this->parentExternalId;
     }
 
     public function getName(): string

@@ -12,13 +12,13 @@ class ProgramGroupConversionTriggered implements Event, HasTransaction
     protected Program $winningProgram;
     protected array $losingPrograms;
     protected int $opportunityId;
-    protected Transaction $transaction;
+    protected ?Transaction $transaction;
 
     public function __construct(
         Program $winningProgram,
         array $losingPrograms,
         int $opportunityId,
-        Transaction $transaction
+        ?Transaction $transaction
     )
     {
         $this->winningProgram = $winningProgram;
@@ -52,9 +52,9 @@ class ProgramGroupConversionTriggered implements Event, HasTransaction
     }
 
     /**
-     * @return Transaction
+     * @return Transaction|null
      */
-    public function getTransaction(): Transaction
+    public function getTransaction(): ?Transaction
     {
         return $this->transaction;
     }

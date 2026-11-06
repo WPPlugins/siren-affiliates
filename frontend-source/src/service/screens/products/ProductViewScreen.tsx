@@ -26,6 +26,7 @@ import { BulkPickerModal } from '@service/components/bulk-picker-modal'
 import { DataTable, type ColumnDef } from '@service/components/data-table'
 import { HelpTooltip } from '@service/components/help'
 import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview'
+import { PlanUpgradeNotice } from '@service/components/plan-upgrade-notice'
 import { useTranslation } from '@service/i18n'
 import { collaboratorsApi } from '@service/api/collaborators'
 import {
@@ -43,6 +44,7 @@ import { MergeProductsDialog } from './MergeProductsDialog'
 import { MergeWithDialog } from './MergeWithDialog'
 import { usePropertyNames } from './usePropertyNames'
 import { formatDate } from '@service/utils/format-date'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 /** Rows on one page of the owner picker. */
 const PICKER_PER_PAGE = 10
@@ -61,6 +63,9 @@ type Candidate = { id: number; name: string; email: string; status: string }
  * are listed with "Merge" and "Not the same". "Merge with…" merges this
  * product with one the merchant finds, and "Split off" turns one listing
  * back into a product of its own.
+ *
+ * Where the plan doesn't include product ownership, the Owners card names
+ * the plan that does instead of offering to link collaborators.
  */
 export function ProductViewScreen() {
   const { translate } = useTranslation()
@@ -80,7 +85,9 @@ export function ProductViewScreen() {
   const [renaming, setRenaming] = useState(false)
   const [unlinking, setUnlinking] = useState<ProductOwnerRef | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const { isWordPress } = usePlatform()
+  const { isWordPress, planAllows } = usePlatform()
+  // Choosing who owns a product is a plan feature. The product itself is not.
+  const canOwn = planAllows('product-ownership')
   const properties = usePropertyNames()
 
   useEffect(() => {
@@ -310,14 +317,18 @@ export function ProductViewScreen() {
                 {translate('Owners')}
                 <HelpTooltip topic="product-owners" side="right" />
               </CardTitle>
-              <Button size="sm" variant="outline" onClick={() => setPicking(true)} disabled={saving || room <= 0}>
-                <UserPlus className="h-4 w-4" aria-hidden="true" />
-                {translate('Link to collaborator')}
-              </Button>
+              {canOwn ? (
+                <Button size="sm" variant="outline" onClick={() => setPicking(true)} disabled={saving || room <= 0}>
+                  <UserPlus className="h-4 w-4" aria-hidden="true" />
+                  {translate('Link to collaborator')}
+                </Button>
+              ) : null}
             </div>
           </CardHeader>
           <CardContent>
-            {product.owners.length === 0 ? (
+            {!canOwn ? (
+              <PlanUpgradeNotice feature={translate('product owners')} plan="essentials" />
+            ) : product.owners.length === 0 ? (
               <p className="text-sm text-muted-foreground">{translate('No owners')}</p>
             ) : (
               <ul className="space-y-2">
@@ -470,10 +481,11 @@ function OwnerPicker({
     async (params: { search: string; page: number; perPage: number }) => {
       setLoading(true)
       try {
-        const found = await collaboratorsApi.list({ search: params.search || undefined, page: params.page, perPage: params.perPage })
+        // Collaborators only: not the trash, and not anyone only invited.
+        const found = await collaboratorsApi.list({ search: params.search || undefined, page: params.page, perPage: params.perPage, status: 'active,pending,inactive,rejected' })
         const candidates = found.items.map((collaborator) => ({
           id: collaborator.id,
-          name: collaborator.fullName || collaborator.nickname || collaborator.email,
+          name: collaboratorDisplayName(collaborator),
           email: collaborator.email,
           status: collaborator.status,
         }))

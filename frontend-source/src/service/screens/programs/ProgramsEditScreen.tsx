@@ -78,6 +78,7 @@ import { useProgramPropertiesDraft } from './useProgramPropertiesDraft'
 import { useTranslation } from '@service/i18n'
 import { useCategoryFilterSupport } from '@service/hooks/useCategoryFilterSupport'
 import { CategoryFilterNotice } from '@service/components/CategoryFilterNotice'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 // The backend may return registry values as plain strings OR as {id, name} objects.
 // This normalizes either format to a plain string ID.
@@ -1350,7 +1351,7 @@ export function ProgramsEditScreen() {
         {/* Main form column */}
         <form onSubmit={handleSubmit} className="flex-1 min-w-0 max-w-2xl space-y-6 min-h-0 pb-[50vh]">
         {/* Basic Information */}
-        <div className="space-y-4">
+        <div className="space-y-4" data-tour="program-form-basics">
           <FormField
             label={translate('Name')}
             htmlFor="name"
@@ -1582,7 +1583,7 @@ export function ProgramsEditScreen() {
                   )}
                   currentColumns={
                     [
-                      { id: 'fullName', header: translate('Name'), cell: (c) => c.fullName },
+                      { id: 'fullName', header: translate('Name'), cell: (c) => collaboratorDisplayName(c) },
                       { id: 'email', header: translate('Email'), cell: (c) => c.email },
                       { id: 'status', header: translate('Status'), cell: (c) => c.status },
                     ] satisfies ColumnDef<Collaborator>[]
@@ -1592,7 +1593,7 @@ export function ProgramsEditScreen() {
                   staged={collaboratorStaged}
                   pendingAdditionColumns={
                     [
-                      { id: 'fullName', header: translate('Name'), cell: (c) => c.fullName },
+                      { id: 'fullName', header: translate('Name'), cell: (c) => collaboratorDisplayName(c) },
                       { id: 'email', header: translate('Email'), cell: (c) => c.email },
                       { id: 'status', header: translate('Status'), cell: (c) => c.status },
                     ] satisfies ColumnDef<Collaborator>[]
@@ -1605,7 +1606,7 @@ export function ProgramsEditScreen() {
                   pickerCandidates={candidateCollaborators}
                   pickerColumns={
                     [
-                      { id: 'fullName', header: translate('Name'), cell: (c) => c.fullName },
+                      { id: 'fullName', header: translate('Name'), cell: (c) => collaboratorDisplayName(c) },
                       { id: 'email', header: translate('Email'), cell: (c) => c.email },
                       { id: 'status', header: translate('Status'), cell: (c) => c.status },
                     ] satisfies ColumnDef<Collaborator>[]
@@ -1687,6 +1688,7 @@ export function ProgramsEditScreen() {
         {/* Engagement Tracking Events - FIRST to match flowchart order */}
         <Card
           id="engagement-tracking"
+          data-tour="program-form-engagements"
           className={cn(
             'transition-all duration-300',
             highlightedSection === 'engagement-tracking' && 'animate-glow ring-2 ring-primary',
@@ -1772,6 +1774,7 @@ export function ProgramsEditScreen() {
         {/* Attribution Model - 2nd in flow */}
         <Card
           id="attribution-model"
+          data-tour="program-form-attribution"
           className={cn(
             'transition-all duration-300',
             highlightedSection === 'attribution-model' && 'animate-glow ring-2 ring-primary',
@@ -1877,6 +1880,7 @@ export function ProgramsEditScreen() {
         {/* Incentive Structure - 4th in flow */}
         <Card
           id="incentive-structure"
+          data-tour="program-form-rewards"
           className={cn(
             'transition-all duration-300',
             highlightedSection === 'incentive-structure' && 'animate-glow ring-2 ring-primary',
@@ -2084,7 +2088,7 @@ export function ProgramsEditScreen() {
           requirements={missingRequirements}
         />
 
-        <div className="flex gap-2">
+        <div className="flex gap-2" data-tour="program-form-save">
           <Button
             type="submit"
             disabled={isSaveDisabled}

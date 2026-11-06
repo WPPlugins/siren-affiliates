@@ -19,15 +19,21 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
  * {@see now()} is the current time, which is how every other path behaves.
  *
  * Bounds: a time more than {@see FUTURE_SKEW_SECONDS} ahead, or older than
- * {@see MAX_AGE_DAYS}, is ignored and logged, and the current time is used.
- * A time up to the skew ahead is treated as now.
+ * the age {@see OccurredAtBounds} allows, is ignored and logged, and the
+ * current time is used. A time up to the skew ahead is treated as now. The
+ * age is {@see MAX_AGE_DAYS} everywhere except while the sandbox edition
+ * replays a demo's history.
+ *
+ * Every other record is dated when it is written, unless the bounds say
+ * {@see OccurredAtBounds::datesEveryRecord()}. Then {@see recordTime()} gives
+ * the event time, and the org datastores date each new record by it.
  */
 class OccurredAtContext
 {
     /** How far ahead of this server's clock a sender's clock may run. */
     public const FUTURE_SKEW_SECONDS = 300;
 
-    /** The oldest event time that is kept. */
+    /** The oldest event time that is kept, unless {@see OccurredAtBounds} says otherwise. */
     public const MAX_AGE_DAYS = 30;
 
     protected ?DateTimeImmutable $occurredAt = null;
@@ -38,8 +44,18 @@ class OccurredAtContext
     /** How many runAt() calls are running. */
     protected int $depth = 0;
 
-    public function __construct(protected LoggerStrategy $logger)
+    /**
+     * The time every new org record takes, while one is set. Static, because
+     * the datastore handlers that read it are built in each handler's own
+     * constructor and cannot take this context as a dependency.
+     */
+    protected static ?DateTimeImmutable $recordTime = null;
+
+    protected OccurredAtBounds $bounds;
+
+    public function __construct(protected LoggerStrategy $logger, ?OccurredAtBounds $bounds = null)
     {
+        $this->bounds = $bounds ?? new OccurredAtBounds();
     }
 
     /**
@@ -53,8 +69,10 @@ class OccurredAtContext
     {
         $previous = $this->occurredAt;
         $previousSent = $this->sent;
+        $previousRecordTime = self::$recordTime;
         $this->occurredAt = $this->bounded($occurredAt);
         $this->sent = $occurredAt === null ? null : DateTimeImmutable::createFromInterface($occurredAt);
+        self::$recordTime = $this->bounds->datesEveryRecord() ? $this->occurredAt : null;
         $this->depth++;
 
         try {
@@ -62,8 +80,33 @@ class OccurredAtContext
         } finally {
             $this->occurredAt = $previous;
             $this->sent = $previousSent;
+            self::$recordTime = $previousRecordTime;
             $this->depth--;
         }
+    }
+
+    /**
+     * The time a new org record is dated by, or null to date it now.
+     *
+     * Null outside {@see runAt()}, for an event dated now, and in every
+     * deployment whose bounds do not {@see OccurredAtBounds::datesEveryRecord()}.
+     * In this server's time zone, as a record's default date is.
+     */
+    public static function recordTime(): ?DateTimeImmutable
+    {
+        return self::$recordTime?->setTimezone(new DateTimeZone(date_default_timezone_get()));
+    }
+
+    /**
+     * The time a writer stamps on a record it dates itself, such as when a
+     * customer was last seen: {@see recordTime()} while one is set, and the
+     * current time otherwise, which is every deployment's normal case.
+     */
+    public static function recordNow(): DateTime
+    {
+        $at = self::recordTime();
+
+        return $at === null ? new DateTime() : DateTime::createFromImmutable($at);
     }
 
     /**
@@ -131,8 +174,10 @@ class OccurredAtContext
             return null;
         }
 
-        if ($seconds < -self::MAX_AGE_DAYS * 86400) {
-            $this->logger->warning('An event time older than ' . self::MAX_AGE_DAYS . ' days was ignored, and the current time was used.', [
+        $maxAgeDays = $this->bounds->maxAgeDays();
+
+        if ($seconds < -$maxAgeDays * 86400) {
+            $this->logger->warning('An event time older than ' . $maxAgeDays . ' days was ignored, and the current time was used.', [
                 'occurredAt' => $at->format(DATE_ATOM),
             ]);
 

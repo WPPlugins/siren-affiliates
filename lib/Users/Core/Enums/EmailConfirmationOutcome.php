@@ -46,4 +46,25 @@ class EmailConfirmationOutcome
      * failure, or a service-side error).
      */
     public const Unavailable = 'unavailable';
+
+    /**
+     * The address could not move to the new one, because another account
+     * already uses it.
+     */
+    public const AddressTaken = 'address_taken';
+
+    /**
+     * The unconfirmed account was deleted from the identity authority.
+     */
+    public const Deleted = 'deleted';
+
+    /**
+     * The unconfirmed account can no longer sign in. Its data is kept.
+     */
+    public const Deactivated = 'deactivated';
+
+    /**
+     * The account can sign in again.
+     */
+    public const Reactivated = 'reactivated';
 }

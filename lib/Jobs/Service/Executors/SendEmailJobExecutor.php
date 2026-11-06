@@ -34,9 +34,11 @@ use Siren\Utilities\Core\Models\UtilitiesAccess;
  *
  * A send the transport refuses is tried again under {@see getRetryPolicy()},
  * ten tries over about six hours, and so is a database that could not be
- * read while the email was rendered. A failure a later try can't clear fails
- * the job at once: no recipient, no composer for the kind, a record that was
- * deleted, or anything else the composer throws, such as a missing template.
+ * read while the email was rendered, or a composer that throws
+ * {@see RetryableJobException} itself. A failure a later try can't clear
+ * fails the job at once: no recipient, no composer for the kind, a record
+ * that was deleted, or anything else the composer throws, such as a missing
+ * template.
  *
  * Idempotent in two places. The send is written to the job's result as soon
  * as the transport takes it, and a run of a job that already sent returns

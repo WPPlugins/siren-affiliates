@@ -91,6 +91,13 @@
         "$ref": "#/$defs/collaborator"
       }
     },
+    "products": {
+      "type": "object",
+      "description": "Products keyed by recipe-local identifier. Each names a product Siren already has by SKU, or a store listing by its store's id, and sets its name and owners. Products come from stores, so an entry only creates one when it names the store's id for it. Applied after collaborators, so owners can name collaborators the same recipe adds.",
+      "additionalProperties": {
+        "$ref": "#/$defs/product"
+      }
+    },
     "mappings": {
       "type": "array",
       "description": "Cross-system identity bridges. Each entry maps a Siren-owned entity (localType + localKey into a recipe stanza) to an external-system entity (externalType + externalId). Registry-backed on both type fields; unknown pairings surface in the preview as requiring an integration the install lacks. Export emits only localTypes that have a recipe stanza (collaborator, program, distributor) so localKey resolves on re-import; runtime-only mappings such as opportunity→collaborator lifetime bindings are per-customer history and are intentionally excluded.",
@@ -378,7 +385,8 @@
           "type": "string"
         },
         "description": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 255
         },
         "status": {
           "type": "string",
@@ -530,7 +538,7 @@
         },
         "status": {
           "type": "string",
-          "description": "Collaborator lifecycle status (e.g. active, pending, rejected). Registry-backed via CollaboratorStatusProvider."
+          "description": "Collaborator lifecycle status (e.g. active, pending, rejected). Registry-backed via CollaboratorStatusProvider. `invited` is honoured only with `invitation`, and otherwise applies as pending."
         },
         "aliases": {
           "type": "array",
@@ -548,9 +556,58 @@
         },
         "bindings": {
           "type": "array",
-          "description": "Intra-Siren relationships this collaborator participates in. Nested on collaborator rather than a separate stanza because collaborator is always one side of every known binding junction (CollaboratorsPrograms, the implied CollaboratorsDistributors).",
+          "description": "Intra-Siren relationships this collaborator participates in: programs, distributors and collaborator groups, named by recipe key or by the ID of an existing record. Nested on collaborator rather than a separate stanza because collaborator is always one side of every known binding junction.",
           "items": {
             "$ref": "#/$defs/binding"
+          }
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "The collaborator's referral code, the one their links carry, set exactly as given and made their current code. A code another collaborator holds fails this collaborator rather than giving them a new one. Use it to keep the codes people already shared on another platform. Unlike `aliases`, it replaces the code Siren generates for a new collaborator."
+        },
+        "meta": {
+          "type": "object",
+          "description": "Custom fields kept on the collaborator, as key and text value. Keys are lower case letters, digits and underscores, starting with a letter. An empty value removes the field.",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "onExisting": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "update",
+            "skip"
+          ],
+          "description": "What to do when a collaborator with this email already exists. `merge` (the default) adds what the entry names, such as bindings, aliases and coupons, and leaves their name, status and referral code alone. `update` also sets their name, status, referral code and custom fields from the entry. `skip` leaves them untouched."
+        },
+        "invitation": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Emails the collaborator a link to set up their account, through the same invitation email the Collaborators screen sends. With status `invited` they join as invited and become a collaborator when they accept. With any other status they are added now and the email lets them set up their account. Nobody is emailed twice within a week, nobody who already has an account is emailed, and every email waits until the organization's email address is confirmed. Only platforms that send invitation emails accept it.",
+          "properties": {
+            "message": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 1000,
+              "description": "The organization's own words for the email, as plain text."
+            },
+            "statusOnAccept": {
+              "type": "string",
+              "enum": [
+                "active",
+                "pending"
+              ],
+              "description": "The status an invited collaborator gets when they accept. Defaults to active."
+            }
           }
         }
       }
@@ -604,20 +661,36 @@
     "binding": {
       "type": "object",
       "required": [
-        "targetType",
-        "targetKey"
+        "targetType"
       ],
       "additionalProperties": false,
       "properties": {
         "targetType": {
           "type": "string",
-          "description": "Registered target domain type (e.g. program, distributor). Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+          "description": "Registered target domain type: program, distributor or collaboratorGroup. Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
         },
         "targetKey": {
           "type": "string",
           "description": "Key into the recipe stanza matching targetType. targetType 'program' + targetKey 'gold' resolves to recipe.programs.gold, which apply-time resolves to the Siren ID for the junction insert."
+        },
+        "targetId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The ID of a record that already exists in Siren, for a binding to something the recipe does not create. Use it instead of targetKey."
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "targetKey"
+          ]
+        },
+        {
+          "required": [
+            "targetId"
+          ]
+        }
+      ]
     },
     "mapping": {
       "type": "object",
@@ -726,6 +799,125 @@
         "type": {
           "type": "string",
           "description": "Registered PostAllocationActionStrategy key."
+        }
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "sku"
+          ]
+        },
+        {
+          "required": [
+            "platformId",
+            "integration"
+          ]
+        }
+      ],
+      "description": "One product. Matched by `platformId` with `integration` (and `propertyId`) when given, otherwise by `sku` across the listings stores have sent, narrowed by `propertyId` and `integration` when given. A SKU that matches several different products is refused rather than guessed.",
+      "properties": {
+        "sku": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "The SKU a store gave the product."
+        },
+        "platformId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 191,
+          "description": "The store's own id for the listing, such as a WooCommerce post ID or a Shopify product ID."
+        },
+        "integration": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "The integration the listing belongs to, such as wc, shopify or stripe."
+        },
+        "propertyId": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The store (Property) the listing belongs to. 0, the default, means every store, as on a WordPress site."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "The product's name in Siren. A new listing takes it, and an update renames the product."
+        },
+        "owners": {
+          "type": "array",
+          "maxItems": 10,
+          "description": "The collaborators who own the product and earn from its sales under product owner programs. Needs a plan with product ownership.",
+          "items": {
+            "$ref": "#/$defs/collaboratorReference"
+          }
+        },
+        "ownersMode": {
+          "type": "string",
+          "enum": [
+            "replace",
+            "add"
+          ],
+          "description": "`replace` (the default) makes `owners` the product's whole list of owners. `add` keeps the owners it has and adds these, up to ten in all."
+        },
+        "onExisting": {
+          "type": "string",
+          "enum": [
+            "update",
+            "skip"
+          ],
+          "description": "What to do when the product is found. `update` (the default) sets its name and owners. `skip` leaves it as it is."
+        }
+      }
+    },
+    "collaboratorReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A collaborator, named one way: by the recipe key of a collaborator this recipe adds, by the ID of one that exists, or by their email address or referral code.",
+      "oneOf": [
+        {
+          "required": [
+            "collaboratorKey"
+          ]
+        },
+        {
+          "required": [
+            "collaboratorId"
+          ]
+        },
+        {
+          "required": [
+            "email"
+          ]
+        },
+        {
+          "required": [
+            "referralCode"
+          ]
+        }
+      ],
+      "properties": {
+        "collaboratorKey": {
+          "type": "string",
+          "description": "Key into recipe.collaborators."
+        },
+        "collaboratorId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         }
       }
     }

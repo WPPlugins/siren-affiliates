@@ -2,6 +2,8 @@
 
 namespace Siren\Memberships\Core\Services;
 
+use Siren\Organizations\Core\Exceptions\OutreachRequiresConfirmedEmailException;
+use Siren\Organizations\Core\Interfaces\OrganizationOutreachGate;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
@@ -34,7 +36,21 @@ class OrgInviteService
         private readonly OrgInviteDatastore $invites,
         private readonly EventStrategy $events,
         private readonly MemberInviteMailer $mailer,
+        private readonly ?OrganizationOutreachGate $outreach = null,
     ) {
+    }
+
+    /**
+     * Refuses to email an invitation while the org's owner has not confirmed
+     * their email address.
+     *
+     * @throws OutreachRequiresConfirmedEmailException
+     */
+    private function requireOutreach(): void
+    {
+        if ($this->outreach !== null && !$this->outreach->canReachPeople()) {
+            throw new OutreachRequiresConfirmedEmailException();
+        }
     }
 
     /**
@@ -52,6 +68,8 @@ class OrgInviteService
         if (!Roles::isAssignableByAdmin($role)) {
             throw new InvalidRoleException();
         }
+
+        $this->requireOutreach();
 
         $rawToken = bin2hex(random_bytes(32));
 
@@ -176,6 +194,7 @@ class OrgInviteService
     public function resend(int $orgId, int $inviteId): IssuedInvite
     {
         $invite = $this->findPending($orgId, $inviteId);
+        $this->requireOutreach();
         $rawToken = bin2hex(random_bytes(32));
         $tokenHash = hash('sha256', $rawToken);
         $expiresAt = time() + self::EXPIRY_SECONDS;

@@ -366,6 +366,8 @@ class CollaboratorAccountLinks
                 . ' is already linked to another Siren account. Sign in with that account, or ask ' . $orgName . ' for help.',
             CollaboratorLinkOutcome::TRASHED => 'The collaborator at ' . $orgName
                 . ' was removed, so it cannot be linked. Ask ' . $orgName . ' to restore it.',
+            CollaboratorLinkOutcome::INVITED => $orgName . ' invited you, and you have not accepted yet. '
+                . 'Open the invitation email and accept it first.',
             default => 'Siren could not link the collaborator at ' . $orgName . '. Try again in a few minutes.',
         };
     }

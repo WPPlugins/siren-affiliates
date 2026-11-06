@@ -14,8 +14,9 @@ use Throwable;
  * Once a sale is recorded, links each coupon code its order used to the
  * use: the one the shopper made at the cart on the same opportunity, or a
  * new one when the code wasn't used at the cart. It runs after the
- * conversions engine recorded the sale's transaction, and links nothing for
- * a sale no program recorded.
+ * conversions engine recorded the sale's transaction. Every sale is
+ * recorded, so a sale with no opportunity links its codes too, to a use
+ * with no opportunity, and a merchant's coupon counts every order that used it.
  *
  * @implements CanHandle<SaleTriggered>
  */

@@ -17,21 +17,35 @@ final class Transaction implements DataModel, HasSingleIntIdentity
     protected int $conversionId;
     protected string $status;
     protected bool $isTest;
+    protected ?int $opportunityId;
 
     /**
      * @param bool $isTest Whether an admin sent this sale as a test. See TestSaleContext.
+     * @param int|null $opportunityId The opportunity the sale was recorded on, or null when it had none.
      */
     public function __construct(
         int $id,
         string $status,
         ?DateTime $createdDate = null,
-        bool $isTest = false
+        bool $isTest = false,
+        ?int $opportunityId = null
     )
     {
         $this->id = $id;
         $this->status = $status;
         $this->createdDate = $createdDate;
         $this->isTest = $isTest;
+        $this->opportunityId = $opportunityId;
+    }
+
+    /**
+     * The opportunity the sale was recorded on, or null when nothing tied
+     * the order to a shopper Siren tracks. A transaction recorded before
+     * this was kept, or written by hand, has none.
+     */
+    public function getOpportunityId(): ?int
+    {
+        return $this->opportunityId;
     }
 
     /**

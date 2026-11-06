@@ -24,6 +24,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             ConfigDatastore::class => ConfigDatastoreInterface::class,
+            // Per-org feature flags, kept in the org's own config.
+            \Siren\Configs\Core\Services\ConfigFeatureFlags::class => \Siren\Configs\Core\Interfaces\FeatureFlags::class,
             // Custom currencies are an Essentials feature. Without them a
             // site has only the registered currencies. The Essentials
             // initializer binds the org's own currencies over this.

@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { TourSampleBadge } from '@service/components/tour-sample'
 import { X } from 'lucide-react'
 import { useTranslation } from '@service/i18n'
 import {
@@ -31,6 +32,8 @@ export interface BulkActionBarProps {
   actions: BulkAction[]
   onClear: () => void
   isProcessing?: boolean
+  /** The product tour's example selection: shown, marked as an example, and not usable. */
+  sample?: boolean
 }
 
 export function BulkActionBar({
@@ -38,6 +41,7 @@ export function BulkActionBar({
   actions,
   onClear,
   isProcessing = false,
+  sample = false,
 }: BulkActionBarProps) {
   const { translate } = useTranslation()
   const [confirmAction, setConfirmAction] = React.useState<BulkAction | null>(null)
@@ -87,12 +91,16 @@ export function BulkActionBar({
     }
   }
 
-  const busy = isProcessing || isExecuting
+  const busy = isProcessing || isExecuting || sample
 
   return (
     <>
-      <div className="sticky top-0 z-10 flex items-center gap-4 px-4 py-3 bg-primary/10 border border-primary/20 rounded-lg mb-4">
+      <div
+        className="sticky top-0 z-10 flex items-center gap-4 px-4 py-3 bg-primary/10 border border-primary/20 rounded-lg mb-4"
+        data-tour="bulk-actions"
+      >
         <div className="flex items-center gap-2">
+          {sample && <TourSampleBadge />}
           <span className="text-sm font-medium">
             {selectedCount} {translate('selected')}
           </span>
@@ -121,7 +129,7 @@ export function BulkActionBar({
             </Button>
           ))}
         </div>
-        {busy && (
+        {busy && !sample && (
           <span className="ml-auto text-sm text-muted-foreground">
             {translate('Processing...')}
           </span>

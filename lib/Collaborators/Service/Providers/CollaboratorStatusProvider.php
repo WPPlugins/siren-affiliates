@@ -38,6 +38,8 @@ class CollaboratorStatusProvider implements CollaboratorStatusProviderInterface
             'inactive' => 'Inactive',
             'pending' => 'Pending',
             'rejected' => 'Rejected',
+            // Set only by an invitation, and left by accepting it.
+            'invited' => 'Invited',
         ];
     }
 
@@ -51,6 +53,7 @@ class CollaboratorStatusProvider implements CollaboratorStatusProviderInterface
             'inactive' => 'negative',
             'pending' => 'warning',
             'rejected' => 'negative',
+            'invited' => 'info',
         ];
     }
 }

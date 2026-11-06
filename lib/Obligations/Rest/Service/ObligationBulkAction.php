@@ -53,8 +53,8 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *   payout, as it is.
  * - reject: Sets status to 'rejected'
  * - markComplete: Sets status to 'complete'
- * - restore: Takes a deleted obligation out of the trash. It becomes 'approved',
- *   or 'complete' when it is in a payout.
+ * - restore: Takes a deleted obligation out of the trash. It becomes 'draft'
+ *   when held for review, 'approved' otherwise, or 'complete' when in a payout.
  * - delete: Sets status to 'deleted' (soft delete)
  * - permanent_delete: Permanently removes records from the database
  */

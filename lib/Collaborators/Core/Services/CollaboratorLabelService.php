@@ -29,10 +29,7 @@ class CollaboratorLabelService
             return null;
         }
 
-        $name = trim((string) $collaborator->getFullName());
-        if ($name === '') {
-            $name = sprintf('Collaborator #%d', $collaborator->getId());
-        }
+        $name = CollaboratorDisplayName::forMerchant($collaborator);
 
         if ($collaborator->getStatus() === CollaboratorAvailabilityService::TRASHED) {
             return $name . ' (trashed)';

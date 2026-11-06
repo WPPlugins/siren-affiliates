@@ -28,7 +28,7 @@ class CouponAppliedTransformer
      */
     public function locateOpportunity() : ?Opportunity
     {
-        return $this->opportunityLocator->locateUsing(...$this->currentUserLocators->build());
+        return $this->opportunityLocator->resolve(...$this->currentUserLocators->build());
     }
 
     /**

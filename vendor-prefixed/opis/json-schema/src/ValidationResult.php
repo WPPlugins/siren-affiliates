@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 06-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema;
@@ -35,11 +35,17 @@ class ValidationResult
         return $this->error;
     }
 
+    /**
+     * @phpstan-assert-if-true null $this->error
+     */
     public function isValid(): bool
     {
         return $this->error === null;
     }
 
+    /**
+     * @phpstan-assert-if-true ValidationError $this->error
+     */
     public function hasError(): bool
     {
         return $this->error !== null;

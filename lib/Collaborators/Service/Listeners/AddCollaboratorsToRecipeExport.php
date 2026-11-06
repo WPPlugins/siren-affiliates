@@ -32,6 +32,11 @@ use Siren\Recipes\Service\Middleware\PrepareCollaboratorRecipeDataMiddleware;
  */
 class AddCollaboratorsToRecipeExport implements CanHandle
 {
+    /** Someone only invited is not a collaborator yet, so a recipe leaves them out. */
+    protected const COLLABORATORS_ONLY = [
+        ['column' => 'status', 'operator' => '!=', 'value' => Collaborator::INVITED],
+    ];
+
     public function __construct(
         protected CollaboratorDatastore $collaborators,
         protected CurrentRequestStrategy $currentRequest,
@@ -47,7 +52,7 @@ class AddCollaboratorsToRecipeExport implements CanHandle
 
         try {
             if ($event->sizesOnly) {
-                $event->setSize('collaborators', (int) $this->collaborators->countAndWhere([]));
+                $event->setSize('collaborators', (int) $this->collaborators->countAndWhere(self::COLLABORATORS_ONLY));
                 return;
             }
 
@@ -58,7 +63,7 @@ class AddCollaboratorsToRecipeExport implements CanHandle
             $otherBindings = $this->paramAsMap($request, PrepareCollaboratorRecipeDataMiddleware::OTHER_BINDINGS_PARAM);
 
             /** @var list<Collaborator> $records */
-            $records = $this->collaborators->where([]);
+            $records = $this->collaborators->andWhere(self::COLLABORATORS_ONLY);
             $out = [];
             foreach ($records as $collaborator) {
                 $id = $collaborator->getId();

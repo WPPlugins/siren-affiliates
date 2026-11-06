@@ -19,12 +19,20 @@ use Siren\Users\Core\Enums\EmailConfirmationOutcome;
 use Siren\Users\Core\Enums\EntitlementStatus;
 use Siren\Users\Core\Enums\IdentityOutcome;
 use Siren\Users\Core\Enums\ProvisionOutcome;
+use Siren\EmailConfirmations\Core\Models\ConfirmationWindow;
+use Siren\Users\Core\Events\EmailAddressConfirmed;
+use Siren\Users\Core\Interfaces\EmailConfirmationWindows;
 use Siren\Users\Core\Interfaces\EntitlementProvider;
 use Siren\Users\Core\Interfaces\IdentityProvider;
 use Siren\Users\Core\Interfaces\IdentityProvisioner;
 use Siren\Users\Core\Interfaces\PasswordHasher;
 use Siren\Users\Core\Events\UserAuthenticated;
+use Siren\Core\Support\ExactEmailAddress;
+use Siren\Users\Core\Models\EmailConfirmationResult;
+use Siren\Users\Core\Models\IdentityProvisionResult;
 use Siren\Users\Core\Models\User;
+use Siren\Users\Service\Exceptions\EmailChangeRefusedException;
+use Siren\Users\Service\Providers\NullEmailConfirmationWindows;
 use Siren\Users\Service\Exceptions\EmailConfirmationRequiredException;
 use Siren\Users\Service\Exceptions\EntitlementException;
 use Siren\Users\Service\Exceptions\InvalidConfirmationCodeException;
@@ -63,6 +71,18 @@ class AuthService
     protected ?OrgSessionFloors $sessionFloors = null;
 
     /**
+     * The time founders who started before confirming have to confirm. No
+     * window ever opens where accounts confirm before their first session.
+     */
+    protected EmailConfirmationWindows $confirmationWindows;
+
+    /**
+     * Ends every session an account holds when its address is confirmed or
+     * its password changes. Null where nothing raises these floors.
+     */
+    protected ?AccountSessionFloors $accountFloors = null;
+
+    /**
      * Verification token TTL in seconds (5 minutes).
      */
     protected const VERIFICATION_TOKEN_TTL = 300;
@@ -84,9 +104,13 @@ class AuthService
         IdentityProvisioner $identityProvisioner,
         EntitlementProvider $entitlementProvider,
         EventStrategy       $events,
-        ?OrgSessionFloors   $sessionFloors = null
+        ?OrgSessionFloors   $sessionFloors = null,
+        ?EmailConfirmationWindows $confirmationWindows = null,
+        ?AccountSessionFloors $accountFloors = null
     ) {
         $this->sessionFloors = $sessionFloors;
+        $this->confirmationWindows = $confirmationWindows ?? new NullEmailConfirmationWindows();
+        $this->accountFloors = $accountFloors;
         $this->userDatastore = $userDatastore;
         $this->membershipDatastore = $membershipDatastore;
         $this->orgDatastore = $orgDatastore;
@@ -180,34 +204,104 @@ class AuthService
      * collaborator invite confirms the address when the account is made, and
      * a sign-in through Google or GitHub never comes here.
      *
+     * A founder who started before confirming has seven days from signup in
+     * which the password alone signs in. Their session is marked pending, and
+     * their organization reaches no people until the address is confirmed.
+     * After the seven days, sign-in asks for the code again.
+     *
+     * A founder whose address was confirmed since their last sign-in, such as
+     * through the emailed link, has their window closed here, which ends every
+     * session they held before.
+     *
+     * Every session issued before the account's password last changed ends
+     * here too, so a password reset locks out whoever held the account.
+     *
      * With no identity authority (dev, tests, WordPress) there is nothing to
      * confirm. An authority that cannot be asked refuses the sign-in, as a
      * password check it cannot answer does.
      *
      * @param User $user The account whose password was just verified.
      * @param int|null $orgId The org the sign-in asked for, if any. The token carries it.
+     * @return bool True when the address is confirmed, false when the founder is still inside their window.
      * @throws EmailConfirmationRequiredException When the address is not confirmed.
      * @throws SignInRefusedException When the identity authority could not be asked.
      */
-    protected function requireConfirmedEmail(User $user, ?int $orgId): void
+    protected function requireConfirmedEmail(User $user, ?int $orgId): bool
     {
         if (!$this->identityProvisioner->isAuthoritative()) {
-            return;
+            return true;
         }
 
         $confirmation = $this->identityProvisioner->emailConfirmation($user->getEmail());
+        $this->endSessionsBeforePasswordChange($user, $confirmation);
 
         if ($confirmation->isConfirmed()) {
-            return;
+            $this->closeConfirmationWindow($user);
+
+            return true;
         }
 
         if ($confirmation->getOutcome() === EmailConfirmationOutcome::Unavailable) {
             throw new SignInRefusedException('Authentication service is unavailable. Please try again shortly.', SignInRefusedException::REASON_PROVIDER_UNAVAILABLE);
         }
 
+        // Unconfirmed, inside the seven days a founder who started before
+        // confirming has. The account authority said Unconfirmed, not
+        // NoAccount, so this is the account the window was opened for.
+        if ($confirmation->getOutcome() === EmailConfirmationOutcome::Unconfirmed) {
+            $window = $this->confirmationWindows->find($user->getId());
+
+            if ($window !== null && $window->allowsSignInAt(time())) {
+                return false;
+            }
+        }
+
         // Unconfirmed, or the authority holds no account with exactly this
         // address, so nothing proves the person reads mail there.
         throw new EmailConfirmationRequiredException(\esc_html($this->buildConfirmationToken($user, $orgId)), $user->getEmail());
+    }
+
+    /**
+     * Ends every session the account held before its password last changed,
+     * as far as the identity authority says when that was. A password reset
+     * on the website happens at the authority, so this is how Siren learns
+     * of it.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function endSessionsBeforePasswordChange(User $user, EmailConfirmationResult $state): void
+    {
+        $changedAt = $state->getPasswordChangedAt();
+
+        if ($changedAt !== null && $this->accountFloors !== null) {
+            $this->accountFloors->raiseTo($user->getId(), $changedAt);
+        }
+    }
+
+    /**
+     * Closes the founder's confirmation window once their address is
+     * confirmed. Every session they held before ends, since whoever only
+     * typed the address in may hold one. The session the caller issues next
+     * is the only one that carries on.
+     *
+     * Does nothing for an account that never had a window.
+     *
+     * @return bool Whether a window was closed.
+     * @throws DatastoreErrorException
+     */
+    protected function closeConfirmationWindow(User $user): bool
+    {
+        $window = $this->confirmationWindows->find($user->getId());
+
+        if ($window === null) {
+            return false;
+        }
+
+        $this->accountFloors?->raise($user->getId());
+        $this->confirmationWindows->close($user->getId());
+        $this->events->broadcast(new EmailAddressConfirmed($user->getId(), $window->getOrgId()));
+
+        return true;
     }
 
     /**
@@ -257,12 +351,12 @@ class AuthService
      * exclusively in the identity authority: storing a parallel hash here
      * would be dead weight at best and a leaked-backup credential at worst.
      *
-     * @param string $password
+     * @param string|null $password Null stores no hash, so no password signs in.
      * @return string The hash, or '' when the identity authority owns credentials.
      */
-    protected function localPasswordHash(string $password): string
+    protected function localPasswordHash(?string $password): string
     {
-        return $this->identityProvider->isAuthoritative() ? '' : $this->passwordHasher->hash($password);
+        return $password === null || $this->identityProvider->isAuthoritative() ? '' : $this->passwordHasher->hash($password);
     }
 
     /**
@@ -444,11 +538,20 @@ class AuthService
      * confirmed.
      *
      * @param string $email
-     * @param string $password
+     * @param string|null $password Null when none was given. It then attaches to
+     *        no existing account, since nothing proves the person owns one.
      * @param int $orgId
      * @param string $role
      * @param bool $emailConfirmed Whether the person proved they read mail at this address.
-     * @return array{accessToken?: string, refreshToken?: string, user: array<string, mixed>, emailConfirmationRequired?: true, confirmationToken?: string}
+     * @param bool $mayStartUnconfirmed Whether this person founds the org and may start
+     *        before confirming, when the org's confirmation window opens. Only the
+     *        founder of a new org may: anyone joining an existing org confirms first,
+     *        so the org's standing never rests on an unproven address.
+     * @param bool $newAccountHasNoPassword Whether a new account takes no password
+     *        at all. Any password given then only proves ownership of an account
+     *        that already exists, so a password chosen before anyone proved the
+     *        address cannot outlive its confirmation.
+     * @return array{accessToken?: string, refreshToken?: string, user: array<string, mixed>, emailConfirmationRequired?: true, confirmationToken?: string, emailConfirmation?: array{pending: true, deadline: int, erasesAt: int}}
      * @throws InvalidCredentialsException If existing user's password doesn't match.
      * @throws PasswordRejectedException If the identity authority refuses the password.
      * @throws ProvisioningException If the identity authority is unavailable.
@@ -456,12 +559,19 @@ class AuthService
      *                                   another account's address only looks like this one.
      * @throws DatastoreErrorException
      */
-    public function register(string $email, string $password, int $orgId, string $role = 'admin', bool $emailConfirmed = false): array
+    public function register(string $email, ?string $password, int $orgId, string $role = 'admin', bool $emailConfirmed = false, bool $mayStartUnconfirmed = false, bool $newAccountHasNoPassword = false): array
     {
         $provisionOutcome = null;
+        $newAccountPassword = $newAccountHasNoPassword ? null : $password;
+        $createdLoginId = null;
 
         try {
             $user = $this->userDatastore->getByEmail($email);
+
+            if ($password === null) {
+                throw new InvalidCredentialsException();
+            }
+
             // User exists — verify credentials (they're joining a new site).
             // Identity-authority-first so a Zitadel-migrated user's current
             // password works even when the local hash is stale.
@@ -473,9 +583,7 @@ class AuthService
             // when an authoritative provider (Zitadel) owns login the account
             // can actually authenticate afterward. A provisioning outage must
             // not leave behind a local user that can never log in.
-            $provision = $emailConfirmed
-                ? $this->identityProvisioner->provisionUserWithConfirmedEmail($email, $password)
-                : $this->identityProvisioner->provisionUser($email, $password);
+            $provision = $this->provisionIdentity($email, $newAccountPassword, $emailConfirmed);
             if ($provision->wasRejected()) {
                 // The authority has its own password rules. Pass its reason
                 // on so the person can choose a password it will take.
@@ -487,10 +595,21 @@ class AuthService
 
             $provisionOutcome = $provision->getOutcome();
 
+            // Only a login this signup created is ever closed or deleted with
+            // the account. The authority is shared, so one that was already
+            // there may be someone's way into another service.
+            if ($provisionOutcome === ProvisionOutcome::Created) {
+                $createdLoginId = $provision->getExternalId();
+            }
+
             // The authority already had an account for this address, made by
             // another flow, and left it unchanged. Only someone who can sign
             // in to that account may attach it to a Siren account.
             if ($provision->getOutcome() === ProvisionOutcome::AlreadyExists) {
+                if ($password === null) {
+                    throw new InvalidCredentialsException();
+                }
+
                 $this->confirmExistingIdentity($email, $password);
             }
 
@@ -502,7 +621,7 @@ class AuthService
             // shadow credential for every account.
             $created = $this->userDatastore->create([
                 'email' => $email,
-                'passwordHash' => $this->localPasswordHash($password),
+                'passwordHash' => $this->localPasswordHash($newAccountPassword),
                 'status' => 'active',
             ]);
 
@@ -520,9 +639,15 @@ class AuthService
             'status' => 'active',
         ]);
 
-        // A typed-in address gets no session until its owner confirms it.
+        // A typed-in address gets no session until its owner confirms it,
+        // unless a founder's org may start first. Then the session is marked
+        // pending and the org reaches nobody until the address is confirmed.
         if (!$emailConfirmed && !$this->addressIsConfirmed($user, $provisionOutcome)) {
-            return $this->pendingConfirmation($user, $orgId, $role);
+            $window = $mayStartUnconfirmed ? $this->confirmationWindows->open($user->getId(), $orgId, $createdLoginId) : null;
+
+            if ($window === null) {
+                return $this->pendingConfirmation($user, $orgId, $role);
+            }
         }
 
         // Signup itself grants NOTHING. A freshly-created org has no
@@ -540,6 +665,20 @@ class AuthService
         }
 
         return $this->buildTokenResponse($user, $orgId, $membership->getRole(), $entitlements);
+    }
+
+    /**
+     * Creates the identity authority's account for a new person.
+     */
+    protected function provisionIdentity(string $email, ?string $password, bool $emailConfirmed): IdentityProvisionResult
+    {
+        if ($password === null) {
+            return $this->identityProvisioner->provisionUserWithoutPassword($email);
+        }
+
+        return $emailConfirmed
+            ? $this->identityProvisioner->provisionUserWithConfirmedEmail($email, $password)
+            : $this->identityProvisioner->provisionUser($email, $password);
     }
 
     /**
@@ -799,19 +938,30 @@ class AuthService
             throw new InvalidConfirmationCodeException();
         }
 
+        // A founder who started before confirming: every earlier session
+        // ends here, and the session issued below is the one that carries on.
+        $this->closeConfirmationWindow($user);
+
         return $orgId !== null ? $this->completeLogin($user, $orgId) : $this->completeAuthentication($user);
     }
 
     /**
      * Confirms an address from the link in the confirmation email, which names
      * the identity authority's account and carries the code. Holding the code
-     * proves the person reads that mail. It issues no session, because nobody
-     * has given a password. The person signs in afterwards.
+     * proves the person reads that mail.
      *
+     * A founder who started with no password has no other way back on a new
+     * device, so the link signs them in. Every earlier session ends first,
+     * since whoever only typed the address in may hold one. The device that
+     * opened the link is the one that carries on. Anyone else gets no session
+     * here, and signs in afterwards.
+     *
+     * @return array<string, mixed>|null The sign-in result, or null when there is no session.
      * @throws InvalidConfirmationCodeException When the link's code is wrong, replaced, expired or spent.
      * @throws ProvisioningException When the identity authority could not be asked.
+     * @throws DatastoreErrorException
      */
-    public function confirmEmailFromLink(string $accountId, string $code): void
+    public function confirmEmailFromLink(string $accountId, string $code): ?array
     {
         $result = $this->identityProvisioner->confirmEmailForAccount($accountId, $code);
 
@@ -821,6 +971,96 @@ class AuthService
 
         if (!$result->isConfirmed()) {
             throw new InvalidConfirmationCodeException('This link did not work. It may be out of date. Sign in and choose Send a new code.');
+        }
+
+        return $this->signInFounderWithoutPassword($result);
+    }
+
+    /**
+     * Emails a new confirmation link to the founder a link ran out for. A
+     * link that ran out is often their only way back on a new device, and it
+     * carries no token that could ask for a new code. The new link goes only
+     * to the account's own address, so holding the account id gains nothing.
+     *
+     * Does nothing for an account that is confirmed, unknown here, closed, or
+     * has no open confirmation window. Only support reopens a closed account.
+     *
+     * @throws ProvisioningException When the identity authority could not send it.
+     * @throws DatastoreErrorException
+     */
+    public function sendConfirmationLinkForAccount(string $accountId): void
+    {
+        $address = $this->identityProvisioner->unconfirmedAddress($accountId);
+
+        if ($address === null) {
+            return;
+        }
+
+        try {
+            $user = $this->userDatastore->getByEmail($address);
+        } catch (RecordNotFoundException $e) {
+            return;
+        }
+
+        if (!ExactEmailAddress::same($user->getEmail(), $address) || !$this->windowStillRuns($user)) {
+            return;
+        }
+
+        $result = $this->identityProvisioner->sendEmailConfirmationCode($user->getEmail());
+
+        if ($result->getOutcome() === EmailConfirmationOutcome::Unavailable) {
+            throw new ProvisioningException('We could not send a new link right now. Please try again shortly.');
+        }
+    }
+
+    /**
+     * Whether the account has a confirmation window that hasn't reached its
+     * closing day.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function windowStillRuns(User $user): bool
+    {
+        $window = $this->confirmationWindows->find($user->getId());
+
+        return $window !== null && !$window->isPastClosing(time());
+    }
+
+    /**
+     * Signs in the founder whose confirmation just spent a code, when their
+     * account holds no password and their confirmation window still runs. A
+     * link opened twice reports no address, so it never comes this far.
+     *
+     * The address is confirmed whatever happens here. A refused sign-in, such
+     * as an inactive account, leaves the person to sign in the usual way.
+     *
+     * @return array<string, mixed>|null
+     * @throws DatastoreErrorException
+     */
+    protected function signInFounderWithoutPassword(EmailConfirmationResult $confirmed): ?array
+    {
+        $address = $confirmed->getPasswordlessAddress();
+
+        if ($address === null) {
+            return null;
+        }
+
+        try {
+            $user = $this->userDatastore->getByEmail($address);
+        } catch (RecordNotFoundException $e) {
+            return null;
+        }
+
+        if (!ExactEmailAddress::same($user->getEmail(), $address) || !$this->windowStillRuns($user)) {
+            return null;
+        }
+
+        $this->closeConfirmationWindow($user);
+
+        try {
+            return $this->completeAuthentication($user);
+        } catch (SignInRefusedException | EntitlementException $e) {
+            return null;
         }
     }
 
@@ -866,6 +1106,12 @@ class AuthService
             throw new InvalidCredentialsException('Account is not active.');
         }
 
+        if (!$user instanceof User) {
+            throw new InvalidCredentialsException('User not found.');
+        }
+
+        $this->refuseRefreshFromBeforeAccountChange($user, (int) ($payload['iat'] ?? 0));
+
         try {
             $membership = $this->membershipDatastore->getByUserAndOrg($user->getId(), $payload['orgId']);
         } catch (RecordNotFoundException $e) {
@@ -881,12 +1127,154 @@ class AuthService
         // Re-resolve entitlements on every refresh so capabilities stay current
         // within the access-token lifetime and a lapsed subscription loses
         // access on the next refresh (fail-closed, like login).
-        if (!$user instanceof User) {
-            throw new InvalidCredentialsException('User not found.');
-        }
         $entitlements = $this->entitlementsForRole($user->getEmail(), $membership->getRole());
 
         return $this->buildTokenResponse($user, $payload['orgId'], $membership->getRole(), $entitlements);
+    }
+
+    /**
+     * Refuses a refresh token the account's own changes have ended.
+     *
+     * A token issued before the account's floor is dead: the address was
+     * confirmed or the password changed since. Each refresh also asks the
+     * identity authority when the password last changed, so a reset on the
+     * website ends earlier sessions within the hour an access token lasts.
+     *
+     * A founder still inside their confirmation window keeps refreshing for
+     * the seven days. After that the refresh is refused and sign-in asks for
+     * the code. When the authority says the address has been confirmed since,
+     * such as through the emailed link, the window closes and this session
+     * ends with every other one, so the person signs in again.
+     *
+     * An authority that cannot be asked is not a reason to sign everyone
+     * out, so the refresh goes on, and only the local deadline applies.
+     *
+     * @throws InvalidCredentialsException When the token is refused.
+     * @throws DatastoreErrorException
+     */
+    protected function refuseRefreshFromBeforeAccountChange(User $user, int $issuedAt): void
+    {
+        if ($this->accountFloors !== null && $this->accountFloors->refuses($user->getId(), $issuedAt)) {
+            throw new InvalidCredentialsException('Refresh token has been revoked.');
+        }
+
+        $window = $this->confirmationWindows->find($user->getId());
+
+        if ($this->identityProvisioner->isAuthoritative()) {
+            $state = $this->identityProvisioner->emailConfirmation($user->getEmail());
+            $changedAt = $state->getPasswordChangedAt();
+
+            if ($changedAt !== null) {
+                $this->endSessionsBeforePasswordChange($user, $state);
+
+                if ($issuedAt < $changedAt) {
+                    throw new InvalidCredentialsException('Your password changed. Sign in again.');
+                }
+            }
+
+            if ($window !== null && $state->isConfirmed()) {
+                $this->closeConfirmationWindow($user);
+
+                throw new InvalidCredentialsException('Your email address is confirmed. Sign in again.');
+            }
+        }
+
+        if ($window !== null && !$window->allowsSignInAt(time())) {
+            throw new InvalidCredentialsException('Confirm your email address to keep signing in.');
+        }
+    }
+
+    /**
+     * The open confirmation window of a signed-in founder, so the app can
+     * show how long is left. Null when the address needs no confirming.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function confirmationWindowFor(int $userId): ?ConfirmationWindow
+    {
+        return $this->confirmationWindows->find($userId);
+    }
+
+    /**
+     * A confirmation token for a signed-in founder still inside their
+     * window, so the app can send a new code and confirm one without asking
+     * for the password. The session stands in for the password here, as it
+     * did when the founder signed in on it.
+     *
+     * @throws InvalidCredentialsException When the account has no open window.
+     * @throws DatastoreErrorException
+     */
+    public function confirmationTokenForSession(int $userId, int $orgId): string
+    {
+        $user = $this->sessionFounder($userId);
+
+        return $this->buildConfirmationToken($user, $orgId);
+    }
+
+    /**
+     * Moves a signed-in founder's unconfirmed address to a new one, for a
+     * typo at signup. The identity authority emails a code to the new
+     * address, and the window keeps its deadline.
+     *
+     * @return array{user: array<string, mixed>, confirmationToken: string}
+     * @throws InvalidCredentialsException When the account has no open window.
+     * @throws EmailChangeRefusedException When the new address cannot be used.
+     * @throws ProvisioningException When the identity authority could not be asked.
+     * @throws DatastoreErrorException
+     */
+    public function changeUnconfirmedEmail(int $userId, int $orgId, string $newEmail): array
+    {
+        $user = $this->sessionFounder($userId);
+        $newEmail = trim($newEmail);
+
+        if (ExactEmailAddress::same($user->getEmail(), $newEmail)) {
+            throw new EmailChangeRefusedException('That is already the address on your account.');
+        }
+
+        if ($this->userDatastore->addressIsTaken($newEmail)) {
+            throw new EmailChangeRefusedException(\esc_html(EmailChangeRefusedException::TAKEN_MESSAGE));
+        }
+
+        $result = $this->identityProvisioner->changeUnconfirmedEmail($user->getEmail(), $newEmail);
+
+        match ($result->getOutcome()) {
+            EmailConfirmationOutcome::Sent => null,
+            EmailConfirmationOutcome::AddressTaken => throw new EmailChangeRefusedException(\esc_html(EmailChangeRefusedException::TAKEN_MESSAGE)),
+            EmailConfirmationOutcome::Confirmed => throw new EmailChangeRefusedException('Your address is already confirmed.'),
+            default => throw new ProvisioningException('We could not change the address right now. Please try again shortly.'),
+        };
+
+        $this->userDatastore->update($user->getId(), ['email' => $newEmail]);
+
+        $membership = $this->membershipDatastore->getByUserAndOrg($user->getId(), $orgId);
+        $updated = $this->userDatastore->find($user->getId());
+        $updated = $updated instanceof User ? $updated : $user;
+
+        return [
+            'user' => $this->userPayload($updated, $membership->getRole()),
+            'confirmationToken' => $this->buildConfirmationToken($updated, $orgId),
+        ];
+    }
+
+    /**
+     * The account of a signed-in founder whose window is open.
+     *
+     * @throws InvalidCredentialsException When the account has no open window.
+     * @throws DatastoreErrorException
+     */
+    protected function sessionFounder(int $userId): User
+    {
+        try {
+            $user = $this->userDatastore->find($userId);
+        } catch (RecordNotFoundException $e) {
+            throw new InvalidCredentialsException('User not found.');
+        }
+
+        if (!$user instanceof User || $this->confirmationWindows->find($userId) === null) {
+            throw new InvalidCredentialsException('This account has no email address waiting to be confirmed.');
+        }
+
+        return $user;
     }
 
     /**
@@ -1015,6 +1403,8 @@ class AuthService
      * Everything {@see authenticate()} does once the person's identity is confirmed.
      *
      * @return array<string, mixed>
+     * @throws SignInRefusedException When the account or its memberships are not active.
+     * @throws EntitlementException When the entitlement authority is unreachable.
      * @throws DatastoreErrorException
      */
     protected function completeAuthentication(User $user): array
@@ -1330,6 +1720,14 @@ class AuthService
             $accessClaims['entitlements'] = array_values($entitlements);
         }
 
+        // A founder who has not confirmed their address yet. Confirming ends
+        // every session issued before it, and the session check reads the
+        // account's floor for tokens that carry this claim.
+        $window = $this->confirmationWindows->find($user->getId());
+        if ($window !== null) {
+            $accessClaims['emailConfirmationPending'] = true;
+        }
+
         $accessToken = $this->jwtStrategy->encode($accessClaims, $this->secretProvider->getSecret());
 
         $refreshToken = $this->jwtStrategy->encode([
@@ -1341,10 +1739,40 @@ class AuthService
             'exp' => $now + self::REFRESH_TOKEN_TTL,
         ], $this->secretProvider->getSecret());
 
-        return [
+        $response = [
             'accessToken' => $accessToken,
             'refreshToken' => $refreshToken,
             'user' => $this->userPayload($user, $role),
+        ];
+
+        if ($window !== null) {
+            $response['emailConfirmation'] = self::windowPayload($window);
+        }
+
+        return $response;
+    }
+
+    /**
+     * How a confirmation window reads in auth responses.
+     *
+     * `reminded` is true once the first warning email has gone, as the
+     * sweep recorded it. The app asks nothing on screen about confirming
+     * until then. `finalWeek` is true from the warning six days before the
+     * account closes, when the app's wording becomes firmer.
+     *
+     * @return array{pending: true, deadline: int, closesAt: int, reminded: bool, finalWeek: bool, daysUntilClosed: int}
+     */
+    public static function windowPayload(ConfirmationWindow $window, ?int $now = null): array
+    {
+        $now ??= time();
+
+        return [
+            'pending' => true,
+            'deadline' => $window->getDeadline(),
+            'closesAt' => $window->getClosesAt(),
+            'reminded' => $window->getWarnedAt() !== null,
+            'finalWeek' => $window->isInFinalWeek($now),
+            'daysUntilClosed' => $window->daysUntilClosed($now),
         ];
     }
 

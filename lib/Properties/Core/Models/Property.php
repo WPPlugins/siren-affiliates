@@ -8,9 +8,12 @@ use Siren\Vendor\PHPNomad\Database\Traits\WithModifiedDate;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\HasSingleIntIdentity;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
+use Siren\Properties\Core\Enums\PropertyKind;
 
 /**
- * A registered site (typically a customer's WordPress install) under an Org.
+ * A registered site (typically a customer's WordPress install) under an Org,
+ * or a storefront: a shop people visit in person, with no address
+ * ({@see PropertyKind}).
  *
  * Properties are the SaaS-side anchor for per-site context: they carry the
  * site's home URL, platform identifier, and an optional pointer back to the
@@ -34,6 +37,7 @@ final class Property implements DataModel, HasSingleIntIdentity
     protected string $platform;
     protected ?string $activationId;
     protected string $status;
+    protected string $kind;
 
     public function __construct(
         int       $id,
@@ -44,7 +48,8 @@ final class Property implements DataModel, HasSingleIntIdentity
         ?string   $activationId = null,
         string    $status = 'active',
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        string    $kind = PropertyKind::Site
     ) {
         $this->id = $id;
         $this->orgId = $orgId;
@@ -53,6 +58,7 @@ final class Property implements DataModel, HasSingleIntIdentity
         $this->platform = $platform;
         $this->activationId = $activationId;
         $this->status = $status;
+        $this->kind = PropertyKind::fromStored($kind);
         $this->modifiedDate = $modifiedDate ?? new DateTime();
         $this->createdDate = $createdDate ?? clone $this->modifiedDate;
     }
@@ -90,5 +96,17 @@ final class Property implements DataModel, HasSingleIntIdentity
     public function isActive(): bool
     {
         return $this->status === 'active';
+    }
+
+    /** What kind of place this is: a {@see PropertyKind} value. */
+    public function getKind(): string
+    {
+        return $this->kind;
+    }
+
+    /** Whether this is a shop people visit in person, with no website. */
+    public function isStorefront(): bool
+    {
+        return $this->kind === PropertyKind::Storefront;
     }
 }

@@ -5,7 +5,7 @@ defined('ABSPATH') || exit;
  * Description: Design and run custom affiliate programs, referral systems, and partner incentives for WooCommerce. No coding required.
  * Author: Novatorius, LLC
  * Author URI: https://sirenaffiliates.com
- * Version: 3.6.265
+ * Version: 3.6.267
  * Requires PHP: 8.2
  * Requires at least: 6.4
  * Tested up to: 7.1
@@ -37,7 +37,7 @@ if (defined('SIREN_TIER_ACTIVE')) {
     return;
 }
 define('SIREN_TIER_ACTIVE', 'lite');
-define('SIREN_PLUGIN_VERSION', '3.6.265');
+define('SIREN_PLUGIN_VERSION', '3.6.267');
 define('SIREN_BEACON_URL', 'https://beacon.sirenaffiliates.com/beacon/v1');
 
 // Carries the entry-file path so plugin_basename() can derive the exact key

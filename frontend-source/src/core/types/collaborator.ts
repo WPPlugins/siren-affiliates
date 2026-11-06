@@ -1,7 +1,23 @@
 /**
- * Collaborator status values.
+ * Collaborator status values. An invited person has been sent an invitation
+ * and has not accepted it yet, so they earn nothing and have no referral link.
  */
-export type CollaboratorStatus = 'active' | 'pending' | 'inactive' | 'rejected' | 'deleted'
+export type CollaboratorStatus = 'active' | 'pending' | 'inactive' | 'rejected' | 'deleted' | 'invited'
+
+/**
+ * Where an invited person's invitation stands.
+ *
+ * - held: waiting for the merchant to confirm their own email address
+ * - sending: on its way
+ * - sent: delivered, and its link still works
+ * - expired: its link stopped working after 7 days
+ * - failed: it could not be delivered
+ */
+export interface CollaboratorInvitationState {
+  state: 'held' | 'sending' | 'sent' | 'expired' | 'failed'
+  sentAt?: string | null
+  expiresAt?: string | null
+}
 
 /**
  * A collaborator (affiliate, partner, etc.) who participates in programs.
@@ -41,7 +57,22 @@ export interface Collaborator {
   // Legacy single distributor fields (deprecated, use distributors array)
   distributorId?: number
   distributorName?: string
+  /** Only for invited people, when fields=invitation is requested. */
+  invitation?: CollaboratorInvitationState | null
+  /**
+   * The custom fields the merchant keeps about them, by key, when
+   * fields=fields is requested. Null for a collaborator reading their own
+   * record.
+   */
+  fields?: CollaboratorCustomFields | null
 }
+
+/**
+ * A collaborator's custom fields, by key. A key is lower case letters,
+ * digits and underscores, up to 64 characters, starting with a letter. A
+ * value is text of up to 1000 characters.
+ */
+export type CollaboratorCustomFields = Record<string, string>
 
 /**
  * A collaborator's balance in an internal currency.

@@ -17,11 +17,11 @@ use Siren\Mappings\Core\Enums\ProductIdFormat;
  * The event type is read either from a body path ({@see self::getEventTypePath()},
  * Stripe's `type`) or from a header ({@see self::getEventTypeHeader()}, Shopify's
  * `X-Shopify-Topic`). The payload root is either the whole body
- * ({@see self::getDataRootPath()} null, Shopify) or a nested path (Siren\Vendor\Stripe's
+ * ({@see self::getDataRootPath()} null, Shopify) or a nested path (Stripe's
  * `data.object`); mapping field paths are resolved relative to that root.
  *
  * A platform with a separate test mode names the body path that says which
- * mode an event came from ({@see self::getLiveModePath()}, Siren\Vendor\Stripe's
+ * mode an event came from ({@see self::getLiveModePath()}, Stripe's
  * `livemode`). Only then can the source run a test connection.
  *
  * A platform whose storefront records referral visits from the browser
@@ -56,6 +56,9 @@ final class SourceDefinition
 
     /** @var list<ProductRecordMapping> */
     private array $productMappings = [];
+
+    private ?StoreIdentity $storeIdentity = null;
+    private bool $acknowledgesRefused = false;
 
     /**
      * @param string $slug The source slug (URL segment, config subtype, event source).
@@ -232,5 +235,83 @@ final class SourceDefinition
         }
 
         return null;
+    }
+
+    /**
+     * A copy that says how Siren learns which store the connection belongs
+     * to: from its address, its home page, and the header each delivery
+     * names it in.
+     */
+    public function withStoreIdentity(StoreIdentity $identity): self
+    {
+        $copy = clone $this;
+        $copy->storeIdentity = $identity;
+
+        return $copy;
+    }
+
+    /**
+     * @return StoreIdentity|null How Siren learns which store sent a delivery, or null when the platform does not say.
+     */
+    public function getStoreIdentity(): ?StoreIdentity
+    {
+        return $this->storeIdentity;
+    }
+
+    /**
+     * A copy whose refused deliveries are answered with 200.
+     *
+     * For a platform that deletes a webhook after its deliveries keep
+     * failing, as Shopify does with the webhooks a merchant makes in its
+     * admin. A delivery that arrives before the signing key is saved, or
+     * whose signature does not match, is still refused and records nothing.
+     * The 200 only keeps the platform from deleting the webhook while the
+     * merchant fixes the key.
+     */
+    public function withRefusedDeliveriesAcknowledged(): self
+    {
+        $copy = clone $this;
+        $copy->acknowledgesRefused = true;
+
+        return $copy;
+    }
+
+    /**
+     * @return bool Whether a refused delivery is answered with 200 rather than an error.
+     */
+    public function acknowledgesRefusedDeliveries(): bool
+    {
+        return $this->acknowledgesRefused;
+    }
+
+    /**
+     * The event types the definition reads, each with whether a connection
+     * needs it.
+     *
+     * Sales, renewals, refunds and the rest of the outcome mappings carry
+     * the money, so they are required. Product changes only keep the
+     * store's product list current, so they are optional.
+     *
+     * @return list<array{topic: string, required: bool}>
+     */
+    public function getDeliveryTopics(): array
+    {
+        $topics = [];
+
+        foreach ($this->mappings as $mapping) {
+            $topics[$mapping->getWhenType()] ??= true;
+        }
+
+        foreach ($this->productMappings as $mapping) {
+            $topics[$mapping->whenType] ??= false;
+        }
+
+        $list = [];
+
+        foreach ($topics as $topic => $required) {
+            $list[] = ['topic' => (string) $topic, 'required' => $required];
+        }
+
+        return $list;
     }
 }

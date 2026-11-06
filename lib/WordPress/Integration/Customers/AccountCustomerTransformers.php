@@ -18,7 +18,7 @@ use WP_User;
  * A sign-in or registration on an untracked visit raises nothing, so Siren
  * never copies the site's whole user list.
  */
-class AccountCustomerTransformers
+class AccountCustomerTransformers implements \Siren\Customers\Core\Interfaces\AccountCustomerEvents
 {
     public function __construct(protected WordPressCustomerFacts $facts)
     {
@@ -70,7 +70,7 @@ class AccountCustomerTransformers
     /**
      * @param mixed $userId
      */
-    public function updated($userId): ?CustomerUpdated
+    public function updated(mixed $userId): ?CustomerUpdated
     {
         $user = $this->user($userId);
 

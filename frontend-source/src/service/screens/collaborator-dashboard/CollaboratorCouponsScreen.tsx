@@ -10,6 +10,7 @@ import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import { useTranslation } from '@service/i18n'
 import type { CollaboratorCoupon } from '@core/types/collaborator-dashboard'
+import { writeClipboard } from '@service/lib/clipboard'
 
 // =============================================================================
 // MAIN COMPONENT
@@ -139,7 +140,7 @@ function CouponCard({ coupon }: CouponCardProps) {
 
   const copyToClipboard = async () => {
     try {
-      await navigator.clipboard.writeText(coupon.code)
+      await writeClipboard(coupon.code)
       setCopied(true)
       toast.success(translate('Coupon code copied!'))
       setTimeout(() => setCopied(false), 2000)

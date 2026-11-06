@@ -56,7 +56,7 @@ class StoreCollaboratorsTable extends Table implements PropertyReferenceTable
 
     public function getTableVersion(): string
     {
-        return '3';
+        return '5';
     }
 
     public function getColumns(): array
@@ -71,6 +71,15 @@ class StoreCollaboratorsTable extends Table implements PropertyReferenceTable
             // When Siren last asked the person to confirm a held record that
             // a sign-up brought. NULL until it has, and for other rows.
             new Column('confirmationSentAt', 'DATETIME', null, 'NULL'),
+            // When Siren last emailed the person that the store moved to
+            // Siren Cloud, for a record the store's migration brought. NULL
+            // until it has, and for other rows.
+            new Column('moveEmailSentAt', 'DATETIME', null, 'NULL'),
+            // When Siren next owes the person word of the move, for a record
+            // the store's migration created. It waits for the store to switch
+            // over, and moves on after each try. NULL when nothing is owed,
+            // which is every row from before this column.
+            new Column('moveEmailDueAt', 'DATETIME', null, 'NULL'),
             (new DateCreatedFactory())->toColumn(),
         ]);
     }

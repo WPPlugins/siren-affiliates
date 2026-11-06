@@ -13,9 +13,10 @@ use Siren\StoreRecords\Core\Support\StoreIdentityFields;
  * The fields a store product travels with, shared by the product events'
  * wire formats:
  *
- *     { "platformId": "77", "name": "Hoodie", "sku": "HOOD-1", "offered": true, "changedAt": "2026-10-21T10:00:00+00:00" }
+ *     { "platformId": "77", "name": "Hoodie", "sku": "HOOD-1", "offered": true, "changedAt": "2026-10-21T10:00:00+00:00", "parentPlatformId": "70" }
  *
- * `sku` and `changedAt` are optional. The integration travels beside them.
+ * `sku`, `changedAt` and `parentPlatformId` are optional. `parentPlatformId`
+ * names a variation's parent product. The integration travels beside them.
  * A product event names no shopper, so it never carries a tracking token.
  */
 trait WithStoreProductFields
@@ -25,6 +26,9 @@ trait WithStoreProductFields
 
     /** The longest SKU accepted. Siren keeps one only when it fits its column. */
     public const SKU_MAX_LENGTH = 255;
+
+    /** The fields of a product, as each product event's own fields list them. */
+    public const PRODUCT_FIELDS = ['platformId', 'name', 'sku', 'offered', 'changedAt', 'parentPlatformId'];
 
     /**
      * @return array<string, mixed>
@@ -43,6 +47,10 @@ trait WithStoreProductFields
 
         if ($product->getChangedAt() !== null) {
             $fields['changedAt'] = $product->getChangedAt()->format(DateTimeInterface::ATOM);
+        }
+
+        if ($product->getParentPlatformId() !== null) {
+            $fields['parentPlatformId'] = $product->getParentPlatformId();
         }
 
         return $fields;
@@ -65,7 +73,8 @@ trait WithStoreProductFields
             $reader->text('name', self::NAME_MAX_LENGTH, 0),
             (string) $reader->nullableText('sku', self::SKU_MAX_LENGTH, 0),
             $offered,
-            $this->readTime($reader, 'changedAt')
+            $this->readTime($reader, 'changedAt'),
+            $reader->has('parentPlatformId') ? $reader->nullableIdentifier('parentPlatformId', StoreIdentityFields::PLATFORM_ID_LENGTH) : null
         );
     }
 

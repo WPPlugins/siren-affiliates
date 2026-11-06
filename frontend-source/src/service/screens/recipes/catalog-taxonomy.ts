@@ -22,6 +22,7 @@ import { cloudPlanBadge, cloudPlanLabel } from '@service/lib/cloudPlans'
 import type { RecipeData } from '@service/api/recipes'
 import { incentiveConfigAsNumbers } from '@core/utils/money'
 import { applyEnhancementPatch, type EnhancementKey } from '@service/recipes/enhancements'
+import { rewriteDescribedValues } from '@service/recipes/describedValues'
 
 /**
  * Display metadata for the recipe browser's facets and groupings. The clusters,
@@ -314,6 +315,13 @@ function recipeCurrencyLabel(units: string | undefined, currencies: Record<strin
   return entry[1]?.symbol?.trim() || units
 }
 
+/** Whether the recipe writes its own currency's symbol before the amount. */
+function recipeCurrencyLeads(units: string | undefined, currencies: Record<string, PayloadCurrency>): boolean {
+  if (!units) return false
+
+  return Object.entries(currencies).some(([key, currency]) => (currency?.code ?? key) === units && currency?.symbolPosition === 'before')
+}
+
 /** The props the program flow diagram needs, derived from a recipe program. */
 export interface ProgramDiagramProps {
   engagementTypes: string[]
@@ -330,6 +338,8 @@ export interface ProgramDiagramProps {
    * its code.
    */
   unitsLabel?: string
+  /** Whether `unitsLabel` goes before the amount, as a currency symbol such as $ does. */
+  unitsLabelLeads?: boolean
 }
 
 /** The props the program-group flow diagram needs, derived from a recipe group. */
@@ -373,7 +383,7 @@ interface PayloadProgram {
   transactionCompilers?: string[]
   units?: string
 }
-interface PayloadCurrency { code?: string; name?: string; symbol?: string }
+interface PayloadCurrency { code?: string; name?: string; symbol?: string; symbolPosition?: string }
 interface PayloadGroup { name?: string; description?: string; sorter?: string; programs?: string[] }
 interface PayloadDistributor {
   name?: string
@@ -454,6 +464,7 @@ export function parseRecipeConstructs(
         conversionTypes: deriveConversionTypes(p.incentiveType),
         units: p.units,
         unitsLabel: recipeCurrencyLabel(p.units, recipeCurrencies),
+        unitsLabelLeads: recipeCurrencyLeads(p.units, recipeCurrencies),
       },
     })
   }
@@ -533,6 +544,42 @@ function setAtPath(target: Record<string, unknown>, path: string, value: unknown
   cursor[keys[keys.length - 1]] = value
 }
 
+/** Read the value at a dot path inside a plain object, or undefined. */
+function getAtPath(source: Record<string, unknown>, path: string): unknown {
+  let cursor: unknown = source
+  for (const key of path.split('.')) {
+    if (typeof cursor !== 'object' || cursor === null) return undefined
+    cursor = (cursor as Record<string, unknown>)[key]
+  }
+  return cursor
+}
+
+/** Hundredths per whole unit, the way Siren stores a fixed money amount. */
+const MINOR_UNITS = 100
+
+/**
+ * The field with the multiplier its catalog entry left out, if any.
+ *
+ * Siren stores a fixed money amount in hundredths, and a recipe payload holds
+ * it that way: a $25 bounty is 2500. Some catalog fields offer that amount in
+ * whole units (default 25, suffix "USD") without saying to multiply by 100,
+ * so the typed 25 would be applied as 25 hundredths and pay $0.25. When a
+ * number field is labelled with a currency code and the payload holds exactly
+ * its default times 100, the field means whole units, and it gets that
+ * multiplier. A field that already declares a multiplier keeps its own, so an
+ * amount is never scaled twice.
+ */
+export function withStoredMultiplier<T extends CatalogCustomizableField | EnhancementField>(
+  field: T,
+  payload: Record<string, unknown>,
+): T {
+  if (field.multiplier !== undefined || field.type !== 'number') return field
+  if (!/^[A-Z]{3}$/.test((field.suffix ?? '').trim())) return field
+  const fallback = Number(field.default)
+  if (!Number.isFinite(fallback) || fallback === 0) return field
+  return getAtPath(payload, field.path) === fallback * MINOR_UNITS ? { ...field, multiplier: MINOR_UNITS } : field
+}
+
 /** Coerce a raw input value to the field's type, applying any multiplier. */
 export function resolveFieldValue(
   field: CatalogCustomizableField,
@@ -583,8 +630,11 @@ export function buildApplyPayload(
     if (raw === undefined || raw === '') {
       continue
     }
-    setAtPath(payload, field.path, resolveFieldValue(field, raw))
+    setAtPath(payload, field.path, resolveFieldValue(withStoredMultiplier(field, payload), raw))
   }
+
+  // The descriptions collaborators read promise the values that apply.
+  rewriteDescribedValues(payload, recipe.customizableFields ?? [], values)
 
   return payload as unknown as RecipeData
 }
@@ -616,7 +666,7 @@ export function buildApplyPayloadWithAddons(
   for (const field of recipe.customizableFields ?? []) {
     const raw = baseValues[field.path]
     if (raw === undefined || raw === '') continue
-    setAtPath(payload, field.path, resolveFieldValue(field, raw))
+    setAtPath(payload, field.path, resolveFieldValue(withStoredMultiplier(field, payload), raw))
   }
 
   for (const addon of addons) {
@@ -624,9 +674,13 @@ export function buildApplyPayloadWithAddons(
     for (const field of addon.fields) {
       const raw = addonValues[field.path]
       if (raw === undefined || raw === '') continue
-      setAtPath(payload, field.path, resolveFieldValue(field, raw))
+      setAtPath(payload, field.path, resolveFieldValue(withStoredMultiplier(field, payload), raw))
     }
   }
+
+  // The descriptions collaborators read promise the values that apply.
+  rewriteDescribedValues(payload, recipe.customizableFields ?? [], baseValues)
+  for (const addon of addons) rewriteDescribedValues(payload, addon.fields, addonValues)
 
   return payload as unknown as RecipeData
 }

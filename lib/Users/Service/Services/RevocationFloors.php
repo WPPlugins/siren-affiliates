@@ -42,12 +42,25 @@ abstract class RevocationFloors
      */
     protected function raiseFor(string $subject): void
     {
+        $this->raiseForAt($subject, time());
+    }
+
+    /**
+     * Refuses every token for the subject issued up to a moment. A floor
+     * already above that moment stays where it is.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function raiseForAt(string $subject, int $moment): void
+    {
         $key = $this->kind() . ':' . $subject;
-        $expiresAt = time() + $this->lifetime();
+        $expiresAt = $moment + $this->lifetime();
         $existing = $this->entry($key);
 
         if ($existing !== null) {
-            $this->entries->update($existing->getIdentity()['id'], ['expiresAt' => $expiresAt]);
+            if ($existing->getExpiresAt() < $expiresAt) {
+                $this->entries->update($existing->getIdentity()['id'], ['expiresAt' => $expiresAt]);
+            }
 
             return;
         }

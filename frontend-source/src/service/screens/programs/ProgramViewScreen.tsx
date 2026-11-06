@@ -47,6 +47,7 @@ import { useTranslation } from '@service/i18n'
 import { ProgramStatusBadge } from './ProgramStatusBadge'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 const incentiveTypeLabels: Record<string, string> = {
   saleFixedPerTransaction: 'Fixed per Transaction',
@@ -116,9 +117,9 @@ export function ProgramViewScreen() {
     if (id) {
       const programId = parseInt(id)
       fetchOne(programId)
-      fetchConversions({ programId, perPage: 10, status: 'pending,approved,complete,rejected' })
+      fetchConversions({ programId, perPage: 10, status: 'pending,approved,complete,rejected', orderBy: 'dateCreated', order: 'desc' })
       // An engagement is active, complete or expired. A completed one led to a conversion.
-      fetchEngagements({ programId, perPage: 10, status: 'active,complete,expired' })
+      fetchEngagements({ programId, perPage: 10, status: 'active,complete,expired', orderBy: 'dateCreated', order: 'desc' })
       fetchCollaborators({ programId, perPage: 10, status: 'active,pending,inactive,rejected' })
     }
     return () => clearCurrent()
@@ -218,7 +219,7 @@ export function ProgramViewScreen() {
       header: translate('Name'),
       cell: (collaborator) => (
         <Link to={`/collaborators/${collaborator.id}/view`} className="text-primary hover:underline">
-          {collaborator.fullName}
+          {collaboratorDisplayName(collaborator)}
         </Link>
       ),
     },
@@ -270,7 +271,7 @@ export function ProgramViewScreen() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
-        <div className="flex-1 min-w-[min(100%,14rem)]">
+        <div className="flex-1 min-w-[min(100%,14rem)]" data-tour="program-heading">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold">{current.name}</h1>
             <ProgramStatusBadge status={current.status} />
@@ -279,7 +280,7 @@ export function ProgramViewScreen() {
         </div>
         <div className="flex items-center gap-2">
           <ActivityDrawer sourceType="program" sourceId={current.id} contextLabel={current.name} />
-          <Button asChild>
+          <Button asChild data-tour="program-edit">
             <Link to={`/programs/${current.id}`}>
               <Pencil className="h-4 w-4 mr-2" />
               {translate('Edit Program')}
@@ -316,7 +317,7 @@ export function ProgramViewScreen() {
           engagementFilters={current.engagementFilters}
         />
 
-        <Card>
+        <Card data-tour="program-rewards">
           <CardHeader>
             <CardTitle>{translate('Configuration')}</CardTitle>
             <CardDescription>{translate('Program settings and incentive structure')}</CardDescription>
@@ -403,7 +404,7 @@ export function ProgramViewScreen() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card data-tour="program-stats">
           <CardHeader>
             <CardTitle>{translate('Statistics')}</CardTitle>
             <CardDescription>{translate('Program performance metrics')}</CardDescription>
@@ -511,7 +512,7 @@ export function ProgramViewScreen() {
 
       {/* Collaborators Table */}
       <div className="mt-6">
-        <Card>
+        <Card data-tour="program-collaborators">
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle>{translate('Enrolled Collaborators')}</CardTitle>

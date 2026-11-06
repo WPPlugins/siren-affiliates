@@ -24,6 +24,7 @@ use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
+use Siren\Programs\Core\Events\ProgramStatusChanged;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Rest\Service\Providers\ProgramsServiceConfigurationProvider;
 use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
@@ -136,7 +137,8 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
                 $request->getParam('ids') ?? [],
                 self::ACTION_STATUS_MAP,
                 ['permanent_delete'],
-                new PermanentDeletePolicy('program', [self::ACTION_STATUS_MAP['delete']], Program::class)
+                new PermanentDeletePolicy('program', [self::ACTION_STATUS_MAP['delete']], Program::class),
+                fn(int $id, string $status) => $this->event->broadcast(new ProgramStatusChanged($id, $status))
             );
         } catch (DeletionBlockedException $e) {
             // Nothing was deleted. The message says which records are in the

@@ -22,6 +22,8 @@ import { useListRequest } from '@service/hooks/useListRequest'
 type SortField = 'dateCreated' | 'status' | 'type'
 type SortOrder = 'asc' | 'desc'
 
+const normalizeStatusFilter = (status: string) => status === 'approved' ? 'complete' : status
+
 const statusColors: Record<ConversionStatus, string> = {
   pending: 'status-badge status-yellow',
   approved: 'status-badge status-blue',
@@ -42,7 +44,7 @@ export function ConversionsListScreen() {
   const statusLabels: Record<ConversionStatus, string> = {
   pending: translate('Pending'),
   approved: translate('Approved'),
-  complete: translate('Complete'),
+  complete: translate('Approved'),
   rejected: translate('Rejected'),
   deleted: translate('Trashed'),
 }
@@ -67,7 +69,7 @@ export function ConversionsListScreen() {
   } = useConversionsStore()
 
   // Initialize from URL params
-  const initialStatus = searchParams.get('status') || 'all'
+  const initialStatus = normalizeStatusFilter(searchParams.get('status') || 'all')
   const initialType = searchParams.get('type') || 'all'
   const initialTransactionId = searchParams.get('transactionId') || ''
   // Carried in the URL by the "View All" links on the collaborator and program pages.
@@ -87,7 +89,7 @@ export function ConversionsListScreen() {
   const isDeletedView = statusFilter === 'deleted'
 
   useEffect(() => {
-    const status = searchParams.get('status')
+    const status = normalizeStatusFilter(searchParams.get('status') || '')
     const type = searchParams.get('type')
     const transactionId = searchParams.get('transactionId')
     if (status && status !== statusFilter) {
@@ -408,7 +410,7 @@ export function ConversionsListScreen() {
         </div>
       )}
 
-      <div className="flex gap-2 mb-4 flex-wrap">
+      <div className="flex gap-2 mb-4 flex-wrap" data-tour="conversions-filters">
         <Select value={statusFilter} onValueChange={handleStatusChange}>
           <SelectTrigger aria-label={translate('Filter by status')} className="w-[140px]">
             <SelectValue placeholder={translate('Status')} />
@@ -416,8 +418,7 @@ export function ConversionsListScreen() {
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
             <SelectItem value="pending">{translate('Pending')}</SelectItem>
-            <SelectItem value="approved">{translate('Approved')}</SelectItem>
-            <SelectItem value="complete">{translate('Complete')}</SelectItem>
+            <SelectItem value="complete">{translate('Approved')}</SelectItem>
             <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
             <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
           </SelectContent>
@@ -463,6 +464,7 @@ export function ConversionsListScreen() {
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="conversions"
         isLoading={isLoading}
         emptyMessage={translate('No conversions found.')}
         selectable

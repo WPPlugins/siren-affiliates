@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Database\Interfaces\CanConvertDatabaseStringToDateTime
 use Siren\Vendor\PHPNomad\Database\Interfaces\CanConvertToDatabaseDateString;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\ModelAdapter;
+use Siren\Properties\Core\Enums\PropertyKind;
 use Siren\Properties\Core\Models\Property;
 
 /**
@@ -36,6 +37,7 @@ class PropertyAdapter implements ModelAdapter
             'platform' => $model->getPlatform(),
             'activationId' => $model->getActivationId(),
             'status' => $model->getStatus(),
+            'kind' => $model->getKind(),
             'dateCreated' => $this->dateFormatter->getDateStringOrNull($model->getCreatedDate()),
             'dateModified' => $this->dateFormatter->getDateStringOrNull($model->getModifiedDate()),
         ];
@@ -60,7 +62,8 @@ class PropertyAdapter implements ModelAdapter
             $activationId !== null ? (string)$activationId : null,
             $data['status'] ?? 'active',
             $this->dateFormatter->getDateTimeOrNull($data['dateCreated'] ?? null),
-            $this->dateFormatter->getDateTimeOrNull($data['dateModified'] ?? null)
+            $this->dateFormatter->getDateTimeOrNull($data['dateModified'] ?? null),
+            PropertyKind::fromStored($data['kind'] ?? null)
         );
     }
 }

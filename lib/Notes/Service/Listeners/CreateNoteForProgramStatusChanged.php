@@ -7,30 +7,18 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Notes\Core\Services\NoteCreateService;
-use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
+use Siren\Programs\Core\Events\ProgramStatusChanged;
 
 /**
  * Creates a note when a program's status is changed via a REST action.
  *
- * Listens to the ProgramActionEvent (fired by the interceptor chain after
- * bulk or single-item program REST actions), extracts the action and IDs
- * from the request, and creates a note for each affected program.
+ * Listens to the domain event raised after a program status write succeeds.
  *
- * @see \Siren\Programs\Service\Rest\Events\ProgramActionEvent
+ * @see \Siren\Programs\Core\Events\ProgramStatusChanged
  * @see \Siren\Notes\Core\Services\NoteCreateService::createNote()
  */
 class CreateNoteForProgramStatusChanged implements CanHandle
 {
-    /**
-     * Program actions that represent a status change worth noting.
-     */
-    private const STATUS_ACTIONS = [
-        'activate' => 'active',
-        'deactivate' => 'inactive',
-        'restore' => 'inactive',
-        'delete' => 'deleted',
-    ];
-
     public function __construct(
         protected NoteCreateService $noteCreateService,
         protected LoggerStrategy $logger
@@ -38,33 +26,18 @@ class CreateNoteForProgramStatusChanged implements CanHandle
     }
 
     /**
-     * Handles the ProgramActionEvent by creating notes for status-change actions.
+     * Handles a successful program status change.
      *
-     * @param ProgramActionEvent $event
+     * @param Event $event
      * @return void
      */
     public function handle(Event $event): void
     {
-        if (!$event instanceof ProgramActionEvent) {
+        if (!$event instanceof ProgramStatusChanged) {
             return;
         }
 
-        $request = $event->getRequest();
-        $action = $request->getParam('action');
-
-        if (!isset(self::STATUS_ACTIONS[$action])) {
-            return;
-        }
-
-        $ids = $request->getParam('ids');
-
-        if (!is_array($ids)) {
-            return;
-        }
-
-        foreach ($ids as $id) {
-            $this->createNoteForProgram((int) $id);
-        }
+        $this->createNoteForProgram($event->getProgramId());
     }
 
     /**

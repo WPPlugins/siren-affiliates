@@ -1,8 +1,8 @@
 import { api } from './client'
 import type { DeletionBlockers } from '@service/components/DeleteConfirmDialog'
 import type { ApiListResponse } from '@core/types/api'
-import type { Collaborator, CollaboratorInput } from '@core/types/collaborator'
-import { CollaboratorSchema } from '@core/schemas/collaborator.schema'
+import type { Collaborator, CollaboratorCustomFields, CollaboratorInput } from '@core/types/collaborator'
+import { CollaboratorCustomFieldsSchema, CollaboratorSchema } from '@core/schemas/collaborator.schema'
 import { createApiListResponseSchema } from '@core/schemas/api.schema'
 
 const collaboratorResponse = CollaboratorSchema.passthrough()
@@ -41,6 +41,8 @@ const DEFAULT_LIST_FIELDS = [
   'fulfilledObligationCount',
   'engagementsCount',
   'dateCreated',
+  // Where an invited person's invitation stands. Null for everyone else.
+  'invitation',
 ]
 
 /**
@@ -67,6 +69,8 @@ const DEFAULT_DETAIL_FIELDS = [
   'engagementsCount',
   'dateCreated',
   'dateModified',
+  // The custom fields the merchant keeps about them, by key.
+  'fields',
 ]
 
 export interface ListCollaboratorsParams {
@@ -133,6 +137,15 @@ export const collaboratorsApi = {
       .then(response => collaboratorResponse.parse(response) as Collaborator),
 
   /**
+   * Set custom fields on a collaborator. Keys left out keep their values,
+   * and an empty value removes its key. Resolves with every custom field
+   * the collaborator now holds.
+   */
+  updateFields: (id: number, fields: CollaboratorCustomFields) =>
+    api.put<{ fields?: unknown }>(`/collaborators/${id}`, { fields })
+      .then(response => CollaboratorCustomFieldsSchema.parse(response.fields ?? {}) as CollaboratorCustomFields),
+
+  /**
    * Delete a collaborator.
    */
   delete: (id: number) => api.delete<void>(`/collaborators/${id}`),
@@ -170,6 +183,19 @@ export const collaboratorsApi = {
       programId: extra?.programId,
       distributorId: extra?.distributorId,
     }),
+
+  /**
+   * Send an invited person their invitation again, with a fresh link. It
+   * counts toward the day's invitation allowance.
+   */
+  resendInvitation: (id: number) =>
+    api.post<{ queued: number; remaining: number }>(`/collaborators/${id}/invitation/resend`, {}),
+
+  /**
+   * Cancel an invitation. The invited person comes off the list and the
+   * link in their email stops working.
+   */
+  cancelInvitation: (id: number) => api.delete<void>(`/collaborators/${id}/invitation`),
 
   /**
    * Generate a random, unique referral code.

@@ -60,7 +60,8 @@ final class ProductIdentity implements StoreIdentity
         bool $deleted,
         protected ?DateTime $lastSeenAt = null,
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        protected ?string $parentPlatformId = null
     ) {
         $this->id = $id;
         $this->propertyId = $propertyId;
@@ -99,6 +100,11 @@ final class ProductIdentity implements StoreIdentity
     public function getLastSeenAt(): ?DateTime
     {
         return $this->lastSeenAt;
+    }
+
+    public function getParentPlatformId(): ?string
+    {
+        return $this->parentPlatformId;
     }
 
     /** @inheritDoc */

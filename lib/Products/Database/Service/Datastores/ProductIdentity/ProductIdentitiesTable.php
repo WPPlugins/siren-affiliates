@@ -63,7 +63,7 @@ class ProductIdentitiesTable extends Table implements PropertyReferenceTable
 
     public function getTableVersion(): string
     {
-        return '1';
+        return '2';
     }
 
     /**
@@ -79,6 +79,7 @@ class ProductIdentitiesTable extends Table implements PropertyReferenceTable
             new Column('sku', 'VARCHAR', [ProductIdentity::SKU_LENGTH], "NOT NULL DEFAULT ''"),
             // Siren's clock, when a save, import, webhook or sale last confirmed the listing.
             new Column('lastSeenAt', 'DATETIME', null, 'DEFAULT NULL'),
+            new Column('parentPlatformId', 'VARCHAR', [191], 'DEFAULT NULL'),
         ]);
     }
 

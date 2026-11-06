@@ -55,6 +55,9 @@ use Siren\Properties\Core\Events\PropertyIntegrationSecretReplaced;
  * service always operates on the current org. Cross-tenant token resolution
  * (webhook receiving) is a platform concern.
  *
+ * Disconnecting also deletes what the connection noted about its deliveries
+ * ({@see InboundDeliveryReceiptService}).
+ *
  * Connecting, replacing a signing secret and disconnecting are announced
  * after the write, so they show in the Property's activity. The events name
  * the source and mode only, never a token or secret.
@@ -81,7 +84,8 @@ class InboundConnectionService
         protected ConfigValueProtector $protector,
         protected InboundPropertyResolver $properties,
         protected ConfigDatastore $configs,
-        protected ?EventStrategy $events = null
+        protected ?EventStrategy $events = null,
+        protected ?InboundDeliveryReceiptService $receipts = null
     ) {
     }
 
@@ -412,6 +416,7 @@ class InboundConnectionService
 
         if ($record !== null) {
             $this->records->delete($record->getId());
+            $this->receipts?->forget($record->getId());
 
             // A row with no signing secret was only ever a setup screen's
             // webhook URL, so nothing was connected.
@@ -748,7 +753,7 @@ class InboundConnectionService
             $secret = is_string($revealed) ? $revealed : '';
         }
 
-        return new InboundConnection($record->getSourceSlug(), $record->getToken(), $secret, $record->getMode(), $record->getPropertyId());
+        return new InboundConnection($record->getSourceSlug(), $record->getToken(), $secret, $record->getMode(), $record->getPropertyId(), $record->getId());
     }
 
     protected function resealed(?string $sealed, string $sourceSlug, int $from, int $to, string $key): ?string

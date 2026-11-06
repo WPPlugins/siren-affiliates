@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Service\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Recipes\Core\Events\RecipePreviewRequested;
@@ -30,13 +31,12 @@ class AddCollaboratorsToRecipePreview implements CanHandle
         $samples = [];
         foreach (array_slice($entries, 0, self::SAMPLE_SIZE, true) as $key => $data) {
             $email = $this->stringField($data, 'email', '');
-            $firstName = $this->stringField($data, 'firstName', '');
-            $lastName = $this->stringField($data, 'lastName', '');
-            $displayName = trim($firstName . ' ' . $lastName);
+            // The recipe format names a collaborator by `fullName`.
+            $displayName = trim($this->stringField($data, 'fullName', ''));
 
             $samples[] = [
                 'key' => (string) $key,
-                'name' => $displayName !== '' ? $displayName : $email,
+                'name' => CollaboratorDisplayName::fromParts($displayName, $email, null, CollaboratorDisplayName::MERCHANT),
                 'meta' => $this->compactStrings([
                     $displayName !== '' ? $email : '',
                     $this->stringField($data, 'status', 'active'),

@@ -294,9 +294,10 @@ export function CustomCurrenciesManager({ active, footer, header }: CustomCurren
       const response = await programsApi.list({
         fields: ['id', 'name', 'status'],
         units: code,
+        status: 'active',
         perPage: 100,
       })
-      setAffectedPrograms(response.items.filter((p: Program) => p.status !== 'inactive'))
+      setAffectedPrograms(response.items)
     } catch {
       setAffectedPrograms([])
     } finally {
@@ -522,6 +523,7 @@ export function CustomCurrenciesManager({ active, footer, header }: CustomCurren
           <DataTable<CurrencyRow>
             columns={columns}
             data={rows}
+        sampleKey="currencies"
             emptyMessage={translate('No custom currencies. Create one to get started.')}
             getRowLabel={(currency) => currency.name}
             onEdit={(currency) => handleOpenForm(currency)}

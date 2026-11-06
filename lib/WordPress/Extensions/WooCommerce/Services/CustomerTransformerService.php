@@ -3,6 +3,7 @@
 namespace Siren\WordPress\Extensions\WooCommerce\Services;
 
 use Siren\Commerce\Events\CustomerIdentified;
+use Siren\Commerce\Models\CustomerFact;
 use Siren\WordPress\Integration\Customers\WordPressCustomerFacts;
 use WC_Order;
 
@@ -46,7 +47,20 @@ class CustomerTransformerService
             return null;
         }
 
-        $fact = $this->facts->fact(
+        $fact = $this->factFor($order, $opportunityId);
+
+        return $fact->namesSomeone() ? new CustomerIdentified($fact, true) : null;
+    }
+
+    /**
+     * The customer an order names: the account that placed it, or the guest
+     * by their billing email.
+     */
+    public function factFor(WC_Order $order, ?int $opportunityId): CustomerFact
+    {
+        $userId = (int) $order->get_user_id();
+
+        return $this->facts->fact(
             self::INTEGRATION,
             $userId > 0 ? $userId : null,
             null,
@@ -54,7 +68,5 @@ class CustomerTransformerService
             WordPressCustomerFacts::nameOf((string) $order->get_billing_first_name(), (string) $order->get_billing_last_name()),
             $opportunityId
         );
-
-        return $fact->namesSomeone() ? new CustomerIdentified($fact, true) : null;
     }
 }

@@ -26,6 +26,7 @@ export interface ProductListing {
   removed: boolean
   /** When a save, an import, a webhook or a sale last confirmed it. */
   lastSeenAt: string | null
+  parentPlatformId?: string | null
 }
 
 export interface ProductOwnerRef {
@@ -37,6 +38,8 @@ export interface Product {
   id: number
   name: string
   mergedIntoId: number | null
+  /** The Siren product this variation belongs to. */
+  parentId?: number | null
   listings: ProductListing[]
   owners: ProductOwnerRef[]
   /** How many possible matches wait for the merchant. */

@@ -60,6 +60,9 @@ class PropertiesTable extends Table
             new Column('platform', 'VARCHAR', [50], "NOT NULL DEFAULT 'wordpress'"),
             new Column('activationId', 'VARCHAR', [64], 'NULL DEFAULT NULL'),
             new Column('status', 'VARCHAR', [20], "NOT NULL DEFAULT 'active'"),
+            // A website or a storefront. Every Property made before this
+            // column existed is a website, which the default keeps.
+            new Column('kind', 'VARCHAR', [20], "NOT NULL DEFAULT 'site'"),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn(),
         ]);

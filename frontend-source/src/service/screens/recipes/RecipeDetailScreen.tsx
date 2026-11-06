@@ -352,21 +352,22 @@ function SimilarRecipes({
  */
 function useRecipeBySlug(slug: string | null | undefined) {
   const { status, recipes, load, error } = useRecipeCatalogStore()
-  const { isWordPress } = usePlatform()
+  const { isWordPress, capabilities } = usePlatform()
+  const canBrowseRecipes = capabilities.recipeExport === true
   const retry = () => void load({ isWordPress })
 
   useEffect(() => {
-    if (slug && status === 'idle') {
+    if (canBrowseRecipes && slug && status === 'idle') {
       void load({ isWordPress })
     }
-  }, [slug, status, load, isWordPress])
+  }, [canBrowseRecipes, slug, status, load, isWordPress])
 
   const recipe = useMemo(
     () => (slug ? recipes.find((r) => r.slug === slug) ?? null : null),
     [slug, recipes],
   )
 
-  return { recipe, status, error, retry }
+  return { recipe, status, error, retry, canBrowseRecipes }
 }
 
 /**
@@ -665,7 +666,22 @@ export function RecipeDetailDialog({
 export function RecipeDetailScreen() {
   const { translate } = useTranslation()
   const { slug } = useParams<{ slug: string }>()
-  const { recipe, status, error, retry } = useRecipeBySlug(slug)
+  const { recipe, status, error, retry, canBrowseRecipes } = useRecipeBySlug(slug)
+
+  if (!canBrowseRecipes) {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardHeader>
+          <CardTitle>{translate('Recipe access required')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            {translate('Ask an administrator or platform manager for access to browse recipes.')}
+          </p>
+        </CardContent>
+      </Card>
+    )
+  }
 
   if (status === 'loading' || status === 'idle') {
     return (

@@ -75,7 +75,7 @@ class TransactionTransformerService
             ];
         }
 
-        return $this->opportunityLocator->locateUsing(...$locators);
+        return $this->opportunityLocator->resolve(...$locators);
     }
 
     /**
@@ -97,14 +97,14 @@ class TransactionTransformerService
      */
     public function getSaleTriggeredEvent(int $transactionId): ?SaleTriggered
     {
-        $opportunity = $this->locateOpportunity($transactionId);
-
-        if (!$opportunity) {
+        // Prevent duplicate processing if the transaction was already handled.
+        if ($this->transactionHasMapping($transactionId)) {
             return null;
         }
 
-        // Prevent duplicate processing if the transaction was already handled.
-        if ($this->transactionHasMapping($transactionId)) {
+        $opportunity = $this->locateOpportunity($transactionId);
+
+        if (!$opportunity) {
             return null;
         }
 

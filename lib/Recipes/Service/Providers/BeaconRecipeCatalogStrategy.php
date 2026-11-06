@@ -20,7 +20,9 @@ use Siren\Recipes\Core\Traits\CanDescribeFetchFailure;
  * directly without a Beacon token or a third-party handoff.
  *
  * The catalog is published marketing content that changes rarely, so each
- * response is cached for an hour. The cache is keyed by the filter set, so the
+ * non-empty response is cached for an hour. Empty responses are not cached, so
+ * a catalog that is still being published can be read on the next request. The
+ * cache is keyed by the filter set, so the
  * common case — the browser fetching the full catalog with no filters — shares a
  * single entry across every install on this server, keeping Beacon traffic to one
  * request an hour rather than one per page view. Caching goes through
@@ -117,7 +119,9 @@ class BeaconRecipeCatalogStrategy
         $recipes = $data['recipes'] ?? null;
         $recipes = is_array($recipes) ? $recipes : [];
 
-        $this->cache->set($cacheKey, $recipes, self::CACHE_TTL_SECONDS);
+        if ($recipes !== []) {
+            $this->cache->set($cacheKey, $recipes, self::CACHE_TTL_SECONDS);
+        }
 
         return $recipes;
     }

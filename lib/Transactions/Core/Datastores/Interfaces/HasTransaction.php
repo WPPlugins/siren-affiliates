@@ -7,7 +7,7 @@ use Siren\Transactions\Core\Models\Transaction;
 interface HasTransaction
 {
     /**
-     * @return Transaction
+     * @return Transaction|null Lead conversions have no financial transaction.
      */
-    public function getTransaction(): Transaction;
+    public function getTransaction(): ?Transaction;
 }

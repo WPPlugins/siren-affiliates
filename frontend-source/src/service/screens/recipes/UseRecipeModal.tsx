@@ -454,7 +454,7 @@ export function UseRecipeModal({
   )
 }
 
-function FieldInput({
+export function FieldInput({
   field,
   value,
   onChange,

@@ -17,7 +17,7 @@ $help = trim('Set a Siren collaborator, and any program that uses coupons will a
             <select class="wc-enhanced-select" data-siren-collaborator-select2<?php if ($pickerNote !== '') : ?> data-siren-empty-note="<?php echo esc_attr($pickerNote); ?>"<?php endif; ?> data-allow-clear="true" id="siren-coupon-collaborator" name="siren-coupon-collaborator" style="width: 50%;" data-placeholder="Choose a Collaborator...">
                 <option value=""></option>
                 <?php if(isset($collaborator)): ?>
-                <option value="<?php echo esc_attr((string) $collaborator->getId()); ?>" selected><?php echo esc_html((string) $collaborator->getFullName()); ?> (<?php echo esc_html((string) $collaborator->getId()); ?>)</option>
+                <option value="<?php echo esc_attr((string) $collaborator->getId()); ?>" selected><?php echo esc_html(\Siren\Collaborators\Core\Services\CollaboratorDisplayName::forMerchant($collaborator)); ?> (<?php echo esc_html((string) $collaborator->getId()); ?>)</option>
                 <?php endif; ?>
                 </select>
             <span class="woocommerce-help-tip" tabindex="0" data-tip="<?php echo esc_attr($help); ?>"></span>

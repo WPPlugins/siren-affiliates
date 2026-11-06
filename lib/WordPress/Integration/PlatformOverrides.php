@@ -60,6 +60,17 @@ final class PlatformOverrides implements HasClassDefinitions
             // it is WooCommerce's, used when Siren's default currency
             // setting cannot be read, as on a site that reads from Cloud.
             \Siren\WordPress\Integration\Strategies\WooCommerceDefaultCurrency::class => \Siren\Configs\Core\Interfaces\PlatformDefaultCurrency::class,
+
+            // Core's Customers initializer holds no store's orders. On
+            // WordPress the store plugin's own orders name the customer of a
+            // sale recorded before customer records.
+            \Siren\WordPress\Integration\Customers\WordPressSaleCustomerFacts::class => \Siren\Customers\Core\Interfaces\SaleCustomerFacts::class,
+            \Siren\WordPress\Integration\Commerce\WordPressHistoricalOrderRefunds::class => \Siren\Transactions\Core\Interfaces\HistoricalOrderRefunds::class,
+            // Core's Coupons initializer has no store to ask. On WordPress
+            // the store plugin's own orders name the coupon codes of a sale
+            // recorded before coupon uses.
+            \Siren\WordPress\Integration\Coupons\WordPressSaleCouponCodes::class => \Siren\Coupons\Core\Interfaces\SaleCouponCodes::class,
+            \Siren\WordPress\Integration\Coupons\WordPressSaleOrderSummaries::class => \Siren\Coupons\Core\Interfaces\SaleOrderSummaries::class,
         ];
     }
 }

@@ -53,6 +53,8 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
             \Siren\Properties\Core\Datastores\ConnectedStoreProduct\ConnectedStoreProductDatastore::class => \Siren\Properties\Core\Datastores\ConnectedStoreProduct\Interfaces\ConnectedStoreProductDatastore::class,
             // Only Siren Cloud asks people to confirm a merge. It binds its own sender.
             \Siren\Properties\Service\Senders\UnavailableCollaboratorMergeConfirmationSender::class => \Siren\Properties\Core\Interfaces\CollaboratorMergeConfirmationSender::class,
+            // Only Siren Cloud tells a moved store's collaborators about the move. It binds its own sender.
+            \Siren\Properties\Service\Senders\UnavailableMovedCollaboratorEmailSender::class => \Siren\Properties\Core\Interfaces\MovedCollaboratorEmailSender::class,
         ];
     }
 
@@ -68,8 +70,8 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
             \Siren\Collaborators\Core\Events\CollaboratorDeleted::class => Listeners\RemoveDeletedCollaboratorStoreLinks::class,
             // A collaborator a connected site signs up belongs to that site.
             CollaboratorActionEvent::class => RecordCollaboratorsAConnectedSiteSignsUp::class,
-            // The person behind a migrated collaborator hears from Siren.
-            \Siren\Properties\Core\Events\MigratedCollaboratorCreated::class => \Siren\Properties\Service\Listeners\TellMigratedCollaborators::class,
+            // The person behind a migrated collaborator is owed word of the move.
+            \Siren\Properties\Core\Events\MigratedCollaboratorCreated::class => \Siren\Properties\Service\Listeners\OweMigratedCollaboratorsTheMoveEmail::class,
             // Only the store that opened an opportunity may link or merge it.
             \Siren\Vendor\PHPNomad\Datastore\Events\RecordCreated::class => \Siren\Properties\Service\Listeners\RecordWhichStoreOpenedAnOpportunity::class,
             // A store reads its own held record under the address it sent.
@@ -122,6 +124,10 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
             Rest\UnlinkCollaboratorFromStore::class,
             // A new merge confirmation link for a store's record, sent by an admin.
             Rest\ResendCollaboratorMerge::class,
+            // Whether a store's move emails its collaborators, and the move email sent on request.
+            Rest\ListMoveEmails::class,
+            Rest\UpdateMoveEmailSetting::class,
+            Rest\SendMoveEmails::class,
         ];
     }
 }

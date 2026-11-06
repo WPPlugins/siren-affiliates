@@ -24,11 +24,13 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
+use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
 use Siren\Core\Service\Middlewares\FilterMiddleware;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
 use Siren\Transactions\Core\Events\TransactionResolverRegistryInitiated;
 use Siren\Transactions\Core\Models\Transaction;
+use Siren\Transactions\Rest\Service\Middlewares\CreditedFilterMiddleware;
 use Siren\Transactions\Rest\Service\Providers\TransactionsServiceConfigurationProvider;
 use Siren\Transactions\Service\Registries\TransactionFieldResolverRegistry;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
@@ -42,6 +44,8 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Query parameters:
  * - fields: Comma-separated list of fields to include (default: id,status,dateCreated)
  * - status: Filter by transaction status
+ * - credited: 1 for transactions a conversion credits to a collaborator, 0 for
+ *   the rest (see {@see CreditedFilterMiddleware})
  * - number: Results per page (default 10)
  * - offset: Pagination offset (default 0)
  * - orderBy: Sort field (default 'id')
@@ -90,7 +94,8 @@ class GetTransactions implements Controller, HasMiddleware, HasValidations, HasI
         AuthPolicyEvaluatorService               $authPolicyEvaluatorService,
         CurrentContextResolverStrategy           $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        protected ConversionDatastore $conversions
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->response = $response;
@@ -179,6 +184,7 @@ class GetTransactions implements Controller, HasMiddleware, HasValidations, HasI
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, Transaction::class),
             new FilterMiddleware(static::FILTERABLE_COLUMNS, static::SEARCHABLE_COLUMNS),
             new ValidationMiddleware($this),
+            new CreditedFilterMiddleware($this->conversions),
             new FieldResolverMiddleware($this->fieldResolverRegistry),
             new PageSizeMiddleware(),
         ];
@@ -204,6 +210,7 @@ class GetTransactions implements Controller, HasMiddleware, HasValidations, HasI
         return [
             'orderBy' => (new ValidationSet())->addValidation(fn() => new IsAny(['id', 'status', 'dateCreated'])),
             'offset' => (new ValidationSet())->addValidation(fn() => new IsType(BasicTypes::Integer)),
+            'credited' => (new ValidationSet())->addValidation(fn() => new IsAny(['0', '1', 'true', 'false'])),
         ];
     }
 }

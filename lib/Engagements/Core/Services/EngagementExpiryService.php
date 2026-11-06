@@ -165,6 +165,30 @@ class EngagementExpiryService
         }
     }
 
+    /** Whether this engagement is past its program expiry and grace window. */
+    public function isExpired(Engagement $engagement, DateTimeInterface $now): bool
+    {
+        $seconds = $this->getExpirationSeconds($engagement->getProgramId());
+        if ($seconds === null) {
+            return false;
+        }
+
+        return self::isExpiredUnder($seconds, $this->getGraceUntil($engagement->getProgramId()), $engagement, $now);
+    }
+
+    /**
+     * Whether this engagement is past the given expiry and grace window, for
+     * callers that read one program's settings once for many engagements.
+     */
+    public static function isExpiredUnder(?int $seconds, ?int $graceUntil, Engagement $engagement, DateTimeInterface $now): bool
+    {
+        if ($seconds === null || ($graceUntil !== null && $now->getTimestamp() < $graceUntil)) {
+            return false;
+        }
+
+        return $engagement->getModifiedDate()->getTimestamp() <= $now->getTimestamp() - $seconds;
+    }
+
     /**
      * The moment the given number of seconds before $now, in the default
      * timezone, as the engine writes dateModified.

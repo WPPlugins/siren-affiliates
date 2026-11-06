@@ -106,7 +106,9 @@ class DeleteCollaborator implements Controller, HasMiddleware, HasValidations, H
             /** @var Collaborator $collaborator */
             $collaborator = $this->datastore->find($id);
 
-            if ($collaborator->getStatus() === 'deleted') {
+            // Deleting someone only invited cancels the invitation: the
+            // record goes, rather than sitting in the trash.
+            if ($collaborator->getStatus() === 'deleted' || $collaborator->getStatus() === Collaborator::INVITED) {
                 // Already soft-deleted, perform permanent delete
                 $this->datastore->delete($id);
                 $this->response->setStatus(204);

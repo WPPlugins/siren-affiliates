@@ -73,6 +73,22 @@ class RefundLineRecorder
     }
 
     /**
+     * Writes a refund made in the past, from the store's record of it, at the
+     * amount the store gave back, even where the sale's lines add up to less
+     * on a sale from before the discount fix ({@see RefundAllocator::earlier()}).
+     * A refund with an id is written once, and marked, so that no later
+     * delivery of it works the sale's rewards out again.
+     *
+     * @param \DateTimeInterface|null $refundedAt When the refund was made. Null when the store does not say.
+     * @return RecordedRefund|string What was written, or why nothing was: one of the {@see RefundNotRecorded} reasons.
+     * @throws DatastoreErrorException
+     */
+    public function recordEarlier(Transaction $transaction, RefundDetails $refund, ?\DateTimeInterface $refundedAt = null): RecordedRefund|string
+    {
+        return $this->record($transaction, $refund, false, $refundedAt, true);
+    }
+
+    /**
      * Writes a refund of whatever the order has left.
      *
      * @return RecordedRefund|null What was written, or null when the order had nothing left or this refund was already written.
@@ -105,7 +121,7 @@ class RefundLineRecorder
      * @return RecordedRefund|string What was written, or why nothing was.
      * @throws DatastoreErrorException
      */
-    protected function record(Transaction $transaction, RefundDetails $refund, bool $whole): RecordedRefund|string
+    protected function record(Transaction $transaction, RefundDetails $refund, bool $whole, ?\DateTimeInterface $refundedAt = null, bool $earlier = false): RecordedRefund|string
     {
         /** @var TransactionDetail[] $details */
         $details = $this->details->getDetailsForTransactionId($transaction->getId());
@@ -114,12 +130,18 @@ class RefundLineRecorder
         $saleLines = [];
         $refundLines = [];
         $references = [];
+        $backfilled = [];
 
         foreach ($details as $detail) {
             $own = $attributes[$detail->getId()] ?? [];
 
             if (RefundLines::isRefund($detail->getType())) {
                 $references[(string) ($own[RefundLines::REFUND_ID] ?? '')] = true;
+
+                if (isset($own[RefundLines::BACKFILLED])) {
+                    $backfilled[(string) ($own[RefundLines::REFUND_ID] ?? '')] = true;
+                }
+
                 $refundLines[] = [
                     'refundOf' => (int) ($own[RefundLines::REFUND_OF] ?? 0),
                     'value' => MoneyMath::lineTotal($detail->getValue()->getValue(), $detail->getQuantity()),
@@ -158,14 +180,14 @@ class RefundLineRecorder
                 'refundId' => $reference,
             ]);
 
-            return RefundNotRecorded::ALREADY_RECORDED;
+            return isset($backfilled[$reference]) ? RefundNotRecorded::ALREADY_BACKFILLED : RefundNotRecorded::ALREADY_RECORDED;
         }
 
         if (!$whole && $refund->getAmount() === null && $refund->getLines() === []) {
             return RefundNotRecorded::AMOUNT_UNKNOWN;
         }
 
-        $result = $this->allocator->allocate($saleLines, $refundLines, $refund, $whole);
+        $result = $this->allocator->allocate($saleLines, $refundLines, $refund, $whole, $earlier, RefundLines::isBeforeDiscountFix($transaction->getCreatedDate()));
 
         if ($result['allocations'] === []) {
             // A running total that adds nothing new is a redelivery.
@@ -174,7 +196,9 @@ class RefundLineRecorder
 
         $fromPlatform = $reference !== null;
         $reference ??= RefundLines::GENERATED_ID_PREFIX . (count(array_filter(array_keys($references), fn($key) => $key !== '')) + 1);
-        $refundedAt = DateTimeImmutable::createFromMutable($this->occurredAt?->now() ?? new \DateTime());
+        $refundedAt = $refundedAt !== null
+            ? DateTimeImmutable::createFromInterface($refundedAt)
+            : DateTimeImmutable::createFromMutable($this->occurredAt?->now() ?? new \DateTime());
         $byId = [];
 
         foreach ($saleLines as $line) {
@@ -186,7 +210,7 @@ class RefundLineRecorder
         $claimAs = $fromPlatform && !$mapped ? $refundType : null;
 
         try {
-            $written = $this->unitOfWork->run(fn() => $this->write($transaction, $result['allocations'], $byId, $reference, $refundedAt, $claimAs));
+            $written = $this->unitOfWork->run(fn() => $this->write($transaction, $result['allocations'], $byId, $reference, $refundedAt, $claimAs, $earlier));
         } catch (RefundAlreadyClaimed $e) {
             // Another request recorded the same refund a moment earlier.
             return RefundNotRecorded::ALREADY_RECORDED;
@@ -216,7 +240,7 @@ class RefundLineRecorder
      * @return list<array{detailId: int, refundOf: int, refundOfName: string, refundOfType: string, value: int, quantity: int, units: string}>
      * @throws DatastoreErrorException
      */
-    protected function write(Transaction $transaction, array $allocations, array $byId, string $reference, DateTimeImmutable $refundedAt, ?string $claimAs = null): array
+    protected function write(Transaction $transaction, array $allocations, array $byId, string $reference, DateTimeImmutable $refundedAt, ?string $claimAs = null, bool $earlier = false): array
     {
         $written = [];
 
@@ -243,6 +267,10 @@ class RefundLineRecorder
 
             if ($allocation['quantity'] > 0) {
                 $attributes[RefundLines::REFUNDED_QUANTITY] = (string) $allocation['quantity'];
+            }
+
+            if ($earlier) {
+                $attributes[RefundLines::BACKFILLED] = '1';
             }
 
             foreach ($attributes as $key => $value) {

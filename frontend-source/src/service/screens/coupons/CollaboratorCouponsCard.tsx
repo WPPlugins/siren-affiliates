@@ -44,7 +44,18 @@ export function CollaboratorCouponsCard({ collaboratorId, name }: { collaborator
 
   const load = useCallback(async () => {
     try {
-      setCoupons((await listCoupons({ holderId: collaboratorId, perPage: 100 })).items)
+      const items: Coupon[] = []
+      let page = 1
+
+      while (true) {
+        const response = await listCoupons({ holderId: collaboratorId, page, perPage: 100 })
+        items.push(...response.items)
+
+        if (response.items.length < response.perPage || items.length >= response.total) break
+        page += 1
+      }
+
+      setCoupons(items)
       setFailed(false)
     } catch {
       setCoupons([])
@@ -87,7 +98,7 @@ export function CollaboratorCouponsCard({ collaboratorId, name }: { collaborator
   }
 
   return (
-    <Card data-testid="collaborator-coupon-codes">
+    <Card data-testid="collaborator-coupon-codes" data-tour="collaborator-coupons">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
         <div>
           <CardTitle className="flex items-center">

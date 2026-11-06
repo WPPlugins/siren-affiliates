@@ -32,9 +32,19 @@ function storeStatus(
   mode: InboundMode,
   status: InboundConnectionStatus,
 ): Partial<StatusMaps> {
+  const map = mode === 'test' ? state.testConnections : state.connections
+  const previous = map[sourceSlug]
+  // Only a read carries what reached the connection and the store's address.
+  // Starting setup or saving a key keeps the last ones read, until a
+  // disconnect clears them.
+  const merged: InboundConnectionStatus =
+    previous && status.started !== false
+      ? { deliveries: previous.deliveries, store: previous.store, ...status }
+      : status
+
   return mode === 'test'
-    ? { testConnections: { ...state.testConnections, [sourceSlug]: status } }
-    : { connections: { ...state.connections, [sourceSlug]: status } }
+    ? { testConnections: { ...state.testConnections, [sourceSlug]: merged } }
+    : { connections: { ...state.connections, [sourceSlug]: merged } }
 }
 
 export const useInboundStore = create<InboundState>((set) => ({

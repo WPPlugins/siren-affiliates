@@ -298,7 +298,11 @@ function unshippedModules(files: string[], replacements: Record<string, string>)
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const isWordPress = mode === 'wordpress' || mode.startsWith('wordpress-')
-  const isSaaS = mode === 'saas'
+  // The sandbox edition is the SaaS bundle plus the sandbox screens. Every
+  // other mode compiles __SIREN_SANDBOX__ to false, so those screens are left
+  // out of the bundle entirely (see src/platform/saas/sandbox/).
+  const isSandbox = mode === 'sandbox'
+  const isSaaS = mode === 'saas' || isSandbox
   const isDemo = mode === 'demo'
   const isBuild = command === 'build'
 
@@ -311,7 +315,7 @@ export default defineConfig(({ mode, command }) => {
   // Determine tier from mode or environment
   // Modes: 'lite', 'essentials', 'wordpress-lite', 'wordpress-essentials'
   const tier = process.env.SIREN_TIER
-    || mode.replace('wordpress-', '')
+    || (isSandbox ? 'saas' : mode.replace('wordpress-', ''))
     || 'essentials' // Default to essentials for dev mode (all features)
 
   const features = tierFeatures[tier] || tierFeatures.essentials
@@ -388,6 +392,7 @@ export default defineConfig(({ mode, command }) => {
     plugins,
     define: {
       ...featureDefines,
+      __SIREN_SANDBOX__: JSON.stringify(isSandbox),
     },
     // Proxy API requests to PHP backend in SaaS dev mode
     ...(isSaaS ? {
@@ -457,7 +462,7 @@ export default defineConfig(({ mode, command }) => {
         },
       },
     } : isSaaS ? {
-      outDir: 'dist/saas',
+      outDir: isSandbox ? 'dist/sandbox' : 'dist/saas',
       // Vendor code changes far less often than app code, so splitting it into
       // its own long-cached chunks (with React kept whole to preserve a single
       // React instance) trims the app bundle and improves repeat-load caching.

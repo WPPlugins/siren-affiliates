@@ -4,6 +4,7 @@ import type { ColumnDef } from '@service/components/data-table'
 import { collaboratorsApi } from '@service/api/collaborators'
 import { useTranslation } from '@service/i18n'
 import type { Collaborator } from '@core/types/collaborator'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 /**
  * Picks the collaborators to link a customer to. The ones already linked
@@ -33,7 +34,8 @@ export function LinkCollaboratorDialog({
     setLoading(true)
 
     collaboratorsApi
-      .list({ search: params.search || undefined, page: params.page, perPage: params.perPage })
+      // Collaborators only: not the trash, and not anyone only invited.
+      .list({ search: params.search || undefined, page: params.page, perPage: params.perPage, status: 'active,pending,inactive,rejected' })
       .then((response) => {
         if (cancelled) return
         setItems(response.items)
@@ -52,7 +54,7 @@ export function LinkCollaboratorDialog({
   }, [open, params])
 
   const columns: ColumnDef<Collaborator>[] = [
-    { id: 'name', header: translate('Collaborator'), cell: (collaborator) => collaborator.fullName || collaborator.email },
+    { id: 'name', header: translate('Collaborator'), cell: (collaborator) => collaboratorDisplayName(collaborator) },
     { id: 'email', header: translate('Email'), cell: (collaborator) => collaborator.email },
   ]
 

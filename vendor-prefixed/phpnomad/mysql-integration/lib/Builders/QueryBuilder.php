@@ -2,7 +2,7 @@
 /**
  * @license MIT
  *
- * Modified by Alex Standiford on 30-October-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 06-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\PHPNomad\MySql\Integration\Builders;
@@ -298,18 +298,18 @@ class QueryBuilder implements QueryBuilderInterface, HasQueryTables, CanBuildWit
     public function build(): string
     {
         if (empty($this->select)) {
-            $this->reset();
+            $this->abandon();
             throw new QueryBuilderException('Missing select field');
         }
 
         if (empty($this->from)) {
-            $this->reset();
+            $this->abandon();
             throw new QueryBuilderException('Missing from field');
         }
 
         foreach ($this->operands as $operand) {
             if (!$this->isValidOperand($operand)) {
-                $this->reset();
+                $this->abandon();
                 throw new QueryBuilderException(\esc_html('Invalid operand' . $operand));
             }
         }
@@ -354,6 +354,16 @@ class QueryBuilder implements QueryBuilderInterface, HasQueryTables, CanBuildWit
         $this->reset();
 
         return $sql;
+    }
+
+    /**
+     * Clears a query this builder refuses to build, with the conditions it
+     * took, so neither reaches the next query on a shared builder.
+     */
+    protected function abandon(): void
+    {
+        $this->clauseBuilder?->reset();
+        $this->reset();
     }
 
     /** @inheritDoc */

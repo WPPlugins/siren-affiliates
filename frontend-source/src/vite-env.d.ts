@@ -58,3 +58,10 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+/**
+ * True only in the sandbox bundle (`npm run build:sandbox`), false in every
+ * other. Replaced at build time, so code behind `if (__SIREN_SANDBOX__)` is
+ * left out of every other bundle entirely.
+ */
+declare const __SIREN_SANDBOX__: boolean

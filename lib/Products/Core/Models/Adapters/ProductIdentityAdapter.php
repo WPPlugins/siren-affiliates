@@ -34,6 +34,7 @@ class ProductIdentityAdapter implements ModelAdapter
             'nameKey' => $model->getNameKey(),
             'sku' => $model->getSku(),
             'lastSeenAt' => $this->dateFormatter->getDateStringOrNull($model->getLastSeenAt()),
+            'parentPlatformId' => $model->getParentPlatformId(),
         ];
     }
 
@@ -57,7 +58,8 @@ class ProductIdentityAdapter implements ModelAdapter
             $shared['deleted'],
             $this->dateFormatter->getDateTimeOrNull(Arr::get($array, 'lastSeenAt')),
             $shared['createdDate'],
-            $shared['modifiedDate']
+            $shared['modifiedDate'],
+            Arr::get($array, 'parentPlatformId') === null ? null : (string) Arr::get($array, 'parentPlatformId')
         );
     }
 }

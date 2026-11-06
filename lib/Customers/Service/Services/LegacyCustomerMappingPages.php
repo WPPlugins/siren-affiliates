@@ -76,6 +76,18 @@ class LegacyCustomerMappingPages
         }
     }
 
+    /**
+     * One opportunity's older customer rows, in the order {@see each()}
+     * hands them over.
+     *
+     * @return list<Mapping>
+     * @throws DatastoreErrorException
+     */
+    public function customerRowsOf(int $opportunityId): array
+    {
+        return array_values(array_filter($this->rowsOf($opportunityId), static fn (Mapping $row): bool => self::isCustomerRow($row)));
+    }
+
     public static function isCustomerRow(Mapping $row): bool
     {
         return $row->getExternalType() === CustomerLinkService::BINDING_TYPE || LegacyCustomerMirror::scopeOf($row->getExternalType()) !== null;

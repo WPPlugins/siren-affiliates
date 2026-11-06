@@ -31,7 +31,9 @@ use Siren\Notes\Service\Listeners\CreateNoteForOrgCreated;
 use Siren\Notes\Service\Listeners\CreateNoteForProgramStatusChanged;
 use Siren\Notes\Service\Listeners\RegisterDefaultNoteSourceDataResolvers;
 use Siren\Notes\Service\Listeners\RegisterExtendedNoteResolvers;
+use Siren\Programs\Core\Events\ProgramStatusChanged;
 use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
+use Siren\Notes\Service\Listeners\CreateNoteForProgramCreated;
 
 final class Initializer implements HasClassDefinitions, HasListeners
 {
@@ -61,7 +63,9 @@ final class Initializer implements HasClassDefinitions, HasListeners
             OrgCreated::class => CreateNoteForOrgCreated::class,
             NoteBlueprintRegistryInitiated::class => RegisterStatusChangeNoteBlueprints::class,
             CollaboratorActionEvent::class => CreateNoteForCollaboratorStatusChanged::class,
-            ProgramActionEvent::class => CreateNoteForProgramStatusChanged::class,
+            ProgramStatusChanged::class => CreateNoteForProgramStatusChanged::class,
+            ProgramActionEvent::class => CreateNoteForProgramCreated::class,
+            \Siren\Collaborators\Core\Events\CollaboratorInvitationQueued::class => \Siren\Notes\Service\Listeners\CreateNoteForCollaboratorInvitationQueued::class,
             ConversionActionEvent::class => CreateNoteForConversionPending::class,
         ];
     }

@@ -5,7 +5,6 @@ namespace Siren\WordPress\Integration;
 use Siren\Vendor\PHPNomad\Auth\Events\UserLoggedIn;
 use Siren\Vendor\PHPNomad\Auth\Events\UserPermissionsInitialized;
 use Siren\Vendor\PHPNomad\Core\Events\Ready;
-use Siren\Vendor\PHPNomad\Core\Facades\InstanceProvider;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
@@ -145,6 +144,19 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             $listeners[Ready::class][] = \Siren\WordPress\Integration\Listeners\ClearConnectedModeSchedules::class;
         }
 
+        // An edition checks its own connections from its own reports. The
+        // connector keeps no report tables, and Siren Cloud checks a
+        // connected store's connections.
+        if ($this->clearsConnectedModeSchedules) {
+            $listeners[Ready::class][] = \Siren\WordPress\Integration\Listeners\ScheduleConnectionHealthCheck::class;
+        }
+
+        // An edition prunes its own opportunities daily. The connector reads
+        // them from Siren Cloud, which prunes them there.
+        if ($this->clearsConnectedModeSchedules) {
+            $listeners[Ready::class][] = \Siren\WordPress\Integration\Listeners\ScheduleOpportunityPruning::class;
+        }
+
         // A store that ran Essentials may hold programs that pay in a custom
         // currency. An edition without custom currencies turns them off and
         // says so, rather than pay in another currency.
@@ -196,6 +208,7 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             \Siren\Opportunities\Service\Services\LocalShopperOpportunityLocator::class => \Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator::class,
             \Siren\WordPress\Integration\Services\WordPressUniqueIndexSyncStrategy::class => \Siren\Core\Interfaces\UniqueIndexSyncStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressAtomicIncrementStrategy::class => \Siren\Core\Interfaces\AtomicIncrementStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressSetIfNullStrategy::class => \Siren\Core\Interfaces\SetIfNullStrategy::class,
             // WordPress owns the database connection and its transactions, so
             // a unit of work runs its writes directly here, as they always ran.
             \Siren\Core\Services\PassthroughUnitOfWork::class => \Siren\Core\Interfaces\UnitOfWork::class,
@@ -243,7 +256,7 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
      */
     protected function maybeEnqueueTrackingScript()
     {
-        $cookieSetter = InstanceProvider::instance()->get(CookieSetterStrategy::class);
+        $cookieSetter = $this->container->get(CookieSetterStrategy::class);
 
         if (method_exists($cookieSetter, 'getCookies')) {
             wp_register_script(

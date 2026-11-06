@@ -2,6 +2,7 @@
 
 namespace Siren\Notes\Service\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -94,7 +95,7 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
         $c = $this->collaboratorDatastore->find($id);
         return [
             'collaboratorId' => $c->getId(),
-            'collaboratorName' => $c->getFullName(),
+            'collaboratorName' => CollaboratorDisplayName::forMerchant($c),
             'collaboratorEmail' => $c->getEmail(),
         ];
     }

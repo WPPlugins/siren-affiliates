@@ -53,6 +53,7 @@ class RegisterCoreNoteBlueprints implements CanHandle
         $event->addNote('collaborator_added_to_distributor', fn(array $data) => '{collaboratorName} added to {distributorName}');
 
         // Opportunity lifecycle
+        $event->addNote('opportunity_created', fn(array $data) => 'Opportunity #{opportunityId} created');
         $event->addNote('opportunity_invalidated', fn(array $data) => 'Opportunity #{opportunityId} invalidated');
 
         // Manual attribution
@@ -66,6 +67,7 @@ class RegisterCoreNoteBlueprints implements CanHandle
         $event->addNote('renewed_conversions_awarded', fn(array $data) => 'Renewed conversion #{conversionId} awarded for {programName}');
 
         // Engagement lifecycle
+        $event->addNote('engagement_triggered', fn(array $data) => 'Engagement #{engagementId} recorded for {collaboratorName} in {programName}');
         $event->addNote('engagement_awarded', fn(array $data) => 'Engagement #{engagementId} awarded to {collaboratorName}');
 
         // Commerce events
@@ -98,5 +100,6 @@ class RegisterCoreNoteBlueprints implements CanHandle
         $event->addNote('org_created', fn(array $data) => 'Organization {orgName} created');
         // Both names are kept with the note. See CreateNoteForOrgRenamed.
         $event->addNote('org_renamed', fn(array $data) => 'Organization renamed from "{previousName}" to "{newName}" by {memberEmail}');
+        $event->addNote('org_slug_changed', fn(array $data) => 'Organization slug changed from "{previousSlug}" to "{newSlug}" by {memberEmail}');
     }
 }

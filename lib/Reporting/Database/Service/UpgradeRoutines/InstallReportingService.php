@@ -45,7 +45,7 @@ class InstallReportingService implements UpgradeRoutine
 
     public static function getTargetVersion(): string
     {
-        return '2.5.0';
+        return '3.6.266';
     }
 
     public function up(): void

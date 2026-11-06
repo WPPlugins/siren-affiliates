@@ -4,6 +4,7 @@ namespace Siren\Commerce\Models;
 
 use DateTime;
 use InvalidArgumentException;
+use Siren\Core\Services\OccurredAtContext;
 
 /**
  * What a store reported about one of its customers.
@@ -35,7 +36,8 @@ final class CustomerFact
      * @param string|null $name The name the store reported, or null when it named none.
      * @param int|null $opportunityId The shopper's opportunity when the store saw them in a tracked session, such as a checkout or a sign-in. On a site that forwards to Siren Cloud it is `0`, the stand-in the forwarder swaps for the shopper's tracking token.
      * @param int|null $propertyId The store's Property, or null to take the Property the event arrived for.
-     * @param DateTime|null $changedAt When the store made the change. Defaults to now.
+     * @param DateTime|null $changedAt When the store made the change. Defaults to now, or to the
+     *                             time of a replayed event (see {@see OccurredAtContext::recordNow()}).
      */
     public function __construct(
         private string $integration,
@@ -69,7 +71,7 @@ final class CustomerFact
             throw new InvalidArgumentException('A customer fact carries an email hash, never an email.');
         }
 
-        $this->changedAt = $changedAt ?? new DateTime();
+        $this->changedAt = $changedAt ?? OccurredAtContext::recordNow();
     }
 
     public function getIntegration(): string

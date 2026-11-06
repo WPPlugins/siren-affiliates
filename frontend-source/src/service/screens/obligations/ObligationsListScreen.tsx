@@ -23,6 +23,7 @@ import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
+import { useTourSample } from '@service/contexts/tour-sample'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import { isHeldForReview } from '@service/utils/obligation-hold'
@@ -249,6 +250,11 @@ export function ObligationsListScreen() {
     })
   }
 
+  // While the product tour shows example obligations in place of an empty list.
+  const tourRows = useTourSample<Array<Obligation & { tourSelected?: boolean }>>('obligations')
+  const tourSelectedCount =
+    tourRows && !isLoading && items.length === 0 ? tourRows.filter((row) => row.tourSelected).length : 0
+
   const columns: ColumnDef<Obligation>[] = [
     {
       id: 'id',
@@ -446,7 +452,7 @@ export function ObligationsListScreen() {
         </div>
       )}
 
-      <div className="flex gap-2 mb-4 flex-wrap">
+      <div className="flex gap-2 mb-4 flex-wrap" data-tour="obligations-filters">
         <Select value={statusFilter} onValueChange={handleStatusChange}>
           <SelectTrigger aria-label={translate('Filter by status')} className="w-[240px]">
             <SelectValue placeholder={translate('Status')} />
@@ -469,9 +475,20 @@ export function ObligationsListScreen() {
         isProcessing={isSubmitting}
       />
 
+      {/* The product tour's example rows show the action that turns Approved obligations into payouts, unusable. */}
+      {tourSelectedCount > 0 && (
+        <BulkActionBar
+          sample
+          selectedCount={tourSelectedCount}
+          actions={[{ label: translate('Create Fulfillments'), onClick: () => undefined }]}
+          onClear={() => undefined}
+        />
+      )}
+
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="obligations"
         isLoading={isLoading}
         emptyMessage={translate('No obligations found.')}
         selectable

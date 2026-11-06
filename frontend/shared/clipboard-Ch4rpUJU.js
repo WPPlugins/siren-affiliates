@@ -1,0 +1,6 @@
+import{c as r}from"./wordpress-admin-D_eccjaB.js";/**
+ * @license lucide-react v0.469.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */const l=r("Copy",[["rect",{width:"14",height:"14",x:"8",y:"8",rx:"2",ry:"2",key:"17jyea"}],["path",{d:"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",key:"zix9uf"}]]);async function y(t){var e;if(typeof navigator<"u"&&((e=navigator.clipboard)!=null&&e.writeText))try{await navigator.clipboard.writeText(t);return}catch{}if(!i(t))throw new Error("Copy failed")}function i(t){var o,a;if(typeof document>"u"||typeof document.execCommand!="function")return!1;const e=document.createElement("textarea");e.value=t,e.setAttribute("readonly",""),e.style.position="fixed",e.style.top="0",e.style.left="0",e.style.opacity="0",e.style.pointerEvents="none";const c=((o=document.activeElement)==null?void 0:o.closest('[role="dialog"]'))??document.body,n=document.activeElement;c.appendChild(e);try{return e.focus(),e.select(),e.setSelectionRange(0,t.length),document.execCommand("copy")}catch{return!1}finally{e.remove(),(a=n==null?void 0:n.focus)==null||a.call(n)}}export{l as C,y as w};

@@ -31,7 +31,7 @@ class IsListOf implements Validation
     protected array $failures = [];
 
     /**
-     * @param (callable(mixed, int): array<int, array{field: string, message: string}>)|null $memberCheck
+     * @param (callable(mixed, int, Request): array<int, array{field: string, message: string}>)|null $memberCheck
      */
     public function __construct(?callable $memberCheck = null, int $maxItems = 1000, int $minItems = 0)
     {
@@ -43,7 +43,7 @@ class IsListOf implements Validation
     /**
      * Adds a check that runs on the whole list once every member has passed.
      *
-     * @param callable(array<int, mixed>): ?string $listCheck Returns a message, or null when the list is fine.
+     * @param callable(array<int, mixed>, Request): ?string $listCheck Returns a message, or null when the list is fine.
      * @return $this
      */
     public function withListCheck(callable $listCheck): self
@@ -114,7 +114,7 @@ class IsListOf implements Validation
                 break;
             }
 
-            foreach ($memberCheck($member, $position) as $failure) {
+            foreach ($memberCheck($member, $position, $request) as $failure) {
                 $field = $failure['field'] === '' ? "$key.$position" : "$key.$position." . $failure['field'];
                 $this->failures[] = ['field' => $field, 'message' => $field . ' ' . $failure['message'] . '.'];
 
@@ -126,7 +126,7 @@ class IsListOf implements Validation
         }
 
         if ($this->failures === [] && $this->listCheck !== null) {
-            $message = ($this->listCheck)($value);
+            $message = ($this->listCheck)($value, $request);
 
             if ($message !== null) {
                 $this->failures[] = ['field' => $key, 'message' => "$key $message."];

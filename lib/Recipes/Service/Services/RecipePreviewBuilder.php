@@ -29,7 +29,7 @@ class RecipePreviewBuilder
      *     name: string,
      *     description: string,
      *     version: int,
-     *     sections: list<array{type: string, label: string, count: int, samples: list<array{key: string, name: string, meta: list<string>}>, category: string}>
+     *     sections: list<array<string, mixed>>
      * }
      */
     public function build(RecipePayload $payload): array
@@ -38,13 +38,24 @@ class RecipePreviewBuilder
         $this->events->broadcast($event);
 
         $sections = array_map(
-            static fn (RecipePreviewSection $section) => [
-                'type' => $section->type,
-                'label' => $section->label,
-                'count' => $section->count,
-                'samples' => $section->samples,
-                'category' => $section->category,
-            ],
+            static function (RecipePreviewSection $section) use ($event): array {
+                $built = [
+                    'type' => $section->type,
+                    'label' => $section->label,
+                    'count' => $section->count,
+                    'samples' => $section->samples,
+                    'category' => $section->category,
+                ];
+                $entries = $event->getEntries($section->type);
+
+                // Said only about the entries something was said about, so
+                // a recipe with nothing to report keeps its small preview.
+                if ($entries !== []) {
+                    $built['entries'] = $entries;
+                }
+
+                return $built + $event->getSectionDetails($section->type);
+            },
             $event->getSections(),
         );
 

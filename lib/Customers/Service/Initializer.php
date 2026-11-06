@@ -42,6 +42,8 @@ final class Initializer implements HasClassDefinitions, HasListeners
     {
         return [
             LocalCustomerDataRequests::class => CustomerDataRequests::class,
+            // No store's orders here. WordPress reads them from its store plugins.
+            \Siren\Customers\Service\Services\NoSaleCustomerFacts::class => \Siren\Customers\Core\Interfaces\SaleCustomerFacts::class,
             ConfigCustomerEmailKeys::class => [CustomerEmailKeys::class, CustomerEmailKeySecrets::class],
             CustomerDatastore::class => CustomerDatastoreInterface::class,
             CustomerIdentityDatastore::class => CustomerIdentityDatastoreInterface::class,

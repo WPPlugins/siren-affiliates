@@ -14,6 +14,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Memberships\Core\Interfaces\AdminAuthMiddleware;
 use Siren\Properties\Core\Datastores\Property\Interfaces\PropertyDatastore;
+use Siren\Properties\Core\Enums\PropertyKind;
 use Siren\Properties\Core\Interfaces\PropertyIntegrations;
 use Siren\Properties\Core\Models\Property;
 use Siren\Properties\Core\Services\PropertyService;
@@ -21,12 +22,13 @@ use Siren\Properties\Service\Formatters\PropertyFormatter;
 use Siren\Users\Core\Interfaces\SessionAuthMiddleware;
 
 /**
- * Changes a Property's name, address and status.
+ * Changes a Property's name, address, status and kind.
  *
- * PUT /siren/v1/properties/{propertyId}  { name, siteUrl, status }
+ * PUT /siren/v1/properties/{propertyId}  { name, siteUrl, status, kind }
  *
  * The address may also be called `url`, as on create. A field left out keeps
- * its value. The status is `active` or `inactive`. What the Property connects
+ * its value. The status is `active` or `inactive`. The kind is `site` or
+ * `storefront`, and a storefront has no address ({@see PropertyKind}). What the Property connects
  * to is unchanged, since that is its integrations.
  *
  * Admin only, like create. A Property in another org is not found, since the
@@ -87,7 +89,22 @@ class UpdateProperty implements Controller, HasMiddleware, HasInterceptors
                 return $this->response->setError('A property status is active or inactive.', 400);
             }
 
-            $property = $this->properties->update($current->getId(), $name, $siteUrl, $status);
+            $kind = $request->getParam('kind');
+            $kind = $kind === null ? null : trim((string) $kind);
+
+            if ($kind !== null && !PropertyKind::isValid($kind)) {
+                return $this->response->setError('A property is a website or a storefront.', 400);
+            }
+
+            // An address kept as it is saves, so an older one never blocks a rename.
+            if ($kind !== PropertyKind::Storefront && $siteUrl !== '' && $siteUrl !== $current->getSiteUrl() && !PropertyService::isWebAddress($siteUrl)) {
+                return $this->response->setError('A site URL starts with http:// or https://.', 400);
+            }
+
+            // A kind left out keeps the one it has.
+            $property = $kind === null
+                ? $this->properties->update($current->getId(), $name, $siteUrl, $status)
+                : $this->properties->update($current->getId(), $name, $siteUrl, $status, $kind);
             $integrations = $this->integrations?->forProperty($property->getId(), true);
 
             return $this->response->setJson($this->formatter->toArray($property, $integrations))->setStatus(200);

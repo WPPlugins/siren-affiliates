@@ -32,9 +32,31 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
+import { propertiesApi, type Property } from '@service/api/properties'
+import { isOrderSource, orderAdminUrl } from './order-link'
 
 type SortField = 'dateCreated' | 'status'
 type SortOrder = 'asc' | 'desc'
+
+/**
+ * Siren records every sale a store reports, so most sales are credited to
+ * nobody. The Credited filter shows only the sales a conversion credits to a
+ * collaborator, or only the ones it doesn't.
+ */
+type CreditedFilter = 'all' | 'credited' | 'uncredited'
+
+const CREDITED_PARAM: Record<Exclude<CreditedFilter, 'all'>, string> = { credited: '1', uncredited: '0' }
+
+function creditedFromParam(value: string | null): CreditedFilter {
+  if (value === '1') return 'credited'
+  if (value === '0') return 'uncredited'
+  return 'all'
+}
+
+function creditedParam(filter: CreditedFilter): boolean | undefined {
+  return filter === 'all' ? undefined : filter === 'credited'
+}
 
 export function TransactionsListScreen() {
   const { translate } = useTranslation()
@@ -73,12 +95,20 @@ export function TransactionsListScreen() {
   const initialStatus = searchParams.get('status') || 'all'
 
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
+  const [creditedFilter, setCreditedFilter] = useState<CreditedFilter>(creditedFromParam(searchParams.get('credited')))
   const [localPerPage, setLocalPerPage] = useState(10)
   const [sortField, setSortField] = useState<SortField>('dateCreated')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [showCreditDialog, setShowCreditDialog] = useState(false)
   const [selectedCollaboratorId, setSelectedCollaboratorId] = useState<string>('')
+  const [properties, setProperties] = useState<Property[]>([])
+
+  useEffect(() => {
+    if (items.some((transaction) => transaction.sourcePropertyId)) {
+      void propertiesApi.list().then(setProperties).catch(() => setProperties([]))
+    }
+  }, [items])
 
   useEffect(() => {
     fetchTransactionSources()
@@ -91,10 +121,17 @@ export function TransactionsListScreen() {
     }
   }, [searchParams, statusFilter])
 
+  useEffect(() => {
+    const credited = creditedFromParam(searchParams.get('credited'))
+    if (credited !== creditedFilter) {
+      setCreditedFilter(credited)
+    }
+  }, [searchParams, creditedFilter])
+
   // Clear selection when filters change
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [statusFilter])
+  }, [statusFilter, creditedFilter])
 
   // Fetch collaborators when credit dialog opens
   useEffect(() => {
@@ -110,8 +147,9 @@ export function TransactionsListScreen() {
       orderBy: sortField,
       order: sortOrder,
       status: statusFilter !== 'all' ? statusFilter : undefined,
+      credited: creditedParam(creditedFilter),
     })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter])
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, creditedFilter])
 
   const buildParams = (overrides: Partial<{
     page: number
@@ -123,6 +161,7 @@ export function TransactionsListScreen() {
     page: overrides.page ?? 1,
     perPage: overrides.perPage ?? localPerPage,
     status: (overrides.status ?? statusFilter) !== 'all' ? (overrides.status ?? statusFilter) : undefined,
+    credited: creditedParam(creditedFilter),
     orderBy: overrides.orderBy ?? sortField,
     order: overrides.order ?? sortOrder,
   })
@@ -133,6 +172,17 @@ export function TransactionsListScreen() {
       searchParams.set('status', value)
     } else {
       searchParams.delete('status')
+    }
+    setSearchParams(searchParams)
+  }
+
+  const handleCreditedChange = (value: string) => {
+    const filter = value as CreditedFilter
+    setCreditedFilter(filter)
+    if (filter !== 'all') {
+      searchParams.set('credited', CREDITED_PARAM[filter])
+    } else {
+      searchParams.delete('credited')
     }
     setSearchParams(searchParams)
   }
@@ -198,19 +248,33 @@ export function TransactionsListScreen() {
     {
       id: 'source',
       header: translate('Source'),
-      cell: (transaction) =>
-        transaction.source ? (
-          <span className="text-sm">{sourceLabels[transaction.source] || transaction.source}</span>
+      cell: (transaction) => {
+        const adminUrl = orderAdminUrl(transaction, properties)
+        return transaction.source ? (
+          <span className="text-sm">
+            {sourceLabels[transaction.source] || transaction.source}
+            {transaction.sourceId && (
+              <span className="block font-mono">
+                {!isOrderSource(transaction.source)
+                  ? transaction.sourceId
+                  : adminUrl
+                    ? <a href={adminUrl} className="text-primary hover:underline">#{transaction.sourceId}</a>
+                    : <>#{transaction.sourceId}</>}
+              </span>
+            )}
+          </span>
         ) : (
           <span className="text-muted-foreground">—</span>
-        ),
+        )
+      },
     },
     {
       id: 'details',
       header: translate('Details'),
       cell: (transaction) => {
-        // Refund lines say what was given back, not what was bought.
-        const details = (transaction.details ?? []).filter((detail) => detail.type !== 'refund')
+        // What was bought. Totals lines and refunds are left out, and any
+        // other line, such as a credit, still shows.
+        const details = (transaction.details ?? []).filter((detail) => !['tax', 'discount', 'shipping', 'fee', 'refund'].includes(detail.type))
         if (details.length === 0) {
           return <span className="text-muted-foreground">—</span>
         }
@@ -267,6 +331,12 @@ export function TransactionsListScreen() {
     },
   ]
 
+  const creditedLabels: Record<CreditedFilter, string> = {
+    all: translate('All Sales'),
+    credited: translate('Credited'),
+    uncredited: translate('Not Credited'),
+  }
+
   const filterItems = [
     {
       key: 'status',
@@ -275,10 +345,18 @@ export function TransactionsListScreen() {
       displayValue: statusLabels[statusFilter as TransactionStatus] || statusFilter,
       onRemove: () => handleStatusChange('all'),
     },
+    {
+      key: 'credited',
+      label: 'Credited',
+      value: creditedFilter,
+      displayValue: creditedLabels[creditedFilter],
+      onRemove: () => handleCreditedChange('all'),
+    },
   ]
 
   const handleClearAllFilters = () => {
     handleStatusChange('all')
+    handleCreditedChange('all')
   }
 
   const bulkActions = [
@@ -326,6 +404,16 @@ export function TransactionsListScreen() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={creditedFilter} onValueChange={handleCreditedChange}>
+          <SelectTrigger aria-label={translate('Filter by credit')} className="w-[160px]">
+            <SelectValue placeholder={translate('Credited')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{creditedLabels.all}</SelectItem>
+            <SelectItem value="credited">{creditedLabels.credited}</SelectItem>
+            <SelectItem value="uncredited">{creditedLabels.uncredited}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <BulkActionBar
@@ -338,6 +426,7 @@ export function TransactionsListScreen() {
       <DataTable
         columns={columns}
         data={items}
+        sampleKey="transactions"
         isLoading={isLoading}
         emptyMessage={translate('No transactions found.')}
         selectable
@@ -398,7 +487,8 @@ export function TransactionsListScreen() {
           <DialogHeader>
             <DialogTitle>{translate('Credit Collaborator')}</DialogTitle>
             <DialogDescription>
-              Select a collaborator to credit with the selected transactions.
+              Select a collaborator to credit with the selected transactions. Each sale credited
+              this way creates an engagement for the collaborator, which counts toward your usage.
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 space-y-4">
@@ -411,7 +501,7 @@ export function TransactionsListScreen() {
                 <SelectContent>
                   {collaborators.map((collaborator) => (
                     <SelectItem key={collaborator.id} value={collaborator.id.toString()}>
-                      {collaborator.fullName || collaborator.email || `Collaborator #${collaborator.id}`}
+                      {collaboratorDisplayName(collaborator)}
                     </SelectItem>
                   ))}
                 </SelectContent>

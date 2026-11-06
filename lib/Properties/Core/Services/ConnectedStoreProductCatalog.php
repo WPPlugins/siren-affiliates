@@ -81,7 +81,7 @@ class ConnectedStoreProductCatalog
      *
      * @param mixed $wire
      * @param string $platform The platform the product belongs to, such as `wc`.
-     * @return array{id: string, name: string, sku: string|null, productType: string|null, status: string|null, editUrl: string|null}|null
+     * @return array{id: string, parentId: string|null, name: string, sku: string|null, productType: string|null, status: string|null, editUrl: string|null}|null
      */
     public static function summary($wire, string $platform = 'wc'): ?array
     {
@@ -98,9 +98,13 @@ class ConnectedStoreProductCatalog
 
         $name = self::text($wire['name'] ?? null, ConnectedStoreProduct::NAME_MAX_LENGTH);
         $url = self::text($wire['editUrl'] ?? null, ConnectedStoreProduct::EDIT_URL_MAX_LENGTH);
+        $parentId = $wire['parentId'] ?? null;
+        $parentId = is_int($parentId) ? (string) $parentId : $parentId;
+        $parentId = is_string($parentId) && self::productIdFormat($platform)->accepts($parentId) ? $parentId : null;
 
         return [
             'id' => $id,
+            'parentId' => $parentId === $id ? null : $parentId,
             'name' => $name ?? 'Product #' . $id,
             'sku' => self::text($wire['sku'] ?? null, ConnectedStoreProduct::SKU_MAX_LENGTH),
             'productType' => self::label($wire['type'] ?? null, ConnectedStoreProduct::TYPE_MAX_LENGTH),
@@ -112,7 +116,7 @@ class ConnectedStoreProductCatalog
     /**
      * Stores or updates products, and stamps each with the time Cloud took it.
      *
-     * @param list<array{id: string, name: string, sku: string|null, productType: string|null, status: string|null, editUrl: string|null}> $summaries As {@see self::summary()} returns them.
+     * @param list<array{id: string, parentId: string|null, name: string, sku: string|null, productType: string|null, status: string|null, editUrl: string|null}> $summaries As {@see self::summary()} returns them.
      * @return int How many products were stored.
      * @throws DatastoreErrorException
      */
@@ -128,6 +132,7 @@ class ConnectedStoreProductCatalog
         foreach ($summaries as $summary) {
             $attributes = [
                 'name' => $summary['name'],
+                'parentExternalId' => $summary['parentId'] ?? null,
                 'sku' => $summary['sku'],
                 'productType' => $summary['productType'],
                 'status' => $summary['status'],

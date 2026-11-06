@@ -12,6 +12,7 @@ use Siren\Conversions\Core\Events\ConversionsAwarded;
 use Siren\Conversions\Core\Events\ManualAttributionRequested;
 use Siren\Conversions\Core\Events\RenewedConversionsAwarded;
 use Siren\Engagements\Core\Events\EngagementAwarded;
+use Siren\Engagements\Core\Events\EngagementsTriggered;
 use Siren\Fulfillments\Core\Events\FulfillmentCreated;
 use Siren\Fulfillments\Core\Events\FulfillmentStatusChanged;
 use Siren\Fulfillments\Core\Events\PayoutCreated;
@@ -22,6 +23,7 @@ use Siren\Notes\Engine\Service\Listeners\CreateNoteForConversionRejected;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForConversionRenewed;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForCouponApplied;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForEngagementAwarded;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForEngagementTriggered;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForFulfillmentCreated;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForFulfillmentStatusChanged;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForManualAttributionRequested;
@@ -46,6 +48,8 @@ use Siren\Obligations\Core\Events\ObligationIssued;
 use Siren\Obligations\Core\Events\ObligationStatusChanged;
 use Siren\Obligations\Core\Events\RewardHeldForReview;
 use Siren\Opportunities\Core\Events\OpportunityInvalidated;
+use Siren\Opportunities\Core\Events\OpportunityCreated;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForOpportunityCreated;
 
 /**
  * The Notes engine's Service half: the listeners and handlers that do its
@@ -69,10 +73,12 @@ final class Initializer implements HasListeners
             FulfillmentCreated::class => CreateNoteForFulfillmentCreated::class,
             FulfillmentStatusChanged::class => CreateNoteForFulfillmentStatusChanged::class,
             OpportunityInvalidated::class => CreateNoteForOpportunityInvalidated::class,
+            OpportunityCreated::class => CreateNoteForOpportunityCreated::class,
             ManualAttributionRequested::class => CreateNoteForManualAttributionRequested::class,
             ConversionRenewed::class => CreateNoteForConversionRenewed::class,
             RenewedConversionsAwarded::class => CreateNoteForRenewedConversionsAwarded::class,
             EngagementAwarded::class => CreateNoteForEngagementAwarded::class,
+            EngagementsTriggered::class => CreateNoteForEngagementTriggered::class,
             RefundTriggered::class => CreateNoteForRefundTriggered::class,
             // A refund is noted when it is written on its transaction, with
             // what it gave back, and again on each reward it changed.

@@ -8,11 +8,11 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * A store's migration created a collaborator record in Siren Cloud.
  *
  * The record works for the store straight away. Its person hears from Siren
- * after the row landed: an invitation to activate their account, or, when
- * the record waits to merge into a collaborator the person already is, a
- * request to confirm the merge.
+ * once the store has switched over: that the program moved, or, when the
+ * record waits to merge into a collaborator the person already is, a request
+ * to confirm the merge.
  *
- * @see \Siren\Properties\Service\Listeners\TellMigratedCollaborators
+ * @see \Siren\Properties\Service\Listeners\OweMigratedCollaboratorsTheMoveEmail
  */
 final class MigratedCollaboratorCreated implements Event
 {

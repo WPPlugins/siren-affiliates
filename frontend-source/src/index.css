@@ -112,6 +112,14 @@
   }
 }
 
+/* Syntax colours for CodeBlock. Each token carries a light and a dark colour. */
+.code-token {
+  color: var(--code-light, inherit);
+}
+.dark .code-token {
+  color: var(--code-dark, inherit);
+}
+
 /* Code editor (manifest editor) dark mode overrides */
 .dark [data-color-mode="dark"] .w-tc-editor-text,
 .dark [data-color-mode="dark"] textarea {
@@ -242,4 +250,13 @@ body.admin-bar [data-radix-portal] [data-state][class*="inset-0"] {
   color: hsl(var(--primary));
   font-weight: 500;
   white-space: nowrap;
+}
+
+/*
+ * While the product tour shows example rows in place of an empty list, the
+ * list's own footer ("Showing 0 to 0 of 0 results", page size, Trash) would
+ * contradict them, so it is hidden until the tour moves on.
+ */
+[data-tour-sample='true'] + div {
+  display: none;
 }

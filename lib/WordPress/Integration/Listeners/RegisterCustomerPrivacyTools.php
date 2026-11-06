@@ -10,6 +10,7 @@ use Siren\Customers\Core\Interfaces\CustomerDataRequests;
 use Siren\Customers\Core\Models\CustomerDataItem;
 use Siren\Customers\Core\Models\CustomerReference;
 use Siren\WordPress\Integration\Privacy\CustomerPrivacyPolicyText;
+use WP_Error;
 
 /**
  * Adds Siren to WordPress's privacy tools: the personal data exporter and
@@ -104,9 +105,9 @@ class RegisterCustomerPrivacyTools implements CanHandle
      *
      * @param mixed $emailAddress
      * @param mixed $page
-     * @return array{data: list<array{group_id: string, group_label: string, item_id: string, data: list<array{name: string, value: string}>}>, done: bool}
+     * @return array{data: list<array{group_id: string, group_label: string, item_id: string, data: list<array{name: string, value: string}>}>, done: bool}|WP_Error
      */
-    public function export($emailAddress, $page = 1): array
+    public function export($emailAddress, $page = 1): array|WP_Error
     {
         $email = $this->emailOf($emailAddress);
 
@@ -117,16 +118,9 @@ class RegisterCustomerPrivacyTools implements CanHandle
         try {
             $items = $this->requests->export($this->referencesFor($email), [], $email);
         } catch (CustomerDataRequestFailedException $e) {
-            // The export tool has no way to report a failure but an error,
-            // which WordPress shows the admin.
             $this->logger->warning('A customer data export from WordPress\'s privacy tools could not finish.');
 
-            return ['data' => [[
-                'group_id' => 'siren-customer-request',
-                'group_label' => __('Referral program', 'siren-affiliates'),
-                'item_id' => 'siren-request-failed',
-                'data' => [['name' => __('Note', 'siren-affiliates'), 'value' => $e->getMessage()]],
-            ]], 'done' => true];
+            return new WP_Error('siren_customer_data_export_failed', $e->getMessage());
         }
 
         return [

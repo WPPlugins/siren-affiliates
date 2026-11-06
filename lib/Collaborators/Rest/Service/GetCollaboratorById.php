@@ -39,6 +39,8 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Examples:
  * - GET /collaborators/123 → Returns collaborator with default fields
  * - GET /collaborators/123?fields=id,fullName,programs → Returns only specified fields
+ * - GET /collaborators/123?fields=id,fields → Returns the id and the custom fields, as
+ *   an object of key and value
  */
 class GetCollaboratorById implements Controller, HasMiddleware, HasInterceptors
 {
@@ -60,6 +62,9 @@ class GetCollaboratorById implements Controller, HasMiddleware, HasInterceptors
         'distributors',
         'createdDate',
         'modifiedDate',
+        // The custom fields the merchant keeps about them, by key. Null for
+        // a session bound to one collaborator.
+        'fields',
     ];
 
     protected CollaboratorDatastore $datastore;

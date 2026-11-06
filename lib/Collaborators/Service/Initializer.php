@@ -76,9 +76,14 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // none. Each platform overrides it: WordPress in the WordPress
             // loader, the SaaS in its own Application.
             UnavailableCollaboratorInviteSender::class => CollaboratorInviteSender::class,
-            // "Send Signup Email" sends the invitation. Siren Cloud sends the
-            // approved email instead, bound in its notifications initializer.
+            // Invitations by email need a page where the person accepts.
+            // Siren Cloud has one and binds its sender in its collaborator
+            // initializer. Elsewhere the invite route says it is unavailable.
+            \Siren\Collaborators\Service\Services\UnavailableCollaboratorInvitationSender::class => \Siren\Collaborators\Core\Interfaces\CollaboratorInvitationSender::class,
+            // "Send Signup Email" sends the platform's invitation.
             \Siren\Collaborators\Service\Senders\InviteSignupEmailSender::class => \Siren\Collaborators\Core\Interfaces\SignupEmailSender::class,
+            // Whether a collaborator has an account. Siren Cloud binds its own.
+            \Siren\Collaborators\Core\Services\NoCollaboratorAccountCheck::class => \Siren\Collaborators\Core\Interfaces\CollaboratorAccountCheck::class,
 
             // The signup flow's emails, from the Lite module's templates. The
             // SaaS binds its own copies over this in its collaborator
@@ -119,6 +124,9 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // Collaborators Programs Junction
             CollaboratorsProgramsDatastore::class => CollaboratorsProgramsDatastoreInterface::class,
 
+            // The custom fields a merchant keeps about each collaborator.
+            \Siren\Collaborators\Core\Datastores\CollaboratorFields\CollaboratorFieldsDatastore::class => \Siren\Collaborators\Core\Datastores\CollaboratorFields\Interfaces\CollaboratorFieldsDatastore::class,
+
             // CollaboratorIdGenerator
             CollaboratorAliasGenerateService::class => AliasGenerator::class,
 
@@ -141,7 +149,15 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
                 MapUserToCollaborator::class,
                 GenerateCollaboratorTrackingAlias::class,
             ],
-            CollaboratorResolverRegistryInitiated::class => RegisterExtendedCollaboratorResolvers::class,
+            // An invited person gets their referral code when they become a collaborator.
+            \Siren\Vendor\PHPNomad\Datastore\Events\RecordUpdated::class => GenerateCollaboratorTrackingAlias::class,
+            CollaboratorResolverRegistryInitiated::class => [
+                RegisterExtendedCollaboratorResolvers::class,
+                // Where an invited person's invitation stands.
+                \Siren\Collaborators\Service\Listeners\RegisterInvitationStateResolver::class,
+                // The custom fields the merchant keeps about them.
+                \Siren\Collaborators\Service\Listeners\RegisterCollaboratorFieldsResolver::class,
+            ],
             TokenActionSubmitted::class => [
                 SetupApprovedCollaboratorAccount::class,
                 ValidateNewCollaborator::class,
@@ -162,6 +178,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // The signup flow's emails are sent by the email job, which
             // renders them through these.
             EmailComposerRegistryInitiated::class => RegisterSignupEmailComposers::class,
+            \Siren\Jobs\Core\Events\JobExecutorRegistryInitiated::class => \Siren\Collaborators\Service\Listeners\RegisterCollaboratorInvitationJobExecutor::class,
             CollaboratorActionEvent::class => SaveCollaboratorTrackingAlias::class,
             NoteSearchRegistryInitiated::class => RegisterCollaboratorNoteSearcher::class,
             UtilitiesInfoRequested::class => [
@@ -172,12 +189,18 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             ],
             RecipePreviewRequested::class => [
                 AddCollaboratorsToRecipePreview::class,
+                \Siren\Collaborators\Service\Listeners\CheckRecipeCollaboratorsForPreview::class,
+            ],
+            \Siren\Recipes\Service\Events\RecipeValidationRequested::class => [
+                \Siren\Collaborators\Service\Listeners\RefuseRecipeInvitationsWhereUnavailable::class,
             ],
             // Everything kept about a deleted collaborator outside their own
-            // record goes with them: codes, payout accounts, linked accounts.
+            // record goes with them: codes, payout accounts, linked accounts,
+            // custom fields.
             CollaboratorDeleted::class => [
                 ErasePersonalDataOfDeletedCollaborator::class,
                 RemoveDeletedCollaboratorAliases::class,
+                \Siren\Collaborators\Service\Listeners\RemoveDeletedCollaboratorFields::class,
             ],
             // Where distributors don't ship, a released Lite build's
             // membership rows still have to go before their collaborator.

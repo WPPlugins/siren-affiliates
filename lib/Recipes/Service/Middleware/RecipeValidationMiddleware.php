@@ -5,6 +5,7 @@ namespace Siren\Recipes\Service\Middleware;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
+use Siren\Recipes\Service\Services\RecipeImportRequestReader;
 use Siren\Recipes\Service\Services\RecipeSchemaValidator;
 
 /**
@@ -20,19 +21,25 @@ use Siren\Recipes\Service\Services\RecipeSchemaValidator;
 class RecipeValidationMiddleware implements Middleware
 {
     protected RecipeSchemaValidator $validator;
+    protected RecipeImportRequestReader $reader;
 
     /**
      * @param RecipeSchemaValidator $validator The schema validator to use.
+     * @param RecipeImportRequestReader $reader Reads the recipe out of the request, without its import options.
      */
-    public function __construct(RecipeSchemaValidator $validator)
+    public function __construct(RecipeSchemaValidator $validator, RecipeImportRequestReader $reader)
     {
         $this->validator = $validator;
+        $this->reader = $reader;
     }
 
     /**
      * Validate the recipe payload from the request.
      *
-     * Runs the recipe schema validator against the request parameters.
+     * Runs the recipe schema validator against the recipe the request
+     * carries, as its import options shape it, so the options themselves
+     * never count as unknown recipe keys and a configuration-only import is
+     * judged without the people it leaves out.
      * Throws a RestException with 422 status if validation fails.
      *
      * @param Request $request The incoming request containing the recipe payload.
@@ -41,7 +48,7 @@ class RecipeValidationMiddleware implements Middleware
      */
     public function process(Request $request): void
     {
-        $errors = $this->validator->validate($request->getParams());
+        $errors = $this->validator->validate($this->reader->recipe($request->getParams()));
 
         if (!empty($errors)) {
             throw new RestException(

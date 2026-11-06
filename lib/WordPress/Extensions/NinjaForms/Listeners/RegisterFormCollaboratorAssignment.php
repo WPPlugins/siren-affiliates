@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Extensions\NinjaForms\Listeners;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Extensions\Core\Enums\StoreFeature;
 use Siren\Extensions\Core\Interfaces\StoreFeatureGate;
 use Siren\Vendor\PHPNomad\Core\Events\Ready;
@@ -111,7 +112,7 @@ class RegisterFormCollaboratorAssignment implements CanHandle
             foreach ($collaborators as $collaborator) {
                 /** @var Collaborator $collaborator */
                 $options[] = [
-                    'label' => $collaborator->getFullName() . ' (#' . $collaborator->getId() . ')',
+                    'label' => CollaboratorDisplayName::forMerchant($collaborator) . ' (#' . $collaborator->getId() . ')',
                     'value' => (string) $collaborator->getId(),
                 ];
             }

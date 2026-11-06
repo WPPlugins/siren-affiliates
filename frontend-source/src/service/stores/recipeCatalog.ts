@@ -172,6 +172,7 @@ export interface CatalogView {
   hasActiveFacets: boolean
   resultCount: number
   total: number
+  isEmptyCatalog: boolean
   isNoResults: boolean
   /** Curated "Popular starting points" for the cold-start empty state. */
   popularFeatured: CatalogRecipe[]
@@ -450,6 +451,7 @@ export function selectCatalogView(
     hasActiveFacets,
     resultCount: filtered.length,
     total: recipes.length,
+    isEmptyCatalog: recipes.length === 0,
     isNoResults: recipes.length > 0 && filtered.length === 0,
     popularFeatured,
   }

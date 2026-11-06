@@ -2,8 +2,8 @@
 
 namespace Siren\Customers\Service\Services;
 
+use Siren\Core\Services\OccurredAtContext;
 use Siren\Transactions\Core\Services\TestSaleContext;
-use DateTime;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
@@ -50,6 +50,16 @@ use Siren\StoreRecords\Service\Services\StoreIdentityService;
  *   as a guest bound after a conversion does.
  * - **A binding removed** unlinks the customer from that collaborator.
  *
+ * An opportunity is a browser, not a person. One browser can carry several
+ * accounts: a merchant who signs in as a test customer, or switches into a
+ * shopper's account to help them, writes each account onto the merchant's
+ * own opportunity, and a family computer does the same. So an account on an
+ * opportunity whose customer already holds another account at the same store
+ * is someone else. It becomes a customer of its own and the opportunity stays
+ * with the customer it has. Two opportunities with one account are still one
+ * customer. A store id of `0`, or a WordPress account id that is no positive
+ * number, names no one and makes no customer.
+ *
  * It never merges two customers and never moves an opportunity from one
  * customer to another.
  */
@@ -81,23 +91,24 @@ class LegacyCustomerMirror
         }
 
         $opportunityId = $mapping->getLocalId();
-        $type = $mapping->getExternalType();
         $id = trim((string) $mapping->getExternalId());
 
-        if ($id === '' || $opportunityId <= 0 || !$this->isLive($opportunityId)) {
+        if ($id === '' || $opportunityId <= 0) {
             return;
         }
 
-        if ($type === CustomerLinkService::BINDING_TYPE) {
-            $this->bindingCreated($opportunityId, (int) $id);
+        if ($mapping->getExternalType() === CustomerLinkService::BINDING_TYPE) {
+            if ($this->isLive($opportunityId)) {
+                $this->bindingCreated($opportunityId, (int) $id);
+            }
 
             return;
         }
 
-        $scope = self::scopeOf($type);
+        $storeId = self::storeIdOf($mapping);
 
-        if ($scope !== null) {
-            $this->storeIdCreated($opportunityId, $scope[0], $scope[1], $id);
+        if ($storeId !== null && $this->isLive($opportunityId)) {
+            $this->storeIdCreated($opportunityId, ...$storeId);
         }
     }
 
@@ -162,8 +173,8 @@ class LegacyCustomerMirror
 
             if ($row->getExternalType() === CustomerLinkService::BINDING_TYPE) {
                 $bindings[] = (int) $id;
-            } elseif (($scope = self::scopeOf($row->getExternalType())) !== null) {
-                $storeIds[] = [$scope[0], $scope[1], $id];
+            } elseif (($storeId = self::storeIdOf($row)) !== null) {
+                $storeIds[] = $storeId;
             }
         }
 
@@ -221,13 +232,49 @@ class LegacyCustomerMirror
     }
 
     /**
+     * The store, integration and store id an older row names a shopper by,
+     * or null when it names no one.
+     *
+     * A row's type may name a shopper while its id does not: `0`, which a
+     * store or WordPress uses for "nobody", or a WordPress account id that
+     * is no positive number. Those name no one, so no two shoppers can meet
+     * on them.
+     *
+     * @return array{0: int, 1: string, 2: string}|null
+     */
+    public static function storeIdOf(Mapping $row): ?array
+    {
+        $scope = self::scopeOf($row->getExternalType());
+        $id = trim((string) $row->getExternalId());
+
+        if ($scope === null || $id === '' || preg_match('/^0+\z/', $id) === 1) {
+            return null;
+        }
+
+        if ($scope[1] === CustomerSubjectResolver::WORDPRESS_INTEGRATION && (preg_match('/^\d+\z/', $id) !== 1 || (int) $id <= 0)) {
+            return null;
+        }
+
+        return [$scope[0], $scope[1], $id];
+    }
+
+    /**
      * @throws DatastoreErrorException
      */
     protected function storeIdCreated(int $opportunityId, int $propertyId, string $integration, string $platformId, bool $bound = false): void
     {
-        $fact = new StoreFact($propertyId, $integration, $platformId, ['lastSeenAt' => $this->dates->getDateStringOrNull(new DateTime())]);
+        $fact = new StoreFact($propertyId, $integration, $platformId, ['lastSeenAt' => $this->dates->getDateStringOrNull(OccurredAtContext::recordNow())]);
         $existing = $this->identityService->find($this->kind, $fact);
         $owner = $this->customerOf($opportunityId);
+
+        if ($existing === null && $owner !== null && $this->holdsAnotherAccount($owner, $propertyId, $integration, $platformId)) {
+            // The opportunity is a browser another account already holds,
+            // such as the merchant's own while they sign in as a test
+            // customer or switch into a shopper's account. This account is
+            // someone else. It never joins that customer, and the
+            // opportunity stays with the customer it has.
+            $owner = null;
+        }
 
         // A store id on an opportunity Siren never credited, such as any
         // signed-in visitor's, makes no customer (decision G3).
@@ -282,7 +329,7 @@ class LegacyCustomerMirror
         if ($customerId === null) {
             // A guest bound with no store id: a customer with no identity.
             /** @var Customer $customer */
-            $customer = $this->customers->create(['lastSeenAt' => $this->dates->getDateStringOrNull(new DateTime())]);
+            $customer = $this->customers->create(['lastSeenAt' => $this->dates->getDateStringOrNull(OccurredAtContext::recordNow())]);
             $this->linkOpportunity($customer->getId(), $opportunityId, null);
             // Another request may have linked the opportunity first.
             $customerId = $this->customerOf($opportunityId) ?? $customer->getId();
@@ -329,6 +376,27 @@ class LegacyCustomerMirror
     }
 
     /**
+     * Whether the customer already holds a different account at this store
+     * and integration. One customer is one person, and a person found by
+     * their account is that one account at a store, so a second account there
+     * is someone else. An identity the customer has under another
+     * integration, such as the guest checkout that later made an account, is
+     * no reason to keep them apart.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function holdsAnotherAccount(int $customerId, int $propertyId, string $integration, string $platformId): bool
+    {
+        return $this->identities->countAndWhere([
+            ['column' => 'customerId', 'operator' => '=', 'value' => $customerId],
+            ['column' => 'propertyId', 'operator' => '=', 'value' => $propertyId],
+            ['column' => 'integration', 'operator' => '=', 'value' => $integration],
+            ['column' => 'platformId', 'operator' => 'IS NOT NULL', 'value' => null],
+            ['column' => 'platformId', 'operator' => '!=', 'value' => $platformId],
+        ]) > 0;
+    }
+
+    /**
      * @throws DatastoreErrorException
      */
     public function customerOf(int $opportunityId): ?int
@@ -352,11 +420,10 @@ class LegacyCustomerMirror
             ['column' => 'localType', 'operator' => '=', 'value' => Opportunity::MAPPING_LOCAL_TYPE],
             ['column' => 'localId', 'operator' => '=', 'value' => $opportunityId],
         ]), Mapping::class) as $row) {
-            $scope = self::scopeOf($row->getExternalType());
-            $id = trim((string) $row->getExternalId());
+            $storeId = self::storeIdOf($row);
 
-            if ($scope !== null && $id !== '') {
-                $found[] = [$scope[0], $scope[1], $id];
+            if ($storeId !== null) {
+                $found[] = $storeId;
             }
         }
 

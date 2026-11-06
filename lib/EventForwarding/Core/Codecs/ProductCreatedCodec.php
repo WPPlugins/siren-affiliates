@@ -41,7 +41,7 @@ class ProductCreatedCodec implements EventCodec
     public function decode(array $data, int $version, ?int $propertyId = null): Event
     {
         $reader = new WirePayloadReader($data);
-        $reader->refuseUnknown(['integration', 'platformId', 'name', 'sku', 'offered', 'changedAt']);
+        $reader->refuseUnknown(['integration', ...self::PRODUCT_FIELDS]);
 
         return new ProductCreated($propertyId ?? 0, $this->readProduct($reader, $this->readIntegration($reader)));
     }

@@ -64,7 +64,7 @@ class CollaboratorRecordsSource implements CustomerDataSource
         return [
             new CustomerDataItem(
                 self::GROUP_ID,
-                'Referral program: collaborator record',
+                'Referral program: partner record',
                 'collaborator-' . $collaborator->getId(),
                 [
                     'Name' => $collaborator->getFullName() ?? '',

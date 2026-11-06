@@ -28,6 +28,7 @@ class ConnectedStoreProductAdapter implements ModelAdapter
             'propertyId' => $model->getPropertyId(),
             'platform' => $model->getPlatform(),
             'externalId' => $model->getExternalId(),
+            'parentExternalId' => $model->getParentExternalId(),
             'name' => $model->getName(),
             'sku' => $model->getSku(),
             'productType' => $model->getProductType(),
@@ -59,6 +60,7 @@ class ConnectedStoreProductAdapter implements ModelAdapter
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'syncedAt')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
+            $text('parentExternalId'),
         );
     }
 }

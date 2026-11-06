@@ -8,6 +8,9 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
+use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
+use Siren\Customers\Core\Tasks\ImportEarlierSaleCustomers;
+use Siren\Customers\Service\Handlers\HandleImportEarlierSaleCustomers;
 use Siren\Customers\Core\Datastores\Customer\Interfaces\CustomerDatastoreHandler;
 use Siren\Customers\Core\Datastores\CustomerIdentity\Interfaces\CustomerIdentityDatastoreHandler;
 use Siren\Customers\Core\Datastores\CustomerOpportunity\Interfaces\CustomerOpportunityDatastoreHandler;
@@ -24,6 +27,7 @@ use Siren\Customers\Database\Service\Listeners\RegisterCustomersExpectedTables;
 use Siren\Customers\Database\Service\Listeners\RegisterCustomerRecordsStatus;
 use Siren\Customers\Database\Service\UpgradeRoutines\CreateCustomerTables;
 use Siren\Customers\Database\Service\UpgradeRoutines\ImportCustomerMappings;
+use Siren\Customers\Database\Service\UpgradeRoutines\RepairCustomerRecords;
 use Siren\Utilities\Core\Events\StatusReportRequested;
 use Siren\Customers\Core\Events\CustomerIdentitySplit;
 use Siren\Customers\Core\Events\CustomersMerged;
@@ -40,6 +44,9 @@ use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
 use Siren\Notes\Core\Events\NoteSourceReadScopeRegistryInitiated;
 use Siren\Customers\Service\Listeners\MirrorLegacyCustomerMappings;
 use Siren\Customers\Service\Listeners\RecordCustomersFromStore;
+use Siren\Customers\Service\Listeners\RecordSaleCustomer;
+use Siren\Customers\Service\Listeners\LinkCreditedOpportunityToCustomer;
+use Siren\Conversions\Core\Events\ManualAttributionRequested;
 use Siren\Customers\Service\Rest\DismissCustomerSuggestion;
 use Siren\Customers\Service\Rest\LinkCustomerToCollaborator;
 use Siren\Customers\Service\Rest\ListCustomerSuggestions;
@@ -51,6 +58,7 @@ use Siren\Commerce\Events\CustomerCreated;
 use Siren\Commerce\Events\CustomerDeleted;
 use Siren\Commerce\Events\CustomerIdentified;
 use Siren\Commerce\Events\CustomerUpdated;
+use Siren\Commerce\Events\SaleRecorded;
 use Siren\StoreRecords\Core\Events\StoreRecordKindRegistryInitiated;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
@@ -60,7 +68,7 @@ use Siren\Utilities\Core\Events\ExpectedTablesRequested;
  * customers from store events, the copy kept in step with the older mapping
  * rows, and the merchant's routes for linking, merging and splitting.
  */
-final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates, HasControllers
+final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates, HasControllers, HasTaskHandlers
 {
     public function getClassDefinitions(): array
     {
@@ -80,6 +88,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
     public function getListeners(): array
     {
         return [
+            \Siren\Commerce\Events\EarlierSaleCustomerIdentified::class => [\Siren\Customers\Service\Listeners\RecordEarlierSaleCustomer::class],
             ExpectedTablesRequested::class => [
                 RegisterCustomersExpectedTables::class,
             ],
@@ -93,6 +102,11 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             CustomerCreated::class => [RecordCustomersFromStore::class],
             CustomerUpdated::class => [RecordCustomersFromStore::class],
             CustomerDeleted::class => [RecordCustomersFromStore::class],
+            // The customer a sale names is recorded with the sale, before
+            // anything is scored.
+            SaleRecorded::class => [RecordSaleCustomer::class],
+            // A sale credited by hand links its new opportunity to the sale's customer.
+            ManualAttributionRequested::class => [LinkCreditedOpportunityToCustomer::class],
             // While the older mapping rows are kept, every write to them is
             // copied into the customer records, and merges and splits are
             // copied back.
@@ -127,11 +141,23 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
         ];
     }
 
+    /** @return array<class-string, class-string> */
+    public function getTaskHandlers(): array
+    {
+        return [
+            // Earlier sales' customers, after the update that repairs customer records.
+            ImportEarlierSaleCustomers::class => HandleImportEarlierSaleCustomers::class,
+        ];
+    }
+
     public function getRoutines(): array
     {
         return [
             CreateCustomerTables::class,
             ImportCustomerMappings::class,
+            // After the import, which it puts right on a site that ran the
+            // first one.
+            RepairCustomerRecords::class,
         ];
     }
 }

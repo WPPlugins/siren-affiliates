@@ -76,6 +76,39 @@ class FulfillmentSettlementService
     }
 
     /**
+     * Whether the fulfillment is open and every one of its payouts is paid,
+     * so {@see completeIfAllPaid()} would complete it.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function isReadyToComplete(int $fulfillmentId): bool
+    {
+        try {
+            $fulfillment = $this->fulfillments->find($fulfillmentId);
+        } catch (RecordNotFoundException $e) {
+            return false;
+        }
+
+        if (!$fulfillment instanceof Fulfillment || !in_array($fulfillment->getStatus(), self::OPEN_STATUSES, true)) {
+            return false;
+        }
+
+        $payouts = $this->payoutsOf($fulfillmentId);
+
+        if (empty($payouts)) {
+            return false;
+        }
+
+        foreach ($payouts as $payout) {
+            if ($payout->getStatus() !== 'paid') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Settles a fulfillment that just lost a payout. With no payout left it
      * is removed, because an empty batch would sit open forever: nothing in
      * it can be paid, and paying is what completes it. Otherwise it is

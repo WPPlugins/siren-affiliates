@@ -29,8 +29,22 @@ final class StoreProduct
         protected string $name,
         protected string $sku = '',
         protected bool $offered = true,
-        protected ?DateTimeInterface $changedAt = null
+        protected ?DateTimeInterface $changedAt = null,
+        protected ?string $parentPlatformId = null
     ) {
+    }
+
+    /**
+     * Whether a WordPress store's status for a product means the store offers
+     * it. A trashed product is not offered. WooCommerce keeps a variation with
+     * Enabled unticked, and a product only its admins can buy, as `private`.
+     * Those stay listed, since their past sales link to them, but they are not
+     * sold now. Other integrations use `private` for things they do sell, such
+     * as a membership reached by its own link.
+     */
+    public static function offeredAtStatus(string $integration, ?string $status): bool
+    {
+        return $status !== 'trash' && !($integration === 'wc' && $status === 'private');
     }
 
     public function getIntegration(): string
@@ -63,6 +77,11 @@ final class StoreProduct
         return $this->changedAt;
     }
 
+    public function getParentPlatformId(): ?string
+    {
+        return $this->parentPlatformId;
+    }
+
     /**
      * The fields as plain values, for forwarding and logs.
      *
@@ -70,7 +89,7 @@ final class StoreProduct
      */
     public function toArray(): array
     {
-        return [
+        $fields = [
             'integration' => $this->integration,
             'platformId' => $this->platformId,
             'name' => $this->name,
@@ -78,6 +97,12 @@ final class StoreProduct
             'offered' => $this->offered,
             'changedAt' => $this->changedAt?->format(DateTimeInterface::ATOM),
         ];
+
+        if ($this->parentPlatformId !== null) {
+            $fields['parentPlatformId'] = $this->parentPlatformId;
+        }
+
+        return $fields;
     }
 
     /**
@@ -93,7 +118,8 @@ final class StoreProduct
             (string) ($fields['name'] ?? ''),
             (string) ($fields['sku'] ?? ''),
             (bool) ($fields['offered'] ?? true),
-            is_string($changedAt) && $changedAt !== '' ? new DateTimeImmutable($changedAt) : null
+            is_string($changedAt) && $changedAt !== '' ? new DateTimeImmutable($changedAt) : null,
+            isset($fields['parentPlatformId']) && $fields['parentPlatformId'] !== '' ? (string) $fields['parentPlatformId'] : null
         );
     }
 }

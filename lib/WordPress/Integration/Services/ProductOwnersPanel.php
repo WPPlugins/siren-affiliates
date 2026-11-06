@@ -2,6 +2,7 @@
 
 namespace Siren\WordPress\Integration\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorDisplayName;
 use Siren\Products\Core\Interfaces\ProductListingReader;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -145,7 +146,7 @@ class ProductOwnersPanel
             'ld' => 'LearnDash',
             'gf' => 'Gravity Forms',
             'shopify' => 'Shopify',
-            'stripe' => 'Siren\Vendor\Stripe',
+            'stripe' => 'Stripe',
             default => $integration,
         };
     }
@@ -376,7 +377,7 @@ class ProductOwnersPanel
      */
     protected static function nameOf(Collaborator $collaborator): string
     {
-        foreach ([$collaborator->getFullName(), $collaborator->getNickname(), $collaborator->getEmail()] as $name) {
+        foreach ([CollaboratorDisplayName::nameOf($collaborator), $collaborator->getEmail()] as $name) {
             $name = trim((string) $name);
 
             if ($name !== '') {

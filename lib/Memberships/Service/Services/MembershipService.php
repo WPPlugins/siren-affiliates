@@ -15,6 +15,8 @@ use Siren\Memberships\Service\Exceptions\InvalidRoleException;
 use Siren\Memberships\Service\Exceptions\LastAdminException;
 use Siren\Memberships\Service\Exceptions\MemberAlreadyExistsException;
 use Siren\Memberships\Service\Exceptions\MemberNotFoundException;
+use Siren\Organizations\Core\Exceptions\OutreachRequiresConfirmedEmailException;
+use Siren\Organizations\Core\Interfaces\OrganizationOutreachGate;
 use Siren\Users\Core\Datastores\User\Interfaces\UserDatastore;
 use Siren\Users\Core\Models\User;
 
@@ -44,13 +46,16 @@ class MembershipService
     protected UserDatastore $users;
     protected EventStrategy $events;
     protected ?MembershipPropertyService $grants;
+    protected ?OrganizationOutreachGate $outreach;
 
     public function __construct(
         MembershipDatastore $memberships,
         UserDatastore $users,
         EventStrategy $events,
-        ?MembershipPropertyService $grants = null
+        ?MembershipPropertyService $grants = null,
+        ?OrganizationOutreachGate $outreach = null
     ) {
+        $this->outreach = $outreach;
         $this->memberships = $memberships;
         $this->users = $users;
         $this->events = $events;
@@ -165,11 +170,18 @@ class MembershipService
      * @throws InvalidRoleException When the role is not recognized.
      * @throws MemberNotFoundException When no account exists for the email.
      * @throws MemberAlreadyExistsException When the user already belongs to the org.
+     * @throws OutreachRequiresConfirmedEmailException While the org's owner has not confirmed their email.
      * @throws DatastoreErrorException
      */
     public function addMember(int $orgId, string $email, string $role): Membership
     {
         $this->assertValidRole($role);
+
+        // A second admin planted before the owner proves the address would
+        // keep the org after the owner recovers it.
+        if ($this->outreach !== null && !$this->outreach->canReachPeople()) {
+            throw new OutreachRequiresConfirmedEmailException();
+        }
 
         try {
             $user = $this->users->getByEmail($email);

@@ -18,6 +18,7 @@ interface CollaboratorMergeConfirmationSender
      * @param Collaborator $into The collaborator the person already is.
      * @param int $storeCollaboratorId The store's record that waits to merge.
      * @param int $propertyId The store whose record it is.
+     * @param string|null $deliveryKey Names the delivery, so another try under the same key reaches the person once. Null makes this send its own delivery.
      */
-    public function send(Collaborator $into, int $storeCollaboratorId, int $propertyId): InviteOutcome;
+    public function send(Collaborator $into, int $storeCollaboratorId, int $propertyId, ?string $deliveryKey = null): InviteOutcome;
 }

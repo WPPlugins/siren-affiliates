@@ -55,7 +55,7 @@ class SaleTriggeredTransformer
      */
     public function locateOpportunity(?int $userId = null): ?Opportunity
     {
-        return $this->opportunityLocator->locateUsing(...$this->visitorLocators->build($userId));
+        return $this->opportunityLocator->resolve(...$this->visitorLocators->build($userId));
     }
 
     /**
@@ -110,16 +110,16 @@ class SaleTriggeredTransformer
             $wpUserId = null;
         }
 
+        // Don't trigger a sale if the order has already been bound. This means this already happened.
+        if ($this->orderHasTransaction($orderId)) {
+            return null;
+        }
+
         $opportunity = $this->locateOpportunity(
             $hasValidWpUserId ? (int) $wpUserId : null
         );
 
         if ( ! $opportunity) {
-            return null;
-        }
-
-        // Don't trigger a sale if the order has already been bound. This means this already happened.
-        if ($this->orderHasTransaction($orderId)) {
             return null;
         }
 

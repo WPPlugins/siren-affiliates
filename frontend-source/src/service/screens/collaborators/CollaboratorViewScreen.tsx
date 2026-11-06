@@ -48,6 +48,8 @@ import { CollaboratorPropertiesCard } from './CollaboratorPropertiesCard'
 import { CollaboratorCouponsCard } from '@service/screens/coupons/CollaboratorCouponsCard'
 import { CollaboratorProductsCard } from '@service/screens/products/CollaboratorProductsCard'
 import { LifetimeAttributionCard } from './LifetimeAttributionCard'
+import { CustomFieldsCard } from './CustomFieldsCard'
+import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 const statusColors: Record<CollaboratorStatus, string> = {
   active: 'status-badge status-green',
@@ -55,6 +57,7 @@ const statusColors: Record<CollaboratorStatus, string> = {
   inactive: 'status-badge status-gray',
   rejected: 'status-badge status-red',
   deleted: 'status-badge status-red',
+  invited: 'status-badge status-blue',
 }
 
 const conversionStatusColors: Record<string, string> = {
@@ -82,6 +85,7 @@ export function CollaboratorViewScreen() {
   inactive: translate('Inactive'),
   rejected: translate('Rejected'),
   deleted: translate('Trashed'),
+  invited: translate('Invited'),
 }
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -168,8 +172,8 @@ export function CollaboratorViewScreen() {
       fetchOne(collaboratorId)
       // Conversions have no collaboratorId column. The API resolves this filter through
       // the engagement each conversion belongs to.
-      fetchConversions({ collaboratorId, perPage: 10, status: 'pending,approved,complete,rejected' })
-      fetchObligations({ collaboratorId, perPage: 10, status: 'approved,complete,rejected' })
+      fetchConversions({ collaboratorId, perPage: 10, status: 'pending,approved,complete,rejected', orderBy: 'dateCreated', order: 'desc' })
+      fetchObligations({ collaboratorId, perPage: 10, status: 'approved,complete,rejected', orderBy: 'dateCreated', order: 'desc' })
       if (supports.customerOwnership) {
         fetchOwnedByCollaborator(collaboratorId)
       }
@@ -308,9 +312,9 @@ export function CollaboratorViewScreen() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
         )}
-        <div className="flex-1 min-w-[min(100%,14rem)]">
+        <div className="flex-1 min-w-[min(100%,14rem)]" data-tour="collaborator-heading">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold">{current.fullName}</h1>
+            <h1 className="text-2xl font-semibold">{collaboratorDisplayName(current)}</h1>
             <span className={statusColors[current.status]}>
               {statusLabels[current.status]}
             </span>
@@ -318,7 +322,7 @@ export function CollaboratorViewScreen() {
           <p className="text-muted-foreground mt-1">{current.email}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ActivityDrawer sourceType="collaborator" sourceId={current.id} contextLabel={current.fullName} />
+          <ActivityDrawer sourceType="collaborator" sourceId={current.id} contextLabel={collaboratorDisplayName(current)} />
           <Button asChild>
             <Link to={`/collaborators/${current.id}/edit`}>
               <Pencil className="h-4 w-4 mr-2" />
@@ -333,14 +337,14 @@ export function CollaboratorViewScreen() {
           <Applications
             collaboratorId={current.id}
             status={current.status}
-            name={current.fullName || current.email}
+            name={collaboratorDisplayName(current)}
             onChanged={() => fetchOne(current.id)}
           />
         )}
         {!isWordPress && <CollaboratorPropertiesCard collaboratorId={current.id} />}
-        <CollaboratorCouponsCard collaboratorId={current.id} name={current.fullName || current.email} />
+        <CollaboratorCouponsCard collaboratorId={current.id} name={collaboratorDisplayName(current)} />
         {!isWordPress && <CollaboratorProductsCard collaboratorId={current.id} />}
-        <Card>
+        <Card data-tour="collaborator-profile">
           <CardHeader>
             <CardTitle>{translate('Profile')}</CardTitle>
             <CardDescription>{translate('Collaborator information')}</CardDescription>
@@ -373,7 +377,12 @@ export function CollaboratorViewScreen() {
           </CardContent>
         </Card>
 
-        <Card>
+        {/* Null only for a collaborator reading their own record. */}
+        {current.fields !== null && (
+          <CustomFieldsCard key={current.id} collaboratorId={current.id} fields={current.fields ?? {}} />
+        )}
+
+        <Card data-tour="collaborator-rewards">
           <CardHeader>
             <CardTitle>{translate('Rewards Statistics')}</CardTitle>
             <CardDescription>{translate('Obligation and payout summary')}</CardDescription>
@@ -513,7 +522,7 @@ export function CollaboratorViewScreen() {
         </Dialog>
         )}
 
-        <Card>
+        <Card data-tour="collaborator-enrolled-programs">
           <CardHeader>
             <CardTitle>{programsTitle}</CardTitle>
             <CardDescription>

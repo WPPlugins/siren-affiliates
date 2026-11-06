@@ -8,10 +8,7 @@ use Siren\Collaborators\Core\Models\InviteOutcome;
 /**
  * Sends the email the "Send Signup Email" bulk action sends one collaborator.
  *
- * By default that is the platform's invitation
- * ({@see CollaboratorInviteSender}). Siren Cloud sends the approved email
- * instead, from the merchant's approved notification, so the merchant
- * writes it once for both.
+ * That is the platform's invitation ({@see CollaboratorInviteSender}).
  *
  * Implementations never throw. Whatever happens comes back as an
  * {@see InviteOutcome}, which the bulk action reports.

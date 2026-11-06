@@ -76,7 +76,7 @@ class CollaboratorStandingsTable extends Table
         return $this->mergeTenantColumns(array_merge($this->storeColumns(), [
             (new PrimaryKeyFactory())->toColumn(),
             new Column('collaboratorId', 'BIGINT', null, 'NOT NULL'),
-            new Column('currency', 'VARCHAR', [10], 'NOT NULL'),
+            new Column('currency', 'VARCHAR', [50], 'NOT NULL'),
             new Column('periodType', 'VARCHAR', [10], 'NOT NULL'),
             new Column('periodValue', 'VARCHAR', [10], null),
             new Column('percentile', 'INT', null, 'NOT NULL'),
