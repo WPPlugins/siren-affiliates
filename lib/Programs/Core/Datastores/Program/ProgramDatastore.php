@@ -72,11 +72,14 @@ class ProgramDatastore implements BaseProgramDatastore
             ['column' => 'programId', 'operator' => '=', 'value' => $id]
         ]);
 
+        // The name goes with the row, and the deletion note needs it.
+        $name = $this->nameOf($id);
+
         $this->datastoreHandler->delete($id);
 
         // Broadcast post-delete so the domains that keep rows keyed by this
         // program can remove them without this datastore knowing about them.
-        $this->events->broadcast(new ProgramDeleted((int) $id));
+        $this->events->broadcast(new ProgramDeleted((int) $id, $name));
     }
 
     /**
@@ -93,5 +96,23 @@ class ProgramDatastore implements BaseProgramDatastore
     public function getCollaboratorCount(int $programId): int
     {
         return $this->junctionHandler->getCountFromResource($this->contextProvider->getResource(), $programId);
+    }
+
+    /**
+     * The name of a record about to be deleted, or an empty string when it
+     * cannot be read. A name that cannot be read never stops the delete.
+     *
+     * @param int|string $id
+     */
+    private function nameOf($id): string
+    {
+        try {
+            /** @var Program $record */
+            $record = $this->find($id);
+
+            return trim((string) $record->getName());
+        } catch (\Throwable $e) {
+            return '';
+        }
     }
 }

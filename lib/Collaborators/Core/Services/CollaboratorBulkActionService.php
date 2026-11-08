@@ -13,12 +13,15 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorBulkActionRequested;
 use Siren\Collaborators\Core\Events\CollaboratorRemovedFromProgram;
+use Siren\Collaborators\Core\Events\CollaboratorStatusChanged;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Interfaces\SignupEmailSender;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Services\Exceptions\SignupEmailFailedException;
 use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Core\Service\Services\StatusBulkActionService;
+use Siren\Engagements\Core\Interfaces\ProgramEligibilityResolverProviderService;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 
 /**
@@ -88,7 +91,9 @@ class CollaboratorBulkActionService
         SignupEmailSender                  $inviteSender,
         ApplicationDecisions               $decisions,
         UnitOfWork                         $unitOfWork,
-        CollaboratorJoins                  $joins
+        CollaboratorJoins                  $joins,
+        protected ProgramEligibilityResolverProviderService $eligibility,
+        protected ?CurrentMemberId         $member = null
     ) {
         $this->joins = $joins;
         $this->decisions = $decisions;
@@ -156,7 +161,12 @@ class CollaboratorBulkActionService
                     self::ACTION_STATUS_MAP,
                     ['permanent_delete'],
                     // Only trashed collaborators go. Money still owed is refused above.
-                    new PermanentDeletePolicy('collaborator', [self::ACTION_STATUS_MAP['delete']])
+                    new PermanentDeletePolicy('collaborator', [self::ACTION_STATUS_MAP['delete']]),
+                    // Each collaborator whose status was written is announced,
+                    // with the status it held before. One that was skipped is not.
+                    fn(int $id, string $status, ?string $previous = null) => $this->event->broadcast(
+                        new CollaboratorStatusChanged($id, $status, $previous, $this->member?->get())
+                    )
                 );
 
             default:
@@ -288,6 +298,7 @@ class CollaboratorBulkActionService
 
                     if ($before->getStatus() !== $status) {
                         $this->collaborators->update((int) $id, ['status' => $status]);
+                        $this->event->broadcast(new CollaboratorStatusChanged((int) $id, $status, $before->getStatus(), $this->member?->get()));
                         $this->decisions->announce($before);
                     }
                 });
@@ -312,7 +323,8 @@ class CollaboratorBulkActionService
      *
      * A collaborator already in the program (DuplicateEntryException) counts as a
      * success for `addToProgram` but fires no event; for `removeFromProgram` it is
-     * a no-op.
+     * a no-op. `removeFromProgram` leaves anyone a collaborator group enrolls
+     * untouched, direct row included: no event, and not counted as affected.
      *
      * @param array<int|string> $ids
      * @throws InvalidArgumentException When programId is missing.
@@ -337,8 +349,14 @@ class CollaboratorBulkActionService
                     $this->collaborators->addCollaboratorToProgram((int) $id, $programId);
                     $this->joins->announceGained((int) $id, [$programId]);
                 } else {
+                    // A group enrolls them whatever happens to a direct row, so
+                    // leave everything as it is and report them as not removed.
+                    if ($this->enrolledWithoutDirectRow((int) $id, $programId)) {
+                        continue;
+                    }
+
                     $this->collaborators->removeCollaboratorFromProgram((int) $id, $programId);
-                    $this->event->broadcast(new CollaboratorRemovedFromProgram((int) $id, $programId));
+                    $this->event->broadcast(new CollaboratorRemovedFromProgram((int) $id, $programId, $this->member?->get()));
                 }
                 $affected++;
             } catch (DuplicateEntryException $e) {
@@ -354,6 +372,21 @@ class CollaboratorBulkActionService
         }
 
         return $affected;
+    }
+
+    /**
+     * A site that can't read its groups, such as a connected site, treats the
+     * direct row as the whole enrollment.
+     */
+    private function enrolledWithoutDirectRow(int $collaboratorId, int $programId): bool
+    {
+        try {
+            return $this->eligibility->getProgramIdsEligibleWithoutDirectBinding($collaboratorId, [$programId]) !== [];
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+
+            return false;
+        }
     }
 
     /**

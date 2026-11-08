@@ -42,6 +42,6 @@ class RefundTriggeredTransformer
 
         $transaction = $this->orderTransactions->findForOrder($orderId, 'nc_order');
 
-        return $transaction === null ? null : new RefundTriggered($transaction, new RefundDetails(null, null, [], false, 'nc'));
+        return $transaction === null ? null : new RefundTriggered($transaction, new RefundDetails(null, null, [], false, 'nc', RefundDetails::KIND_REFUND));
     }
 }

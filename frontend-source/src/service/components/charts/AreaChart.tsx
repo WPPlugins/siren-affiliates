@@ -8,7 +8,10 @@ import {
   Tooltip,
   ResponsiveContainer,
   Legend,
+  type XAxisProps,
 } from 'recharts'
+import { ChartTooltipCard, TouchAction } from './ChartTooltip'
+import { tipLineName } from './tipLineName'
 
 export interface AreaChartDataPoint {
   label: string
@@ -21,6 +24,12 @@ export interface AreaChartSeries {
   color: string
   /** Optional formatter for tooltip values (e.g., to include currency symbol) */
   formatValue?: (value: number) => string
+  /** What the hover calls this line. Defaults to `name`, which the legend also uses. */
+  tipName?: string
+  /** Reads the bucket named by `dateKey` in the comparison, so the hover says `vs <bucket>`. */
+  compare?: boolean
+  muted?: boolean
+  dateKey?: string
 }
 
 interface AreaChartProps {
@@ -30,7 +39,11 @@ interface AreaChartProps {
   /** For multiple series, define each with its own color and label */
   series?: AreaChartSeries[]
   xAxisKey?: string
-  height?: number
+  height?: number | `${number}%`
+  /** Which ticks the X axis draws. Recharts picks them unevenly by default. */
+  xAxisInterval?: XAxisProps['interval']
+  /** Room to the plot's right, so a label on the last point fits. */
+  marginRight?: number
   /** Used for single series mode */
   color?: string
   formatValue?: (value: number) => string
@@ -38,6 +51,51 @@ interface AreaChartProps {
   showGrid?: boolean
   showYAxis?: boolean
   showLegend?: boolean
+  onPointClick?: (row: AreaChartDataPoint) => void
+  pointActionLabel?: string
+}
+
+interface AreaChartTooltipProps {
+  active?: boolean
+  // recharts hands these over untyped.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload?: readonly any[]
+  label?: unknown
+  series: AreaChartSeries[]
+  formatValue: (value: number) => string
+  formatLabel: (label: string) => string
+  touch?: boolean
+  hasAction?: boolean
+  pointActionLabel?: string
+  onPointClick?: (row: AreaChartDataPoint) => void
+}
+
+/** The bucket label, then a name and value for each line. A click shows on the cursor, not in words. */
+export function AreaChartTooltip({ active, payload, label, series, formatValue, formatLabel, touch, hasAction, pointActionLabel, onPointClick }: AreaChartTooltipProps) {
+  if (!active || !payload?.length) return null
+  const order = (key: unknown) => series.findIndex((s) => s.dataKey === key)
+  const dated = series.find((s) => s.dateKey && !s.muted) ?? series.find((s) => s.dateKey)
+  const title = dated?.dateKey ? String(payload[0].payload?.[dated.dateKey] ?? '') : formatLabel(String(label ?? ''))
+  const lines = [...payload]
+    .filter((entry) => entry.value != null)
+    .sort((a, b) => order(a.dataKey) - order(b.dataKey))
+    .map((entry) => {
+      const config = series.find((s) => s.dataKey === entry.dataKey)
+      return {
+        key: String(entry.dataKey),
+        color: entry.color,
+        name: tipLineName(config, entry.payload, String(entry.name ?? '')),
+        value: (config?.formatValue || formatValue)(entry.value as number),
+        muted: config?.muted,
+      }
+    })
+  return (
+    <ChartTooltipCard
+      title={title}
+      lines={lines}
+      action={touch && hasAction ? <TouchAction label={pointActionLabel ?? 'Records'} onClick={() => onPointClick?.(payload[0].payload)} /> : undefined}
+    />
+  )
 }
 
 const DEFAULT_COLORS = [
@@ -58,13 +116,18 @@ export function AreaChart({
   series,
   xAxisKey = 'label',
   height = 200,
+  xAxisInterval,
+  marginRight = 10,
   color = 'hsl(var(--primary))',
   formatValue = (v) => v.toString(),
   formatLabel = (l) => l,
   showGrid = true,
   showYAxis = true,
   showLegend = true,
+  onPointClick,
+  pointActionLabel,
 }: AreaChartProps) {
+  const touch = useMemo(() => window.matchMedia?.('(hover: none)')?.matches ?? false, [])
   // Generate unique ID for this chart instance to avoid gradient ID collisions
   // Using a random string instead of useId() because useId() produces colons which are problematic in SVG URLs
   const chartId = useMemo(() => `chart-${Math.random().toString(36).slice(2, 9)}`, [])
@@ -99,7 +162,9 @@ export function AreaChart({
     <ResponsiveContainer width="100%" height={height}>
       <RechartsAreaChart
         data={data}
-        margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+        onClick={touch || !onPointClick ? undefined : (s) => { if (s?.activeTooltipIndex != null) onPointClick(data[Number(s.activeTooltipIndex)]) }}
+        style={onPointClick && !touch ? { cursor: 'pointer' } : undefined}
+        margin={{ top: 10, right: marginRight, left: 0, bottom: 0 }}
       >
         <defs>
           {effectiveSeries.map((s, index) => (
@@ -114,12 +179,12 @@ export function AreaChart({
               <stop
                 offset="0%"
                 stopColor={s.color || DEFAULT_COLORS[index % DEFAULT_COLORS.length]}
-                stopOpacity={0.3}
+                stopOpacity={s.muted ? 0.12 : 0.3}
               />
               <stop
                 offset="100%"
                 stopColor={s.color || DEFAULT_COLORS[index % DEFAULT_COLORS.length]}
-                stopOpacity={0.05}
+                stopOpacity={s.muted ? 0.02 : 0.05}
               />
             </linearGradient>
           ))}
@@ -134,6 +199,7 @@ export function AreaChart({
         <XAxis
           dataKey={xAxisKey}
           tickFormatter={formatLabel}
+          interval={xAxisInterval}
           stroke="hsl(var(--muted-foreground))"
           fontSize={12}
           tickLine={false}
@@ -151,38 +217,26 @@ export function AreaChart({
           />
         )}
         <Tooltip
-          content={({ active, payload, label }) => {
-            if (!active || !payload?.length) return null
-            return (
-              <div className="rounded-lg border bg-background p-3 shadow-md">
-                <p className="text-xs text-muted-foreground mb-2">{formatLabel(String(label ?? ''))}</p>
-                <div className="space-y-1">
-                  {payload.map((entry) => {
-                    // Find the series config to use its specific formatter if available
-                    const seriesConfig = effectiveSeries.find((s) => s.dataKey === entry.dataKey)
-                    const seriesFormatter = seriesConfig?.formatValue || formatValue
-                    return (
-                      <div key={entry.dataKey} className="flex items-center gap-2">
-                        <div
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: entry.color }}
-                        />
-                        <span className="text-xs text-muted-foreground">{entry.name}:</span>
-                        <span className="text-sm font-medium">
-                          {seriesFormatter(entry.value as number)}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          }}
+          trigger={touch ? 'click' : 'hover'}
+          offset={18}
+          wrapperStyle={touch ? { pointerEvents: 'auto' } : undefined}
+          content={(p) => (
+            <AreaChartTooltip
+              {...p}
+              series={effectiveSeries}
+              formatValue={formatValue}
+              formatLabel={formatLabel}
+              touch={touch}
+              hasAction={!!onPointClick}
+              pointActionLabel={pointActionLabel}
+              onPointClick={onPointClick}
+            />
+          )}
         />
         {isMultiSeries && showLegend && (
           <Legend
             content={() => (
-              <div className="flex justify-center gap-4 pt-4">
+              <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-4">
                 {effectiveSeries.map((s, index) => {
                   const isHidden = hiddenSeries.has(s.dataKey)
                   const seriesColor = s.color || DEFAULT_COLORS[index % DEFAULT_COLORS.length]
@@ -214,7 +268,7 @@ export function AreaChart({
             )}
           />
         )}
-        {visibleSeries.map((s) => {
+        {[...visibleSeries].sort((a, b) => Number(!!b.muted) - Number(!!a.muted)).map((s) => {
           const originalIndex = effectiveSeries.findIndex((es) => es.dataKey === s.dataKey)
           return (
             <Area
@@ -223,7 +277,7 @@ export function AreaChart({
               dataKey={s.dataKey}
               name={s.name}
               stroke={s.color || DEFAULT_COLORS[originalIndex % DEFAULT_COLORS.length]}
-              strokeWidth={2}
+              strokeWidth={s.muted ? 1.5 : 2}
               fill={`url(#${chartId}-${sanitizeId(s.dataKey)})`}
             />
           )

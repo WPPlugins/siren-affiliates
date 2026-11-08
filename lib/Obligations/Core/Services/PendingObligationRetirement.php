@@ -5,6 +5,7 @@ namespace Siren\Obligations\Core\Services;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Notes\Core\Services\HistoricalWriteScope;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Enums\ObligationStatuses;
 use Siren\Obligations\Core\Models\Obligation;
@@ -40,7 +41,8 @@ class PendingObligationRetirement
     public function __construct(
         protected ObligationDatastore $obligations,
         protected ObligationStatusBroadcaster $broadcaster,
-        protected LoggerStrategy $logger
+        protected LoggerStrategy $logger,
+        protected HistoricalWriteScope $historicalWrites
     ) {
     }
 
@@ -104,19 +106,29 @@ class PendingObligationRetirement
                     continue;
                 }
 
-                try {
-                    $this->obligations->update($obligation->getId(), ['status' => $status]);
-                } catch (RecordNotFoundException $e) {
-                    // Deleted since it was read. Nothing to move.
-                    continue;
-                } catch (DatastoreErrorException $e) {
-                    $this->logger->logException($e);
+                // The move rewrites history, so no listener stamps a note dated today on it.
+                $didMove = $this->historicalWrites->run(function () use ($obligation, $status): bool {
+                    try {
+                        $this->obligations->update($obligation->getId(), ['status' => $status]);
+                    } catch (RecordNotFoundException $e) {
+                        // Deleted since it was read. Nothing to move.
+                        return false;
+                    } catch (DatastoreErrorException $e) {
+                        $this->logger->logException($e);
+                        return false;
+                    }
+
+                    $this->broadcaster->broadcastIfChanged($obligation->getId(), $status, $obligation->getStatus());
+
+                    return true;
+                });
+
+                if (! $didMove) {
                     continue;
                 }
 
                 $counts[$status]++;
                 $moved++;
-                $this->broadcaster->broadcastIfChanged($obligation->getId(), $status, $obligation->getStatus());
             }
         } while ($moved > 0);
     }

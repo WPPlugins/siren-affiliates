@@ -21,6 +21,7 @@ use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Models\Note;
+use Siren\Notes\Core\Support\NoteSourceTypes;
 use Siren\Notes\Core\Services\NoteSourceReadScope;
 use Siren\Notes\Service\Providers\NotesServiceConfigurationProvider;
 
@@ -90,12 +91,7 @@ class GetNotePosition implements Controller, HasMiddleware, HasValidations
                 return $this->response;
             }
 
-            $timelineIds = array_map('intval', $timelineIds);
-            if ($order === 'ASC') {
-                sort($timelineIds);
-            } else {
-                rsort($timelineIds);
-            }
+            $timelineIds = $this->datastore->inFeedOrder($timelineIds, $order);
 
             $offset = array_search($noteId, $timelineIds, true);
             if ($offset === false) {
@@ -139,15 +135,7 @@ class GetNotePosition implements Controller, HasMiddleware, HasValidations
     {
         return [
             'sourceType' => (new ValidationSet())->setRequired()
-                ->addValidation(fn() => new IsAny([
-                    'collaborator', 'obligation', 'conversion', 'payout',
-                    'fulfillment', 'engagement', 'transaction', 'program',
-                    'opportunity', 'distribution', 'distributor', 'org',
-                    'collaborator_group', 'property', 'customer', 'coupon', 'product',
-                    'application_form',
-                    'notification',
-                    'notification_rule',
-                ])),
+                ->addValidation(fn() => new IsAny(NoteSourceTypes::FEEDS)),
             'sourceId' => (new ValidationSet())->setRequired()
                 ->addValidation(fn() => new IsType(BasicTypes::Integer)),
             'order' => (new ValidationSet())

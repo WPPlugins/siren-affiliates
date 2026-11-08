@@ -25,7 +25,7 @@ class TransactionLocatorService
      *
      * The event names the order's newest refund, when it has one, so the
      * note on the transaction names it. Whatever the order has left is
-     * recorded as refunded.
+     * recorded as refunded. The order's status says how it ended.
      *
      * @param $orderId
      * @return RefundTriggered|null
@@ -41,7 +41,26 @@ class TransactionLocatorService
 
         $transaction = $this->orderTransactions->findForOrder($orderId, 'wc_order');
 
-        return $transaction === null ? null : new RefundTriggered($transaction, new RefundDetails($this->newestRefundId($orderId), null, [], false, RefundTransformerService::SOURCE));
+        return $transaction === null ? null : new RefundTriggered($transaction, new RefundDetails($this->newestRefundId($orderId), null, [], false, RefundTransformerService::SOURCE, $this->kindOf($orderId)));
+    }
+
+    /**
+     * How the order ended, read from the status WooCommerce just gave it.
+     * A failed or trashed order has no kind, since neither says what became
+     * of the money.
+     *
+     * @param int|string $orderId
+     */
+    protected function kindOf($orderId): ?string
+    {
+        $order = function_exists('wc_get_order') ? wc_get_order((int) $orderId) : null;
+        $status = is_object($order) && method_exists($order, 'get_status') ? $order->get_status() : null;
+
+        return match ($status) {
+            'refunded' => RefundDetails::KIND_REFUND,
+            'cancelled' => RefundDetails::KIND_CANCELLED,
+            default => null,
+        };
     }
 
     /**

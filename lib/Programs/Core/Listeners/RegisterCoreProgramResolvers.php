@@ -9,34 +9,28 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
-use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
-use Siren\Collaborators\Core\Services\InvitedCollaboratorIds;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
-use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Datastores\ProgramPostConversionActions\Interfaces\ProgramPostConversionActionDatastore;
 use Siren\Programs\Core\Events\ProgramResolverRegistryInitiated;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Core\Models\ProgramPostConversionAction;
+use Siren\Programs\Core\Services\DirectCollaboratorCount;
 
 class RegisterCoreProgramResolvers implements CanHandle
 {
     protected CollaboratorDatastore $collaboratorDatastore;
-    protected ProgramDatastore $programDatastore;
     protected EngagementDatastore $engagementDatastore;
     protected ProgramPostConversionActionDatastore $postConversionActions;
     protected LoggerStrategy $logger;
 
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
-        ProgramDatastore $programDatastore,
         EngagementDatastore $engagementDatastore,
         ProgramPostConversionActionDatastore $postConversionActions,
         LoggerStrategy $logger,
-        protected CollaboratorsProgramsDatastore $memberships,
-        protected InvitedCollaboratorIds $invited
+        protected DirectCollaboratorCount $directCount
     ) {
-        $this->programDatastore = $programDatastore;
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->engagementDatastore = $engagementDatastore;
         $this->postConversionActions = $postConversionActions;
@@ -77,20 +71,8 @@ class RegisterCoreProgramResolvers implements CanHandle
             ]);
         });
 
-        // Someone only invited is in the program but is not a collaborator yet.
-        $event->addResolver('collaboratorCount', function(Program $program){
-            $count = $this->programDatastore->getCollaboratorCount($program->getId());
-            $invited = $this->invited->all();
-
-            if ($count === 0 || $invited === []) {
-                return $count;
-            }
-
-            return max(0, $count - $this->memberships->countAndWhere([
-                ['column' => 'programId', 'operator' => '=', 'value' => $program->getId()],
-                ['column' => 'collaboratorId', 'operator' => 'IN', 'value' => $invited],
-            ]));
-        });
+        // Plus adds the members of a bound collaborator group to this count.
+        $event->addResolver('collaboratorCount', fn(Program $program) => $this->directCount->ofProgram($program->getId()));
 
         $event->addResolver('engagementsCount', function (Program $program) {
             return $this->engagementDatastore->countAndWhere([

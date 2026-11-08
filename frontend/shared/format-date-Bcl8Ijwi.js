@@ -1,0 +1,1 @@
+const e=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;function n(t){if(t==null||t==="")return"—";const r=new Date(typeof t=="string"&&e.test(t)?`${t.replace(" ","T")}Z`:t);return Number.isNaN(r.getTime())?"—":r.toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"})}export{n as f};

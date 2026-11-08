@@ -23,6 +23,8 @@ interface ActivityDrawerProps {
   buttonLabel?: string
   /** Optional override for the ActivityTimeline's title descriptor. */
   contextLabel?: string
+  /** Hide the note box, for a record Siren erased. */
+  notesLocked?: boolean
   /** Page size for the drawer feed. Defaults to 30 — the drawer has the full
    *  viewport height so it can show more than a per-record card. */
   pageSize?: number
@@ -48,6 +50,7 @@ export function ActivityDrawer({
   sourceId,
   buttonLabel,
   contextLabel,
+  notesLocked,
   pageSize = 30,
   open: controlledOpen,
   onOpenChange,
@@ -102,6 +105,7 @@ export function ActivityDrawer({
               sourceId={sourceId}
               contextLabel={contextLabel}
               pageSize={pageSize}
+              notesLocked={notesLocked}
               embedded
             />
           )}

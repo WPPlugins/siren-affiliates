@@ -14,6 +14,7 @@ use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Notes\Core\Events\NoteSourceDataResolverRegistryInitiated;
+use Siren\Notes\Service\Services\RecordNames;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
@@ -32,6 +33,10 @@ use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatasto
  * so WordPress builds, which never load {@see \Siren\Organizations\Service\Initializer},
  * don't try to inject an OrgDatastore binding that doesn't exist.
  *
+ * A conversion and a sale also resolve the name a note shows for them, such
+ * as `order #1043 ($120.00 USD)`, read from their records when the note is
+ * shown ({@see RecordNames}).
+ *
  * @see \Siren\Notes\Core\Registries\NoteSourceDataResolverRegistry
  */
 class RegisterDefaultNoteSourceDataResolvers implements CanHandle
@@ -46,7 +51,8 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
         protected ProgramDatastore $programDatastore,
         protected TransactionDatastore $transactionDatastore,
         protected OpportunityDatastore $opportunityDatastore,
-        protected LoggerStrategy $logger
+        protected LoggerStrategy $logger,
+        protected ?RecordNames $names = null
     ) {
     }
 
@@ -115,7 +121,7 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
     }
 
     /**
-     * @return array{conversionId: int, conversionType: string, conversionStatus: string}
+     * @return array{conversionId: int, conversionType: string, conversionStatus: string, conversionName?: string}
      */
     protected function resolveConversion(int $id): array
     {
@@ -125,7 +131,7 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
             'conversionId' => $c->getId(),
             'conversionType' => $c->getType(),
             'conversionStatus' => $c->getStatus(),
-        ];
+        ] + ($this->names === null ? [] : ['conversionName' => $this->names->conversionName($c)]);
     }
 
     /**
@@ -182,16 +188,21 @@ class RegisterDefaultNoteSourceDataResolvers implements CanHandle
     }
 
     /**
-     * @return array{transactionId: int, transactionStatus: string}
+     * @return array{transactionId: int, transactionStatus: string, transactionName?: string, orderEnd?: string}
      */
     protected function resolveTransaction(int $id): array
     {
         /** @var \Siren\Transactions\Core\Models\Transaction $t */
         $t = $this->transactionDatastore->find($id);
+        // Only a sale that ended has an end to read, so a page of notes about
+        // standing sales reads nothing more.
+        $orderEnd = $t->getStatus() === 'cancelled' ? $this->names?->orderEndOf($t->getId()) : null;
+
         return [
             'transactionId' => $t->getId(),
             'transactionStatus' => $t->getStatus(),
-        ];
+        ] + ($this->names === null ? [] : ['transactionName' => $this->names->transactionName($t->getId())])
+          + ($orderEnd === null ? [] : ['orderEnd' => $orderEnd]);
     }
 
     /**

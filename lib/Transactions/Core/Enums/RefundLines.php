@@ -34,6 +34,9 @@ final class RefundLines
     /** Attribute: when the refund was recorded, as an ISO 8601 date. */
     public const REFUNDED_AT = 'refundedAt';
 
+    /** Attribute: how the platform ended the order, one of {@see \Siren\Commerce\Models\RefundDetails::KINDS}. Absent when it did not say. */
+    public const KIND = 'refundKind';
+
     /**
      * Attribute: the refund was written from the store's record of it, by a
      * back-fill, and not by its own live delivery. The back-fill works no

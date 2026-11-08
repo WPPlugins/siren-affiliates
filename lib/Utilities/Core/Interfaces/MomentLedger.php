@@ -19,4 +19,14 @@ interface MomentLedger
      * recorded. Every later call with the same key answers false.
      */
     public function first(string $key): bool;
+
+    /**
+     * Records each moment and says which of them were the first. The same
+     * answer as asking {@see first()} for each key, with one read for keys
+     * already recorded instead of one read for each key.
+     *
+     * @param list<string> $keys
+     * @return list<string> The keys that were recorded for the first time.
+     */
+    public function firstOf(array $keys): array;
 }

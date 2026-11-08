@@ -2,7 +2,11 @@
 
 namespace Siren\Programs\Service;
 
+use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
+use Siren\Notes\Core\Listeners\RegisterSettingEditNoteBlueprints;
 use Siren\Programs\Core\Events\ProgramDeleted;
+use Siren\Programs\Core\Events\ProgramSettingsChanged;
+use Siren\Programs\Service\Listeners\CreateNotesForProgramEdits;
 use Siren\Programs\Service\Listeners\RemoveDeletedProgramSettings;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
@@ -61,7 +65,13 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
     {
         return [
             ProgramResolverRegistryInitiated::class => RegisterExtendedProgramResolvers::class,
-            ProgramDeleted::class => RemoveDeletedProgramSettings::class,
+            ProgramDeleted::class => [
+                RemoveDeletedProgramSettings::class,
+                CreateNotesForProgramEdits::class,
+            ],
+            // The activity for editing and deleting programs, program groups and distributors.
+            ProgramSettingsChanged::class => CreateNotesForProgramEdits::class,
+            NoteBlueprintRegistryInitiated::class => RegisterSettingEditNoteBlueprints::class,
             // Write side of the `postConversionActions` field on program create/update.
             // Registry-validated, so it persists nothing on tiers where no strategy is
             // registered (read side: RegisterCoreProgramResolvers).

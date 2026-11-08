@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'siren/affiliates',
-        'pretty_version' => '3.6.267',
-        'version' => '3.6.267.0',
-        'reference' => '4f96ae0abddce668b206fb06821315ff783d10aa',
+        'pretty_version' => '3.6.268',
+        'version' => '3.6.268.0',
+        'reference' => '25aa1efd7a4a519e4d373cdced7e52f87fbd21d8',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -38,9 +38,9 @@
             'dev_requirement' => false,
         ),
         'novatorius/service-kernel' => array(
-            'pretty_version' => 'v0.1.3',
-            'version' => '0.1.3.0',
-            'reference' => 'bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae',
+            'pretty_version' => 'v0.1.4',
+            'version' => '0.1.4.0',
+            'reference' => '878874ce44879f0a6a603408584a846ebd423cfa',
             'type' => 'library',
             'install_path' => __DIR__ . '/../novatorius/service-kernel',
             'aliases' => array(),
@@ -49,7 +49,7 @@
         'novatorius/tasks-mysql' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '05a1128f7950d6dbc8e7e92577d99306247c08c4',
+            'reference' => 'b1aae6ea241926b3659981ff703d4efbffddc190',
             'type' => 'library',
             'install_path' => __DIR__ . '/../novatorius/tasks-mysql',
             'aliases' => array(
@@ -60,7 +60,7 @@
         'novatorius/worker' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => 'e53c7e04f98a104379fe7864bfb92d077b973ca1',
+            'reference' => '7e1cc1761e5690a2702b2c5a264dd4868944cd9e',
             'type' => 'library',
             'install_path' => __DIR__ . '/../novatorius/worker',
             'aliases' => array(
@@ -420,9 +420,9 @@
             'dev_requirement' => false,
         ),
         'siren/affiliates' => array(
-            'pretty_version' => '3.6.267',
-            'version' => '3.6.267.0',
-            'reference' => '4f96ae0abddce668b206fb06821315ff783d10aa',
+            'pretty_version' => '3.6.268',
+            'version' => '3.6.268.0',
+            'reference' => '25aa1efd7a4a519e4d373cdced7e52f87fbd21d8',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

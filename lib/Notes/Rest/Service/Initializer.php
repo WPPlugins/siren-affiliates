@@ -4,6 +4,7 @@ namespace Siren\Notes\Rest\Service;
 
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
 use Siren\Notes\Rest\Service\GetNotePosition;
+use Siren\Notes\Rest\Service\GetRecordChain;
 use Siren\Notes\Rest\Service\GetNotesForSource;
 
 /**
@@ -16,6 +17,11 @@ final class Initializer implements HasControllers
         return [
             GetNotesForSource::class,
             GetNotePosition::class,
+            GetNoteHistory::class,
+            CreateNote::class,
+            UpdateNote::class,
+            DeleteNote::class,
+            GetRecordChain::class,
         ];
     }
 }

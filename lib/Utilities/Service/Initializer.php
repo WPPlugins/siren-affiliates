@@ -61,6 +61,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             // WordPress shows every repair and server detail, as it always
             // has. Siren Cloud binds its own policy over this one.
             FullUtilitiesExposure::class => UtilitiesExposurePolicy::class,
+            // Siren Cloud counts a list's days in the organization's zone instead.
+            \Siren\Core\Service\Services\UtcListTimeZone::class => \Siren\Core\Interfaces\ListTimeZone::class,
+            \Siren\Core\Service\Services\NoAttributedSales::class => \Siren\Core\Interfaces\AttributedSales::class,
         ];
     }
 

@@ -2,6 +2,7 @@ import { createRequestSequence } from './request-sequence'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import type { AutofulfillResult, Fulfillment } from '@core/types/fulfillment'
+import { announcePayoutsChanged } from '@service/api/payout-events'
 import { fulfillmentsApi, type ListFulfillmentsParams } from '@service/api/fulfillments'
 
 interface FulfillmentsState {
@@ -148,6 +149,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       const fulfillment = await fulfillmentsApi.update(id, input)
+      announcePayoutsChanged()
       set({ current: fulfillment, isSubmitting: false })
       toast.success('Fulfillment updated successfully')
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
@@ -164,6 +166,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       await fulfillmentsApi.bulk('process', ids)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       toast.success(`${ids.length} fulfillment(s) processing started`)
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
@@ -179,6 +182,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       await fulfillmentsApi.bulk('complete', ids)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       toast.success(`${ids.length} fulfillment(s) marked as complete`)
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
@@ -194,6 +198,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       await fulfillmentsApi.bulk('fail', ids)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       toast.success(`${ids.length} fulfillment(s) marked as failed`)
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
@@ -209,6 +214,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       await fulfillmentsApi.bulk('delete', ids)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       toast.success(`${ids.length} fulfillment(s) deleted`)
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
@@ -240,6 +246,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
 
       // Export payouts as CSV and mark as paid
       const result = await fulfillmentsApi.exportPayouts(idsToProcess, true)
+      announcePayoutsChanged()
 
       // Trigger CSV download
       if (result.csv) {
@@ -269,6 +276,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       const result = await fulfillmentsApi.exportPayouts(payoutIds, markAsPaid)
+      if (markAsPaid) announcePayoutsChanged()
 
       // Trigger CSV download
       if (result.csv) {
@@ -300,6 +308,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true, error: null })
     try {
       await fulfillmentsApi.bulkPayouts(action, payoutIds)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       const actionLabel = action === 'markPaid' ? 'marked as paid' : 'marked as unpaid'
       toast.success(`${payoutIds.length} payout(s) ${actionLabel}`)
@@ -316,6 +325,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true })
     try {
       const result = await fulfillmentsApi.retryPayout(payoutId)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       if (result.status === 'paid') {
         toast.success(`Payout #${payoutId} was paid`)
@@ -338,6 +348,7 @@ export const useFulfillmentsStore = create<FulfillmentsState>((set, get) => ({
     set({ isSubmitting: true })
     try {
       const result = await fulfillmentsApi.autofulfill(fulfillmentIds)
+      announcePayoutsChanged()
       set({ isSubmitting: false })
       if (openFulfillmentId !== undefined) {
         get().fetchOne(openFulfillmentId)

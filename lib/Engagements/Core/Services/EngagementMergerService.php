@@ -37,10 +37,8 @@ class EngagementMergerService
             return $this->adapter->toArray($engagementToMerge);
         }
 
-        $aCreatedDate = Arr::get($acc, 'createdDate', $engagementToMerge->getCreatedDate());
-        $bCreatedDate = $engagementToMerge->getCreatedDate();
-        $acc['dateCreated'] = $this->dateFormatterService->getDateStringOrNull($this->getOldestDate($aCreatedDate, $bCreatedDate));
-
+        // The surviving row keeps its own dateCreated. It is the date analytics
+        // and reports key an engagement on, so a merge must never move it.
         $acc['id'] = $this->getOldestId($acc, $engagementToMerge);
         $acc['status'] = $this->resolveStatus(Arr::get($acc, 'status', 'active'), $engagementToMerge->getStatus());
         $acc['score'] += $engagementToMerge->getScore();
@@ -124,7 +122,7 @@ class EngagementMergerService
     }
 
     /**
-     * Merges multiple engagement models into a single consolidated engagement by combining their scores and preserving the oldest creation date and ID.
+     * Merges multiple engagement models into a single consolidated engagement by combining their scores. The first engagement survives, with its own ID and creation date.
      *
      * @param Engagement ...$engagements The engagement models to merge.
      * @return Engagement The merged engagement model with updated attributes.

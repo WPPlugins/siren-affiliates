@@ -436,6 +436,12 @@ class ReceiveInboundWebhook implements Controller, HasMiddleware, RunsInUnitOfWo
             'response' => $this->response->setJson([
                 'received' => true,
                 'events' => count($recorded['result']->getEvents()),
+                // A sale nobody referred is still an event, and credits no one.
+                'credited' => count(array_filter(
+                    $recorded['result']->getEvents(),
+                    static fn (object $event): bool => $event instanceof RenewalTriggered
+                        || ($event instanceof SaleTriggered && $event->getOpportunityId() !== null)
+                )),
             ])->setStatus(200),
             'result' => $recorded['result'],
             'saleStatus' => $recorded['saleStatus'],

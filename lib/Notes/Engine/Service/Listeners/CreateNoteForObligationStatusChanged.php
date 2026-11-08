@@ -8,7 +8,13 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
+use Siren\Conversions\Core\Models\Conversion;
 use Siren\Notes\Core\Services\NoteCreateService;
+use Siren\Obligations\Core\Datastores\ObligationSupersession\ObligationSupersessionDatastore;
+use Siren\Obligations\Core\Enums\ObligationStatuses;
+use Siren\Notes\Service\Support\ActingMember;
+use Siren\Notes\Core\Support\StatusChange;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Events\ObligationStatusChanged;
 
@@ -28,9 +34,27 @@ use Siren\Obligations\Core\Events\ObligationStatusChanged;
  * Value-only REST mutations (no status change) do NOT broadcast this event,
  * so the listener is naturally limited to actual transitions.
  *
- * The event's `previousStatus`/`newStatus` aren't propagated to the note: the
- * blueprint resolver re-reads the obligation's current state, so the event
- * payload doesn't need to be threaded through.
+ * The note keeps the status before and after, so a feed shows the status at
+ * the time of the change and not the obligation's current one. It names the
+ * member whose request caused the change, or the system when none did.
+ *
+ * It also links the obligation's conversion and sale, read when the note is
+ * written. When no member is on the event, the conversion's status can say
+ * why, because only one engine path makes each of these moves with no member:
+ *
+ *  - To rejected while the conversion is rejected: the conversion's
+ *    rejection rejected its reward ({@see \Siren\Incentives\Engine\Core\Handlers\RejectObligations}).
+ *  - From draft to approved while the conversion is approved: its approval made the
+ *    reward payable ({@see \Siren\Conversions\Engine\Core\Listeners\MarkObligationsAsApproved}).
+ *  - From approved to draft while the conversion is pending: moving it back to
+ *    pending took the reward back ({@see \Siren\Conversions\Engine\Core\Listeners\DemoteObligationOnConversionPending}).
+ *
+ * A move with a member could also be that member changing the obligation by
+ * hand, so its note names the member and gives no reason.
+ *
+ * A reward that a refund of part of the sale replaced gets no note here. The
+ * refund notes say what happened to it, and which obligation took its place
+ * ({@see \Siren\Incentives\Engine\Core\Services\ObligationRecalculationService}).
  *
  * @see \Siren\Obligations\Core\Events\ObligationStatusChanged
  * @see \Siren\Obligations\Core\Services\ObligationStatusBroadcaster
@@ -41,7 +65,10 @@ class CreateNoteForObligationStatusChanged implements CanHandle
     public function __construct(
         protected NoteCreateService $noteCreateService,
         protected ObligationDatastore $obligationDatastore,
-        protected LoggerStrategy $logger
+        protected ActingMember $member,
+        protected LoggerStrategy $logger,
+        protected ?ConversionDatastore $conversions = null,
+        protected ?ObligationSupersessionDatastore $supersessions = null
     ) {
     }
 
@@ -58,17 +85,33 @@ class CreateNoteForObligationStatusChanged implements CanHandle
             return;
         }
 
-        $this->createNoteForObligation($event->getObligationId());
+        $change = new StatusChange($event->getNewStatus(), $event->getPreviousStatus());
+
+        // The status did not change, so there is nothing to note.
+        if (!$change->isChange()) {
+            return;
+        }
+
+        $this->createNoteForObligation($event->getObligationId(), $change, $event->getActorId());
     }
 
     /**
      * Creates a note for a single obligation status change.
      *
      * @param int $obligationId The obligation that changed status.
+     * @param StatusChange $change The status it moved from and to.
+     * @param int|null $actorId The member who made the change, or null when the engine did.
      * @return void
      */
-    protected function createNoteForObligation(int $obligationId): void
+    protected function createNoteForObligation(int $obligationId, StatusChange $change, ?int $actorId): void
     {
+        $byMember = $actorId !== null && $actorId > 0;
+
+        // A refund of part of the sale replaced it, and the refund notes say so.
+        if (!$byMember && $change->getNewStatus() === ObligationStatuses::Rejected && $this->wasReplaced($obligationId)) {
+            return;
+        }
+
         $sources = [
             ['sourceId' => $obligationId, 'sourceType' => 'obligation'],
         ];
@@ -79,15 +122,86 @@ class CreateNoteForObligationStatusChanged implements CanHandle
             $sources[] = ['sourceId' => $collaboratorId, 'sourceType' => 'collaborator'];
         }
 
+        $conversion = $this->conversionOf($obligationId);
+
+        if ($conversion !== null) {
+            $sources[] = ['sourceId' => $conversion->getId(), 'sourceType' => 'conversion'];
+
+            if ($conversion->getTransactionId() !== null) {
+                $sources[] = ['sourceId' => $conversion->getTransactionId(), 'sourceType' => 'transaction'];
+            }
+        }
+
+        $why = $byMember || $conversion === null ? null : $this->why($change, $conversion);
+
         try {
             $this->noteCreateService->createNote(
                 'obligation_status_changed',
                 'obligation',
                 $obligationId,
-                $sources
+                [...$sources, ...$this->member->sourcesForId($actorId)],
+                $change->details() + ($why === null ? $this->member->detailsForId($actorId) : ['why' => $why])
             );
         } catch (Throwable $e) {
             $this->logger->error($e->getMessage(), ['exception' => $e]);
+        }
+    }
+
+    /**
+     * Why the obligation moved, from its conversion's status, when only one
+     * engine path makes that move with no member. Null otherwise.
+     */
+    protected function why(StatusChange $change, Conversion $conversion): ?string
+    {
+        $status = $conversion->getStatus();
+
+        return match (true) {
+            $change->getNewStatus() === ObligationStatuses::Rejected && $status === 'rejected' => 'conversion_rejected',
+            $change->getNewStatus() === ObligationStatuses::Approved && $change->getPreviousStatus() === ObligationStatuses::Draft && $status === 'complete' => 'conversion_approved',
+            $change->getNewStatus() === ObligationStatuses::Draft && $change->getPreviousStatus() === ObligationStatuses::Approved && $status === 'pending' => 'conversion_pending',
+            default => null,
+        };
+    }
+
+    /**
+     * The conversion the obligation pays for, or null when none can be read.
+     */
+    protected function conversionOf(int $obligationId): ?Conversion
+    {
+        if ($this->conversions === null) {
+            return null;
+        }
+
+        try {
+            $conversion = $this->conversions->findBy('obligationId', $obligationId);
+        } catch (RecordNotFoundException $e) {
+            return null;
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+            return null;
+        }
+
+        return $conversion instanceof Conversion ? $conversion : null;
+    }
+
+    /**
+     * Whether a refund of part of the sale replaced this obligation. Only a
+     * record of that answers yes. A failed read answers no, so the note is
+     * written.
+     */
+    protected function wasReplaced(int $obligationId): bool
+    {
+        if ($this->supersessions === null) {
+            return false;
+        }
+
+        try {
+            return $this->supersessions->andWhere([
+                ['column' => 'supersededObligationId', 'operator' => '=', 'value' => $obligationId],
+            ], 1) !== [];
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e);
+            return false;
         }
     }
 

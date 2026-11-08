@@ -275,7 +275,7 @@ class UpdateObligation implements Controller, HasValidations, HasMiddleware, Has
             try {
                 /** @var Obligation $updated */
                 $updated = $datastore->find($id);
-                $this->broadcaster->broadcastIfChanged($id, $updated->getStatus(), $previousStatus);
+                $this->broadcaster->broadcastIfChangedByMember($id, $updated->getStatus(), $previousStatus);
             } catch (RecordNotFoundException $e) {
                 // Record vanished between update and read — nothing to broadcast.
             } catch (DatastoreErrorException $e) {

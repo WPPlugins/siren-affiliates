@@ -178,7 +178,7 @@ export const collaboratorDashboardApi = {
    * @param collaboratorId The collaborator ID
    */
   getAllPayouts: (collaboratorId: number): Promise<FullList<Payout>> =>
-    fetchFullList<Payout>('/payouts', { collaboratorId }),
+    fetchFullList<Payout>('/payouts', { collaboratorId, orderBy: 'dateCreated', order: 'desc' }),
 
   /**
    * Get the current collaborator's engagements.

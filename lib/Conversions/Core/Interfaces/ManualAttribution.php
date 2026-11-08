@@ -23,6 +23,7 @@ interface ManualAttribution
      * @param Transaction $transaction The transaction to credit.
      * @param Collaborator $collaborator The collaborator receiving the credit.
      * @param string $type The conversion type for this attribution.
+     * @param int|null $actorId The member who asked for it, or null when no person did.
      */
-    public function attributeTransaction(Transaction $transaction, Collaborator $collaborator, string $type): void;
+    public function attributeTransaction(Transaction $transaction, Collaborator $collaborator, string $type, ?int $actorId = null): void;
 }

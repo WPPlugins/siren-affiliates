@@ -34,6 +34,8 @@ import {
   earningsOverTime,
   indexPayoutStatuses,
   moneyStateFor,
+  newestPayoutsFirst,
+  payoutDate,
   payoutStatusOf,
   rewardStatusBadge,
   rewardStatusLabel,
@@ -145,7 +147,7 @@ function toPayoutItem(payout: Payout, rewards: Obligation[]): PayoutItem {
     currency: payout.currency,
     itemCount: included.length,
     status: statusMap[payout.status] ?? 'pending',
-    date: payout.datePaid || payout.dateCreated,
+    date: payoutDate(payout),
     items: included.map((reward) => ({
       id: reward.id,
       description: reward.conversionId ? `Order #${reward.conversionId}` : `Reward #${reward.id}`,
@@ -683,7 +685,10 @@ export function CollaboratorRewardsScreen() {
     () => rewards.map((reward) => toCommissionItem(reward, payoutStatuses)),
     [rewards, payoutStatuses]
   )
-  const payoutItems = useMemo(() => payouts.map((payout) => toPayoutItem(payout, rewards)), [payouts, rewards])
+  const payoutItems = useMemo(
+    () => newestPayoutsFirst(payouts).map((payout) => toPayoutItem(payout, rewards)),
+    [payouts, rewards]
+  )
 
   if (isLoadingReporting && balanceSummary.length === 0) {
     return (

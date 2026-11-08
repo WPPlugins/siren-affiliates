@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { Plus, Search, Upload } from 'lucide-react'
+import { Download, Plus, Search, Upload } from 'lucide-react'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
 import { useProgramsStore } from '@service/stores/programs'
 import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
@@ -32,6 +32,7 @@ import { usePlatform } from '@service/contexts/platform'
 import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
 import { collaboratorsApi } from '@service/api/collaborators'
 import { useListRequest } from '@service/hooks/useListRequest'
+import { parseSetIds } from '@service/hooks/useAnalyticsListFilter'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 import { InvitedStatus } from './InvitedStatus'
 
@@ -54,11 +55,15 @@ export function CollaboratorsListScreen() {
   const CollaboratorsListLinks = extensions.collaboratorsListLinks
   const CollaboratorsListNotice = extensions.collaboratorsListNotice
   const CollaboratorStatusExtra = extensions.collaboratorStatusExtra
+  const AnalyticsButton = extensions.analyticsButton
+  const ExportDialog = extensions.collaboratorExportDialog
+  // A platform can call active by its own word, so "active" there can mean activity.
+  const activeLabel = translate(extensions.collaboratorActiveLabel ?? 'Active')
   // The import runs as a recipe. A platform that says this person can't import hides it.
   const canImport = capabilities.recipeImport !== false
 
   const statusLabels: Record<CollaboratorStatus, string> = {
-  active: translate('Active'),
+  active: activeLabel,
   pending: translate('Pending'),
   inactive: translate('Inactive'),
   rejected: translate('Rejected'),
@@ -67,6 +72,11 @@ export function CollaboratorsListScreen() {
 }
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  // A set of people from a chart on an analytics screen, by id, with the words for its banner.
+  const setIds = useMemo(() => (AnalyticsButton ? parseSetIds(searchParams.get('ids')) : []), [AnalyticsButton, searchParams])
+  const setLabel = searchParams.get('label') ?? ''
+  const setKey = setIds.join(',')
+  const [exporting, setExporting] = useState<number[] | null>(null)
 
   const {
     items,
@@ -182,6 +192,7 @@ export function CollaboratorsListScreen() {
     status: statusFilter === 'all' ? 'active,pending,inactive,rejected,invited' : statusFilter,
     programId: programIdFilter ? parseInt(programIdFilter) : undefined,
     distributorId: distributorIdFilter ? parseInt(distributorIdFilter) : undefined,
+    id: setKey || undefined,
   })
 
 
@@ -532,6 +543,9 @@ export function CollaboratorsListScreen() {
           label: translate('Deactivate'),
           onClick: handleBulkDeactivate,
         },
+        ...(ExportDialog
+          ? [{ label: translate('Export CSV'), onClick: () => setExporting(Array.from(selectedIds)) }]
+          : []),
         {
           label: translate('Send Signup Email'),
           onClick: handleBulkSendSignupEmail,
@@ -578,6 +592,18 @@ export function CollaboratorsListScreen() {
       ]
 
   const filterItems = [
+    ...(setIds.length > 0 ? [{
+      key: 'set',
+      label: 'Set',
+      value: setKey,
+      displayValue: setLabel || `${setIds.length}`,
+      onRemove: () => {
+        const next = new URLSearchParams(searchParams)
+        next.delete('ids')
+        next.delete('label')
+        setSearchParams(next)
+      },
+    }] : []),
     {
       key: 'status',
       label: 'Status',
@@ -619,6 +645,13 @@ export function CollaboratorsListScreen() {
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="collaborator" contextLabel="all collaborators" />
+          {AnalyticsButton && <AnalyticsButton to="/collaborators/analytics" />}
+          {ExportDialog && setIds.length > 0 && (
+            <Button variant="outline" onClick={() => setExporting(setIds)} data-set-export>
+              <Download className="h-4 w-4" />
+              {translate('Export set')}
+            </Button>
+          )}
           {CollaboratorsListLinks && <CollaboratorsListLinks />}
           {canImport && (
             <Button variant="outline" asChild data-tour="import-collaborators">
@@ -638,6 +671,8 @@ export function CollaboratorsListScreen() {
       </div>
 
       <FilterContextBanner filters={filterItems} />
+
+      {ExportDialog && exporting && <ExportDialog ids={exporting} label={setLabel} onClose={() => setExporting(null)} />}
 
       {error && (
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
@@ -662,7 +697,7 @@ export function CollaboratorsListScreen() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
-            <SelectItem value="active">{translate('Active')}</SelectItem>
+            <SelectItem value="active">{activeLabel}</SelectItem>
             <SelectItem value="pending">{translate('Pending')}</SelectItem>
             <SelectItem value="inactive">{translate('Inactive')}</SelectItem>
             <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
@@ -830,6 +865,7 @@ export function CollaboratorsListScreen() {
                   // them. Show them anyway so the user knows the program exists,
                   // but disable selection with an inline note explaining why.
                   const isGroupBound = !!program.collaboratorGroupId
+                  const boundGroupName = collaboratorGroups.find((g) => g.id === program.collaboratorGroupId)?.name
                   return (
                     <SelectItem
                       key={program.id}
@@ -841,7 +877,9 @@ export function CollaboratorsListScreen() {
                       </span>
                       {isGroupBound && (
                         <span className="ml-2 text-xs text-muted-foreground">
-                          {translate('uses a collaborator group')}
+                          {boundGroupName
+                            ? `${translate('enrolled through the group')} ${boundGroupName}`
+                            : translate('uses a collaborator group')}
                         </span>
                       )}
                     </SelectItem>

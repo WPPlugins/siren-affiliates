@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Utilities\Core\Datastores\Moment\Interfaces\MomentDatastore;
 use Siren\Utilities\Core\Interfaces\MomentLedger;
+use Siren\Utilities\Core\Models\Moment;
 use Siren\Utilities\Service\Datastores\Moment\MomentsTable;
 
 /**
@@ -56,6 +57,50 @@ class MomentLedgerService implements MomentLedger
 
             return true;
         }
+    }
+
+    /** @inheritDoc */
+    public function firstOf(array $keys): array
+    {
+        $keys = array_values(array_unique($keys));
+
+        if ($keys === []) {
+            return [];
+        }
+
+        $stored = [];
+
+        foreach ($keys as $key) {
+            $stored[$this->storedKey($key)] = $key;
+        }
+
+        try {
+            $known = [];
+
+            foreach (array_chunk(array_keys($stored), 200) as $chunk) {
+                /** @var list<Moment> $found */
+                $found = $this->moments->andWhere([['column' => 'momentKey', 'operator' => 'IN', 'value' => $chunk]]);
+
+                foreach ($found as $moment) {
+                    $known[$moment->getMomentKey()] = true;
+                }
+            }
+        } catch (DatastoreErrorException $e) {
+            // Out of reach. Ask one at a time, which has its own fallback.
+            $this->logger->logException($e, 'Moments could not be read together, so they are read one at a time.');
+
+            return array_values(array_filter($keys, fn(string $key): bool => $this->first($key)));
+        }
+
+        $first = [];
+
+        foreach ($stored as $storedKey => $key) {
+            if (!isset($known[$storedKey]) && $this->first($key)) {
+                $first[] = $key;
+            }
+        }
+
+        return $first;
     }
 
     /**

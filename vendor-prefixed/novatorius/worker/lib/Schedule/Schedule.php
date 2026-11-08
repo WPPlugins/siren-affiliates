@@ -1,8 +1,8 @@
 <?php
 /**
- * @license proprietary
+ * @license GPL-2.0-or-later
  *
- * Modified by Alex Standiford on 06-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 08-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Novatorius\Worker\Schedule;

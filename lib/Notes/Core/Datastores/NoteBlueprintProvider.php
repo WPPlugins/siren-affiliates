@@ -11,6 +11,7 @@ use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
 use Siren\Notes\Core\Registries\NoteBlueprintRegistry;
 use Siren\Notes\Core\Support\NoteDetails;
+use Siren\Notes\Core\Support\NoteDisplayWords;
 
 class NoteBlueprintProvider
 {
@@ -66,8 +67,10 @@ class NoteBlueprintProvider
      * Return the raw template string for a blueprint key, with placeholder
      * tokens (e.g. `{obligationId}`) left unsubstituted so consumers can
      * render their own inline components.
+     *
+     * @param array<string, mixed> $wording Anything the note's linked records say that changes its words rather than filling a placeholder.
      */
-    public function getTemplate(string $key): ?string
+    public function getTemplate(string $key, array $wording = []): ?string
     {
         $handler = $this->initRegistry()->registry->get(NoteDetails::keyOf($key));
 
@@ -75,7 +78,9 @@ class NoteBlueprintProvider
             return null;
         }
 
-        return $handler([]);
+        // A blueprint may word itself by the details stored with the note, so
+        // an older note, which has none, gets the wording it was written with.
+        return $handler($wording + NoteDetails::detailsOf($key));
     }
 
     /**
@@ -86,7 +91,10 @@ class NoteBlueprintProvider
      *
      * Stored content may carry details after its key ({@see NoteDetails}).
      * They fill any placeholder the data left empty, and never replace a
-     * value the data holds.
+     * value the data holds. A note stores no personal data, so the names and
+     * addresses of the people it names arrive in the data, read from the
+     * records the note links. {@see NoteDisplayWords} words the people whose
+     * records are gone.
      *
      * @param string $blueprintKey The blueprint key, or a note's stored content.
      * @param array<string, mixed> $data
@@ -106,6 +114,10 @@ class NoteBlueprintProvider
         $data += NoteDetails::detailsOf($blueprintKey);
 
         $template = $handler($data);
+
+        // A person the note names whose record cannot be found reads a
+        // neutral phrase, never a bare placeholder.
+        $data = NoteDisplayWords::withFallbacks($data, $template);
 
         // Use BlueprintProcessor to process the template with placeholders.
         $definition = new PlaceholderDefinition('{', '}', $data);

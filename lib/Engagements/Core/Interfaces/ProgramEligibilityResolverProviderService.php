@@ -30,6 +30,18 @@ interface ProgramEligibilityResolverProviderService
     public function getEligibleProgramIds(int $collaboratorId, array $candidateProgramIds): array;
 
     /**
+     * Which candidate programs would still enroll the collaborator without a
+     * direct row, through a source such as a collaborator group.
+     *
+     * @param int $collaboratorId
+     * @param int[] $candidateProgramIds
+     * @return int[] Deduped subset of $candidateProgramIds.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function getProgramIdsEligibleWithoutDirectBinding(int $collaboratorId, array $candidateProgramIds): array;
+
+    /**
      * Unfiltered variant. Returns every program id that any registered
      * resolver affirms as eligible for the given collaborator, with no
      * candidate filter applied.

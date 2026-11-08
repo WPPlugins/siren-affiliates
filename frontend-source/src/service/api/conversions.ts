@@ -35,6 +35,7 @@ const DETAIL_FIELDS = [
   'obligationStatus',
   'draftObligationId',
   'obligationAwardType',
+  'obligationHoldReason',
   'isTest',
 ].join(',')
 
@@ -52,6 +53,11 @@ export interface ListConversionsParams {
   transactionId?: number
   collaboratorId?: number
   programId?: number
+  /** The first and last day, both included, from a number on an analytics screen. */
+  from?: string
+  to?: string
+  /** Keeps what a Conversions number counts. */
+  noTest?: number
   orderBy?: string
   order?: 'asc' | 'desc'
 }
@@ -75,6 +81,9 @@ export const conversionsApi = {
       transactionId: params?.transactionId,
       collaboratorId: params?.collaboratorId,
       programId: params?.programId,
+      from: params?.from,
+      to: params?.to,
+      noTest: params?.noTest,
       orderBy: params?.orderBy,
       order: params?.order,
     }).then(response => conversionListResponse.parse(response) as ApiListResponse<Conversion>)
@@ -110,4 +119,15 @@ export const conversionsApi = {
    */
   bulk: (action: 'approve' | 'reject' | 'markPending' | 'delete' | 'permanent_delete', ids: number[]) =>
     api.post<{ success: boolean; affected: number }>('/conversions/bulk', { action, ids }),
+
+  /**
+   * Reject conversions, with the reason the member gave when there is one.
+   * The reason is saved on each conversion as a note by that member, and
+   * shows with the rejection in its activity.
+   */
+  reject: (ids: number[], reason?: string) =>
+    api.post<{ success: boolean; affected: number }>('/conversions/reject', {
+      ids,
+      ...(reason && reason.trim() !== '' ? { reason: reason.trim() } : {}),
+    }),
 }

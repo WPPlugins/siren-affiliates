@@ -2,6 +2,10 @@
 
 namespace Siren\Obligations\Rest\Service;
 
+use Siren\Obligations\Rest\Service\Middlewares\RewardsEarnedFilterMiddleware;
+use Siren\Core\Service\Middlewares\DayRangeFilterMiddleware;
+use Siren\Core\Interfaces\ListTimeZone;
+use Siren\Core\Service\Services\UtcListTimeZone;
 use Siren\Core\Service\Middlewares\PageSizeMiddleware;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
@@ -117,7 +121,8 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         ObligationLookupService                  $lookupService,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        ?CouponCodeHolder $couponHolders = null
+        ?CouponCodeHolder $couponHolders = null,
+        protected ?ListTimeZone $listTimeZone = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -248,6 +253,8 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
             new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new FilterMiddleware(static::FILTERABLE_COLUMNS, static::SEARCHABLE_COLUMNS),
             new ValidationMiddleware($this),
+            new DayRangeFilterMiddleware($this->listTimeZone ?? new UtcListTimeZone()),
+            new RewardsEarnedFilterMiddleware(),
             new FieldResolverMiddleware($this->fieldResolverRegistry),
             new PageSizeMiddleware(),
         ];

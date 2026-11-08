@@ -25,6 +25,7 @@ use Throwable;
  * - `propertyId` and `integration` keep customers with an identity there.
  * - `linked` is `1` for linked customers and `0` for the rest.
  * - `collaboratorId` keeps one collaborator's customers.
+ * - `transactionId` keeps one sale's customer: the one the store named on it, or the one holding its opportunity.
  * - `matches=1` keeps customers with an open suggestion.
  *
  * Only merchants read it. A member limited to some Properties sees a customer
@@ -63,6 +64,7 @@ class ListCustomers implements Controller, HasMiddleware
             'integration' => is_string($integration) && $integration !== '' ? strtolower($integration) : null,
             'linked' => $linked === '1' || $linked === 1 || $linked === true ? true : ($linked === '0' || $linked === 0 || $linked === false ? false : null),
             'collaboratorId' => self::idOrNull($request->getParam('collaboratorId')),
+            'transactionId' => self::idOrNull($request->getParam('transactionId')),
             'matches' => in_array($request->getParam('matches'), ['1', 1, true], true),
         ];
 

@@ -52,7 +52,7 @@ class EngagementsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '4';
+        return '5';
     }
 
     /** @inheritDoc */
@@ -69,6 +69,9 @@ class EngagementsTable extends Table
             // the migration import stamps 'migration' so the month-close recount
             // can exclude copied-in history. See ActivitySource.
             new Column('source', 'VARCHAR', [32], "NOT NULL DEFAULT 'engine'"),
+            // The raw trigger id that opened the engagement, from TriggerCatalog.
+            // NULL on rows from before capture, and on migrated rows.
+            new Column('triggerType', 'VARCHAR', [64], 'NULL DEFAULT NULL'),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn()
         ]));

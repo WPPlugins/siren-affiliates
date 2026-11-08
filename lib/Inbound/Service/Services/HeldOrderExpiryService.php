@@ -43,8 +43,13 @@ use Throwable;
  *   as an unreferred order that used one is recorded straight away
  *   ({@see \Siren\Inbound\Service\Sources\GenericCommerceSource::couponSale()}).
  *   Its product owners are engaged on it too.
- * - Otherwise it is dropped, as an expired hold always was. An order held
- *   before held orders kept their lines has none to record, so it is dropped.
+ * - Otherwise it is recorded with no opportunity. It earns nothing and opens
+ *   nothing, exactly as an unreferred order that arrives with no hold is
+ *   recorded straight away
+ *   ({@see \Siren\Inbound\Service\Sources\GenericCommerceSource::unreferredSale()}),
+ *   because a store's sales are Siren data. An order held before held orders
+ *   kept their lines is recorded with one line for its total. Lines that could
+ *   not be recorded leave it dropped.
  *
  * Each order is recorded at most once. Every order is settled in its own
  * unit of work, which takes the held row before anything is recorded. A
@@ -81,7 +86,10 @@ class HeldOrderExpiryService
     /** Credited to the opportunity the returning customer is mapped to. */
     public const OUTCOME_CUSTOMER = 'customer';
 
-    /** No owner would be paid, so the order was dropped. */
+    /** Nothing credits the order, so it was recorded with no opportunity. */
+    public const OUTCOME_UNREFERRED = 'unreferred';
+
+    /** The order could not be recorded, so it was dropped. */
     public const OUTCOME_DROPPED = 'dropped';
 
     /** A claim, another sweep or a refund settled the order first. Nothing was recorded here. */
@@ -360,15 +368,7 @@ class HeldOrderExpiryService
     {
         $coupons = $this->coupons;
         $codes = $coupons === null ? [] : $coupons->collaboratorCodes($held->getCouponCodes(), $held->getSourceSlug());
-        $lines = $held->getOrderLines();
-
-        // Held before held orders kept their lines. There is no product to
-        // find an owner for, and only a coupon can still credit it.
-        if ($lines === null && $codes === []) {
-            return self::OUTCOME_DROPPED;
-        }
-
-        $lines = $this->owners->withOwners($this->types->source($held->getSourceSlug()), $lines ?? $this->heldLines($held));
+        $lines = $this->owners->withOwners($this->types->source($held->getSourceSlug()), $this->heldLines($held));
 
         if (SaleLineLimits::problemWith($lines) !== null) {
             return self::OUTCOME_DROPPED;
@@ -378,16 +378,17 @@ class HeldOrderExpiryService
             return $this->recordForCoupon($held, $lines, $codes, $coupons);
         }
 
-        if (!$this->owners->paysAnOwner($lines)) {
-            return self::OUTCOME_DROPPED;
-        }
+        // An order held before held orders kept their lines names no product,
+        // so no owner can be paid on it.
+        $paysAnOwner = $held->getOrderLines() !== null && $this->owners->paysAnOwner($lines);
+        $opportunityId = $paysAnOwner ? $this->owners->openOpportunity() : null;
 
-        $result = $this->sales->ingest($this->saleOf($held, $this->owners->openOpportunity(), $lines));
+        $result = $this->sales->ingest($this->saleOf($held, $opportunityId, $lines));
 
         switch ($result['status']) {
             case SaleIngestion::STATUS_CREATED:
             case SaleIngestion::STATUS_RECORDED:
-                return self::OUTCOME_OWNERS;
+                return $paysAnOwner ? self::OUTCOME_OWNERS : self::OUTCOME_UNREFERRED;
             case SaleIngestion::STATUS_DUPLICATE:
                 return self::LOST_RACE;
             default:
@@ -441,7 +442,7 @@ class HeldOrderExpiryService
     /**
      * @param array<int, array<string, mixed>> $lines
      */
-    protected function saleOf(InboundHeldOrder $held, int $opportunityId, array $lines): SaleTriggered
+    protected function saleOf(InboundHeldOrder $held, ?int $opportunityId, array $lines): SaleTriggered
     {
         $slug = $held->getSourceSlug();
 

@@ -86,6 +86,8 @@ export interface ListCollaboratorsParams {
   programId?: number
   /** Only collaborators this distributor covers, picked directly or through its bound group. */
   distributorId?: number
+  /** Only these collaborators, as ids joined by commas. A set from an analytics screen. */
+  id?: string
   orderBy?: string
   order?: 'asc' | 'desc'
   fields?: string[]
@@ -108,6 +110,7 @@ export const collaboratorsApi = {
       status: params?.status,
       programId: params?.programId,
       distributorId: params?.distributorId,
+      id: params?.id,
       orderBy: params?.orderBy,
       order: params?.order,
       fields: (params?.fields ?? DEFAULT_LIST_FIELDS).join(','),

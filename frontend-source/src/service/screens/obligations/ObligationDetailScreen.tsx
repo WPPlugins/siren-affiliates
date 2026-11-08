@@ -19,6 +19,8 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { CardColumns } from '@service/components/CardColumns'
+import { RecordFlowChart } from '@service/components/RecordFlowChart'
 
 const statusColors: Record<ObligationStatus, string> = {
   draft: 'status-badge status-gray',
@@ -149,7 +151,7 @@ export function ObligationDetailScreen() {
   const held = isHeldForReview(current)
 
   return (
-    <div className="max-w-2xl">
+    <div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
           <Button variant="ghost" size="icon" onClick={() => navigate('/obligations')} aria-label={translate('Back')}>
@@ -242,181 +244,189 @@ export function ObligationDetailScreen() {
           </Card>
         )}
 
-        {/* Obligation Summary */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{translate('Reward Details')}</CardTitle>
-            <CardDescription>{translate('The amount owed to the collaborator')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-2 gap-4">
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Value')}</dt>
-                <dd className="text-2xl font-semibold mt-1">
-                  {formatAmount(current.value, current.awardType)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
-                <dd className="mt-1">
-                  <span className={held ? 'status-badge status-yellow' : statusColors[current.status]}>
-                    {held ? translate('Held for review') : statusLabels[current.status]}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Currency')}</dt>
-                <dd className="text-sm mt-1">{currencyName(current.awardType)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Created')}</dt>
-                <dd className="text-sm mt-1">{formatShortDate(current.dateCreated)}</dd>
-              </div>
-            </dl>
-          </CardContent>
-        </Card>
+        <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
+          {/* Obligation Summary */}
+          <Card className="xl:col-start-1 xl:row-start-1">
+            <CardHeader>
+              <CardTitle>{translate('Reward Details')}</CardTitle>
+              <CardDescription>{translate('The amount owed to the collaborator')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-2 gap-4">
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Value')}</dt>
+                  <dd className="text-2xl font-semibold mt-1">
+                    {formatAmount(current.value, current.awardType)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
+                  <dd className="mt-1">
+                    <span className={held ? 'status-badge status-yellow' : statusColors[current.status]}>
+                      {held ? translate('Held for review') : statusLabels[current.status]}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Currency')}</dt>
+                  <dd className="text-sm mt-1">{currencyName(current.awardType)}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Created')}</dt>
+                  <dd className="text-sm mt-1">{formatShortDate(current.dateCreated)}</dd>
+                </div>
+              </dl>
+            </CardContent>
+          </Card>
 
-        {/* Collaborator Info */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{translate('Collaborator')}</CardTitle>
-            <CardDescription>{translate('Who earned this reward')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">
-                  {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
-                </p>
-                {current.collaboratorEmail && (
-                  <p className="text-sm text-muted-foreground">{current.collaboratorEmail}</p>
+          <div className="xl:col-span-full xl:row-start-2">
+            <RecordFlowChart recordType="obligation" recordId={current.id} />
+          </div>
+
+          {/* Collaborator Info */}
+          <Card className="xl:col-start-2 xl:row-start-1">
+            <CardHeader>
+              <CardTitle>{translate('Collaborator')}</CardTitle>
+              <CardDescription>{translate('Who earned this reward')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-medium">
+                    {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
+                  </p>
+                  {current.collaboratorEmail && (
+                    <p className="text-sm text-muted-foreground">{current.collaboratorEmail}</p>
+                  )}
+                </div>
+                {hasLinkedRecord(current.collaboratorName) && (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to={`/collaborators/${current.collaboratorId}/view`}>
+                      {translate('View Profile')}
+                    </Link>
+                  </Button>
                 )}
               </div>
-              {hasLinkedRecord(current.collaboratorName) && (
-                <Button variant="outline" size="sm" asChild>
-                  <Link to={`/collaborators/${current.collaboratorId}/view`}>
-                    {translate('View Profile')}
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
 
-        {/* Conversion Source */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{translate('Conversion Source')}</CardTitle>
-            <CardDescription>{translate('The activity that triggered this reward')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-3">
-              <div className="flex items-center justify-between">
-                <dt className="text-sm text-muted-foreground">{translate('Conversion ID')}</dt>
-                <dd>
-                  <Link
-                    to={`/conversions/${current.conversionId}`}
-                    className="text-primary hover:underline font-mono"
-                  >
-                    #{current.conversionId}
-                  </Link>
-                </dd>
-              </div>
-              {current.conversionType && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Type')}</dt>
-                  <dd>{conversionTypeLabels[current.conversionType] || current.conversionType}</dd>
-                </div>
-              )}
-              {current.conversionAmount !== undefined && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Conversion Amount')}</dt>
-                  <dd className="font-medium">{formatAmount(current.conversionAmount)}</dd>
-                </div>
-              )}
-              {current.conversionDate && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Conversion Date')}</dt>
-                  <dd>{formatShortDate(current.conversionDate)}</dd>
-                </div>
-              )}
-            </dl>
-          </CardContent>
-        </Card>
-
-        {/* Program Info */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{translate('Program')}</CardTitle>
-            <CardDescription>{translate('The program that generated this obligation')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <p className="font-medium">{linkedRecordName(current.programName, 'program', translate)}</p>
-              {hasLinkedRecord(current.programName) && (
-                <Button variant="outline" size="sm" asChild>
-                  <Link to={`/programs/${current.programId}/view`}>
-                    {translate('View Program')}
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Fulfillment Info (if paid) */}
-        {current.payoutId && (
-          <Card>
+        <CardColumns columns={current.payoutId ? 'three' : 'two'}>
+          {/* Conversion Source */}
+          <Card className={current.payoutId ? 'md:col-span-2 xl:col-span-1' : undefined}>
             <CardHeader>
-              <CardTitle>{translate('Fulfillment')}</CardTitle>
-              <CardDescription>
-                {isPaid
-                  ? translate('This obligation has been paid')
-                  : translate('This obligation is in a payout that has not been paid yet')}
-              </CardDescription>
+              <CardTitle>{translate('Conversion Source')}</CardTitle>
+              <CardDescription>{translate('The activity that triggered this reward')}</CardDescription>
             </CardHeader>
             <CardContent>
               <dl className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Payout ID')}</dt>
-                  <dd className="font-mono">#{current.payoutId}</dd>
+                  <dt className="text-sm text-muted-foreground">{translate('Conversion ID')}</dt>
+                  <dd>
+                    <Link
+                      to={`/conversions/${current.conversionId}`}
+                      className="text-primary hover:underline font-mono"
+                    >
+                      #{current.conversionId}
+                    </Link>
+                  </dd>
                 </div>
-                {current.fulfillmentId && (
+                {current.conversionType && (
                   <div className="flex items-center justify-between">
-                    <dt className="text-sm text-muted-foreground">{translate('Fulfillment')}</dt>
-                    <dd>
-                      {/* A payout id is not a fulfillment id. Link to the fulfillment that holds the payout. */}
-                      <Link
-                        to={`/fulfillments/${current.fulfillmentId}`}
-                        className="text-primary hover:underline font-mono"
-                      >
-                        #{current.fulfillmentId}
-                      </Link>
-                    </dd>
+                    <dt className="text-sm text-muted-foreground">{translate('Type')}</dt>
+                    <dd>{conversionTypeLabels[current.conversionType] || current.conversionType}</dd>
                   </div>
                 )}
-                {current.payoutStatus && (
+                {current.conversionAmount !== undefined && (
                   <div className="flex items-center justify-between">
-                    <dt className="text-sm text-muted-foreground">{translate('Payout Status')}</dt>
-                    <dd>{isPaid ? translate('Paid') : translate('Unpaid')}</dd>
+                    <dt className="text-sm text-muted-foreground">{translate('Conversion Amount')}</dt>
+                    <dd className="font-medium">{formatAmount(current.conversionAmount)}</dd>
                   </div>
                 )}
-                {current.payoutMethod && (
+                {current.conversionDate && (
                   <div className="flex items-center justify-between">
-                    <dt className="text-sm text-muted-foreground">{translate('Payment Method')}</dt>
-                    <dd>{payoutMethodLabels[current.payoutMethod] || current.payoutMethod}</dd>
-                  </div>
-                )}
-                {current.payoutDate && (
-                  <div className="flex items-center justify-between">
-                    <dt className="text-sm text-muted-foreground">{translate('Paid On')}</dt>
-                    <dd>{formatShortDate(current.payoutDate)}</dd>
+                    <dt className="text-sm text-muted-foreground">{translate('Conversion Date')}</dt>
+                    <dd>{formatShortDate(current.conversionDate)}</dd>
                   </div>
                 )}
               </dl>
             </CardContent>
           </Card>
-        )}
+
+          {/* Program Info */}
+          <Card>
+            <CardHeader>
+              <CardTitle>{translate('Program')}</CardTitle>
+              <CardDescription>{translate('The program that generated this obligation')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between">
+                <p className="font-medium">{linkedRecordName(current.programName, 'program', translate)}</p>
+                {hasLinkedRecord(current.programName) && (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to={`/programs/${current.programId}/view`}>
+                      {translate('View Program')}
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Fulfillment Info (if paid) */}
+          {current.payoutId && (
+            <Card>
+              <CardHeader>
+                <CardTitle>{translate('Fulfillment')}</CardTitle>
+                <CardDescription>
+                  {isPaid
+                    ? translate('This obligation has been paid')
+                    : translate('This obligation is in a payout that has not been paid yet')}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <dl className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Payout ID')}</dt>
+                    <dd className="font-mono">#{current.payoutId}</dd>
+                  </div>
+                  {current.fulfillmentId && (
+                    <div className="flex items-center justify-between">
+                      <dt className="text-sm text-muted-foreground">{translate('Fulfillment')}</dt>
+                      <dd>
+                        {/* A payout id is not a fulfillment id. Link to the fulfillment that holds the payout. */}
+                        <Link
+                          to={`/fulfillments/${current.fulfillmentId}`}
+                          className="text-primary hover:underline font-mono"
+                        >
+                          #{current.fulfillmentId}
+                        </Link>
+                      </dd>
+                    </div>
+                  )}
+                  {current.payoutStatus && (
+                    <div className="flex items-center justify-between">
+                      <dt className="text-sm text-muted-foreground">{translate('Payout Status')}</dt>
+                      <dd>{isPaid ? translate('Paid') : translate('Unpaid')}</dd>
+                    </div>
+                  )}
+                  {current.payoutMethod && (
+                    <div className="flex items-center justify-between">
+                      <dt className="text-sm text-muted-foreground">{translate('Payment Method')}</dt>
+                      <dd>{payoutMethodLabels[current.payoutMethod] || current.payoutMethod}</dd>
+                    </div>
+                  )}
+                  {current.payoutDate && (
+                    <div className="flex items-center justify-between">
+                      <dt className="text-sm text-muted-foreground">{translate('Paid On')}</dt>
+                      <dd>{formatShortDate(current.payoutDate)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </CardContent>
+            </Card>
+          )}
+        </CardColumns>
 
       </div>
     </div>

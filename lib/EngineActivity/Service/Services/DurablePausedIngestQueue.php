@@ -24,9 +24,11 @@ use Siren\Queues\Core\Interfaces\QueueClock;
  * - {@see MAX_WAITING} events waiting at once.
  * - {@see MAX_REQUEST_BYTES} per stored request. An ordinary visit is a few
  *   hundred bytes and a Stripe or Shopify delivery a few kilobytes.
- * - {@see MAX_WAIT_DAYS} for the oldest waiting event. A pause ends at the
- *   monthly reset at the latest, so a queue older than that means replay has
- *   stopped working, and taking more events would only hide it.
+ * - {@see MAX_WAIT_DAYS} for the oldest waiting event. A usage pause ends at
+ *   the monthly reset at the latest, so there a queue older than that means
+ *   replay has stopped working, and taking more events would only hide it. An
+ *   org whose plan ended stays paused until it chooses one, so its queue can
+ *   reach this cap too. What is already stored stays.
  *
  * A capped event is refused, never dropped after it was accepted. Every
  * event the queue answered for is replayed.

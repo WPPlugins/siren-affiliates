@@ -1,15 +1,12 @@
-import { cn } from '@service/components/lib/utils'
-import { FlowArrow, FlowChart, FlowStep } from './FlowChart'
 import { useTranslation } from '@service/i18n'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@service/components/ui/tooltip'
+import { EditorFlow, foldCards, type EditorFlowCard, type EditorFlowSection } from './editor-flow'
+import { EditorFlowChart, EditorFlowSummary } from './EditorFlowChart'
+
 interface ProgramFlowDiagramProps {
   /** Selected engagement types */
   engagementTypes?: string[]
+  /** Readable names for engagement type ids this diagram has no sentence for (id → name); falls back to the id when absent */
+  engagementTypeNames?: Record<string, string>
   /** Selected attribution model */
   resolverType?: string
   /** Selected incentive type */
@@ -20,8 +17,12 @@ interface ProgramFlowDiagramProps {
    * direct list of collaborators.
    */
   collaboratorGroupName?: string | null
+  /** The collaborators the program can pay, by name, when they're picked directly */
+  collaboratorNames?: string[]
   /** Selected transaction compilers */
   transactionCompilers?: string[]
+  /** The chart sits beside a form that will not save without commission inputs, whatever the incentive reads. */
+  formRequiresCompilers?: boolean
   /** Line item filter configuration */
   lineItemFilters?: {
     hasCategories?: boolean
@@ -61,15 +62,6 @@ interface ProgramFlowDiagramProps {
   className?: string
 }
 
-// Map form section IDs to flow step IDs
-const sectionToStepMap: Record<string, string> = {
-  'customer-filters': 'customer-filters',
-  'engagement-tracking': 'engagement',
-  'incentive-structure': 'incentive',
-  'attribution-model': 'attribution',
-  'commission-calculation': 'commission-calc',
-}
-
 // Natural language labels for engagement types (optional — unknown types use ID as fallback)
 const engagementLabels: Record<string, string> = {
   referredSiteVisit: 'visits via referral link',
@@ -94,14 +86,41 @@ const engagementFilterConditionLabels: Record<string, string> = {
 }
 
 // Friendly labels for resolver types - which collaborator gets credit
-const resolverLabels: Record<string, { short: string; detail: string }> = {
-  newestBindingWins: { short: 'Last Touch', detail: 'the last collaborator' },
-  oldestBindingWins: { short: 'First Touch', detail: 'the first collaborator' },
-  EveryBindingWins: { short: 'All Get Paid', detail: 'each collaborator' },
-  evenlySharedPool: { short: 'Equal Split', detail: 'all collaborators equally' },
-  performanceSharedPool: { short: 'Performance', detail: 'collaborators by score' },
-  topScoreWins: { short: 'Top Score', detail: 'the highest-scoring collaborator' },
+const resolverLabels: Record<string, string> = {
+  newestBindingWins: 'the last collaborator',
+  oldestBindingWins: 'the first collaborator',
+  EveryBindingWins: 'each collaborator',
+  evenlySharedPool: 'all collaborators equally',
+  performanceSharedPool: 'collaborators by score',
+  topScoreWins: 'the highest-scoring collaborator',
 }
+
+// The conversions a program can credit, as the split after "And then" reads them.
+const conversionTypeLabels: Record<string, string> = {
+  sale: 'initial sales',
+  renewal: 'renewals',
+  lead: 'leads',
+}
+
+/** How many collaborators the chart draws before naming the rest in one card. */
+const MAX_COLLABORATORS = 5
+
+/** A card's list of conditions or actions, which all apply together. */
+function listed(labels: string[]) {
+  if (labels.length === 1) return labels[0]
+
+  return (
+    <ul className="space-y-0.5">
+      {labels.map((label) => (
+        <li key={label}>{label}</li>
+      ))}
+    </ul>
+  )
+}
+
+// The resolvers that pay one collaborator and no other in the program. A resolver
+// this chart doesn't know may share, so it never claims that of one.
+const isSingleWinnerResolver = (type: string) => ['newestBindingWins', 'oldestBindingWins', 'topScoreWins'].includes(type)
 
 // Whether the resolver splits among multiple collaborators (NOT All Get Paid - that multiplies)
 const isSplitResolver = (type: string) =>
@@ -179,15 +198,20 @@ export function getCommissionText(
 }
 
 /**
- * Vertical flowchart showing how a program processes conversions.
- * Updates dynamically based on selected configuration.
+ * How a program turns an engagement into a commission. Everything that can start
+ * a step is a card of its own, so its lines merge where the program merges
+ * them: engagement types into the conversion. Credit that goes to one collaborator splits off the rest, and a
+ * commission that goes to several splits among them.
  */
 export function ProgramFlowDiagram({
   engagementTypes = [],
+  engagementTypeNames = {},
   resolverType = 'newestBindingWins',
   incentiveType = 'saleTransactionPercentage',
   collaboratorGroupName,
+  collaboratorNames = [],
   transactionCompilers = [],
+  formRequiresCompilers = false,
   lineItemFilters,
   commissionConfig,
   formatAmount,
@@ -202,30 +226,17 @@ export function ProgramFlowDiagram({
   const { translate } = useTranslation()
   const resolverTypeId = resolverType
 
+  const section = (id: string, name: string): EditorFlowSection => ({ id, name: translate(name) })
+  const engagementSection = section('engagement-tracking', 'Engagement Tracking Events')
+  const calculationSection = section('commission-calculation', 'Commission Calculation')
+  const incentiveSection = section('incentive-structure', 'Incentive Structure')
+  const attributionSection = section('attribution-model', 'Attribution Model')
+  const collaboratorsSection = section('program-collaborators', 'Collaborators')
+
   const hasEngagements = engagementTypes.length > 0
   const hasCompilers = transactionCompilers.length > 0
   const isSplit = isSplitResolver(resolverTypeId)
   const isAllGetPaid = resolverTypeId === 'EveryBindingWins'
-
-  // Map active section to flow step for highlighting
-  const activeStep = activeSection ? sectionToStepMap[activeSection] : null
-  // Determine if any step is focused (only true when we have an active section)
-  const hasFocusedStep = !!activeStep
-
-  // Get active engagement labels (fall back to ID for unknown types)
-  const activeEngagements = engagementTypes.map((t) => engagementLabels[t] || t)
-
-  // Post-conversion actions run after a conversion is approved (e.g. lifetime-credit binding)
-  const activePostConversionActions = postConversionActions.map((a) => postConversionActionLabels[a] || a)
-  const hasPostConversionActions = activePostConversionActions.length > 0
-
-  // Customer filters veto engagement creation up front (e.g. skipping already-attributed
-  // customers). Rendered as an "and only if the customer …" condition on the engagement step,
-  // so the engagement box keeps its meaning rather than being displaced by the filter.
-  const activeEngagementFilterConditions = engagementFilters.map(
-    (f) => engagementFilterConditionLabels[f] || engagementFilterLabels[f] || f
-  )
-  const hasEngagementFilters = activeEngagementFilterConditions.length > 0
 
   const conversionTypesList = Array.isArray(conversionTypes) ? conversionTypes : []
   const hasCreditedConversions = conversionTypesList.length > 0
@@ -252,11 +263,14 @@ export function ProgramFlowDiagram({
     }
   })()
   const commissionWarning = !hasCreditedConversions || !commissionConfigValid
+  // A program that pays only renewals has no sale to pick one winner from. It decides among
+  // the engagements each renewal's earners held, and a tie pays them all.
+  const paysOnlyRenewals = conversionTypesList.length > 0 && conversionTypesList.every((type) => type === 'renewal')
   const isLeadOnly =
     conversionTypesList.length > 0 && conversionTypesList.every((type) => type === 'lead')
   const conversionActionLabel = isLeadOnly ? translate('submits a lead') : translate('completes a conversion')
 
-  // Build commission modifiers
+  // The parts of the transaction on top of its line items.
   const commissionModifiers: string[] = []
   if (transactionCompilers.includes('includeDiscounts')) commissionModifiers.push('discounts')
   if (transactionCompilers.includes('includeShipping')) commissionModifiers.push('shipping')
@@ -266,19 +280,13 @@ export function ProgramFlowDiagram({
   // Build line item filter description for the commission calculation step
   const buildLineItemFilterText = () => {
     const filters = lineItemFilters
-    if (!filters) return null
+    if (!filters) return []
 
     const parts: string[] = []
 
     // Product types filter
-    if (filters.hasTypes && filters.productTypes?.length) {
-      if (filters.productTypes.length === 1) {
-        if (filters.productTypes.includes('subscriptions')) {
-          parts.push('subscriptions')
-        } else {
-          parts.push('products')
-        }
-      }
+    if (filters.hasTypes && filters.productTypes?.length === 1) {
+      parts.push(filters.productTypes.includes('subscriptions') ? 'subscriptions' : 'products')
     }
 
     // Collaborator owned - this is an important filter to highlight
@@ -296,283 +304,160 @@ export function ProgramFlowDiagram({
       parts.push('matching SKUs')
     }
 
-    return parts.length > 0 ? parts : null
+    return parts
   }
 
   const lineItemFilterText = buildLineItemFilterText()
-  const hasLineItemFilters = !!lineItemFilterText
-  const invalidCategoryFilter = !!(lineItemFilters?.hasCategories && !lineItemFilters?.categoryIds?.trim())
-  const invalidSkuFilter = !!(lineItemFilters?.hasSkus && !lineItemFilters?.skuList?.trim())
-  const invalidTypeFilter = !!(lineItemFilters?.hasTypes && !(lineItemFilters?.productTypes?.length))
-  const calculationWarning =
-    !hasCompilers || invalidCategoryFilter || invalidSkuFilter || invalidTypeFilter
-  const calculationWarningMessage = !hasCompilers
-    ? translate('Select at least one commission component to continue.')
-    : translate('Complete your product filters to continue.')
+  const invalidProductFilters =
+    !!(lineItemFilters?.hasCategories && !lineItemFilters?.categoryIds?.trim()) ||
+    !!(lineItemFilters?.hasSkus && !lineItemFilters?.skuList?.trim()) ||
+    !!(lineItemFilters?.hasTypes && !lineItemFilters?.productTypes?.length)
+
+  const flow = new EditorFlow()
+
+  if (hasEngagements) {
+    flow.fan(
+      'engagements',
+      translate('When someone'),
+      engagementTypes.map((type) => ({ id: `engagement-${type}`, value: engagementLabels[type] || engagementTypeNames[type] || type, section: engagementSection })),
+    )
+  } else {
+    flow.step({ id: 'engagements', eyebrow: translate('When someone'), value: translate('Select engagement type'), unanswered: true, section: engagementSection })
+  }
+
+  // A customer filter vetoes an engagement before it's created, so it qualifies the
+  // engagements above it. Unknown ids fall back to the registry label, then the id.
+  if (engagementFilters.length > 0) {
+    flow.step({
+      id: 'customer-filters',
+      eyebrow: translate('and only if the customer'),
+      value: listed(engagementFilters.map((f) => engagementFilterConditionLabels[f] || engagementFilterLabels[f] || f)),
+      section: section('customer-filters', 'Customer Filters'),
+    })
+  }
+
+  flow.step({ id: 'conversion', eyebrow: translate('And then'), value: conversionActionLabel, section: incentiveSection })
+
+  if (conversionTypesList.length > 1) {
+    flow.fan(
+      'conversion-types',
+      translate('Credit conversions for'),
+      conversionTypesList.map((type) => ({ id: `conversion-${type}`, value: conversionTypeLabels[type] || type, section: incentiveSection })),
+    )
+  }
+
+  const credit: EditorFlowCard = {
+    id: 'credit',
+    eyebrow: translate('Credit goes to'),
+    value: resolverLabels[resolverTypeId] ? translate(resolverLabels[resolverTypeId]) : resolverTypeId,
+    note: collaboratorGroupName ? `${translate('in')} ${collaboratorGroupName}` : undefined,
+    section: attributionSection,
+  }
+
+  // One collaborator takes the credit, unless the program can only ever pay one.
+  if (isSingleWinnerResolver(resolverTypeId) && !paysOnlyRenewals && collaboratorNames.length !== 1) {
+    flow
+      .caption('credit-split', translate('Credit goes to'))
+      // "Here" matters. A collaborator can still earn from another program for the same sale.
+      .branch({ ...credit, eyebrow: undefined }, { id: 'other-collaborators', eyebrow: translate('Everyone else'), value: translate('earns nothing here') })
+  } else {
+    flow.step(credit)
+  }
+
+  // A fixed payout per order or lead takes no part of the sale into account, and one per
+  // product counts only the products. So a card names only the parts the payout reads.
+  const readsParts = incentiveType !== 'saleFixedPerTransaction' && incentiveType !== 'leadFixed'
+  const readsModifiers = readsParts && incentiveType !== 'saleFixedPerProduct'
+  const includesLineItems = transactionCompilers.includes('includeLineItems')
+  const paysForNoProducts = incentiveType === 'saleFixedPerProduct' && hasCompilers && !includesLineItems
+  const modifiers = readsModifiers ? commissionModifiers.map((modifier) => translate(modifier)) : []
+  const lineItemsCard = includesLineItems || modifiers.length === 0
+
+  // A lead pays a flat amount with no order to calculate on, so a saved lead program holding
+  // no commission inputs is not missing anything. The edit form still won't save without one,
+  // so there, and only there, the chart asks for it.
+  const asksForCompilers = !hasCompilers && (incentiveType !== 'leadFixed' || formRequiresCompilers)
+
+  if (asksForCompilers || invalidProductFilters || paysForNoProducts) {
+    flow.step({
+      id: 'compilers',
+      eyebrow: translate('Commission calculated on'),
+      value: hasCompilers ? (paysForNoProducts ? translate('No products') : lineItemFilterText.join(', ') || translate('Select commission inputs')) : translate('Select commission inputs'),
+      unanswered: true,
+      section: calculationSection,
+    })
+  } else if (readsParts) {
+    // The parts of a sale add up to one amount, so they share a card. No sale takes one route or another.
+    flow.step({
+      id: 'compilers',
+      eyebrow: translate('Commission calculated on'),
+      value: lineItemsCard ? (lineItemFilterText.length > 0 ? lineItemFilterText.join(', ') : translate('transaction components')) : modifiers.join(', '),
+      note: lineItemsCard && modifiers.length > 0 ? `+ ${modifiers.join(', ')}` : undefined,
+      section: calculationSection,
+    })
+  }
+
+  flow.step({
+    id: 'commission',
+    eyebrow: isAllGetPaid ? translate('Each gets full commission') : isSplit ? translate('Commission split') : translate('Gets commission'),
+    value: !hasCreditedConversions
+      ? translate('None')
+      : !commissionConfigValid
+        ? translate('Not set')
+        : getCommissionText(incentiveType, commissionConfig, formatAmount, conversionTypes),
+    note: resolverType === 'performanceSharedPool' ? `(${translate('based on score')})` : resolverType === 'evenlySharedPool' ? `(${translate('split evenly')})` : undefined,
+    unanswered: commissionWarning,
+    section: incentiveSection,
+  })
+
+  // A commission for several goes to whoever among these has an engagement.
+  if (isSplit || isAllGetPaid) {
+    const payees: EditorFlowCard[] = collaboratorGroupName
+      ? [{ id: 'payee-group', value: translate('Everyone in %s').replace('%s', collaboratorGroupName), section: collaboratorsSection }]
+      : foldCards(
+          collaboratorNames.map((name, index) => ({ id: `payee-${index}`, value: name, section: collaboratorsSection })),
+          MAX_COLLABORATORS,
+          (count) => ({ id: 'payee-more', value: translate('and %d more').replace('%d', String(count)), section: collaboratorsSection }),
+        )
+
+    if (payees.length > 0) {
+      flow.fan('payees', isAllGetPaid ? translate('Full commission to each with an engagement') : translate('Shared among those with an engagement'), payees)
+    }
+  }
+
+  // Post-conversion actions run after a conversion is approved (e.g. lifetime-credit binding)
+  if (postConversionActions.length > 0) {
+    flow.step({
+      id: 'post-conversion',
+      eyebrow: translate('After approval'),
+      value: listed(postConversionActions.map((a) => postConversionActionLabels[a] || a)),
+      section: section('post-conversion-actions', 'Post-Conversion Actions'),
+    })
+  }
+
+  // The first thing the chart still needs, in the one line a chart gives it.
+  const missing = !hasEngagements
+    ? translate('Select at least one engagement type to continue.')
+    : asksForCompilers
+      ? translate('Select at least one commission component to continue.')
+      : invalidProductFilters
+        ? translate('Complete your product filters to continue.')
+        : paysForNoProducts
+          ? translate('Include line items, or this pays nothing per product.')
+          : !hasCreditedConversions
+            ? translate('No commissions: no credited conversion types selected.')
+            : !commissionConfigValid
+              ? translate('No commissions: commission amount not set.')
+              : null
 
   return (
-    <FlowChart
+    <EditorFlowChart
       title={translate('How This Program Works')}
+      flow={flow}
+      onStepClick={onStepClick}
+      activeSection={activeSection}
       className={className}
-      footer={
-        <>
-          {/* Summary */}
-          {hasEngagements && (
-            <div className={cn(
-              'mt-4 pt-3 border-t text-xs text-center text-muted-foreground'
-            )}>
-              {hasCreditedConversions && commissionConfigValid ? (
-                <>
-                  <span className="font-medium text-foreground">
-                    {resolverLabels[resolverTypeId]?.short || resolverTypeId}
-                  </span>
-                  {' → '}
-                  <span className="font-medium text-foreground">
-                    {getCommissionText(incentiveType, commissionConfig, formatAmount, conversionTypes)}
-                  </span>
-                  {isAllGetPaid && (
-                    <span> {translate('x each')}</span>
-                  )}
-                </>
-              ) : (
-                <span className="font-medium text-amber-700 dark:text-amber-400">
-                  {!hasCreditedConversions
-                    ? translate('No commissions: no credited conversion types selected.')
-                    : translate('No commissions: commission amount not set.')}
-                </span>
-              )}
-            </div>
-          )}
-        </>
-      }
-    >
-      {/* Step 1: Engagement */}
-      <FlowStep
-        active
-        highlight={hasEngagements}
-        warning={!hasEngagements}
-        onClick={() => onStepClick?.('engagement-tracking')}
-        clickable={!!onStepClick}
-        focused={hasFocusedStep ? activeStep === 'engagement' : undefined}
-      >
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">{translate('When someone')}</div>
-          <div className="font-medium text-sm">
-            {hasEngagements ? (
-              activeEngagements.length === 1 ? (
-                activeEngagements[0]
-              ) : activeEngagements.length === 2 ? (
-                <>{activeEngagements[0]}
-                <span className="text-muted-foreground"> {translate('or')} </span>
-                {activeEngagements[1]}</>
-              ) : (
-                <TooltipProvider delayDuration={200}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="cursor-help">
-                        {activeEngagements[0]}
-                        <span className="text-muted-foreground"> or {activeEngagements.length - 1} more</span>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" className="max-w-xs bg-popover text-popover-foreground border p-2">
-                      <ul className="text-xs space-y-1">
-                        {activeEngagements.map((label, i) => (
-                          <li key={i}>{label}</li>
-                        ))}
-                      </ul>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )
-            ) : (
-              <span className="text-amber-700 dark:text-amber-400">{translate('Select engagement type')}</span>
-            )}
-          </div>
-        </div>
-      </FlowStep>
-
-      {/* Engagement condition contributed by a customer filter — reads as
-          "and only if the customer …". The veto runs before the engagement is created,
-          so it qualifies the engagement step rather than replacing it. Only shown when
-          a customer filter is set. */}
-      {hasEngagementFilters && (
-        <>
-          <FlowArrow />
-          <FlowStep
-            active
-            highlight
-            onClick={() => onStepClick?.('customer-filters')}
-            clickable={!!onStepClick}
-            focused={hasFocusedStep ? activeStep === 'customer-filters' : undefined}
-          >
-            <div className="text-center">
-              <div className="text-xs text-muted-foreground mb-1">{translate('and only if the customer')}</div>
-              <div className="font-medium text-sm text-primary">
-                {activeEngagementFilterConditions.length === 1 ? (
-                  activeEngagementFilterConditions[0]
-                ) : (
-                  <ul className="space-y-0.5">
-                    {activeEngagementFilterConditions.map((label, i) => (
-                      <li key={i}>{label}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </FlowStep>
-        </>
-      )}
-
-      <FlowArrow />
-
-      {/* Step 2: Purchase/Conversion */}
-      <FlowStep
-        active
-        onClick={() => onStepClick?.('commission-calculation')}
-        clickable={!!onStepClick}
-        focused={hasFocusedStep ? activeStep === 'commission-calc' : undefined}
-      >
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">{translate('And then')}</div>
-          <div className="font-medium text-sm">{conversionActionLabel}</div>
-        </div>
-      </FlowStep>
-
-      <FlowArrow />
-
-      {/* Step 3: Attribution */}
-      <FlowStep
-        active
-        highlight
-        onClick={() => onStepClick?.('attribution-model')}
-        clickable={!!onStepClick}
-        focused={hasFocusedStep ? activeStep === 'attribution' : undefined}
-      >
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">{translate('Credit goes to')}</div>
-          <div className="font-medium text-sm text-primary">
-            {resolverLabels[resolverTypeId]?.detail || resolverTypeId}
-          </div>
-          {collaboratorGroupName && (
-            <div className="text-xs text-muted-foreground mt-1">
-              {translate('in')} {collaboratorGroupName}
-            </div>
-          )}
-        </div>
-      </FlowStep>
-
-      <FlowArrow />
-
-      {/* Step 4: Commission Calculation (moved before Gets Commission) */}
-      <>
-        <FlowStep
-          active
-          warning={calculationWarning}
-          onClick={() => onStepClick?.('commission-calculation')}
-          clickable={!!onStepClick}
-          focused={hasFocusedStep ? activeStep === 'commission-calc' : undefined}
-        >
-          <div className="text-center">
-            <div className="text-xs text-muted-foreground mb-1">{translate('Commission calculated on')}</div>
-            <div className="font-medium text-sm text-foreground">
-              {hasCompilers ? (
-                hasLineItemFilters ? (
-                  <>
-                    {lineItemFilterText!.slice(0, 2).join(', ')}
-                    {lineItemFilterText!.length > 2 && (
-                      <span className="text-muted-foreground"> +{lineItemFilterText!.length - 2} more</span>
-                    )}
-                  </>
-                ) : (
-                  translate('transaction components')
-                )
-              ) : (
-                <span className="text-amber-700 dark:text-amber-400">{translate('Select commission inputs')}</span>
-              )}
-              {hasCompilers && commissionModifiers.length > 0 && (
-                <div className="text-xs text-muted-foreground mt-0.5">
-                  + {commissionModifiers.join(', ')}
-                </div>
-              )}
-              {calculationWarning && (
-                <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                  {calculationWarningMessage}
-                </div>
-              )}
-            </div>
-          </div>
-        </FlowStep>
-
-        <FlowArrow />
-      </>
-
-      {/* Step 5: Commission */}
-      <FlowStep
-        active
-        highlight
-        onClick={() => onStepClick?.('incentive-structure')}
-        clickable={!!onStepClick}
-        focused={hasFocusedStep ? activeStep === 'incentive' : undefined}
-        warning={commissionWarning}
-      >
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">
-            {isAllGetPaid ? translate('Each gets full commission') : isSplit ? translate('Commission split') : translate('Gets commission')}
-          </div>
-          <div className="font-medium text-sm text-primary">
-            {!hasCreditedConversions
-              ? translate('None')
-              : !commissionConfigValid
-                ? translate('Not set')
-                : getCommissionText(incentiveType, commissionConfig, formatAmount, conversionTypes)}
-            {resolverType === 'performanceSharedPool' && (
-              <div className="text-xs text-muted-foreground mt-0.5">
-                ({translate('based on score')})
-              </div>
-            )}
-            {resolverType === 'evenlySharedPool' && (
-              <div className="text-xs text-muted-foreground mt-0.5">
-                ({translate('split evenly')})
-              </div>
-            )}
-            {commissionWarning && (
-              <div className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                {!hasCreditedConversions
-                  ? translate('Select at least one conversion type to enable commissions.')
-                  : translate('Set a commission amount to enable payouts.')}
-              </div>
-            )}
-          </div>
-        </div>
-      </FlowStep>
-
-      {/* Step 6: Post-conversion actions (only when configured) */}
-      {hasPostConversionActions && (
-        <>
-          <FlowArrow />
-          <FlowStep
-            active
-            highlight
-            onClick={() => onStepClick?.('post-conversion-actions')}
-            clickable={!!onStepClick}
-          >
-            <div className="text-center">
-              <div className="text-xs text-muted-foreground mb-1">{translate('After approval')}</div>
-              <div className="font-medium text-sm text-primary">
-                {activePostConversionActions.length === 1 ? (
-                  activePostConversionActions[0]
-                ) : (
-                  <ul className="space-y-0.5">
-                    {activePostConversionActions.map((label, i) => (
-                      <li key={i}>{label}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </FlowStep>
-        </>
-      )}
-    </FlowChart>
+      footer={missing && <EditorFlowSummary>{missing}</EditorFlowSummary>}
+    />
   )
 }

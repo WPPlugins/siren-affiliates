@@ -19,6 +19,13 @@ export interface ListObligationsParams {
   status?: string
   collaboratorId?: number
   programId?: number
+  /** The first and last day, both included, from a number on an analytics screen. */
+  from?: string
+  to?: string
+  /** The currency of the reward. */
+  awardType?: string
+  /** Keeps what a Rewards earned number counts. */
+  earned?: number
   payoutId?: number
   orderBy?: string
   order?: 'asc' | 'desc'
@@ -50,6 +57,7 @@ const DETAIL_FIELDS = [
   'payoutDate',
   'supersededBy',
   'supersedes',
+  'holdReason',
   'isTest',
 ].join(',')
 
@@ -70,9 +78,13 @@ export const obligationsApi = {
       collaboratorId: params?.collaboratorId,
       programId: params?.programId,
       payoutId: params?.payoutId,
+      from: params?.from,
+      to: params?.to,
+      awardType: params?.awardType,
+      earned: params?.earned,
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: 'id,collaboratorId,collaboratorName,collaboratorEmail,status,awardType,value,payoutId,dateCreated,dateModified,isTest',
+      fields: 'id,collaboratorId,collaboratorName,collaboratorEmail,status,awardType,value,payoutId,dateCreated,dateModified,isTest,holdReason',
     }).then(response => obligationListResponse.parse(response) as ApiListResponse<Obligation>)
   },
 

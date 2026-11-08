@@ -3,6 +3,7 @@
 namespace Siren\EngineActivity\Service\Services;
 
 use Siren\Core\Core\Interfaces\CurrentRequestStrategy;
+use Siren\Core\Services\OccurredAtContext;
 use Siren\EngineActivity\Core\Models\PausedIngest;
 use Siren\Inbound\Core\Support\InboundPropertyContext;
 use Siren\Properties\Core\Interfaces\PropertyContextProvider;
@@ -10,8 +11,13 @@ use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 /**
  * Puts back, for one replay, the request context the event arrived with.
  *
- * Two things carry over from the original request:
+ * Three things carry over from the original request:
  *
+ * - The time it arrived. A transaction and an engagement are dated by it, and
+ *   its usage counts toward that month ({@see OccurredAtContext}), as a
+ *   connected store's own event times already did. The month an event arrived
+ *   in is when the activity happened, and last month's backlog must not spend
+ *   this month's allowance. A time older than the context keeps is dated now.
  * - The property it was received for. Rows the replay writes are stamped
  *   with it, as they would have been live.
  * - The opportunity it belongs to. The visitor opportunity locators read it
@@ -44,7 +50,8 @@ class PausedIngestReplayScope
     public function __construct(
         protected PropertyContextProvider $properties,
         protected CurrentRequestStrategy $requests,
-        protected ?InboundPropertyContext $inboundProperty = null
+        protected ?InboundPropertyContext $inboundProperty = null,
+        protected ?OccurredAtContext $occurredAt = null
     ) {
     }
 
@@ -75,7 +82,7 @@ class PausedIngestReplayScope
         $this->inboundProperty?->set($event->getWritePropertyId());
 
         try {
-            return $work();
+            return $this->occurredAt !== null ? $this->occurredAt->runAt($event->getCreatedDate(), $work) : $work();
         } finally {
             $this->properties->setWritePropertyId($previousProperty);
             $this->inboundProperty?->set($previousInbound);

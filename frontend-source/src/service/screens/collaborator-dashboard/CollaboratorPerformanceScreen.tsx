@@ -1,7 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
 import {
-  TrendingUp,
-  TrendingDown,
   Link2,
   FileText,
   ShoppingCart,
@@ -23,6 +21,7 @@ import {
   SelectValue,
   LoadingSpinner,
 } from '@service/components/ui'
+import { ChangeLine } from '@service/components/ChangeLine'
 import { HelpTooltip } from '@service/components/help/HelpTooltip'
 import { DataTable, type ColumnDef } from '@service/components/data-table'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
@@ -31,6 +30,7 @@ import type { Engagement } from '@core/types/engagement'
 import { useCollaboratorDashboardStore } from '@service/stores/collaborator-dashboard'
 import type { ComparisonData } from '@service/utils/reporting-helpers'
 import { useTranslation } from '@service/i18n'
+import { changeFrom } from '@service/utils/month-comparison'
 
 // =============================================================================
 // CONSTANTS
@@ -127,41 +127,28 @@ function formatTime(dateString: string): string {
 interface StatCardProps {
   label: string
   data: ComparisonData
+  /** The month the data is compared with, such as '2026-10'. */
+  previousMonth: string
   icon: React.ElementType
   helpTopic?: HelpTopic
   onLearnMore?: (topic: HelpTopic) => void
 }
 
-function StatCard({ label, data, icon: Icon, helpTopic, onLearnMore }: StatCardProps) {
-  const isUp = data.changePercent > 0
-  // A change needs a period to compare with. With nothing in the last period
-  // there is no percentage to show, so the card shows none.
-  const showChange = data.previous > 0 && data.changePercent !== 0
-
+function StatCard({ label, data, previousMonth, icon: Icon, helpTopic, onLearnMore }: StatCardProps) {
   return (
     <Card>
       <CardContent className="pt-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Icon className="h-4 w-4" />
-            <span className="text-sm">
-              {label}
-              {helpTopic && onLearnMore && (
-                <HelpTooltip topic={helpTopic} onLearnMore={onLearnMore} />
-              )}
-            </span>
-          </div>
-          {showChange && (
-            <div className={`flex items-center gap-1 text-xs ${isUp ? 'text-green-600' : 'text-red-600'}`}>
-              {isUp ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-              {Math.abs(data.changePercent)}%
-            </div>
-          )}
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Icon className="h-4 w-4" />
+          <span className="text-sm">
+            {label}
+            {helpTopic && onLearnMore && (
+              <HelpTooltip topic={helpTopic} onLearnMore={onLearnMore} />
+            )}
+          </span>
         </div>
         <div className="text-2xl font-bold mt-1">{formatNumber(data.current)}</div>
-        <div className="text-xs text-muted-foreground">
-          vs {formatNumber(data.previous)} last period
-        </div>
+        <ChangeLine change={changeFrom(data.current, data.previous, previousMonth)} className="mt-1" />
       </CardContent>
     </Card>
   )
@@ -408,6 +395,7 @@ export function CollaboratorPerformanceScreen() {
     isLoadingReporting,
     engagements,
     isLoadingEngagements,
+    activityPreviousMonth,
     fetchActivityData,
     fetchStandingData,
     fetchEngagements,
@@ -456,32 +444,37 @@ export function CollaboratorPerformanceScreen() {
 
       {/* Summary Stats */}
       <p className="text-sm text-muted-foreground">
-        The counts below are for the current calendar month.
+        The counts below are for the current calendar month, compared with the same point last month.
       </p>
       <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${standingPercentile !== null ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}>
         <StatCard
           label="Site Visits"
           data={activityCounts?.siteVisits || emptyData}
+          previousMonth={activityPreviousMonth}
           icon={Link2}
         />
         <StatCard
           label="Content Views"
           data={activityCounts?.contentViews || emptyData}
+          previousMonth={activityPreviousMonth}
           icon={FileText}
         />
         <StatCard
           label="Product Sales"
           data={activityCounts?.productSales || emptyData}
+          previousMonth={activityPreviousMonth}
           icon={ShoppingCart}
         />
         <StatCard
           label="Form Submissions"
           data={activityCounts?.formSubmissions || emptyData}
+          previousMonth={activityPreviousMonth}
           icon={ClipboardList}
         />
         <StatCard
           label="Coupon Uses"
           data={activityCounts?.couponUses || emptyData}
+          previousMonth={activityPreviousMonth}
           icon={Tag}
         />
         {standingPercentile !== null && (

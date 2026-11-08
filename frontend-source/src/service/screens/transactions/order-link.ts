@@ -2,10 +2,12 @@ import type { Property } from '@service/api/properties'
 import type { Transaction } from '@core/types/transaction'
 
 /**
- * Sources whose id is a store's order number. Payment and test sale ids,
- * such as Stripe's cs_ and pi_ ids, are not orders.
+ * Sources whose id is the number a customer sees on their order. A payment id,
+ * such as Stripe's cs_ and pi_ ids, is not one. Nor is a Shopify or North
+ * Commerce order's internal id, a single LifterLMS or LearnDash payment, a form
+ * entry, or a test sale. Activity notes hold the same rule, in `RecordNames`.
  */
-const ORDER_SOURCES = ['wc_order', 'edd_order', 'llms_order', 'llms_transaction', 'nc_order', 'ld_transaction']
+const ORDER_SOURCES = ['wc_order', 'edd_order', 'llms_order']
 
 export function isOrderSource(source: string | null | undefined): boolean {
   return !!source && ORDER_SOURCES.includes(source)

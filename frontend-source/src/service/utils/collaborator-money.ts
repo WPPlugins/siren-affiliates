@@ -146,8 +146,10 @@ export interface MoneySummary {
   earned: number
   /** Earned, for rewards created in the current calendar month (UTC). */
   thisMonth: number
-  /** Earned, for rewards created in the previous calendar month (UTC). */
-  lastMonth: number
+  /** Earned, for rewards created in the previous calendar month (UTC) up to this point in it. */
+  lastMonthSoFar: number
+  /** That month's code, such as '2026-10'. */
+  previousMonth: string
 }
 
 function monthKey(date: Date): string {
@@ -160,6 +162,25 @@ function dayKey(date: Date): string {
 
 function shiftMonths(date: Date, months: number): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1))
+}
+
+/**
+ * The moment last month that matches now: the same day and time of day, in UTC. When
+ * last month was too short to have this day, the end of last month. The answer is the
+ * first moment outside the window. The same rule as the operator dashboard's
+ * ProgramSummaryService, on this module's clock.
+ */
+function samePointInPreviousMonth(now: Date): Date {
+  const year = now.getUTCFullYear()
+  const month = now.getUTCMonth()
+  const day = now.getUTCDate()
+  const daysLastMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+
+  if (day > daysLastMonth) {
+    return new Date(Date.UTC(year, month, 1))
+  }
+
+  return new Date(Date.UTC(year, month - 1, day, now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()))
 }
 
 /**
@@ -177,6 +198,7 @@ export function summarizeMoney(
   const payoutStatuses = indexPayoutStatuses(payouts)
   const thisMonth = monthKey(now)
   const lastMonth = monthKey(shiftMonths(now, -1))
+  const lastMonthPoint = samePointInPreviousMonth(now).getTime()
   const byCurrency = new Map<string, MoneySummary>()
 
   for (const obligation of obligations) {
@@ -190,7 +212,7 @@ export function summarizeMoney(
     let summary = byCurrency.get(currency)
 
     if (!summary) {
-      summary = { currency, awaiting: 0, payable: 0, paid: 0, earned: 0, thisMonth: 0, lastMonth: 0 }
+      summary = { currency, awaiting: 0, payable: 0, paid: 0, earned: 0, thisMonth: 0, lastMonthSoFar: 0, previousMonth: lastMonth }
       byCurrency.set(currency, summary)
     }
 
@@ -207,8 +229,8 @@ export function summarizeMoney(
 
     if (createdMonth === thisMonth) {
       summary.thisMonth += obligation.value
-    } else if (createdMonth === lastMonth) {
-      summary.lastMonth += obligation.value
+    } else if (createdMonth === lastMonth && created.getTime() < lastMonthPoint) {
+      summary.lastMonthSoFar += obligation.value
     }
   }
 
@@ -291,4 +313,19 @@ export function earningsOverTime(
   return Array.from(buckets.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, values]) => ({ label: formatBucket(key), ...values }))
+}
+
+/** A payout's date as the collaborator reads it: when it was paid, or else when it was created. */
+export function payoutDate(payout: { datePaid?: string; dateCreated: string }): string {
+  return payout.datePaid || payout.dateCreated
+}
+
+/**
+ * Payouts by the date the collaborator reads on them, newest first. Payouts on the
+ * same date follow by id, newest first, so the order never depends on how they arrived.
+ */
+export function newestPayoutsFirst<T extends { id: number; datePaid?: string; dateCreated: string }>(payouts: T[]): T[] {
+  const time = (payout: T) => new Date(payoutDate(payout)).getTime() || 0
+
+  return [...payouts].sort((a, b) => time(b) - time(a) || b.id - a.id)
 }

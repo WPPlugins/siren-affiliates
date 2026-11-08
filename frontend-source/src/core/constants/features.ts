@@ -47,6 +47,12 @@ export const supports = {
   /** The Plus upgrade prompt where customer filters would be (every edition but Lite) */
   customerFiltersPrompt: import.meta.env.FEATURE_CUSTOMER_FILTERS_PROMPT as boolean,
 
+  /** Sending events from a merchant's own code, on Pro and Siren Cloud */
+  eventIngestion: import.meta.env.FEATURE_EVENT_INGESTION as boolean,
+
+  /** A link to the pricing page on an event a higher edition holds. The free plugin has none. */
+  eventUpgradePrompt: import.meta.env.FEATURE_EVENT_UPGRADE_PROMPT as boolean,
+
   /** The Siren Cloud connector's move to Siren Cloud, run as one job (connector only) */
   moveToCloud: import.meta.env.FEATURE_MOVE_TO_CLOUD as boolean,
 } as const

@@ -96,10 +96,10 @@ export function BulkActionBar({
   return (
     <>
       <div
-        className="sticky top-0 z-10 flex items-center gap-4 px-4 py-3 bg-primary/10 border border-primary/20 rounded-lg mb-4"
+        className="sticky top-0 z-10 flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 bg-primary/10 border border-primary/20 rounded-lg mb-4"
         data-tour="bulk-actions"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {sample && <TourSampleBadge />}
           <span className="text-sm font-medium">
             {selectedCount} {translate('selected')}
@@ -115,8 +115,8 @@ export function BulkActionBar({
             <span className="sr-only">Clear selection</span>
           </Button>
         </div>
-        <div className="h-4 w-px bg-border" />
-        <div className="flex items-center gap-2">
+        <div className="hidden h-4 w-px bg-border sm:block" />
+        <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="bulk-actions">
           {actions.map((action, index) => (
             <Button
               key={index}

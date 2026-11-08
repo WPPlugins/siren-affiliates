@@ -89,6 +89,8 @@ export function ProgramsListScreen() {
 
   // Create a map of group IDs to names for quick lookup
   const groupNamesMap = new Map(programGroups.map((g) => [g.id, g.name]))
+  // The program list carries no group, so a program's group comes from the groups' own lists.
+  const groupIdByProgram = new Map(programGroups.flatMap((g) => (g.programIds ?? []).map((programId) => [programId, g.id] as const)))
 
   // Initialize from URL params
   const initialStatus = searchParams.get('status') || 'all'
@@ -371,17 +373,16 @@ export function ProgramsListScreen() {
           {
             id: 'group',
             header: translate('Group'),
-            cell: (program: Program) =>
-              program.programGroupId ? (
-                <Link
-                  to={`/program-groups/${program.programGroupId}/view`}
-                  className="text-primary hover:underline"
-                >
-                  {groupNamesMap.get(program.programGroupId) || `Group #${program.programGroupId}`}
+            cell: (program: Program) => {
+              const groupId = program.programGroupId ?? groupIdByProgram.get(program.id)
+              return groupId ? (
+                <Link to={`/program-groups/${groupId}/view`} className="text-primary hover:underline">
+                  {groupNamesMap.get(groupId) || `Group #${groupId}`}
                 </Link>
               ) : (
                 <span className="text-muted-foreground">—</span>
-              ),
+              )
+            },
           },
         ]
       : []),

@@ -9,6 +9,8 @@ use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatasto
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Fulfillments\Core\Events\FulfillmentCreated;
 use Siren\Fulfillments\Core\Events\PayoutCreated;
+use Siren\Fulfillments\Core\Models\PayoutActor;
+use Siren\Fulfillments\Core\Services\PayoutSkipRecorder;
 use Siren\Fulfillments\Core\Interfaces\FulfillmentGenerationService as FulfillmentGenerationServiceInterface;
 use Siren\Fulfillments\Core\Models\Fulfillment;
 use Siren\Fulfillments\Core\Models\Payout;
@@ -24,14 +26,16 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
         protected FulfillmentDatastore $fulfillments,
         protected PayoutDatastore $payouts,
         protected EventStrategy $event,
-        protected CollaboratorAvailabilityService $collaboratorAvailability
+        protected CollaboratorAvailabilityService $collaboratorAvailability,
+        protected ?PayoutSkipRecorder $skips = null,
+        protected ?\Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy $logger = null
     ) {
     }
 
     /**
      * @inheritDoc
      */
-    public function generate(?array $obligationIds = null): array
+    public function generate(?array $obligationIds = null, ?PayoutActor $actor = null): array
     {
         // `approved` is the one payable status: the obligation's conversion was
         // approved, or a merchant approved the obligation by hand.
@@ -75,10 +79,15 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
         $gone = $this->collaboratorAvailability->filterGone(
             array_map(fn(Obligation $obligation) => $obligation->getCollaboratorId(), $obligations)
         );
+        $left = Arr::filter(
+            $obligations,
+            fn(Obligation $obligation) => in_array($obligation->getCollaboratorId(), $gone, true)
+        );
         $obligations = Arr::filter(
             $obligations,
             fn(Obligation $obligation) => !in_array($obligation->getCollaboratorId(), $gone, true)
         );
+        $this->noteLeftOut($left, $actor);
 
         if (empty($obligations)) {
             return [];
@@ -118,5 +127,29 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
         }
 
         return $fulfillments;
+    }
+
+    /**
+     * Says in the collaborators' activity that their approved rewards were
+     * left out. Each reward is noted once ({@see PayoutSkipRecorder}), and a
+     * failure here never changes which payouts are generated.
+     *
+     * @param Obligation[] $left
+     */
+    protected function noteLeftOut(array $left, ?PayoutActor $actor): void
+    {
+        if ($this->skips === null || $left === []) {
+            return;
+        }
+
+        foreach (Arr::group($left, 'collaboratorId') as $obligations) {
+            try {
+                $obligations = array_values($obligations);
+                $this->skips->skipGeneration($obligations[0]->getCollaboratorId(), $obligations, $actor);
+            } catch (\Throwable $e) {
+                // The rewards stay approved. Only the note is lost.
+                $this->logger?->error('Approved rewards were left out of payouts, and recording why failed: ' . $e->getMessage(), ['exception' => $e]);
+            }
+        }
     }
 }

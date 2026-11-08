@@ -36,6 +36,7 @@ class MigrationWindowAdapter implements ModelAdapter
             'closesAt' => $this->dates->getDateStringOrNull($model->getClosesAt()),
             'closedAt' => $this->dates->getDateStringOrNull($model->getClosedAt()),
             'currencyResolutions' => $model->getCurrencyResolutions() === [] ? null : json_encode($model->getCurrencyResolutions()),
+            'importedAt' => $this->dates->getDateStringOrNull($model->getImportedAt()),
         ];
     }
 
@@ -76,6 +77,7 @@ class MigrationWindowAdapter implements ModelAdapter
             $this->dates->getDateTimeOrNull($array['closesAt'] ?? null) ?? new DateTime('@0'),
             $this->dates->getDateTimeOrNull($array['closedAt'] ?? null),
             self::decodeResolutions($array['currencyResolutions'] ?? null),
+            $this->dates->getDateTimeOrNull($array['importedAt'] ?? null),
         );
     }
 }

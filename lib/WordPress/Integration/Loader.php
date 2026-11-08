@@ -157,6 +157,11 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             $listeners[Ready::class][] = \Siren\WordPress\Integration\Listeners\ScheduleOpportunityPruning::class;
         }
 
+        // An edition keeps its own engagements table. The connector has none.
+        if ($this->clearsConnectedModeSchedules) {
+            $listeners[Ready::class][] = \Siren\WordPress\Integration\Listeners\ScheduleTriggerTypeColumnRetry::class;
+        }
+
         // A store that ran Essentials may hold programs that pay in a custom
         // currency. An edition without custom currencies turns them off and
         // says so, rather than pay in another currency.
@@ -206,6 +211,7 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             \Siren\Transactions\Core\Services\MappedOrderTransactionLocator::class => \Siren\Transactions\Core\Interfaces\OrderTransactionLocator::class,
             \Siren\Transactions\Core\Services\MappedOrderSaleHistory::class => \Siren\Transactions\Core\Interfaces\OrderSaleHistory::class,
             \Siren\Opportunities\Service\Services\LocalShopperOpportunityLocator::class => \Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator::class,
+            \Siren\WordPress\Integration\Services\WordPressColumnAdditionStrategy::class => \Siren\Core\Interfaces\ColumnAdditionStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressUniqueIndexSyncStrategy::class => \Siren\Core\Interfaces\UniqueIndexSyncStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressAtomicIncrementStrategy::class => \Siren\Core\Interfaces\AtomicIncrementStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressSetIfNullStrategy::class => \Siren\Core\Interfaces\SetIfNullStrategy::class,
@@ -215,6 +221,7 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             // The whole install is one store, and its active extensions say
             // which kinds of store records it provides. It has no
             // integration preview.
+            \Siren\WordPress\Integration\Services\BuildEdition::class => \Siren\Engagements\Core\Interfaces\InstalledEdition::class,
             \Siren\StoreRecords\Service\Services\ActiveExtensionFeatures::class => [\Siren\StoreRecords\Core\Interfaces\PropertyFeatureSource::class, \Siren\StoreRecords\Core\Interfaces\StoreIntegrationSource::class],
             \Siren\StoreRecords\Service\Services\NoIntegrationPreview::class => \Siren\StoreRecords\Core\Interfaces\IntegrationPreview::class,
             \Siren\StoreRecords\Service\Services\EveryPropertyReachable::class => \Siren\StoreRecords\Core\Interfaces\ReachableProperties::class,

@@ -10,6 +10,7 @@ export function createApiListResponseSchema<T extends z.ZodTypeAny>(itemSchema: 
     page: z.number(),
     perPage: z.number(),
     totalPages: z.number(),
+    cappedAt: z.number().optional(),
   })
 }
 

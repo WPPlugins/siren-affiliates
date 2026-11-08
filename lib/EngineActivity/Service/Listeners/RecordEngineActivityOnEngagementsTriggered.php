@@ -5,6 +5,7 @@ namespace Siren\EngineActivity\Service\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Reporting\Service\Services\RollupWrites;
 use Siren\EngineActivity\Core\Enums\EngineActivityTypes;
 use Siren\EngineActivity\Service\Services\EngineActivityRecorderService;
 use Siren\Engagements\Core\Events\EngagementsTriggered;
@@ -17,8 +18,10 @@ use Siren\Engagements\Core\Events\EngagementsTriggered;
  * recount from the engagements table would bucket them.
  *
  * Recording failures are logged and swallowed: the meter must never break
- * the engine work it is counting. Drift from a swallowed failure is
- * recoverable by recounting from the engagements table.
+ * the engine work it is counting. It writes once that work is saved, because
+ * on Siren Cloud a failed write undoes the unit of work it runs in, caught or
+ * not. Drift from a swallowed failure is recoverable by recounting from the
+ * engagements table.
  *
  * @implements CanHandle<EngagementsTriggered>
  */
@@ -27,10 +30,13 @@ class RecordEngineActivityOnEngagementsTriggered implements CanHandle
     protected EngineActivityRecorderService $recorder;
     protected LoggerStrategy $logger;
 
-    public function __construct(EngineActivityRecorderService $recorder, LoggerStrategy $logger)
+    protected RollupWrites $rollups;
+
+    public function __construct(EngineActivityRecorderService $recorder, LoggerStrategy $logger, RollupWrites $rollups)
     {
         $this->recorder = $recorder;
         $this->logger = $logger;
+        $this->rollups = $rollups;
     }
 
     /**
@@ -46,23 +52,27 @@ class RecordEngineActivityOnEngagementsTriggered implements CanHandle
             return;
         }
 
-        $countsByMonth = [];
+        $this->rollups->guard(function () use ($event): void {
+            $countsByMonth = [];
 
-        foreach ($event->getEngagements() as $engagement) {
-            $month = $engagement->getCreatedDate()->format('Y-m');
-            $countsByMonth[$month] = ($countsByMonth[$month] ?? 0) + 1;
-        }
-
-        foreach ($countsByMonth as $month => $count) {
-            try {
-                $this->recorder->record(
-                    EngineActivityTypes::Engagement,
-                    $count,
-                    new \DateTime($month . '-01')
-                );
-            } catch (\Exception $e) {
-                $this->logger->logException($e);
+            foreach ($event->getEngagements() as $engagement) {
+                $month = $engagement->getCreatedDate()->format('Y-m');
+                $countsByMonth[$month] = ($countsByMonth[$month] ?? 0) + 1;
             }
-        }
+
+            $this->rollups->afterSave(function () use ($countsByMonth): void {
+                foreach ($countsByMonth as $month => $count) {
+                    try {
+                        $this->recorder->record(
+                            EngineActivityTypes::Engagement,
+                            $count,
+                            new \DateTime($month . '-01')
+                        );
+                    } catch (\Exception $e) {
+                        $this->logger->logException($e);
+                    }
+                }
+            });
+        });
     }
 }

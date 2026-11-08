@@ -53,7 +53,7 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * - number: Results per page (default 10)
  * - offset: Pagination offset (default 0)
  * - orderBy: Sort field (default 'id')
- * - order: Sort direction (default 'DESC')
+ * - order: Sort direction (default 'DESC'). Payouts that tie on the sort field follow in id order, the same direction.
  * - fields: Comma-separated list of fields to include in response
  *
  * Available fields (registered via field resolvers):

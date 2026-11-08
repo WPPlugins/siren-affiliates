@@ -48,8 +48,16 @@ class RejectObligations implements CanHandle
 
     public function handle(Event $event): void
     {
+        if (!$event instanceof ConversionRejected) {
+            return;
+        }
+
         try {
             $obligationId = $event->getConversion()->getObligationId();
+
+            if ($obligationId === null) {
+                return;
+            }
 
             /** @var Obligation $obligation */
             $obligation = $this->obligations->find($obligationId);
@@ -87,8 +95,10 @@ class RejectObligations implements CanHandle
 
             $this->obligations->update($obligationId, $attributes);
 
-            // Broadcast so reporting aggregates re-bucket the obligation.
-            $this->broadcaster->broadcastIfChanged($obligationId, 'rejected', $previousStatus);
+            // Broadcast so reporting aggregates re-bucket the obligation. The
+            // member who rejected the conversion rejected its reward too, so
+            // the note names them. A refund carries no member and reads "the system".
+            $this->broadcaster->broadcastIfChanged($obligationId, 'rejected', $previousStatus, $event->getActorId());
         } catch (RecordNotFoundException $e) {
             return;
         } catch (DatastoreErrorException $e) {

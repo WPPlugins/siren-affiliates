@@ -92,10 +92,10 @@ class ConversionUpdateService
 
         switch (self::TRANSITIONS[$status]) {
             case 'approve':
-                $this->approveService->approveConversions(...$this->fetch($id));
+                $this->approveService->approveConversionsByMember(...$this->fetch($id));
                 break;
             case 'reject':
-                $this->rejectService->rejectConversions(...$this->fetch($id));
+                $this->rejectService->rejectConversionsByMember(...$this->fetch($id));
                 break;
             case 'markPending':
                 // No dedicated service: write the status, then broadcast

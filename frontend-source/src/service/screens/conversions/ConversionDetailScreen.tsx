@@ -9,6 +9,7 @@ import { useConversionsStore } from '@service/stores/conversions'
 import { useRegistryStore } from '@service/stores/registries'
 import type { ConversionStatus, ConversionType } from '@core/types/conversion'
 import { DataTable } from '@service/components/data-table'
+import { transactionSourceLabel } from '@service/screens/transactions/transaction-source'
 import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
 import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
@@ -24,6 +25,10 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { CardColumns } from '@service/components/CardColumns'
+import { RecordFlowChart } from '@service/components/RecordFlowChart'
+import { RejectConversionsDialog } from '@service/components/RejectConversionsDialog'
+import { isOrderSource } from '../transactions/order-link'
 
 const statusColors: Record<ConversionStatus, string> = {
   pending: 'status-badge status-yellow',
@@ -89,20 +94,36 @@ export function ConversionDetailScreen() {
   }, [fetchTransactionSources])
 
   // Approve or reject this one conversion. The list screen does the same through its
-  // bulk bar, and both go through POST /conversions/bulk, which owns the obligation
-  // side effects (approval makes the reward payable, rejection cancels it).
+  // bulk bar. Approval goes through POST /conversions/bulk, which makes the reward
+  // payable. Rejection asks for an optional reason first and goes through
+  // POST /conversions/reject, which cancels the reward and saves the reason as a note.
   const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null)
+  const [rejecting, setRejecting] = useState(false)
 
-  const decide = async (action: 'approve' | 'reject') => {
+  const approve = async () => {
     if (!id) return
 
-    setDeciding(action)
+    setDeciding('approve')
     try {
-      await conversionsApi.bulk(action, [parseInt(id)])
-      toast.success(action === 'approve' ? translate('Conversion approved') : translate('Conversion rejected'))
+      await conversionsApi.bulk('approve', [parseInt(id)])
+      toast.success(translate('Conversion approved'))
       await fetchOne(parseInt(id))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : translate('Failed to update conversion'))
+    } finally {
+      setDeciding(null)
+    }
+  }
+
+  // An error is shown in the dialog, which stays open.
+  const reject = async (reason: string) => {
+    if (!id) return
+
+    setDeciding('reject')
+    try {
+      await conversionsApi.reject([parseInt(id)], reason)
+      toast.success(translate('Conversion rejected'))
+      await fetchOne(parseInt(id))
     } finally {
       setDeciding(null)
     }
@@ -208,7 +229,7 @@ export function ConversionDetailScreen() {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
           <Button variant="ghost" size="icon" onClick={() => navigate('/conversions')} aria-label={translate('Back')}>
@@ -227,16 +248,17 @@ export function ConversionDetailScreen() {
           </span>
           {current.status === 'pending' && (
             <>
-              <Button size="sm" onClick={() => decide('approve')} disabled={deciding !== null} data-tour="conversion-approve">
+              <Button size="sm" onClick={approve} disabled={deciding !== null} data-tour="conversion-approve">
                 <Check className="h-4 w-4 mr-1" />
                 {deciding === 'approve' ? translate('Approving...') : translate('Approve')}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => decide('reject')} disabled={deciding !== null}>
+              <Button variant="outline" size="sm" onClick={() => setRejecting(true)} disabled={deciding !== null}>
                 <X className="h-4 w-4 mr-1" />
                 {deciding === 'reject' ? translate('Rejecting...') : translate('Reject')}
               </Button>
             </>
           )}
+          <RejectConversionsDialog open={rejecting} onClose={() => setRejecting(false)} count={1} onReject={reject} />
           <ActivityDrawer
             sourceType="conversion"
             sourceId={current.id}
@@ -253,164 +275,174 @@ export function ConversionDetailScreen() {
           </div>
         )}
 
-        {/* Conversion Details */}
-        <Card>
-          <CardHeader>
-            <CardTitle>{translate('Conversion Details')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-2 gap-4">
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Type')}</dt>
-                <dd className="text-sm mt-1">{typeLabels[current.type]}</dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
-                <dd className="text-sm mt-1">{statusLabels[current.status]}</dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-muted-foreground">{translate('Created Date')}</dt>
-                <dd className="text-sm mt-1">{formatDate(current.dateCreated)}</dd>
-              </div>
-            </dl>
-          </CardContent>
-        </Card>
-
-        {/* Collaborator */}
-        <Card data-tour="conversion-collaborator">
-          <CardHeader>
-            <CardTitle>{translate('Collaborator')}</CardTitle>
-            <CardDescription>{translate('Who earned this conversion')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">
-                  {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
-                </p>
-              </div>
-              {current.collaboratorId && hasLinkedRecord(current.collaboratorName) && (
-                <Button variant="outline" size="sm" asChild>
-                  <Link to={`/collaborators/${current.collaboratorId}/view`}>
-                    {translate('View Profile')}
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Program */}
-        {current.programId && (
-          <Card>
+        <div className={`grid gap-6 [&>*]:min-w-0 ${current.programId ? 'xl:grid-cols-3' : 'xl:grid-cols-2'}`}>
+          {/* Conversion Details */}
+          <Card className="xl:col-start-1 xl:row-start-1">
             <CardHeader>
-              <CardTitle>{translate('Program')}</CardTitle>
-              <CardDescription>{translate('The program this conversion counts toward')}</CardDescription>
+              <CardTitle>{translate('Conversion Details')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-2 gap-4">
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Type')}</dt>
+                  <dd className="text-sm mt-1">{typeLabels[current.type]}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
+                  <dd className="text-sm mt-1">{statusLabels[current.status]}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">{translate('Created Date')}</dt>
+                  <dd className="text-sm mt-1">{formatDate(current.dateCreated)}</dd>
+                </div>
+              </dl>
+            </CardContent>
+          </Card>
+
+          <div className="xl:col-span-full xl:row-start-2">
+            <RecordFlowChart recordType="conversion" recordId={current.id} />
+          </div>
+
+          {/* Collaborator */}
+          <Card data-tour="conversion-collaborator" className="xl:col-start-2 xl:row-start-1">
+            <CardHeader>
+              <CardTitle>{translate('Collaborator')}</CardTitle>
+              <CardDescription>{translate('Who earned this conversion')}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex items-center justify-between">
-                <p className="font-medium">{linkedRecordName(current.programName, 'program', translate)}</p>
-                {hasLinkedRecord(current.programName) && (
+                <div>
+                  <p className="font-medium">
+                    {linkedRecordName(current.collaboratorName, 'collaborator', translate)}
+                  </p>
+                </div>
+                {current.collaboratorId && hasLinkedRecord(current.collaboratorName) && (
                   <Button variant="outline" size="sm" asChild>
-                    <Link to={`/programs/${current.programId}/view`}>{translate('View Program')}</Link>
+                    <Link to={`/collaborators/${current.collaboratorId}/view`}>
+                      {translate('View Profile')}
+                    </Link>
                   </Button>
                 )}
               </div>
             </CardContent>
           </Card>
-        )}
 
-        {/* Transaction Details */}
-        <Card data-tour="conversion-transaction">
-          <CardHeader>
-            <CardTitle>{translate('Transaction')}</CardTitle>
-            <CardDescription>{translate('The commerce event that triggered this conversion')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-3">
-              <div className="flex items-center justify-between">
-                <dt className="text-sm text-muted-foreground">{translate('Transaction ID')}</dt>
-                <dd>
-                  {current.transactionId != null ? (
+          {/* Program */}
+          {current.programId && (
+            <Card className="xl:col-start-3 xl:row-start-1">
+              <CardHeader>
+                <CardTitle>{translate('Program')}</CardTitle>
+                <CardDescription>{translate('The program this conversion counts toward')}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <p className="font-medium">{linkedRecordName(current.programName, 'program', translate)}</p>
+                  {hasLinkedRecord(current.programName) && (
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={`/programs/${current.programId}/view`}>{translate('View Program')}</Link>
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <CardColumns>
+          {/* Transaction Details */}
+          <Card data-tour="conversion-transaction">
+            <CardHeader>
+              <CardTitle>{translate('Transaction')}</CardTitle>
+              <CardDescription>{translate('The commerce event that triggered this conversion')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <dt className="text-sm text-muted-foreground">{translate('Transaction ID')}</dt>
+                  <dd>
+                    {current.transactionId != null ? (
+                      <Link
+                        to={`/transactions/${current.transactionId}`}
+                        className="text-primary hover:underline font-mono"
+                      >
+                        #{current.transactionId}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground font-mono">—</span>
+                    )}
+                  </dd>
+                </div>
+                {current.transactionTotal !== undefined && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Transaction Total')}</dt>
+                    <dd className="font-medium">{formatAmount(current.transactionTotal)}</dd>
+                  </div>
+                )}
+                {current.transactionSource && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Source')}</dt>
+                    <dd>{transactionSourceLabel(current.transactionSource, sourceLabels)}</dd>
+                  </div>
+                )}
+                {current.transactionSourceId && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">
+                      {isOrderSource(current.transactionSource) ? translate('Order number') : translate('Source ID')}
+                    </dt>
+                    <dd className="font-mono [overflow-wrap:anywhere] text-right">{current.transactionSourceId}</dd>
+                  </div>
+                )}
+                {current.transactionStatus && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Transaction Status')}</dt>
+                    <dd className="capitalize">{current.transactionStatus}</dd>
+                  </div>
+                )}
+              </dl>
+            </CardContent>
+          </Card>
+
+          {/* Engagement Details */}
+          <Card data-tour="conversion-attribution">
+            <CardHeader>
+              <CardTitle>{translate('Engagement')}</CardTitle>
+              <CardDescription>{translate('How the collaborator was attributed')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <dt className="text-sm text-muted-foreground">{translate('Engagement ID')}</dt>
+                  <dd>
                     <Link
-                      to={`/transactions/${current.transactionId}`}
+                      to={`/engagements/${current.engagementId}`}
                       className="text-primary hover:underline font-mono"
                     >
-                      #{current.transactionId}
+                      #{current.engagementId}
                     </Link>
-                  ) : (
-                    <span className="text-muted-foreground font-mono">—</span>
-                  )}
-                </dd>
-              </div>
-              {current.transactionTotal !== undefined && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Transaction Total')}</dt>
-                  <dd className="font-medium">{formatAmount(current.transactionTotal)}</dd>
+                  </dd>
                 </div>
-              )}
-              {current.transactionSource && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Source')}</dt>
-                  <dd>{sourceLabels[current.transactionSource] || current.transactionSource}</dd>
-                </div>
-              )}
-              {current.transactionSourceId && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Source Order ID')}</dt>
-                  <dd className="font-mono">{current.transactionSourceId}</dd>
-                </div>
-              )}
-              {current.transactionStatus && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Transaction Status')}</dt>
-                  <dd className="capitalize">{current.transactionStatus}</dd>
-                </div>
-              )}
-            </dl>
-          </CardContent>
-        </Card>
-
-        {/* Engagement Details */}
-        <Card data-tour="conversion-attribution">
-          <CardHeader>
-            <CardTitle>{translate('Engagement')}</CardTitle>
-            <CardDescription>{translate('How the collaborator was attributed')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-3">
-              <div className="flex items-center justify-between">
-                <dt className="text-sm text-muted-foreground">{translate('Engagement ID')}</dt>
-                <dd>
-                  <Link
-                    to={`/engagements/${current.engagementId}`}
-                    className="text-primary hover:underline font-mono"
-                  >
-                    #{current.engagementId}
-                  </Link>
-                </dd>
-              </div>
-              {current.engagementType && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Engagement Type')}</dt>
-                  <dd className="capitalize">{current.engagementType.replace(/([A-Z])/g, ' $1').trim()}</dd>
-                </div>
-              )}
-              {current.engagementScore !== undefined && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Score')}</dt>
-                  <dd>{current.engagementScore}</dd>
-                </div>
-              )}
-              {current.engagementStatus && (
-                <div className="flex items-center justify-between">
-                  <dt className="text-sm text-muted-foreground">{translate('Status')}</dt>
-                  <dd className="capitalize">{current.engagementStatus}</dd>
-                </div>
-              )}
-            </dl>
-          </CardContent>
-        </Card>
+                {current.engagementType && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Engagement Type')}</dt>
+                    <dd className="capitalize">{current.engagementType.replace(/([A-Z])/g, ' $1').trim()}</dd>
+                  </div>
+                )}
+                {current.engagementScore !== undefined && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Score')}</dt>
+                    <dd>{current.engagementScore}</dd>
+                  </div>
+                )}
+                {current.engagementStatus && (
+                  <div className="flex items-center justify-between">
+                    <dt className="text-sm text-muted-foreground">{translate('Status')}</dt>
+                    <dd className="capitalize">{current.engagementStatus}</dd>
+                  </div>
+                )}
+              </dl>
+            </CardContent>
+          </Card>
+        </CardColumns>
 
         {/* Obligations Table */}
         <Card data-tour="conversion-rewards">

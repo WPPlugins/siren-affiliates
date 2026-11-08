@@ -93,6 +93,8 @@ export interface ListCustomersParams {
   integration?: string
   linked?: boolean
   collaboratorId?: number
+  /** Only the customer the store named on this sale. */
+  transactionId?: number
   matches?: boolean
   page?: number
   perPage?: number
@@ -109,6 +111,7 @@ export const customersApi = {
       integration: params.integration || undefined,
       linked: params.linked === undefined ? undefined : params.linked ? '1' : '0',
       collaboratorId: params.collaboratorId,
+      transactionId: params.transactionId,
       matches: params.matches ? '1' : undefined,
       page: params.page ?? 1,
       perPage: params.perPage ?? 25,

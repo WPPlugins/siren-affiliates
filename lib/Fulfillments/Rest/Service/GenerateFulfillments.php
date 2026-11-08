@@ -2,6 +2,8 @@
 
 namespace Siren\Fulfillments\Rest\Service;
 
+use Siren\Fulfillments\Core\Models\PayoutActor;
+use Siren\Notes\Service\Support\ActingMember;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
@@ -74,7 +76,8 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ReferencedRecordsMiddlewareFactory $references,
         ObligationDatastore $obligations,
-        RefuseTrashedCollaboratorSelectionMiddleware $refuseTrashedSelection
+        RefuseTrashedCollaboratorSelectionMiddleware $refuseTrashedSelection,
+        protected ?ActingMember $member = null
     ) {
         $this->refuseTrashedSelection = $refuseTrashedSelection;
         $this->references = $references;
@@ -102,7 +105,7 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
             $obligationIds = $request->getParam('obligationIds');
 
             /** @var Fulfillment[] $fulfillments */
-            $fulfillments = $this->generationService->generate($obligationIds);
+            $fulfillments = $this->generationService->generate($obligationIds, PayoutActor::fromMember($this->member?->current()));
 
             $result = array_map(function (Fulfillment $fulfillment) {
                 return $this->adapter->toArray($fulfillment);

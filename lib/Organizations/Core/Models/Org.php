@@ -24,6 +24,9 @@ final class Org implements DataModel, HasSingleIntIdentity
      */
     public const STATUS_CLOSED = 'closed';
 
+    /** An org that has chosen no time zone reads its days in UTC. */
+    public const DEFAULT_TIME_ZONE = 'UTC';
+
     protected string $status;
     protected string $apiKey;
     protected string $apiSecret;
@@ -36,7 +39,8 @@ final class Org implements DataModel, HasSingleIntIdentity
         string    $apiKey,
         string    $apiSecret,
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        protected string $timeZone = self::DEFAULT_TIME_ZONE
     ) {
         $this->id = $id;
         $this->name = $name;
@@ -56,6 +60,15 @@ final class Org implements DataModel, HasSingleIntIdentity
     public function getSlug(): string
     {
         return $this->slug;
+    }
+
+    /**
+     * The IANA name of the zone the org reads its days in. Only reads use it,
+     * and nothing stored moves when it changes.
+     */
+    public function getTimeZone(): string
+    {
+        return $this->timeZone;
     }
 
     public function getStatus(): string

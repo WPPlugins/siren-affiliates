@@ -605,18 +605,25 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
         }
 
         if ($opportunityId === null) {
-            $unreferred = $this->couponSale($mapping, $data, $externalId, $codes)
+            $credited = $this->couponSale($mapping, $data, $externalId, $codes)
                 ?? $this->ownedProductSale($mapping, $data, $externalId);
 
-            return $unreferred === null
-                ? InboundWebhookResult::ignored('No Siren tracking id on payload.')
-                : $this->rememberSubscription($unreferred, $mapping, $data);
+            if ($credited !== null) {
+                return $this->rememberSubscription($credited, $mapping, $data);
+            }
+
+            // Not remembered under its subscription. A remembered sale makes a
+            // renewal look to it for who earns, and this one credits nobody, so
+            // the renewal would skip the customer and the owners who should.
+            return $this->unreferredSale($mapping, $data, $externalId)
+                ?? InboundWebhookResult::ignored('No Siren tracking id on payload.');
         }
 
         $this->rememberCustomer($mapping, $data, $opportunityId);
 
         return $this->rememberSubscription(
-            InboundWebhookResult::withEvents(...array_merge($uses, [$this->buildSale($mapping, $data, $opportunityId, $externalId)])),
+            // The sale carries the codes raised with it, so Siren links them to it.
+            InboundWebhookResult::withEvents(...array_merge($uses, [$this->buildSale($mapping, $data, $opportunityId, $externalId)->withCouponCodes($uses === [] ? [] : $codes)])),
             $mapping,
             $data
         );
@@ -678,7 +685,7 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
 
         return InboundWebhookResult::withEvents(...array_merge(
             $coupons->usesOn($collaboratorCodes, $opportunity),
-            [$this->saleOf($opportunity->getId(), $lines, $externalId)]
+            [$this->saleOf($opportunity->getId(), $lines, $externalId)->withCouponCodes($collaboratorCodes)]
         ))->openedForCoupon();
     }
 
@@ -797,6 +804,7 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
 
         if ($opportunityId === null) {
             return $this->ownedProductSale($mapping, $data, $externalId)
+                ?? $this->unreferredSale($mapping, $data, $externalId)
                 ?? InboundWebhookResult::ignored('No opportunity mapping for customer on renewal.');
         }
 
@@ -1011,7 +1019,8 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
             $assessment->getAmountInOrderCurrency(),
             $lines,
             $coverage->isCumulative(),
-            $this->definition->getSlug()
+            $this->definition->getSlug(),
+            RefundDetails::KIND_REFUND
         );
     }
 
@@ -1170,7 +1179,7 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
      * @param string $externalId The order external id.
      * @return SaleTriggered
      */
-    protected function buildSale(OutcomeMapping $mapping, array $data, int $opportunityId, string $externalId): SaleTriggered
+    protected function buildSale(OutcomeMapping $mapping, array $data, ?int $opportunityId, string $externalId): SaleTriggered
     {
         return $this->saleOf($opportunityId, $this->ownedLines($mapping, $data), $externalId);
     }
@@ -1183,7 +1192,7 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
      * @param string $externalId The order external id.
      * @return SaleTriggered
      */
-    protected function saleOf(int $opportunityId, array $lines, string $externalId): SaleTriggered
+    protected function saleOf(?int $opportunityId, array $lines, string $externalId): SaleTriggered
     {
         return new SaleTriggered(
             $opportunityId,
@@ -1206,6 +1215,33 @@ class GenericCommerceSource implements InboundSourceStrategy, SupportsTestMode, 
         $lines = $this->orderLines($mapping, $data);
 
         return $this->owners === null ? $lines : $this->owners->withOwners($this->types->source($this->definition->getSlug()), $lines);
+    }
+
+    /**
+     * The sale for an order nothing credits: no tracking id, no coupon anyone
+     * active holds, and no product an owner would be paid on.
+     *
+     * A store's sales are Siren data, whether or not anyone earns on them. Some
+     * distributions pay on a store's total sales, and a merchant can credit a
+     * sale by hand later. So it is recorded with no opportunity, opens none, and
+     * earns nothing. Lines a sale could not be recorded with stay ignored.
+     *
+     * It decides nothing about any other sale. This runs only after everything
+     * that could credit the order has said no, and it leaves no customer or
+     * subscription mapping behind for a later order to find.
+     *
+     * @param OutcomeMapping $mapping The sale mapping.
+     * @param array<string, mixed> $data The payload root.
+     * @param string $externalId The order external id.
+     * @return InboundWebhookResult|null The sale, or null when its lines can't be recorded.
+     */
+    protected function unreferredSale(OutcomeMapping $mapping, array $data, string $externalId): ?InboundWebhookResult
+    {
+        $lines = $this->ownedLines($mapping, $data);
+
+        return SaleLineLimits::problemWith($lines) !== null
+            ? null
+            : InboundWebhookResult::withEvents($this->saleOf(null, $lines, $externalId));
     }
 
     /**

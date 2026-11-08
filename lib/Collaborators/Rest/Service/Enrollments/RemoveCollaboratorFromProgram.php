@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Rest\Service\Enrollments;
 
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Vendor\PHPNomad\Rest\Factories\ValidationSet;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
@@ -46,7 +47,8 @@ class RemoveCollaboratorFromProgram implements Controller, HasMiddleware, HasVal
         protected ReferencedRecordsMiddlewareFactory $references,
         protected EventStrategy $event,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService,
-        CurrentContextResolverStrategy $currentContextResolver
+        CurrentContextResolverStrategy $currentContextResolver,
+        protected ?CurrentMemberId $member = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolver;
@@ -73,7 +75,7 @@ class RemoveCollaboratorFromProgram implements Controller, HasMiddleware, HasVal
 
             // The same event the dashboard's remove-from-program action raises.
             if ($enrolled) {
-                $this->event->broadcast(new CollaboratorRemovedFromProgram($collaboratorId, $programId));
+                $this->event->broadcast(new CollaboratorRemovedFromProgram($collaboratorId, $programId, $this->member?->get()));
             }
         } catch (DatastoreErrorException $e) {
             return $this->response->setError('Something went wrong while removing the enrollment.', 500);

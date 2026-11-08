@@ -42,8 +42,10 @@ class FulfillmentSettlementService
     /**
      * Marks the fulfillment complete when it is open and all its payouts are
      * paid. A fulfillment with no payouts is left as it is.
+     *
+     * @param int|null $actorId The member whose action paid the last payout, when a person did.
      */
-    public function completeIfAllPaid(int $fulfillmentId): void
+    public function completeIfAllPaid(int $fulfillmentId, ?int $actorId = null): void
     {
         try {
             $fulfillment = $this->fulfillments->find($fulfillmentId);
@@ -67,7 +69,7 @@ class FulfillmentSettlementService
             }
 
             $this->fulfillments->update($fulfillmentId, ['status' => 'complete']);
-            $this->events->broadcast(new FulfillmentStatusChanged($fulfillment, 'complete'));
+            $this->events->broadcast(new FulfillmentStatusChanged($fulfillment, 'complete', $fulfillment->getStatus(), $actorId));
         } catch (RecordNotFoundException $e) {
             // The fulfillment is gone. There is nothing to complete.
         } catch (DatastoreErrorException $e) {

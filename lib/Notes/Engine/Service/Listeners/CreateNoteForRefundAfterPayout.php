@@ -11,6 +11,7 @@ use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Fulfillments\Core\Services\UnsentPayoutService;
 use Siren\Notes\Core\Services\NoteCreateService;
+use Siren\Notes\Engine\Service\Support\RefundNoteSources;
 use Siren\Notes\Engine\Service\Support\RefundNoteWords;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Models\Obligation;
@@ -36,6 +37,7 @@ class CreateNoteForRefundAfterPayout implements CanHandle
         protected ObligationDatastore $obligations,
         protected UnsentPayoutService $unsentPayouts,
         protected RefundNoteWords $words,
+        protected RefundNoteSources $refundSources,
         protected LoggerStrategy $logger
     ) {
     }
@@ -88,17 +90,23 @@ class CreateNoteForRefundAfterPayout implements CanHandle
 
         $refund = $event->getRefund();
 
+        // An order that ended with no kind carries the id of an earlier refund,
+        // if it had one, and this isn't that refund, so its note leaves it out.
         try {
             $this->noteCreateService->createNote(
                 CreateNotesForObligationsRecalculated::AFTER_PAYOUT,
                 'transaction',
                 $transactionId,
-                [['sourceId' => $transactionId, 'sourceType' => 'transaction']],
                 [
-                    'refundId' => $this->words->refundId($refund->getReference()),
+                    ['sourceId' => $transactionId, 'sourceType' => 'transaction'],
+                    ...$this->refundSources->forTransaction($transactionId),
+                ],
+                [
+                    'refundId' => $this->words->refundId($refund->getKind() === null ? null : $refund->getReference()),
                     'changeDate' => $this->words->date($refund->getRefundedAt()),
                     'paidIds' => $this->words->ids(array_keys($paid)),
                     'paidWhere' => $this->words->paidWhere(array_values($paid)),
+                    'refundKind' => $refund->getKind(),
                 ]
             );
         } catch (Throwable $e) {

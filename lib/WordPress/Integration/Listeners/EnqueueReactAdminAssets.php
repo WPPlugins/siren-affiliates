@@ -70,6 +70,11 @@ class EnqueueReactAdminAssets implements CanHandle
             'entry' => 'conversions',
             'container' => 'siren-conversions',
         ],
+        // Events (submenu)
+        'siren_page_siren_events' => [
+            'entry' => 'events',
+            'container' => 'siren-events',
+        ],
         // Engagements (hidden submenu — only reached via the conversion detail
         // screen's "Engagement ID" link; not shown in the admin sidebar)
         'admin_page_siren_engagements' => [

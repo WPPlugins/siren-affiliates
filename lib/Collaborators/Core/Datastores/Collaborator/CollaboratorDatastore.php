@@ -172,4 +172,15 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
 
         return $handler->getOrgIdsWithCollaboratorEmail($email);
     }
+
+    /**
+     * @inheritDoc
+     */
+    public function idsWhere(array $conditions, ?string $orderBy = null, string $order = 'ASC'): array
+    {
+        /** @var \Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastoreHandler $handler */
+        $handler = $this->datastoreHandler;
+
+        return $handler->idsWhere($conditions, $orderBy, $order);
+    }
 }

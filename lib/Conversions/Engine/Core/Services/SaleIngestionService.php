@@ -73,6 +73,8 @@ class SaleIngestionService implements SaleIngestion
     protected const HOLDER_READ_ATTEMPTS = 10;
     protected const HOLDER_READ_INTERVAL_MICROSECONDS = 200000;
 
+    protected SaleNotAwardedReasons $reasons;
+
     public function __construct(
         protected EventStrategy $events,
         protected OpportunityDatastore $opportunities,
@@ -82,8 +84,10 @@ class SaleIngestionService implements SaleIngestion
         protected MappingDatastore $mappings,
         protected EngagementDatastore $engagements,
         protected UnitOfWork $unitOfWork,
-        protected ProgramsFromConversionTypeService $programs
+        protected ProgramsFromConversionTypeService $programs,
+        ?SaleNotAwardedReasons $reasons = null
     ) {
+        $this->reasons = $reasons ?? new SaleNotAwardedReasons($engagements, $logger);
     }
 
     /**
@@ -290,57 +294,14 @@ class SaleIngestionService implements SaleIngestion
      * Works out why a recorded sale earned no conversion, from the
      * engagements on its opportunity.
      *
-     * An engagement is spent by the first conversion it earns. That is the
-     * attribution rule, on WordPress and here: a referral pays for the sale
-     * it led to, and a later purchase by the same visitor earns again only
-     * when something gives the opportunity a fresh engagement first. A new
-     * referral click does, a collaborator's coupon does, and so does a
-     * program that binds the customer to the collaborator for repeat sales.
-     *
      * @return array{0: string, 1: string} The reason code and the message.
+     * @see SaleNotAwardedReasons
      */
     protected function whyNothingWasAwarded(int $opportunityId): array
     {
-        try {
-            $engagements = $this->engagements->getEngagementsForOpportunity($opportunityId);
-        } catch (RecordNotFoundException $e) {
-            $engagements = [];
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
+        [$reason, $message] = $this->reasons->forOpportunity($opportunityId);
 
-            return [self::REASON_NOT_AWARDED, 'The sale was recorded. No program awarded a conversion for it.'];
-        }
-
-        $statuses = array_map(fn($engagement) => $engagement->getStatus(), $engagements);
-
-        if ($statuses === []) {
-            return [
-                self::REASON_NO_ENGAGEMENT,
-                'The sale was recorded. Nothing was awarded because no collaborator has an engagement with this visitor.',
-            ];
-        }
-
-        if (in_array('active', $statuses, true)) {
-            return [
-                self::REASON_NOT_AWARDED,
-                'The sale was recorded. A collaborator has an active engagement with this visitor, '
-                . 'and no program awarded a conversion for this sale.',
-            ];
-        }
-
-        if (in_array('complete', $statuses, true)) {
-            return [
-                self::REASON_ENGAGEMENT_USED,
-                'The sale was recorded. Nothing was awarded because this visitor\'s referral already earned its conversion '
-                . 'on an earlier sale. A repeat purchase earns again after a new referral visit or coupon, '
-                . 'or under a program that pays on repeat sales.',
-            ];
-        }
-
-        return [
-            self::REASON_ENGAGEMENT_ENDED,
-            'The sale was recorded. Nothing was awarded because the engagements with this visitor have expired or been cancelled.',
-        ];
+        return [$reason, $message];
     }
 
     /**

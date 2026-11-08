@@ -5,7 +5,6 @@ namespace Siren\Notes\Core\Datastores\NoteSource;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreCountDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreDecorator;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreWhereDecorator;
-use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Notes\Core\Datastores\NoteSource\Interfaces\NoteSourceDatastore as NoteSourceDatastoreInterface;
 use Siren\Notes\Core\Datastores\NoteSource\Interfaces\NoteSourceDatastoreHandler;
 use Siren\Notes\Core\Models\NoteSource;
@@ -33,9 +32,33 @@ class NoteSourceDatastore implements NoteSourceDatastoreInterface
      */
     public function getSourcesForNote(int $noteId): array
     {
-        return $this->datastoreHandler->andWhere([
-            ['column' => 'noteId', 'operator' => '=', 'value' => $noteId]
-        ]);
+        return $this->datastoreHandler->sourcesOfNote($noteId);
+    }
+
+    /**
+     * Get the sources of many notes in one read, each note's links in the
+     * order they were written. A note that links more than one member is
+     * about the first one: the reader names that member.
+     *
+     * @param list<int> $noteIds
+     * @return array<int, NoteSource[]>
+     */
+    public function getSourcesForNotes(array $noteIds): array
+    {
+        $noteIds = array_values(array_unique(array_map('intval', $noteIds)));
+
+        if ($noteIds === []) {
+            return [];
+        }
+
+        $grouped = [];
+
+        /** @var NoteSource $source */
+        foreach ($this->datastoreHandler->sourcesOfNotes($noteIds) as $source) {
+            $grouped[$source->getNoteId()][] = $source;
+        }
+
+        return $grouped;
     }
 
     /**
@@ -48,12 +71,10 @@ class NoteSourceDatastore implements NoteSourceDatastoreInterface
     public function getNoteIdsFromSource(int $sourceId, string $sourceType): array
     {
         try {
-            $noteSources = $this->datastoreHandler->andWhere([
+            return $this->datastoreHandler->noteIdsWhere([
                 ['column' => 'sourceId', 'operator' => '=', 'value' => $sourceId],
                 ['column' => 'sourceType', 'operator' => '=', 'value' => $sourceType]
             ]);
-
-            return Arr::pluck($noteSources, 'noteId');
         } catch (\Exception $e) {
             return [];
         }
@@ -77,12 +98,10 @@ class NoteSourceDatastore implements NoteSourceDatastoreInterface
         }
 
         try {
-            $noteSources = $this->datastoreHandler->andWhere([
+            return $this->datastoreHandler->noteIdsWhere([
                 ['column' => 'sourceType', 'operator' => '=', 'value' => $sourceType],
                 ['column' => 'sourceId', 'operator' => 'IN', 'value' => array_values(array_unique($sourceIds))],
             ]);
-
-            return array_values(array_unique(Arr::pluck($noteSources, 'noteId')));
         } catch (\Exception $e) {
             return [];
         }
@@ -99,11 +118,9 @@ class NoteSourceDatastore implements NoteSourceDatastoreInterface
     public function getNoteIdsForType(string $sourceType): array
     {
         try {
-            $noteSources = $this->datastoreHandler->andWhere([
+            return $this->datastoreHandler->noteIdsWhere([
                 ['column' => 'sourceType', 'operator' => '=', 'value' => $sourceType],
             ]);
-
-            return array_values(array_unique(Arr::pluck($noteSources, 'noteId')));
         } catch (\Exception $e) {
             return [];
         }
@@ -125,11 +142,9 @@ class NoteSourceDatastore implements NoteSourceDatastoreInterface
         }
 
         try {
-            $noteSources = $this->andWhere([
+            return $this->datastoreHandler->noteIdsWhere([
                 ['column' => 'sourceType', 'operator' => 'IN', 'value' => $sourceTypes],
             ]);
-
-            return array_values(array_unique(array_map('intval', Arr::pluck($noteSources, 'noteId'))));
         } catch (\Exception $e) {
             return [];
         }

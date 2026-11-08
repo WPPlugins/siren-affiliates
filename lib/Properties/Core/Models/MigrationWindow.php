@@ -31,7 +31,8 @@ final class MigrationWindow implements DataModel, HasSingleIntIdentity
         protected DateTime $closesAt,
         protected ?DateTime $closedAt = null,
         /** @var array<string, array{action: string, code?: string}> */
-        protected array $currencyResolutions = []
+        protected array $currencyResolutions = [],
+        protected ?DateTime $importedAt = null,
     ) {
         $this->id = $id;
     }
@@ -84,6 +85,15 @@ final class MigrationWindow implements DataModel, HasSingleIntIdentity
     public function getCurrencyResolutions(): array
     {
         return $this->currencyResolutions;
+    }
+
+    /**
+     * When this window's first batch landed, or null while the site has sent
+     * none. Opening the window again clears it.
+     */
+    public function getImportedAt(): ?DateTime
+    {
+        return $this->importedAt;
     }
 
     /** Whether the site may import now. */

@@ -20,6 +20,9 @@ use Exception;
  */
 class EventReferenceNotFoundException extends Exception
 {
+    /** The `reason` a REST answer carries for a record that was not found. */
+    public const REASON = 'reference_not_found';
+
     protected string $field;
 
     public function __construct(string $field, string $message)

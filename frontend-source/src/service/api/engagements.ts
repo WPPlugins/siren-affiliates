@@ -36,6 +36,9 @@ export interface ListEngagementsParams {
   status?: string
   collaboratorId?: number
   programId?: number
+  /** The first and last day, both included, from a number on an analytics screen. */
+  from?: string
+  to?: string
   orderBy?: string
   order?: 'asc' | 'desc'
 }
@@ -57,6 +60,8 @@ export const engagementsApi = {
       status: params?.status,
       collaboratorId: params?.collaboratorId,
       programId: params?.programId,
+      from: params?.from,
+      to: params?.to,
       orderBy: params?.orderBy,
       order: params?.order,
     }).then(response => engagementListResponse.parse(response) as ApiListResponse<Engagement>)

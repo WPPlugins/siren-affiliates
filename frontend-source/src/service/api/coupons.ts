@@ -81,6 +81,8 @@ export interface CouponQuery {
   includeRemoved?: boolean
   /** Only coupons with an open merge suggestion. */
   suggested?: boolean
+  /** Only coupons used on this sale. */
+  transactionId?: number
   page?: number
   perPage?: number
 }
@@ -123,6 +125,7 @@ export function listCoupons(query: CouponQuery = {}): Promise<CouponList> {
   if (query.kind) params.kind = query.kind
   if (query.includeRemoved) params.includeRemoved = 'true'
   if (query.suggested) params.suggested = 'true'
+  if (query.transactionId !== undefined) params.transactionId = query.transactionId
   if (query.page !== undefined) params.page = query.page
   if (query.perPage !== undefined) params.perPage = query.perPage
 

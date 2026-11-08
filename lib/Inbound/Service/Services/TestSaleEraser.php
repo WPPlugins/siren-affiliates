@@ -16,10 +16,13 @@ use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Mappings\Core\Models\Mapping;
 use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteSource\Interfaces\NoteSourceDatastore;
+use Siren\Notes\Core\Datastores\NoteVersion\Interfaces\NoteVersionDatastore;
 use Siren\Notes\Core\Models\NoteSource;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Datastores\ObligationSupersession\Interfaces\ObligationSupersessionDatastore;
+use Siren\Obligations\Core\Enums\RewardNotIssuedReasons;
 use Siren\Obligations\Core\Models\Obligation;
+use Siren\Obligations\Core\Services\RewardNotIssuedAnnouncer;
 use Siren\Obligations\Core\Models\ObligationSupersession;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
@@ -82,6 +85,7 @@ class TestSaleEraser
         protected MappingDatastore $mappings,
         protected NoteDatastore $notes,
         protected NoteSourceDatastore $noteSources,
+        protected NoteVersionDatastore $noteVersions,
         protected MomentDatastore $moments,
         protected ?ObligationSupersessionDatastore $supersessions = null,
         protected ?CouponUseDatastore $couponUses = null,
@@ -118,6 +122,12 @@ class TestSaleEraser
             $saleIds[] = $sale->getId();
             $this->eraseReplacedRewardsOf($sale->getId(), $removed);
             $this->eraseConversionsOf($sale->getId(), $removed, $momentKeys);
+
+            if ($sale->getOpportunityId() !== null) {
+                foreach (['engagement_used', 'engagement_ended', 'not_awarded'] as $reason) {
+                    $momentKeys[] = 'sale-earned-nothing:' . $sale->getOpportunityId() . ':' . $reason;
+                }
+            }
             $this->eraseLinesOf($sale->getId());
 
             $this->deleteSaleAndItsClaim($sale->getId());
@@ -387,6 +397,10 @@ class TestSaleEraser
                 $momentKeys[] = 'reward-earned:transaction:' . $transactionId . ':' . $collaboratorId;
                 $momentKeys[] = 'reward-held:transaction:' . $transactionId . ':' . $collaboratorId;
                 $momentKeys[] = RewardApprovedAnnouncer::key($conversion, $collaboratorId);
+
+                foreach (RewardNotIssuedReasons::getValues() as $reason) {
+                    $momentKeys[] = RewardNotIssuedAnnouncer::key($conversion->getId(), $reason);
+                }
             } catch (RecordNotFoundException $e) {
                 // Nothing to follow.
             }
@@ -465,6 +479,9 @@ class TestSaleEraser
         if ($noteIds === []) {
             return;
         }
+
+        // What these notes used to say goes first, while their links still find them.
+        $this->noteVersions->eraseOfNotes($noteIds);
 
         /** @phpstan-ignore argument.type (deleteWhere's vendor docblock types the conditions as array{string, string}; it takes a list of clauses, which it wraps in one AND group) */
         $this->noteSources->deleteWhere([

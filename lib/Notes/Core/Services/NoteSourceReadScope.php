@@ -84,6 +84,50 @@ class NoteSourceReadScope
         return array_values($hidden);
     }
 
+    /**
+     * Which of these notes the request may not read, given each note's links.
+     *
+     * The same rule as {@see hiddenNoteIds()}, for a few notes whose links
+     * are already read, so a caller that shows only some notes does not read
+     * every link of a scoped type to ask.
+     *
+     * @param array<int, array<\Siren\Notes\Core\Models\NoteSource>> $sourcesByNote The links of each note, by note id.
+     * @return list<int>
+     */
+    public function hiddenAmong(array $sourcesByNote): array
+    {
+        $this->init();
+        $hidden = [];
+
+        foreach ($this->registry->types() as $sourceType) {
+            $readable = $this->registry->readableIds($sourceType);
+
+            if ($readable === null) {
+                continue;
+            }
+
+            foreach ($sourcesByNote as $noteId => $sources) {
+                $linked = false;
+                $allowed = false;
+
+                foreach ($sources as $source) {
+                    if ($source->getSourceType() !== $sourceType) {
+                        continue;
+                    }
+
+                    $linked = true;
+                    $allowed = $allowed || in_array($source->getSourceId(), $readable, true);
+                }
+
+                if ($linked && !$allowed) {
+                    $hidden[$noteId] = $noteId;
+                }
+            }
+        }
+
+        return array_values($hidden);
+    }
+
     private function init(): void
     {
         if ($this->initialised) {

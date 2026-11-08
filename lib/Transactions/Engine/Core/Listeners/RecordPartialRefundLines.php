@@ -84,7 +84,7 @@ class RecordPartialRefundLines implements CanHandle
             // Nothing is left of the order, so the sale is reversed as a
             // whole. Its lines already add up to nothing, so the whole
             // refund writes no more of them.
-            $this->events->broadcast(new RefundTriggered($transaction, $refund));
+            $this->events->broadcast(new RefundTriggered($transaction, $refund->withKind($recorded->getKind())));
         }
     }
 }

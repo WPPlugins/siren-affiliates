@@ -30,6 +30,10 @@ use Siren\Core\Exceptions\UnitOfWorkFailedException;
  *   be saved.
  * - Units nest. An inner unit that fails undoes only its own writes and
  *   throws, and the outer unit carries on if the caller handles that.
+ * - Work that must not be able to undo the unit waits for it, through
+ *   {@see self::afterCommit()}. A caught write failure still fails the unit,
+ *   and a deadlock ends its transaction, so nothing inside the unit can keep
+ *   a side write from costing the writes that matter.
  */
 interface UnitOfWork
 {
@@ -55,4 +59,16 @@ interface UnitOfWork
      * Does nothing when no unit is running.
      */
     public function fail(\Throwable $reason): void;
+
+    /**
+     * Runs the work once the running unit and every unit around it are saved,
+     * outside any transaction. It never runs if one of them is undone. It runs
+     * at once when no unit is running.
+     *
+     * A failure here can't undo what was saved, so it must not reach the
+     * caller of the unit either. The work handles its own failures.
+     *
+     * @param callable(): void $work
+     */
+    public function afterCommit(callable $work): void;
 }

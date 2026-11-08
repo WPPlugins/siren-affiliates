@@ -12,9 +12,12 @@ use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
  *
  * `{programName}` and `{distributorName}` come from the records each note
  * links to. `{memberEmail}` names the member who did it: it is read from the
- * member the note links to and, where no member record can be read, from the
- * address kept with the note. `{recipeName}`, `{createdSummary}` and
- * `{invitedEmail}` are kept with the note ({@see \Siren\Notes\Core\Support\NoteDetails}).
+ * member the note links to when the note is shown, and reads "a member" when
+ * that record is gone. A note stores no address. `{recipeName}` and
+ * `{createdSummary}` are kept with the note ({@see \Siren\Notes\Core\Support\NoteDetails}).
+ *
+ * An invitation names no address. A note written before that kept the invited
+ * address as `{invitedEmail}`, and it still reads as it did.
  *
  * @implements CanHandle<NoteBlueprintRegistryInitiated>
  */
@@ -40,7 +43,7 @@ class RegisterSetupNoteBlueprints implements CanHandle
             self::DISTRIBUTOR_CREATED => '{memberEmail} created the distributor {distributorName}.',
             self::DISTRIBUTOR_CREATED_FROM_RECIPE => 'The distributor {distributorName} was created from the recipe {recipeName}.',
             self::RECIPE_IMPORTED => 'The recipe {recipeName} was imported. It created {createdSummary}.',
-            self::COLLABORATOR_INVITED => '{memberEmail} invited {invitedEmail} to join as a collaborator.',
+            self::COLLABORATOR_INVITED => '{memberEmail} invited someone to join as a collaborator.',
         ];
     }
 
@@ -50,7 +53,9 @@ class RegisterSetupNoteBlueprints implements CanHandle
     public function handle(Event $event): void
     {
         foreach (self::templates() as $key => $template) {
-            $event->addNote($key, fn(array $data) => $template);
+            $event->addNote($key, fn(array $data) => $key === self::COLLABORATOR_INVITED && isset($data['invitedEmail']) && $data['invitedEmail'] !== ''
+                ? '{memberEmail} invited {invitedEmail} to join as a collaborator.'
+                : $template);
         }
     }
 }

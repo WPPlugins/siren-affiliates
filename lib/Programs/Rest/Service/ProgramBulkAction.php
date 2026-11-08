@@ -28,6 +28,7 @@ use Siren\Programs\Core\Events\ProgramStatusChanged;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Rest\Service\Providers\ProgramsServiceConfigurationProvider;
 use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Core\Service\Services\StatusBulkActionService;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
@@ -102,7 +103,8 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
         CurrentContextResolverStrategy       $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        ReferencedRecordsMiddlewareFactory $references
+        ReferencedRecordsMiddlewareFactory $references,
+        protected ?CurrentMemberId $member = null
     ) {
         $this->references = $references;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
@@ -138,7 +140,7 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
                 self::ACTION_STATUS_MAP,
                 ['permanent_delete'],
                 new PermanentDeletePolicy('program', [self::ACTION_STATUS_MAP['delete']], Program::class),
-                fn(int $id, string $status) => $this->event->broadcast(new ProgramStatusChanged($id, $status))
+                fn(int $id, string $status, ?string $previous = null) => $this->event->broadcast(new ProgramStatusChanged($id, $status, $previous, $this->member?->get()))
             );
         } catch (DeletionBlockedException $e) {
             // Nothing was deleted. The message says which records are in the

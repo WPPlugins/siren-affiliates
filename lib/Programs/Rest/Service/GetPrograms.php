@@ -30,7 +30,9 @@ use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
 use Siren\Core\Service\Middlewares\DefaultFieldsMiddleware;
 use Siren\Core\Service\Middlewares\FilterMiddleware;
 use Siren\Fields\Service\Interceptors\JsonFieldRenderInterceptor;
+use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
+use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
 use Siren\Core\Service\Services\RelatedRecordFilterService;
 use Siren\Programs\Core\Events\ProgramResolverRegistryInitiated;
 use Siren\Programs\Core\Models\Program;
@@ -97,6 +99,7 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
     protected JsonFieldRenderInterceptor $jsonFieldRenderInterceptor;
+    protected ProgramEngagementTypeDatastore $engagementTypes;
 
     public function __construct(
         EventStrategy                        $event,
@@ -109,7 +112,8 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
         RelatedRecordFilterService           $relatedRecords,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        JsonFieldRenderInterceptor $jsonFieldRenderInterceptor
+        JsonFieldRenderInterceptor $jsonFieldRenderInterceptor,
+        ProgramEngagementTypeDatastore $engagementTypes
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->fieldResolverRegistry = $fieldResolverRegistry;
@@ -122,6 +126,7 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
         $this->jsonFieldRenderInterceptor = $jsonFieldRenderInterceptor;
+        $this->engagementTypes = $engagementTypes;
     }
 
     /**
@@ -143,6 +148,30 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
             // Filters other features add, such as ?programGroupId= for the
             // programs in a group.
             $filters = $this->relatedRecords->apply(Program::class, $request, $filters);
+
+            // The programs this kind of action triggers. It narrows the query
+            // rather than a page, so a match can't fall past the page. A site
+            // that reads its programs from Siren Cloud can't answer this, and
+            // the failed read lands in the catch below.
+            $engagementType = $request->getParam('engagementType');
+            if ($engagementType !== null && $engagementType !== '') {
+                $ids = array_values(array_unique(array_map('intval', Arr::pluck(
+                    $this->engagementTypes->andWhere([
+                        ['column' => 'engagementType', 'operator' => '=', 'value' => (string) $engagementType],
+                    ]),
+                    'programId'
+                ))));
+
+                $filters[] = [
+                    'type' => 'AND',
+                    'clauses' => [
+                        // No program uses it: an impossible id lists nothing.
+                        $ids === []
+                            ? ['column' => 'id', 'operator' => '=', 'value' => -1]
+                            : ['column' => 'id', 'operator' => 'IN', 'value' => $ids],
+                    ],
+                ];
+            }
 
             $programs = $this->programDatastore->where(
                 $filters,
@@ -197,6 +226,8 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
     {
         return [
             'fields' => (new ValidationSet())
+                ->addValidation(fn() => new IsType(BasicTypes::String)),
+            'engagementType' => (new ValidationSet())
                 ->addValidation(fn() => new IsType(BasicTypes::String)),
             // Only stored columns can be sorted on. A count shown beside a
             // record, such as unpaid obligations, is worked out per row after

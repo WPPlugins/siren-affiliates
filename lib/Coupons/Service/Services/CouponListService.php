@@ -45,7 +45,7 @@ class CouponListService
     }
 
     /**
-     * @param array{propertyId?: int|null, integration?: string|null, search?: string|null, linked?: bool|null, holderId?: int|null, kind?: string|null, includeRemoved?: bool, suggested?: bool} $filters
+     * @param array{propertyId?: int|null, integration?: string|null, search?: string|null, linked?: bool|null, holderId?: int|null, kind?: string|null, includeRemoved?: bool, suggested?: bool, transactionId?: int|null} $filters
      * @param int<1, max> $page
      * @param int<1, 100> $perPage
      * @return array{items: list<array<string, mixed>>, total: int, page: int, perPage: int}
@@ -94,6 +94,11 @@ class CouponListService
 
         if ($filters['suggested'] ?? false) {
             $only = self::intersect($only, $this->suggestedIds());
+        }
+
+        if (($filters['transactionId'] ?? null) !== null) {
+            $used = Rows::of($this->uses->andWhere([['column' => 'transactionId', 'operator' => '=', 'value' => $filters['transactionId']]], self::MAX_FILTER_ROWS), CouponUse::class);
+            $only = self::intersect($only, array_values(array_unique(array_map(fn (CouponUse $use): int => $use->getCouponId(), $used))));
         }
 
         if ($only !== null) {

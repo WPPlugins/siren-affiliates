@@ -67,6 +67,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: 'Track',
     icon: Target,
     pages: [
+      { to: '/events', label: 'Events', shows: () => !!supports.engagements },
       { to: '/engagements', label: 'Engagements', shows: () => !!supports.engagements },
       { to: '/metrics', label: 'Metrics', shows: () => !!supports.distributors },
       { to: '/conversions', label: 'Conversions', shows: () => !!supports.conversions },

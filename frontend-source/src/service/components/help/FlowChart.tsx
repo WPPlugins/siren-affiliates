@@ -1,12 +1,11 @@
 import { cn } from '@service/components/lib/utils'
 
 /**
- * The vertical workflow chart the program, program group, distributor and
- * notification screens draw beside their forms: a titled frame, steps one
- * above the other, and an animated arrow between each pair.
+ * The frame and steps of the workflow charts screens draw beside their forms:
+ * a titled box, and steps one above the other. The notification chart joins its
+ * steps with an animated arrow. Graphs place compact steps with their own lines.
  *
- * Each diagram decides what its steps say. This module only draws them, so
- * every chart looks and moves the same way.
+ * Each diagram decides what its steps say. This module only draws them.
  */
 export function FlowChart({
   title,
@@ -42,6 +41,8 @@ export interface FlowStepProps {
   active?: boolean
   /** Draws the step in the primary tint, for the step the chart is about. */
   highlight?: boolean
+  /** Classes that override the step's own, for a chart with its own colors. */
+  className?: string
   /** Draws the step in amber, for a step that still needs an answer. */
   warning?: boolean
   /** Whether clicking the step does something, such as scrolling the form to its section. */
@@ -49,6 +50,10 @@ export interface FlowStepProps {
   onClick?: () => void
   /** Whether this step is currently focused, such as by the form's scroll position. */
   focused?: boolean
+  /** `compact` is the small card a graph places on its own, with room for a line of text a word wide. */
+  size?: 'default' | 'compact'
+  /** A dashed border, for a branch that stopped or a group of folded records. */
+  dashed?: boolean
 }
 
 /**
@@ -58,16 +63,22 @@ export function FlowStep({
   children,
   active = false,
   highlight = false,
+  className,
   warning = false,
   clickable = false,
   onClick,
   focused,
+  size = 'default',
+  dashed = false,
 }: FlowStepProps) {
   return (
     <div
       onClick={clickable ? onClick : undefined}
       className={cn(
-        'w-full px-4 py-3 rounded-lg transition-all duration-300',
+        'w-full rounded-lg',
+        size === 'compact'
+          ? 'relative pl-2 pr-[5px] pt-1.5 pb-[7px] text-xs leading-[1.4] transition-colors duration-150 motion-reduce:transition-none'
+          : 'px-4 py-3 transition-all duration-300',
         active
           ? warning
             ? 'bg-amber-50 border border-amber-300 dark:bg-amber-950/30 dark:border-amber-700'
@@ -76,7 +87,9 @@ export function FlowStep({
               : 'bg-background border border-border'
           : 'bg-muted/50 border border-border',
         clickable && 'cursor-pointer hover:bg-primary/10 hover:border-primary/30',
-        focused === true && 'ring-2 ring-primary/50 shadow-md'
+        focused === true && 'ring-2 ring-primary/50 shadow-md',
+        dashed && 'border-dashed dark:border-muted-foreground/50',
+        className
       )}
     >
       {children}

@@ -1,12 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@service/components/ui/card'
 import { LoadingSpinner } from '@service/components/ui/loading-spinner'
 import { Button } from '@service/components/ui/button'
 import { Input } from '@service/components/ui/input'
 import { Link } from '@service/components/Link'
 import { notesApi } from '@service/api/notes'
-import type { Note, NoteSourceType } from '@core/types/note'
+import { NoteFormDialog } from '@service/components/NoteFormDialog'
+import { NoteHistoryDialog } from '@service/components/NoteHistoryDialog'
+import { ConfirmDialog } from '@service/components/confirm-dialog'
+import { HANDWRITTEN_NOTE_TYPES, REJECT_REASON_MAX_LENGTH, type Note, type NoteLink, type NoteSourceType } from '@core/types/note'
+import { splitNoteBody } from '@core/utils/handwrittenNote'
+import { reasonsOfRejections } from '@core/utils/rejectionReasons'
 
 interface ActivityTimelineProps {
   sourceType: NoteSourceType
@@ -29,6 +34,11 @@ interface ActivityTimelineProps {
    * content rather than a card inside a drawer.
    */
   embedded?: boolean
+  /**
+   * Hide the note box, for a record Siren erased. A note about an erased
+   * record would never be erased with it, so the server refuses one too.
+   */
+  notesLocked?: boolean
 }
 
 const SOURCE_TYPE_NOUN: Record<string, string> = {
@@ -87,12 +97,14 @@ const TOKEN_SOURCE_TYPE: Record<string, string> = {
   collaboratorEmail: 'collaborator',
   obligationId: 'obligation',
   conversionId: 'conversion',
+  conversionName: 'conversion',
   payoutId: 'payout',
   fulfillmentId: 'fulfillment',
   engagementId: 'engagement',
   programId: 'program',
   programName: 'program',
   transactionId: 'transaction',
+  transactionName: 'transaction',
   opportunityId: 'opportunity',
   distributionId: 'distribution',
   distributorId: 'distributor',
@@ -133,7 +145,8 @@ const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
   notification: () => '/settings/notifications',
 }
 
-const FIELDS = 'id,content,template,sourceData,sources,dateCreated,creationSource,renderedContent'
+const FIELDS =
+  'id,content,template,sourceData,sources,dateCreated,creationSource,renderedContent,body,editedDate,links,canEdit,canDelete,canReadDeleted,revision'
 
 function formatTimelineDate(dateString?: string): string {
   if (!dateString) return ''
@@ -149,6 +162,17 @@ function formatTimelineDate(dateString?: string): string {
   } catch {
     return dateString
   }
+}
+
+/**
+ * A day from the From or To filter, on the viewer's own calendar, as the bound
+ * the notes table compares. The table holds UTC in "YYYY-MM-DD HH:MM:SS", and a
+ * To day runs to its last second.
+ */
+function dayBound(day: string, edge: 'start' | 'end'): string {
+  const [year, month, date] = day.split('-').map(Number)
+  const bound = edge === 'start' ? new Date(year, month - 1, date) : new Date(year, month - 1, date, 23, 59, 59)
+  return bound.toISOString().slice(0, 19).replace('T', ' ')
 }
 
 function renderTemplate(
@@ -184,6 +208,41 @@ function renderTemplate(
   })
 }
 
+/**
+ * What a member wrote, with each record it names as a link to that record.
+ * The text holds ids, and the names come from the note's links. A record the
+ * screen has no page for reads as its name, unlinked.
+ */
+function renderBody(
+  body: string,
+  links: NoteLink[],
+  linkProps?: Pick<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'target' | 'rel'>,
+): React.ReactNode[] {
+  return splitNoteBody(body, [...HANDWRITTEN_NOTE_TYPES, ...links.map((l) => l.sourceType)]).map((part, i) => {
+    if (part.kind === 'text') return <Fragment key={i}>{part.text}</Fragment>
+
+    const link = links.find((l) => l.sourceType === part.sourceType && l.sourceId === part.sourceId)
+    const label = link?.label || `${part.sourceType.replace(/_/g, ' ')} #${part.sourceId}`
+    const route = SOURCE_TYPE_ROUTE[part.sourceType]
+
+    return route ? (
+      <Link key={i} to={route(part.sourceId)} className="text-primary hover:underline" {...linkProps}>
+        {label}
+      </Link>
+    ) : (
+      <Fragment key={i}>{label}</Fragment>
+    )
+  })
+}
+
+/**
+ * A note as the note modal previews it: the feed's own renderer, with each link
+ * opening in another tab so following one keeps what the member is writing.
+ */
+function renderNotePreview(body: string, links: NoteLink[]): React.ReactNode[] {
+  return renderBody(body, links, { target: '_blank', rel: 'noreferrer' })
+}
+
 function useDebounced<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {
@@ -199,6 +258,7 @@ export function ActivityTimeline({
   contextLabel,
   pageSize = DEFAULT_PAGE_SIZE,
   embedded = false,
+  notesLocked = false,
 }: ActivityTimelineProps) {
   const isZoomedOut = sourceId === null || sourceId === undefined
   const subjectLabel =
@@ -222,6 +282,22 @@ export function ActivityTimeline({
   // even when notes/state haven't otherwise changed (e.g. clicking the same
   // deep link twice, or hashchange events from back/forward navigation).
   const [jumpTrigger, setJumpTrigger] = useState(0)
+  // Bumped after a note is written, changed or deleted, to read the feed again.
+  const [reloadKey, setReloadKey] = useState(0)
+  const [addingNote, setAddingNote] = useState(false)
+  const addNoteButton = useRef<HTMLButtonElement | null>(null)
+  // The note open in the modal. It is kept here, not looked up, so a feed that
+  // reads again underneath cannot close the modal on what is being typed.
+  const [editing, setEditing] = useState<{ note: Note; isReason: boolean } | null>(null)
+  const editingId = editing?.note.id ?? null
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{ note: Note; isReason: boolean } | null>(null)
+  // The note whose earlier versions are open, or the line a deleted one left.
+  const [historyNote, setHistoryNote] = useState<Note | null>(null)
+  const historyOpenedFrom = useRef<HTMLElement | null>(null)
+  // The note whose Edit button gets focus back when its form closes.
+  const editButtons = useRef<Map<number, HTMLButtonElement>>(new Map())
+  const refocusNoteRef = useRef<number | null>(null)
 
   const debouncedSearch = useDebounced(searchInput, 250)
   const isFiltered = useMemo(
@@ -254,8 +330,8 @@ export function ActivityTimeline({
           order: 'desc',
           fields: FIELDS,
           search: opts?.search,
-          from: opts?.from,
-          to: opts?.to,
+          from: opts?.from ? dayBound(opts.from, 'start') : undefined,
+          to: opts?.to ? dayBound(opts.to, 'end') : undefined,
         })
 
         if (cancelledRef.current) return
@@ -292,7 +368,7 @@ export function ActivityTimeline({
     return () => {
       cancelledRef.current = true
     }
-  }, [sourceType, sourceId, debouncedSearch, from, to, fetchPage])
+  }, [sourceType, sourceId, debouncedSearch, from, to, fetchPage, reloadKey])
 
   // Infinite scroll — disabled while a filter is active? No, still needed for
   // large filtered result sets. Fetch next page when sentinel scrolls in.
@@ -318,6 +394,24 @@ export function ActivityTimeline({
     observer.observe(sentinel)
     return () => observer.disconnect()
   }, [notes.length, hasMore, fetchPage, debouncedSearch, from, to])
+
+  // Give focus back to the Edit button of a note whose form just closed.
+  // After a save the feed reads again, so this waits for the buttons to return.
+  useEffect(() => {
+    const id = refocusNoteRef.current
+    // A feed reading again is about to remove the button, so wait for its return.
+    if (id === null || fetchingRef.current) return
+    const button = editButtons.current.get(id)
+    if (button) {
+      button.focus()
+      refocusNoteRef.current = null
+    }
+  }, [notes, editingId])
+
+  const closeEditor = (noteId: number) => {
+    refocusNoteRef.current = noteId
+    setEditing(null)
+  }
 
   const clearFilters = () => {
     setSearchInput('')
@@ -386,6 +480,98 @@ export function ActivityTimeline({
 
   const showScroll = notes.length > 5
 
+  // A note is written on one record, so a feed of every record of a type has
+  // nowhere to put it. Only the types the server takes can be written on.
+  const canWrite = !notesLocked && !isZoomedOut && (HANDWRITTEN_NOTE_TYPES as readonly string[]).includes(sourceType)
+
+  const addNote = canWrite ? (
+    <Button
+      ref={addNoteButton}
+      type="button"
+      variant="outline"
+      size="sm"
+      className="shrink-0"
+      aria-haspopup="dialog"
+      onClick={() => setAddingNote(true)}
+    >
+      <Plus className="h-4 w-4" aria-hidden="true" />
+      Add note
+    </Button>
+  ) : null
+
+  // The word that opens what a note used to say.
+  const historyButton = (note: Note, label: string, ariaLabel: string) => (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        historyOpenedFrom.current = event.currentTarget
+        setHistoryNote(note)
+      }}
+      className="text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-primary"
+    >
+      {label}
+    </button>
+  )
+
+  // The Edit and Delete buttons of a handwritten note, while it is not being edited.
+  const noteControls = (note: Note) =>
+    editingId !== note.id && (note.canEdit || note.canDelete) ? (
+      <span className="ml-2 text-xs">
+        {note.canEdit && (
+          <button
+            type="button"
+            ref={(el) => {
+              if (el) editButtons.current.set(note.id, el)
+              else editButtons.current.delete(note.id)
+            }}
+            aria-label={`Edit note from ${formatTimelineDate(note.dateCreated)}`}
+            aria-haspopup="dialog"
+            onClick={() => setEditing({ note, isReason: attachedReasonIds.has(note.id) })}
+            className="text-muted-foreground hover:text-primary hover:underline"
+          >
+            Edit
+          </button>
+        )}
+        {note.canEdit && note.canDelete && <span className="text-muted-foreground"> · </span>}
+        {note.canDelete && (
+          <button
+            type="button"
+            aria-label={`Delete note from ${formatTimelineDate(note.dateCreated)}`}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setDeleteError(null)
+              setDeleting({ note, isReason: attachedReasonIds.has(note.id) })
+            }}
+            className="text-muted-foreground hover:text-destructive hover:underline"
+          >
+            Delete
+          </button>
+        )}
+      </span>
+    ) : null
+
+  // The reasons members gave for rejecting conversions show with the
+  // rejection, not as entries of their own.
+  const reasons = useMemo(() => reasonsOfRejections(notes), [notes])
+  const attachedReasonIds = useMemo(
+    () => new Set([...reasons.values()].flat().map((reason) => reason.id)),
+    [reasons],
+  )
+
+  // Runs once the member confirms. A failure keeps the dialog open, with why.
+  const deleteNote = async (noteId: number) => {
+    setDeleteError(null)
+    try {
+      await notesApi.remove(noteId)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'The note could not be deleted.')
+      throw err
+    }
+    setReloadKey((k) => k + 1)
+  }
+
   // Header block — reused across embedded and card variants so styling stays
   // consistent. In embedded mode we strip the card chrome so it blends into
   // the parent (e.g. a drawer) instead of sitting inside an extra box.
@@ -405,11 +591,14 @@ export function ActivityTimeline({
             </>
           )}
         </div>
-        {isFiltered && (
-          <Button variant="link" size="sm" onClick={clearFilters} className="h-auto p-0 text-xs whitespace-nowrap">
-            Clear filters
-          </Button>
-        )}
+        <div className="flex shrink-0 items-center gap-3">
+          {isFiltered && (
+            <Button variant="link" size="sm" onClick={clearFilters} className="h-auto p-0 text-xs whitespace-nowrap">
+              Clear filters
+            </Button>
+          )}
+          {addNote}
+        </div>
       </div>
       {/* Stacked layout — search always gets the full row, dates share the
           row below. Three-across consistently truncated the search input in
@@ -470,7 +659,6 @@ export function ActivityTimeline({
       )}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
-
       {!isLoading && !error && notes.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {isFiltered ? 'No activity matches your filters.' : 'No activity yet'}
@@ -479,7 +667,7 @@ export function ActivityTimeline({
 
       {!isLoading && !error && notes.length > 0 && (
         <div ref={scrollRef} className={listContainerClass}>
-          {notes.map((note) => {
+          {notes.filter((note) => !attachedReasonIds.has(note.id)).map((note) => {
             const template = note.template ?? note.renderedContent ?? ''
             const data = (note.sourceData ?? {}) as Record<string, unknown>
             const sources = (note.sources ?? []) as NoteSource[]
@@ -494,7 +682,7 @@ export function ActivityTimeline({
                   else entryRefs.current.delete(note.id)
                 }}
                 className={`flex gap-3 text-sm rounded-md transition-colors ${
-                  isHighlighted ? 'ring-2 ring-primary bg-primary/5' : ''
+                  isHighlighted ? 'ring-2 ring-inset ring-sky-600 dark:ring-sky-300 bg-sky-500/10' : ''
                 }`}
               >
                 <div className="flex flex-col items-center">
@@ -507,6 +695,28 @@ export function ActivityTimeline({
                       ? renderTemplate(template, data, sources)
                       : note.renderedContent}
                   </p>
+                  {typeof note.body === 'string' && (
+                    <p className="mt-1 whitespace-pre-wrap break-words">
+                      {renderBody(note.body, note.links ?? [])}
+                    </p>
+                  )}
+                  {(reasons.get(note.id) ?? []).map((reason) => (
+                    <div
+                      key={reason.id}
+                      id={`note-${reason.id}`}
+                      className="mt-1 border-l-2 border-border pl-2"
+                      data-testid="rejection-reason"
+                    >
+                      <p className="whitespace-pre-wrap break-words">
+                        <span className="text-muted-foreground">Reason: </span>
+                        {renderBody(reason.body ?? '', reason.links ?? [])}
+                      </p>
+                      {reason.editedDate && (
+                        historyButton(reason, 'Edited', `Edited ${formatTimelineDate(reason.editedDate)}. See the reason's history`)
+                      )}
+                      {noteControls(reason)}
+                    </div>
+                  ))}
                   {/* Every date is a shareable deep link: right-click Copy
                       Link Address yields `…#note-{id}`, and clicking scrolls
                       the timeline to the entry (loading more pages if
@@ -529,6 +739,19 @@ export function ActivityTimeline({
                   >
                     {formatTimelineDate(note.dateCreated)}
                   </a>
+                  {note.editedDate && (
+                    <span className="text-xs text-muted-foreground">
+                      {' · '}
+                      {historyButton(note, 'Edited', `Edited ${formatTimelineDate(note.editedDate)}. See the note's history`)}
+                    </span>
+                  )}
+                  {note.canReadDeleted && (
+                    <span className="text-xs text-muted-foreground">
+                      {' · '}
+                      {historyButton(note, 'See what it said', 'See what the deleted note said')}
+                    </span>
+                  )}
+                  {noteControls(note)}
                 </div>
               </div>
             )
@@ -562,11 +785,80 @@ export function ActivityTimeline({
     </>
   )
 
+  const noteDialog = addingNote ? (
+    <NoteFormDialog
+      title="Add note"
+      label="Note"
+      submitLabel="Add note"
+      renderPreview={renderNotePreview}
+      returnFocusTo={addNoteButton.current}
+      onSubmit={async (text) => {
+        await notesApi.create(sourceType, sourceId as number, text)
+        setAddingNote(false)
+        // A filter could hide the new note. Clearing one reads the feed again.
+        if (isFiltered) clearFilters()
+        else setReloadKey((k) => k + 1)
+      }}
+      onClose={() => setAddingNote(false)}
+    />
+  ) : editing ? (
+    <NoteFormDialog
+      title={editing.isReason ? 'Edit reason' : 'Edit note'}
+      label={editing.isReason ? 'Edit reason' : 'Edit note'}
+      submitLabel="Save"
+      initialBody={editing.note.body ?? ''}
+      links={editing.note.links}
+      maxLength={editing.isReason ? REJECT_REASON_MAX_LENGTH : undefined}
+      renderPreview={renderNotePreview}
+      onSubmit={async (text) => {
+        await notesApi.update(editing.note.id, text, editing.note.revision)
+        closeEditor(editing.note.id)
+        setReloadKey((k) => k + 1)
+      }}
+      onClose={() => closeEditor(editing.note.id)}
+    />
+  ) : null
+
+  const deleteDialog = (
+    <ConfirmDialog
+      open={deleting !== null}
+      onOpenChange={(open) => {
+        if (!open) setDeleting(null)
+      }}
+      title={deleting?.isReason ? 'Delete this reason?' : 'Delete this note?'}
+      description="A line will stay in the activity saying it was deleted, and admins and managers can still read what it said."
+      cancelLabel="Keep it"
+      confirmLabel="Delete"
+      busyLabel="Deleting…"
+      onConfirm={() => (deleting ? deleteNote(deleting.note.id) : undefined)}
+    >
+      {deleteError && (
+        <p role="alert" className="text-sm text-destructive">
+          {deleteError}
+        </p>
+      )}
+    </ConfirmDialog>
+  )
+
+  const historyDialog = historyNote ? (
+    <NoteHistoryDialog
+      noteId={historyNote.id}
+      deleted={Boolean(historyNote.canReadDeleted)}
+      formatDate={formatTimelineDate}
+      renderBody={renderBody}
+      returnFocusTo={historyOpenedFrom.current}
+      onClose={() => setHistoryNote(null)}
+    />
+  ) : null
+
   if (embedded) {
     return (
       <div className="flex flex-col h-full min-h-0 gap-4">
         {header}
         {body}
+        {noteDialog}
+        {historyDialog}
+        {deleteDialog}
       </div>
     )
   }
@@ -574,7 +866,12 @@ export function ActivityTimeline({
   return (
     <Card>
       <CardHeader>{header}</CardHeader>
-      <CardContent>{body}</CardContent>
+      <CardContent>
+        {body}
+        {noteDialog}
+        {historyDialog}
+        {deleteDialog}
+      </CardContent>
     </Card>
   )
 }

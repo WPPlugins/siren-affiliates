@@ -3,6 +3,7 @@
 namespace Siren\Reporting\Service\Services;
 
 use DateTime;
+use DateTimeImmutable;
 
 /**
  * Resolves date range strings to actual start/end dates.
@@ -14,12 +15,35 @@ use DateTime;
  *
  * Supports `previous:` shifts on these base presets:
  *   - `month`, `this-month`, `year`, `this-year`: calendar arithmetic
+ *   - `month-so-far`: last month up to the same point, see {@see samePointInPreviousMonth}
  *   - `Nd` (e.g. `7d`, `30d`): day-shift with +1 to step over today's inclusive day
  *   - `Nmo` (e.g. `3mo`, `6mo`): month-shift via calendar arithmetic
  * Other previous: presets throw `InvalidArgumentException`.
  */
 class DateRangeResolver
 {
+    /**
+     * The moment last month that matches now: the same day and time of day.
+     *
+     * When last month was too short to have this day, such as the 31st after
+     * a 30-day month, that is the end of last month, so all of it counts. The
+     * answer is the first moment outside the window.
+     */
+    public static function samePointInPreviousMonth(DateTimeImmutable $now): DateTimeImmutable
+    {
+        $start = $now->modify('first day of this month')->setTime(0, 0);
+        $previousStart = $start->modify('-1 month');
+        $day = (int) $now->format('j');
+
+        if ($day > (int) $previousStart->format('t')) {
+            return $start;
+        }
+
+        return $previousStart
+            ->setDate((int) $previousStart->format('Y'), (int) $previousStart->format('n'), $day)
+            ->setTime((int) $now->format('G'), (int) $now->format('i'), (int) $now->format('s'));
+    }
+
     /**
      * Resolve a date range specification to start/end dates.
      *
@@ -58,7 +82,7 @@ class DateRangeResolver
      */
     protected function resolvePreset(string $preset): array
     {
-        $now = new DateTime();
+        $now = $this->now();
 
         // Handle previous:X format
         if (str_starts_with($preset, 'previous:')) {
@@ -74,6 +98,9 @@ class DateRangeResolver
             }
             if ($basePreset === 'year' || $basePreset === 'this-year') {
                 return $this->resolvePreset('last-year');
+            }
+            if ($basePreset === 'month-so-far') {
+                return $this->previousMonthSoFar($now);
             }
 
             // For day-count or month-count windows, shift by the same amount
@@ -136,9 +163,9 @@ class DateRangeResolver
         switch ($preset) {
             case 'month':
             case 'this-month':
-                $start = new DateTime('first day of this month');
+                $start = (clone $now)->modify('first day of this month');
                 $start->setTime(0, 0, 0);
-                $end = new DateTime('last day of this month');
+                $end = (clone $now)->modify('last day of this month');
                 $end->setTime(23, 59, 59);
                 return ['start' => $start, 'end' => $end];
 
@@ -172,5 +199,31 @@ class DateRangeResolver
                 $end->setTime(23, 59, 59);
                 return ['start' => $start, 'end' => $end];
         }
+    }
+
+    /**
+     * Last month from its first moment up to the same point.
+     *
+     * The end is inclusive, as on every other range here. A query over daily
+     * rows reads the whole of the point's day, because those rows hold no time.
+     *
+     * @return array{start: DateTime, end: DateTime}
+     */
+    protected function previousMonthSoFar(DateTime $now): array
+    {
+        $current = DateTimeImmutable::createFromMutable($now);
+        $start = $current->modify('first day of this month')->setTime(0, 0);
+        $point = self::samePointInPreviousMonth($current);
+
+        return [
+            'start' => DateTime::createFromImmutable($start->modify('-1 month')),
+            'end' => DateTime::createFromImmutable($point < $start ? $point : $start->modify('-1 second')),
+        ];
+    }
+
+    /** The current time, on the server's clock, which is the clock rows are stored on. */
+    protected function now(): DateTime
+    {
+        return new DateTime();
     }
 }

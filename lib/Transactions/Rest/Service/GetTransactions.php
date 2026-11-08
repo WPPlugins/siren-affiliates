@@ -30,7 +30,9 @@ use Siren\Core\Service\Middlewares\FilterMiddleware;
 use Siren\Transactions\Core\Datastores\Transaction\Interfaces\TransactionDatastore;
 use Siren\Transactions\Core\Events\TransactionResolverRegistryInitiated;
 use Siren\Transactions\Core\Models\Transaction;
+use Siren\Transactions\Rest\Service\Middlewares\AnalyticsLinkFilterMiddleware;
 use Siren\Transactions\Rest\Service\Middlewares\CreditedFilterMiddleware;
+use Siren\Transactions\Rest\Service\Middlewares\LinkedSales;
 use Siren\Transactions\Rest\Service\Providers\TransactionsServiceConfigurationProvider;
 use Siren\Transactions\Service\Registries\TransactionFieldResolverRegistry;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
@@ -95,7 +97,8 @@ class GetTransactions implements Controller, HasMiddleware, HasValidations, HasI
         CurrentContextResolverStrategy           $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        protected ConversionDatastore $conversions
+        protected ConversionDatastore $conversions,
+        protected ?AnalyticsLinkFilterMiddleware $analyticsLinks = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->response = $response;
@@ -146,6 +149,11 @@ class GetTransactions implements Controller, HasMiddleware, HasValidations, HasI
 
             $this->response->setHeader('x-siren-estimated-count', $count);
             $this->response->setHeader('Access-Control-Expose-Headers', 'x-siren-estimated-count');
+
+            if ($request->getParam(LinkedSales::CAPPED_PARAM) === true) {
+                $this->response->setHeader(ListResponseWrapperInterceptor::CAPPED_HEADER, (string) LinkedSales::MAX_SALES);
+            }
+
             $this->response->setJson($results)->setStatus(200);
         } catch (RecordNotFoundException $e) {
             $this->response->setJson([])->setStatus(200);
@@ -185,6 +193,7 @@ class GetTransactions implements Controller, HasMiddleware, HasValidations, HasI
             new FilterMiddleware(static::FILTERABLE_COLUMNS, static::SEARCHABLE_COLUMNS),
             new ValidationMiddleware($this),
             new CreditedFilterMiddleware($this->conversions),
+            ...($this->analyticsLinks ? [$this->analyticsLinks] : []),
             new FieldResolverMiddleware($this->fieldResolverRegistry),
             new PageSizeMiddleware(),
         ];

@@ -116,6 +116,8 @@ export interface ListProgramsParams {
   incentiveType?: string
   resolverType?: string
   programGroupId?: number
+  /** Only programs this trigger event starts, such as `referredSiteVisit`. */
+  engagementType?: string
   units?: string
   orderBy?: string
   order?: 'asc' | 'desc'
@@ -144,6 +146,7 @@ export const programsApi = {
       incentiveType: params?.incentiveType,
       incentiveResolverType: params?.resolverType,
       programGroupId: params?.programGroupId,
+      engagementType: params?.engagementType,
       units: params?.units,
       orderBy: params?.orderBy,
       order: params?.order,

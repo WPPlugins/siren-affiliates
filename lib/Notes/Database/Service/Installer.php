@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Framework\Traits\CanInstallTables;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Notes\Database\Service\Datastores\Note\NotesTable;
 use Siren\Notes\Database\Service\Datastores\NoteSource\NoteSourcesTable;
+use Siren\Notes\Database\Service\Datastores\NoteVersion\NoteVersionsTable;
 
 class Installer implements CanSetContainer, Loadable
 {
@@ -28,6 +29,7 @@ class Installer implements CanSetContainer, Loadable
     {
         return [
             NotesTable::class,
+            NoteVersionsTable::class,
             NoteSourcesTable::class,
         ];
     }

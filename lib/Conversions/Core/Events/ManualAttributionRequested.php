@@ -13,6 +13,7 @@ class ManualAttributionRequested implements Event
        public readonly Collaborator $collaborator,
        public readonly Transaction $transaction,
        public readonly Opportunity $opportunity,
+       public readonly ?int $actorId = null,
     )
     {
 

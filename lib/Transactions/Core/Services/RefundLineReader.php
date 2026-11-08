@@ -50,7 +50,7 @@ class RefundLineReader
      * cannot be read is left out, so it gives back nothing anyone can trace.
      *
      * @param TransactionDetail[] $refundLines
-     * @return array<int, array{refundOf: int, refundId: string, refundedQuantity: int, refundedAt: ?string}>
+     * @return array<int, array{refundOf: int, refundId: string, refundedQuantity: int, refundedAt: ?string, kind: ?string}>
      */
     public function describe(array $refundLines): array
     {
@@ -97,6 +97,7 @@ class RefundLineReader
                 'refundId' => (string) ($own[RefundLines::REFUND_ID] ?? ''),
                 'refundedQuantity' => (int) ($own[RefundLines::REFUNDED_QUANTITY] ?? 0),
                 'refundedAt' => isset($own[RefundLines::REFUNDED_AT]) ? (string) $own[RefundLines::REFUNDED_AT] : null,
+                'kind' => isset($own[RefundLines::KIND]) ? (string) $own[RefundLines::KIND] : null,
             ];
         }
 

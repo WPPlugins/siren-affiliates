@@ -7,6 +7,8 @@ export interface ApiListResponse<T> {
   page: number
   perPage: number
   totalPages: number
+  /** Set when the list holds only the newest this many of what its filter matched. */
+  cappedAt?: number
 }
 
 /**

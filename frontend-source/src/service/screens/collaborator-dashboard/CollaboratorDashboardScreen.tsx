@@ -5,8 +5,6 @@ import {
   TrendingUp,
   Clock,
   CheckCircle2,
-  ArrowUpRight,
-  ArrowDownRight,
   Coins,
   Wallet,
 } from 'lucide-react'
@@ -17,10 +15,12 @@ import {
   CardContent,
   LoadingSpinner,
 } from '@service/components/ui'
+import { ChangeLine } from '@service/components/ChangeLine'
 import { HelpTooltip } from '@service/components/help/HelpTooltip'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
 import { useTranslation } from '@service/i18n'
+import { changeFrom, type Change } from '@service/utils/month-comparison'
 import { usePortalMoney } from './usePortalMoney'
 import { useFirstVisit } from './useFirstVisit'
 import { PayoutsWaitingBanner } from './PayoutsWaitingBanner'
@@ -39,16 +39,13 @@ interface EarningsCardProps {
   amounts: Array<{ value: number; currency: string; symbol: string }>
   icon: React.ReactNode
   description?: string
-  trend?: {
-    value: number
-    isPositive: boolean
-  }
+  /** How this month so far compares with the same point last month. */
+  change?: Change
   helpTopic?: HelpTopic
   onLearnMore?: (topic: HelpTopic) => void
 }
 
-function EarningsCard({ label, amounts, icon, description, trend, helpTopic, onLearnMore }: EarningsCardProps) {
-  const { translate } = useTranslation()
+function EarningsCard({ label, amounts, icon, description, change, helpTopic, onLearnMore }: EarningsCardProps) {
   const { formatMoney } = usePortalMoney()
   return (
     <Card>
@@ -77,16 +74,7 @@ function EarningsCard({ label, amounts, icon, description, trend, helpTopic, onL
             {description && (
               <p className="text-xs text-muted-foreground">{description}</p>
             )}
-            {trend && (
-              <div className={`flex items-center text-xs ${trend.isPositive ? 'text-green-600' : 'text-red-600'}`}>
-                {trend.isPositive ? (
-                  <ArrowUpRight className="h-3 w-3 mr-1" />
-                ) : (
-                  <ArrowDownRight className="h-3 w-3 mr-1" />
-                )}
-                {trend.value}% {translate('vs last month')}
-              </div>
-            )}
+            {change && <ChangeLine change={change} />}
           </div>
           <div className="p-2 rounded-lg bg-muted">
             {icon}
@@ -151,13 +139,10 @@ export function CollaboratorDashboardScreen() {
     )
   }
 
-  // Calculate trend from primary currency
   const primaryCurrency = balanceSummary[0]
-  // A change needs a month to compare with. With nothing earned last month
-  // there is no percentage to show, so the card shows none.
-  const monthTrend = primaryCurrency?.lastMonth > 0
-    ? Math.round(((primaryCurrency.thisMonth - primaryCurrency.lastMonth) / primaryCurrency.lastMonth) * 100)
-    : null
+  const monthChange = primaryCurrency
+    ? changeFrom(primaryCurrency.thisMonth, primaryCurrency.lastMonthSoFar, primaryCurrency.previousMonth)
+    : undefined
 
   // Every amount below comes from the same summary, which is added up from the
   // collaborator's rewards through the status mapping in collaborator-money.
@@ -231,10 +216,7 @@ export function CollaboratorDashboardScreen() {
             label={translate('This Month')}
             amounts={getAmounts('thisMonth')}
             icon={<TrendingUp className="h-5 w-5" />}
-            trend={monthTrend === null ? undefined : {
-              value: Math.abs(monthTrend),
-              isPositive: monthTrend >= 0,
-            }}
+            change={monthChange}
             helpTopic="collab-this-month"
             onLearnMore={handleLearnMore}
           />

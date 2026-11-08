@@ -7,12 +7,15 @@ use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
 use Siren\Fulfillments\Core\Enums\PayoutWaitingReasons;
+use Siren\Fulfillments\Core\Events\PayoutStartedWaiting;
 use Siren\Fulfillments\Core\Events\PayoutStillWaitingOnCollaborator;
 use Siren\Fulfillments\Core\Events\PayoutWaitingOnCollaborator;
 use Siren\Fulfillments\Core\Models\Payout;
+use Siren\Fulfillments\Core\Models\PayoutActor;
 use Siren\Utilities\Core\Interfaces\MomentLedger;
 
 /**
@@ -31,6 +34,10 @@ use Siren\Utilities\Core\Interfaces\MomentLedger;
  * when the sweep that sends reminders runs again or two payouts start
  * waiting at once.
  *
+ * It also raises {@see PayoutStartedWaiting} for the payout itself when it
+ * starts waiting or its reason changes, so the payout's activity says what it
+ * waits for.
+ *
  * @see \Siren\Fulfillments\Service\Services\AutofulfillmentService Marks a payout waiting.
  */
 class PayoutWaitingRecorder
@@ -46,7 +53,8 @@ class PayoutWaitingRecorder
         protected DateFormatterService $dateFormatter,
         protected MomentLedger $moments,
         protected EventStrategy $events,
-        protected CollaboratorAvailabilityService $collaboratorAvailability
+        protected CollaboratorAvailabilityService $collaboratorAvailability,
+        protected ?LoggerStrategy $logger = null
     ) {
     }
 
@@ -58,14 +66,18 @@ class PayoutWaitingRecorder
      * failure an earlier attempt left on it.
      *
      * @param string $reason One of {@see PayoutWaitingReasons}.
+     * @param PayoutActor|null $actor The member who started a manual attempt. Null for an automatic run.
      * @return Payout The payout as it stands after the change.
      * @throws DatastoreErrorException
      */
-    public function markWaiting(Payout $payout, string $reason): Payout
+    public function markWaiting(Payout $payout, string $reason, ?PayoutActor $actor = null): Payout
     {
         $alreadyWaiting = $payout->getWaitingReason() !== null && $payout->getWaitingDate() !== null;
         $since = $alreadyWaiting ? $payout->getWaitingDate() : $this->waitStartedFor($payout);
         $begins = $since === null;
+        // The payout's own record says whether this is news for it. A later
+        // attempt that finds the same reason changes nothing here.
+        $reasonChanged = !$alreadyWaiting || $payout->getWaitingReason() !== $reason;
         $since ??= new DateTime();
 
         $this->payouts->update($payout->getId(), [
@@ -85,6 +97,20 @@ class PayoutWaitingRecorder
 
         if ($begins && $this->moments->first(self::noticeKey($waiting))) {
             $this->events->broadcast(new PayoutWaitingOnCollaborator($waiting));
+        }
+
+        // The payout is already saved as waiting. A listener that fails must
+        // not change what the attempt returns, so it is logged and dropped.
+        // The moment ledger keeps two attempts that race from both announcing
+        // the same reason for the same payout.
+        if ($reasonChanged) {
+            try {
+                if ($this->moments->first(self::startedKey($waiting, $reason))) {
+                    $this->events->broadcast(new PayoutStartedWaiting($waiting, $actor));
+                }
+            } catch (\Throwable $e) {
+                $this->logger?->error("Payout {$waiting->getId()} is waiting, and recording why failed: " . $e->getMessage(), ['exception' => $e]);
+            }
         }
 
         return $waiting;
@@ -163,6 +189,15 @@ class PayoutWaitingRecorder
         $payouts = $this->payouts->andWhere($conditions, null, null, 'id', 'ASC');
 
         return array_values(array_filter($payouts, static fn(Payout $payout): bool => $payout->isWaitingOnCollaborator()));
+    }
+
+    /**
+     * The moment's key for a payout's own waiting note: the payout, then the
+     * reason. A reason that clears and later returns is not noted again.
+     */
+    public static function startedKey(Payout $payout, string $reason): string
+    {
+        return 'payout-waiting-note:' . $payout->getId() . ':' . $reason;
     }
 
     /**

@@ -10,6 +10,8 @@ use Siren\EngineActivity\Core\Datastores\EngineActivityPeriod\EngineActivityPeri
 use Siren\EngineActivity\Core\Datastores\EngineActivityPeriod\Interfaces\EngineActivityPeriodDatastoreHandler;
 use Siren\EngineActivity\Core\Interfaces\EngineActivityPeriodDatastore as EngineActivityPeriodDatastoreInterface;
 use Siren\EngineActivity\Core\Interfaces\PausedIngestQueue;
+use Siren\EngineActivity\Core\Interfaces\PlanlessUsageTerms;
+use Siren\EngineActivity\Service\Providers\NoPlanlessUsageTerms;
 use Siren\EngineActivity\Core\Tasks\SweepPausedIngests;
 use Siren\EngineActivity\Service\Handlers\HandleSweepPausedIngests;
 use Siren\EngineActivity\Service\Services\DurablePausedIngestQueue;
@@ -51,6 +53,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasControl
             EngineActivityPeriodDatabaseHandler::class => EngineActivityPeriodDatastoreHandler::class,
             EngineActivityPeriodDatastore::class => EngineActivityPeriodDatastoreInterface::class,
             DurablePausedIngestQueue::class => PausedIngestQueue::class,
+            NoPlanlessUsageTerms::class => PlanlessUsageTerms::class,
         ];
     }
 

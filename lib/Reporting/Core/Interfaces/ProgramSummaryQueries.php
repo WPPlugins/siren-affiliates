@@ -82,6 +82,13 @@ interface ProgramSummaryQueries
     public function activeCollaboratorsByJoinMonth(): array;
 
     /**
+     * How many active collaborators joined in the window.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function activeCollaboratorsJoined(DateTimeInterface $start, DateTimeInterface $end): int;
+
+    /**
      * The collaborators credited with the most revenue in the window, in one
      * currency, then the most conversions.
      *

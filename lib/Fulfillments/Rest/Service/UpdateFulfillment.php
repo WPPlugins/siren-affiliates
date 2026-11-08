@@ -19,6 +19,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
+use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
 use Siren\Vendor\PHPNomad\Framework\Middlewares\RecordExistsMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Framework\Traits\UpdateController;
@@ -34,6 +35,7 @@ use Siren\Fulfillments\Rest\Service\Providers\FulfillmentsServiceConfigurationPr
 use Siren\Fulfillments\Service\Rest\Events\FulfillmentActionEvent;
 use Siren\Fulfillments\Rest\Service\Services\FulfillmentFromRequestService;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 
 /**
@@ -51,6 +53,9 @@ class UpdateFulfillment implements Controller, HasMiddleware, HasValidations, Ha
 {
     use UpdateController;
     use CanCreateAuthMiddlewareFromCurrentContext;
+
+    /** The fulfillment's status before this request's update, when it could be read. */
+    protected ?string $previousStatus = null;
 
     protected FulfillmentsServiceConfigurationProvider $config;
     protected CurrentContextResolverStrategy $currentContextResolver;
@@ -70,7 +75,8 @@ class UpdateFulfillment implements Controller, HasMiddleware, HasValidations, Ha
         AuthPolicyEvaluatorService               $authPolicyEvaluatorService,
         CurrentContextResolverStrategy           $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
-        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
+        OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        protected ?CurrentMemberId $member = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -117,8 +123,61 @@ class UpdateFulfillment implements Controller, HasMiddleware, HasValidations, Ha
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Update, Fulfillment::class),
             new RecordExistsMiddleware($this->datastore, 'id'),
+            $this->rememberPreviousStatus(),
             new ValidationMiddleware($this),
         ];
+    }
+
+    /**
+     * Reads the fulfillment the request names.
+     *
+     * @param mixed $id
+     * @return mixed The fulfillment, as the datastore returns it.
+     * @throws RecordNotFoundException
+     * @throws DatastoreErrorException
+     */
+    protected function findFulfillment($id): mixed
+    {
+        return $this->datastore->find($id);
+    }
+
+    /**
+     * Notes the fulfillment's status before the update writes, so the
+     * status-change event can say what it changed from.
+     */
+    protected function rememberPreviousStatus(): Middleware
+    {
+        $read = function (int $id): ?string {
+            try {
+                $fulfillment = $this->findFulfillment($id);
+
+                return $fulfillment instanceof Fulfillment ? $fulfillment->getStatus() : null;
+            } catch (RecordNotFoundException | DatastoreErrorException $e) {
+                // The status change then reads without a "from".
+                return null;
+            }
+        };
+
+        return new class($read, function (?string $status): void {
+            $this->previousStatus = $status;
+        }) implements Middleware {
+            /** @var callable(int): ?string */
+            private $read;
+
+            /** @var callable(?string): void */
+            private $remember;
+
+            public function __construct(callable $read, callable $remember)
+            {
+                $this->read = $read;
+                $this->remember = $remember;
+            }
+
+            public function process(Request $request): void
+            {
+                ($this->remember)(($this->read)((int) $request->getParam('id')));
+            }
+        };
     }
 
     /**
@@ -128,8 +187,13 @@ class UpdateFulfillment implements Controller, HasMiddleware, HasValidations, Ha
     {
         return [
             new EventInterceptor(function () use ($request) {
-                $fulfillment = $this->datastore->find($request->getParam('id'));
-                return new FulfillmentStatusChanged($fulfillment, $request->getParam('status') ?? $fulfillment->getStatus());
+                $fulfillment = $this->findFulfillment($request->getParam('id'));
+                return new FulfillmentStatusChanged(
+                    $fulfillment,
+                    $request->getParam('status') ?? $fulfillment->getStatus(),
+                    $this->previousStatus,
+                    $this->member?->get()
+                );
             }, $this->event), $this->responseNormalizerInterceptor, $this->opportunityIdResponseInterceptor,
         ];
     }

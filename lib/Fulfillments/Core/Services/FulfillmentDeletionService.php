@@ -137,7 +137,8 @@ class FulfillmentDeletionService
                 'payoutId' => null,
                 'status' => ObligationStatuses::Approved,
             ]);
-            $this->broadcaster->broadcastIfChanged($obligation->getId(), ObligationStatuses::Approved, $obligation->getStatus());
+            // Only the REST delete and the bulk delete reach this, so a person asked for it.
+            $this->broadcaster->broadcastIfChangedByMember($obligation->getId(), ObligationStatuses::Approved, $obligation->getStatus());
         }
     }
 

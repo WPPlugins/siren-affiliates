@@ -40,6 +40,7 @@ import {
   SelectValue,
   LoadingSpinner,
 } from '@service/components/ui'
+import { CardColumns } from '@service/components/CardColumns'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { FormField } from '@service/components/form-field'
 import { PayPalReceiverCard } from '@service/components/payouts/PayPalReceiverCard'
@@ -90,6 +91,7 @@ export function CollaboratorViewScreen() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { isWordPress, extensions, planAllows } = usePlatform()
+  const AnalyticsButton = extensions?.analyticsButton
   const Applications = extensions.collaboratorApplications
   const { current, isLoading, error, fetchOne, clearCurrent } = useCollaboratorsStore()
 
@@ -322,7 +324,8 @@ export function CollaboratorViewScreen() {
           <p className="text-muted-foreground mt-1">{current.email}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ActivityDrawer sourceType="collaborator" sourceId={current.id} contextLabel={collaboratorDisplayName(current)} />
+          <ActivityDrawer sourceType="collaborator" sourceId={current.id} contextLabel={collaboratorDisplayName(current)} notesLocked={current.email?.endsWith('@erased.invalid') ?? false} />
+          {AnalyticsButton && <AnalyticsButton to={`/collaborators/${current.id}/analytics`} />}
           <Button asChild>
             <Link to={`/collaborators/${current.id}/edit`}>
               <Pencil className="h-4 w-4 mr-2" />
@@ -615,7 +618,7 @@ export function CollaboratorViewScreen() {
       </div>
 
       {/* Conversions Table */}
-      <div className="mt-8">
+      <CardColumns columns="pair" className="mt-8">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -635,10 +638,8 @@ export function CollaboratorViewScreen() {
             />
           </CardContent>
         </Card>
-      </div>
 
-      {/* Payouts (Obligations) Table */}
-      <div className="mt-6">
+        {/* Payouts (Obligations) Table */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -658,7 +659,7 @@ export function CollaboratorViewScreen() {
             />
           </CardContent>
         </Card>
-      </div>
+      </CardColumns>
     </div>
   )
 }

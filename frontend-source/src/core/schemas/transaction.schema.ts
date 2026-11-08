@@ -40,6 +40,8 @@ export const TransactionRefundSchema = z.object({
   refundId: z.string().nullish(),
   refundIdFromPlatform: z.boolean().default(false),
   refundedAt: z.string().nullish(),
+  // A kind this build does not know reads as none.
+  kind: z.enum(['refund', 'cancelled', 'voided']).nullish().catch(null),
   amount: z.number().default(0),
   currency: z.string().default(''),
   lines: z.array(TransactionRefundLineSchema).default([]),

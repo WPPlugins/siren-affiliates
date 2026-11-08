@@ -11,6 +11,7 @@ use Siren\Customers\Core\Events\CustomersMerged;
 use Siren\Customers\Core\Events\CustomerUnlinkedFromCollaborator;
 use Siren\Customers\Service\Services\CustomerPresenter;
 use Siren\Notes\Core\Services\NoteCreateService;
+use Siren\Notes\Service\Support\ActingMember;
 use Throwable;
 
 /**
@@ -26,6 +27,7 @@ class CreateNotesForCustomerChanges implements CanHandle
 
     public function __construct(
         protected NoteCreateService $notes,
+        protected ActingMember $member,
         protected LoggerStrategy $logger
     ) {
     }
@@ -37,8 +39,8 @@ class CreateNotesForCustomerChanges implements CanHandle
     {
         try {
             match (true) {
-                $event instanceof CustomerLinkedToCollaborator => $this->link(RegisterCustomerNoteBlueprints::CUSTOMER_LINKED, $event->getCustomerId(), $event->getCollaboratorId()),
-                $event instanceof CustomerUnlinkedFromCollaborator => $this->link(RegisterCustomerNoteBlueprints::CUSTOMER_UNLINKED, $event->getCustomerId(), $event->getCollaboratorId()),
+                $event instanceof CustomerLinkedToCollaborator => $this->link(RegisterCustomerNoteBlueprints::CUSTOMER_LINKED, $event->getCustomerId(), $event->getCollaboratorId(), $event->getActorId()),
+                $event instanceof CustomerUnlinkedFromCollaborator => $this->link(RegisterCustomerNoteBlueprints::CUSTOMER_UNLINKED, $event->getCustomerId(), $event->getCollaboratorId(), $event->getActorId()),
                 $event instanceof CustomersMerged => $this->merged($event),
                 default => $this->split($event),
             };
@@ -47,12 +49,15 @@ class CreateNotesForCustomerChanges implements CanHandle
         }
     }
 
-    protected function link(string $key, int $customerId, int $collaboratorId): void
+    protected function link(string $key, int $customerId, int $collaboratorId, ?int $actorId): void
     {
+        // The event names the member who made the change. With none, the
+        // engine did, and the note says so.
         $this->notes->createNote($key, self::SOURCE_TYPE, $customerId, [
             ['sourceId' => $customerId, 'sourceType' => self::SOURCE_TYPE],
             ['sourceId' => $collaboratorId, 'sourceType' => 'collaborator'],
-        ]);
+            ...$this->member->sourcesForId($actorId),
+        ], $this->member->detailsForId($actorId));
     }
 
     protected function merged(CustomersMerged $event): void

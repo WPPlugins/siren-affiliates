@@ -27,6 +27,10 @@ use Siren\Properties\Core\Models\MigrationWindow;
  *
  * Cutover asks whether the window is open before it starts, so a closed
  * window stops a cutover rather than failing its migration.
+ *
+ * The window also remembers when its first batch landed. Analytics covers an
+ * org's numbers from then, since an approved site that never sends a batch
+ * brings nothing in.
  */
 class MigrationWindowService
 {
@@ -50,6 +54,7 @@ class MigrationWindowService
             'openedAt' => $now->format('Y-m-d H:i:s'),
             'closesAt' => (clone $now)->add(new DateInterval('P' . self::LIFETIME_DAYS . 'D'))->format('Y-m-d H:i:s'),
             'closedAt' => null,
+            'importedAt' => null,
         ];
 
         $existing = $this->find($orgId, $propertyId);
@@ -82,6 +87,24 @@ class MigrationWindowService
         }
 
         $this->update($existing->getId(), ['closedAt' => ($now ?? new DateTime())->format('Y-m-d H:i:s')]);
+    }
+
+    /**
+     * Notes that a batch is landing in the site's window. Only the first of a
+     * window is kept, so later batches cost one read. A site with no window
+     * notes nothing.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function noteImport(int $orgId, int $propertyId, ?DateTime $now = null): void
+    {
+        $existing = $this->find($orgId, $propertyId);
+
+        if ($existing === null || $existing->getImportedAt() !== null) {
+            return;
+        }
+
+        $this->update($existing->getId(), ['importedAt' => ($now ?? new DateTime())->format('Y-m-d H:i:s')]);
     }
 
     /**

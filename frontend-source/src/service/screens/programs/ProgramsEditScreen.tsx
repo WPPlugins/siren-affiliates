@@ -460,7 +460,7 @@ export function ProgramsEditScreen() {
     )
 
     // Observe all section elements
-    const sections = ['engagement-tracking', 'attribution-model', 'commission-calculation', 'incentive-structure']
+    const sections = ['program-collaborators', 'customer-filters', 'post-conversion-actions', 'engagement-tracking', 'attribution-model', 'commission-calculation', 'incentive-structure']
     sections.forEach((id) => {
       const element = document.getElementById(id)
       if (element) {
@@ -470,7 +470,7 @@ export function ProgramsEditScreen() {
     })
 
     return () => observer.disconnect()
-  }, [isScrolling])
+  }, [isScrolling, isLoading])
 
   // Scroll to and highlight a section when clicking on flow diagram steps
   const scrollToSection = useCallback((sectionId: string) => {
@@ -488,6 +488,14 @@ export function ProgramsEditScreen() {
       }, 1500)
     }
   }, [])
+
+  // Who the form can pay right now, counting the staged picks.
+  const selectedCollaboratorNames = [
+    ...candidateCollaborators.filter(
+      (c) => (formData.collaboratorIds ?? []).includes(c.id) && !collaboratorStaged.pendingRemovalIds.has(c.id)
+    ),
+    ...collaboratorStaged.pendingAdditions,
+  ].map((c) => collaboratorDisplayName(c))
 
   // Build validation rules based on current form state
   const getValidationRules = (): ValidationRule<FormData>[] => {
@@ -1347,9 +1355,9 @@ export function ProgramsEditScreen() {
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">{error}</div>
       )}
 
-      <div className="flex gap-8 items-start relative">
+      <div className="flex flex-col gap-8 items-start relative lg:flex-row">
         {/* Main form column */}
-        <form onSubmit={handleSubmit} className="flex-1 min-w-0 max-w-2xl space-y-6 min-h-0 pb-[50vh]">
+        <form onSubmit={handleSubmit} className="w-full flex-1 min-w-0 [&>*]:scroll-mt-20 lg:[&>*]:scroll-mt-4 max-w-2xl space-y-6 min-h-0 lg:w-auto lg:pb-[50vh]">
         {/* Basic Information */}
         <div className="space-y-4" data-tour="program-form-basics">
           <FormField
@@ -1526,7 +1534,10 @@ export function ProgramsEditScreen() {
             build-time flag so lower tiers neither render a dead-end section nor
             ship its code — mirrors the fetch guard above. */}
         {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
-        <Card>
+        <Card
+          id="program-collaborators"
+          className={cn('transition-all duration-300', highlightedSection === 'program-collaborators' && 'animate-glow ring-2 ring-primary')}
+        >
           <CardHeader>
             <CardTitle className="inline-flex items-center">
               {translate('Who can earn from this program?')}
@@ -2103,7 +2114,7 @@ export function ProgramsEditScreen() {
         </form>
 
         {/* Sticky Flow Diagram Sidebar */}
-        <aside className="hidden lg:block w-72 flex-shrink-0 sticky top-4 h-fit max-h-[calc(100vh-2rem)] overflow-y-auto">
+        <aside className="w-full lg:w-72 flex-shrink-0 lg:sticky lg:top-4 h-fit lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
           <ProgramFlowDiagram
             engagementTypes={Object.entries(formData.engagementTypes)
               .filter(([, config]) => config.enabled)
@@ -2115,9 +2126,11 @@ export function ProgramsEditScreen() {
                 ? collaboratorGroups.find((g) => g.id === formData.collaboratorGroupId)?.name ?? null
                 : null
             }
+            collaboratorNames={collaboratorMode === 'direct' ? selectedCollaboratorNames : []}
             transactionCompilers={Object.entries(formData.transactionCompilers)
               .filter(([, enabled]) => enabled)
               .map(([type]) => type)}
+            formRequiresCompilers
             lineItemFilters={formData.transactionCompilers.includeLineItems ? {
               hasCategories: formData.lineItemCategories,
               hasSkus: formData.lineItemSkus,

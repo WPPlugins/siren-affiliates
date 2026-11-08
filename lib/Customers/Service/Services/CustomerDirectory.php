@@ -3,6 +3,7 @@
 namespace Siren\Customers\Service\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Customers\Core\Datastores\Customer\Interfaces\CustomerDatastore;
@@ -32,7 +33,8 @@ use Siren\Transactions\Core\Models\Transaction;
  * A search finds a customer by its Siren id, a store id, or an exact email,
  * which is hashed under every key the org holds before it is looked up.
  * Filters narrow to one store, one integration, linked or not linked, one
- * collaborator's customers, or customers with an open suggestion.
+ * collaborator's customers, one sale's customer, or customers with an open
+ * suggestion.
  */
 class CustomerDirectory
 {
@@ -55,7 +57,7 @@ class CustomerDirectory
     }
 
     /**
-     * @param array{search?: string, propertyId?: int|null, integration?: string|null, linked?: bool|null, collaboratorId?: int|null, matches?: bool} $filters
+     * @param array{search?: string, propertyId?: int|null, integration?: string|null, linked?: bool|null, collaboratorId?: int|null, transactionId?: int|null, matches?: bool} $filters
      * @param int<1, max> $page
      * @param int<1, max> $perPage
      * @return array{customers: list<Customer>, total: int}
@@ -86,6 +88,10 @@ class CustomerDirectory
 
         if (($filters['collaboratorId'] ?? null) !== null) {
             $ids = self::intersect($ids, $this->linkedIds((int) $filters['collaboratorId']));
+        }
+
+        if (($filters['transactionId'] ?? null) !== null) {
+            $ids = self::intersect($ids, $this->customersOfSale((int) $filters['transactionId']));
         }
 
         if (($filters['matches'] ?? false) === true) {
@@ -160,6 +166,40 @@ class CustomerDirectory
         ], self::MAX_MATCHES), CustomerIdentity::class));
 
         return array_values(array_diff($inside, $outside));
+    }
+
+    /**
+     * The customer on a sale: the one the store named on it, or else the one
+     * who holds its opportunity, since a store that names no one on the sale
+     * may still have named the visitor. A customer's own page counts a sale the
+     * same way.
+     *
+     * @return list<int>
+     * @throws DatastoreErrorException
+     */
+    protected function customersOfSale(int $transactionId): array
+    {
+        $named = Rows::of($this->customerTransactions->andWhere([['column' => 'transactionId', 'operator' => '=', 'value' => $transactionId]], self::MAX_MATCHES), CustomerTransaction::class);
+
+        if ($named !== []) {
+            return array_values(array_unique(array_map(static fn (CustomerTransaction $link): int => $link->getCustomerId(), $named)));
+        }
+
+        try {
+            /** @var Transaction $transaction */
+            $transaction = $this->transactions->find($transactionId);
+        } catch (RecordNotFoundException) {
+            return [];
+        }
+
+        if ($transaction->getOpportunityId() === null) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map(
+            static fn (CustomerOpportunity $link): int => $link->getCustomerId(),
+            Rows::of($this->opportunities->andWhere([['column' => 'opportunityId', 'operator' => '=', 'value' => $transaction->getOpportunityId()]], self::MAX_MATCHES), CustomerOpportunity::class)
+        )));
     }
 
     /**

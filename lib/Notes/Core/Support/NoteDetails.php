@@ -20,7 +20,12 @@ namespace Siren\Notes\Core\Support;
  * record filled.
  *
  * Details are shown to anyone who can read the note. Never put a secret,
- * token or key in one.
+ * token or key in one. Never put personal data in one either: no email
+ * address, name, phone number or IP address of a member, collaborator or
+ * customer. Link the person's record as a note source instead, and the note
+ * reads the name or address from it when it is shown
+ * ({@see NoteDisplayWords}). A detail may carry a marker that holds no
+ * personal data, such as "the system" for a note no member acted on.
  */
 final class NoteDetails
 {
@@ -32,6 +37,12 @@ final class NoteDetails
 
     private const SEPARATOR = '?';
 
+    /** The detail that names the member who acted, which never holds an address. */
+    private const MEMBER_DETAIL = 'memberEmail';
+
+    /** What the member detail reads when it was handed an address, which a note never stores. */
+    private const MEMBER_FALLBACK = 'a member';
+
     /**
      * The content to store for a blueprint key and its details.
      *
@@ -39,6 +50,11 @@ final class NoteDetails
      * still does not fit the content column, the longest detail is cut
      * shorter until it does, and a detail cut to nothing is dropped. The key
      * itself is always kept whole.
+     *
+     * A note stores no personal data, so the member detail never holds an
+     * address. A writer links the member's record, and the address is read
+     * from it when the note is shown. A member detail that is handed an
+     * address anyway is stored as "a member".
      *
      * @param array<string, scalar|null> $details
      */
@@ -51,7 +67,13 @@ final class NoteDetails
                 continue;
             }
 
-            $clean[(string) $name] = mb_substr((string) $value, 0, self::MAX_VALUE_LENGTH);
+            $value = (string) $value;
+
+            if ((string) $name === self::MEMBER_DETAIL && str_contains($value, '@')) {
+                $value = self::MEMBER_FALLBACK;
+            }
+
+            $clean[(string) $name] = mb_substr($value, 0, self::MAX_VALUE_LENGTH);
         }
 
         while ($clean !== []) {

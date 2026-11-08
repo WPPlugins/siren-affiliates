@@ -20,6 +20,8 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useListRequest } from '@service/hooks/useListRequest'
+import { useAnalyticsListFilter } from '@service/hooks/useAnalyticsListFilter'
+import { useRecordName } from '@service/hooks/useRecordName'
 
 type SortField = 'dateCreated' | 'status' | 'score'
 type SortOrder = 'asc' | 'desc'
@@ -40,6 +42,7 @@ export function EngagementsListScreen() {
   const { translate } = useTranslation()
 
   const [searchParams, setSearchParams] = useSearchParams()
+  const linked = useAnalyticsListFilter()
 
   const {
     items,
@@ -60,6 +63,8 @@ export function EngagementsListScreen() {
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [collaboratorIdFilter, setCollaboratorIdFilter] = useState<string>(initialCollaboratorId)
   const [programIdFilter, setProgramIdFilter] = useState<string>(initialProgramId)
+  const collaboratorName = useRecordName('collaborator', collaboratorIdFilter)
+  const programName = useRecordName('program', programIdFilter)
   const [localPerPage, setLocalPerPage] = useState(10)
   const [sortField, setSortField] = useState<SortField>('dateCreated')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
@@ -84,6 +89,8 @@ export function EngagementsListScreen() {
     status: statusFilter !== 'all' ? statusFilter : undefined,
     collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
     programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    from: linked.params.from,
+    to: linked.params.to,
   })
 
 
@@ -206,7 +213,7 @@ export function EngagementsListScreen() {
       key: 'collaboratorId',
       label: 'Collaborator',
       value: collaboratorIdFilter,
-      displayValue: `#${collaboratorIdFilter}`,
+      displayValue: collaboratorName ?? `#${collaboratorIdFilter}`,
       onRemove: () => {
         setCollaboratorIdFilter('')
         searchParams.delete('collaboratorId')
@@ -217,16 +224,18 @@ export function EngagementsListScreen() {
       key: 'programId',
       label: 'Program',
       value: programIdFilter,
-      displayValue: `#${programIdFilter}`,
+      displayValue: programName ?? `#${programIdFilter}`,
       onRemove: () => {
         setProgramIdFilter('')
         searchParams.delete('programId')
         setSearchParams(searchParams)
       },
     }] : []),
+    ...linked.items.filter((item) => item.key !== 'currency'),
   ]
 
   const handleClearAllFilters = () => {
+    linked.removeFrom(searchParams)
     handleStatusChange('all')
     setCollaboratorIdFilter('')
     setProgramIdFilter('')

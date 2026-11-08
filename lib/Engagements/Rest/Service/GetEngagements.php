@@ -2,6 +2,9 @@
 
 namespace Siren\Engagements\Rest\Service;
 
+use Siren\Core\Service\Middlewares\DayRangeFilterMiddleware;
+use Siren\Core\Interfaces\ListTimeZone;
+use Siren\Core\Service\Services\UtcListTimeZone;
 use Siren\Validations\Core\IsOneOf;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
@@ -127,7 +130,8 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
         CollaboratorAliasesDatastore            $aliasDatastore,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        ?CouponCodeHolder $couponHolders = null
+        ?CouponCodeHolder $couponHolders = null,
+        protected ?ListTimeZone $listTimeZone = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -212,6 +216,7 @@ class GetEngagements implements Controller, HasMiddleware, HasValidations, HasIn
             new CollaboratorAliasResolverMiddleware($this->aliasDatastore, couponHolders: $this->couponHolders),
             new ValidationMiddleware($this),
             new FilterMiddleware(self::FILTERABLE_COLUMNS, self::SEARCHABLE_COLUMNS),
+            new DayRangeFilterMiddleware($this->listTimeZone ?? new UtcListTimeZone()),
             new PageSizeMiddleware(),
             new FieldResolverMiddleware($this->fieldResolverRegistry),
         ];

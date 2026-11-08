@@ -21,6 +21,9 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { useAnalyticsListFilter } from '@service/hooks/useAnalyticsListFilter'
+import { useRecordName } from '@service/hooks/useRecordName'
+import { usePlatform } from '@service/contexts/platform'
 import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
 import { useTourSample } from '@service/contexts/tour-sample'
@@ -66,6 +69,10 @@ export function ObligationsListScreen() {
   deleted: translate('Trashed'),
 }
   const [searchParams, setSearchParams] = useSearchParams()
+  const linked = useAnalyticsListFilter()
+  // Rewards name their currency as an award type.
+  const linkedParams = { from: linked.params.from, to: linked.params.to, awardType: linked.params.currency, earned: linked.params.earned }
+  const AnalyticsButton = usePlatform().extensions?.analyticsButton
 
   const {
     items,
@@ -92,6 +99,7 @@ export function ObligationsListScreen() {
 
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [collaboratorIdFilter, setCollaboratorIdFilter] = useState<string>(initialCollaboratorId)
+  const collaboratorName = useRecordName('collaborator', collaboratorIdFilter)
   const [payoutIdFilter, setPayoutIdFilter] = useState<string>(initialPayoutId)
   const [localPerPage, setLocalPerPage] = useState(10)
   const [sortField, setSortField] = useState<SortField>('dateCreated')
@@ -136,8 +144,11 @@ export function ObligationsListScreen() {
       status: statusFilter === 'all' ? ALL_STATUSES : statusFilter,
       collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
       payoutId: payoutIdFilter ? parseInt(payoutIdFilter) : undefined,
+      ...linkedParams,
     })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, collaboratorIdFilter, payoutIdFilter])
+    // The filters a link brought are plain strings, so they compare by value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, collaboratorIdFilter, linked.params.earned, linked.params.from, linked.params.to, linked.params.currency, payoutIdFilter])
 
   const buildParams = (overrides: Partial<{
     page: number
@@ -155,6 +166,7 @@ export function ObligationsListScreen() {
     payoutId: (overrides.payoutId ?? payoutIdFilter) ? parseInt(overrides.payoutId ?? payoutIdFilter) : undefined,
     orderBy: overrides.orderBy ?? sortField,
     order: overrides.order ?? sortOrder,
+    ...linkedParams,
   })
 
   const handleStatusChange = (value: string) => {
@@ -405,7 +417,7 @@ export function ObligationsListScreen() {
       key: 'collaboratorId',
       label: 'Collaborator',
       value: collaboratorIdFilter,
-      displayValue: `#${collaboratorIdFilter}`,
+      displayValue: collaboratorName ?? `#${collaboratorIdFilter}`,
       onRemove: () => {
         setCollaboratorIdFilter('')
         searchParams.delete('collaboratorId')
@@ -423,9 +435,11 @@ export function ObligationsListScreen() {
         setSearchParams(searchParams)
       },
     }] : []),
+    ...linked.items,
   ]
 
   const handleClearAllFilters = () => {
+    linked.removeFrom(searchParams)
     handleStatusChange('all')
     setCollaboratorIdFilter('')
     setPayoutIdFilter('')
@@ -441,7 +455,10 @@ export function ObligationsListScreen() {
           {translate('Obligations')}
           <HelpTooltip topic="what-is-obligation" side="right" />
         </h1>
-        <ActivityDrawer sourceType="obligation" contextLabel="all obligations" />
+        <div className="flex flex-wrap items-center gap-2">
+          <ActivityDrawer sourceType="obligation" contextLabel="all obligations" />
+          {AnalyticsButton && <AnalyticsButton to="/fulfillments/analytics" />}
+        </div>
       </div>
 
       <FilterContextBanner filters={filterItems} onClearAll={handleClearAllFilters} />

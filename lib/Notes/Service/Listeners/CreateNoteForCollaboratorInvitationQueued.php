@@ -12,9 +12,11 @@ use Siren\Notes\Service\Support\ActingMember;
 use Throwable;
 
 /**
- * Notes an invitation to join as a collaborator: who sent it and to which
- * address, in the activity of each program and distributor it invites the
- * person to, and of the member who sent it.
+ * Notes an invitation to join as a collaborator: who sent it, in the activity
+ * of each program and distributor it invites the person to, and of the member
+ * who sent it. The note holds no address. The person invited has no record
+ * until they accept, and a note never keeps an address that belongs to no
+ * record.
  *
  * When the invitation is for a collaborator record that already exists, the
  * note goes in that collaborator's activity too. A failed note is logged and
@@ -57,15 +59,13 @@ class CreateNoteForCollaboratorInvitationQueued implements CanHandle
 
         $sources = array_slice($sources, 0, self::LINKED_RECORDS);
         $first = $sources[0] ?? null;
-        $member = $this->member->details();
-
         try {
             $this->notes->createNote(
                 Setup::COLLABORATOR_INVITED,
                 $first['sourceType'] ?? 'collaborator',
                 $first['sourceId'] ?? 0,
                 [...$sources, ...$this->member->sources()],
-                $member + ['invitedEmail' => $invitation->email]
+                $this->member->details()
             );
         } catch (Throwable $e) {
             $this->logger->error('Could not note an invitation: ' . $e->getMessage(), ['exception' => $e]);

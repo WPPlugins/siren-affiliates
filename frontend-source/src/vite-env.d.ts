@@ -41,6 +41,8 @@ interface ImportMetaEnv {
   readonly FEATURE_COLLABORATOR_GROUPS: boolean
   readonly FEATURE_CUSTOMER_FILTERS: boolean
   readonly FEATURE_CUSTOMER_FILTERS_PROMPT: boolean
+  readonly FEATURE_EVENT_INGESTION: boolean
+  readonly FEATURE_EVENT_UPGRADE_PROMPT: boolean
   readonly FEATURE_STRIPE_CONNECT: boolean
   readonly FEATURE_PAYPAL_PAYOUTS: boolean
 

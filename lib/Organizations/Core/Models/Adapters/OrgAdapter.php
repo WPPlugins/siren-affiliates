@@ -25,6 +25,7 @@ class OrgAdapter implements ModelAdapter
             'name' => $model->getName(),
             'slug' => $model->getSlug(),
             'status' => $model->getStatus(),
+            'timeZone' => $model->getTimeZone(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
             'dateModified' => $this->dateFormatterService->getDateStringOrNull($model->getModifiedDate()),
         ];
@@ -58,7 +59,8 @@ class OrgAdapter implements ModelAdapter
             Arr::get($array, 'apiKey', ''),
             Arr::get($array, 'apiSecret', ''),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
+            (string) (Arr::get($array, 'timeZone') ?? Org::DEFAULT_TIME_ZONE)
         );
     }
 }

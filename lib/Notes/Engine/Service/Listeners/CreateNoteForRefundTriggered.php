@@ -8,11 +8,13 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\RefundTriggered;
 use Siren\Notes\Core\Services\NoteCreateService;
+use Siren\Notes\Engine\Service\Support\RefundNoteSources;
 
 /**
  * Creates a note when a refund is triggered for a transaction.
  *
- * Captures the transaction as the sole note source. Refunds typically have
+ * Captures the transaction as a note source, with the conversions, obligations
+ * and collaborators on it. Refunds typically have
  * downstream effects on payouts and obligations, so visibility is important
  * for explaining "why was this payout reversed?"
  *
@@ -23,6 +25,7 @@ class CreateNoteForRefundTriggered implements CanHandle
 {
     public function __construct(
         protected NoteCreateService $noteCreateService,
+        protected RefundNoteSources $refundSources,
         protected LoggerStrategy $logger
     ) {
     }
@@ -37,6 +40,7 @@ class CreateNoteForRefundTriggered implements CanHandle
 
         $sources = [
             ['sourceId' => $transaction->getId(), 'sourceType' => 'transaction'],
+            ...$this->refundSources->forTransaction($transaction->getId()),
         ];
 
         try {
@@ -44,7 +48,8 @@ class CreateNoteForRefundTriggered implements CanHandle
                 'refund_triggered',
                 'transaction',
                 $transaction->getId(),
-                $sources
+                $sources,
+                ['refundKind' => $event->getRefund()?->getKind()]
             );
         } catch (Throwable $e) {
             $this->logger->error($e->getMessage(), ['exception' => $e]);

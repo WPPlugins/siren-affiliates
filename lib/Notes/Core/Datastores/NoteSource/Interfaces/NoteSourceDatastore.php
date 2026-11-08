@@ -15,4 +15,12 @@ interface NoteSourceDatastore extends Datastore, DatastoreHasWhere, DatastoreHas
      * @return NoteSource[]
      */
     public function getSourcesForNote(int $noteId): array;
+
+    /**
+     * The sources of many notes in one read, for a page of notes.
+     *
+     * @param list<int> $noteIds
+     * @return array<int, NoteSource[]> The sources of each note, by note id. A note with none is left out.
+     */
+    public function getSourcesForNotes(array $noteIds): array;
 }

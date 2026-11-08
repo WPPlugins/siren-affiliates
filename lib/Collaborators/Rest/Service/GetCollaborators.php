@@ -152,8 +152,9 @@ class GetCollaborators implements Controller, HasMiddleware, HasValidations, Has
                 $filters = $this->addAliasSearchToFilters($filters, $searchTerm);
             }
 
-            // Filter by programId via junction table
-            if ($request->hasParam('programId')) {
+            // Filter by programId via junction table, unless a feature adds
+            // another way into a program, as collaborator groups do.
+            if ($request->hasParam('programId') && !$this->relatedRecords->handles(Collaborator::class, 'programId')) {
                 $programId = (int)$request->getParam('programId');
                 $filters = $this->addProgramIdFilterToFilters($filters, $programId);
             }

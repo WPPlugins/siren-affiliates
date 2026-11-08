@@ -2,6 +2,7 @@
 
 namespace Siren\Notes\Database\Service\Datastores\Note;
 
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Organizations\Core\Interfaces\TenantScopingStrategy;
 use Siren\Organizations\Service\Datastores\TenantScopedDatabaseDatastoreHandler;
 use Siren\Vendor\PHPNomad\Database\Providers\DatabaseServiceProvider;
@@ -27,5 +28,39 @@ class NoteDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHandler 
         $this->table = $table;
         $this->modelAdapter = $adapter;
         $this->serviceProvider = $serviceProvider;
+    }
+
+    /** @inheritDoc */
+    public function idsWhere(array $conditions): array
+    {
+        $this->initiateQuery(null, null, null, 'ASC', ['id'])->buildConditions($this->scopedConditions($conditions));
+
+        try {
+            $rows = $this->serviceProvider->queryStrategy->query($this->serviceProvider->queryBuilder);
+        } catch (RecordNotFoundException) {
+            return [];
+        }
+
+        return array_values(array_map(static fn(array $row): int => (int) $row['id'], $rows));
+    }
+
+    /** @inheritDoc */
+    public function notesWithIds(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $this->initiateQuery(null, null, null, 'ASC', ['*'])
+            ->buildConditions($this->scopedConditions([['column' => 'id', 'operator' => 'IN', 'value' => $ids]]));
+
+        try {
+            /** @var list<Note> $notes */
+            $notes = $this->hydrateItems($this->serviceProvider->queryStrategy->query($this->serviceProvider->queryBuilder));
+        } catch (RecordNotFoundException) {
+            return [];
+        }
+
+        return $notes;
     }
 }

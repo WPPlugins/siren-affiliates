@@ -29,14 +29,17 @@ class ObligationStatusChanged implements Event
     protected readonly int $obligationId;
     protected readonly string $newStatus;
     protected readonly ?string $previousStatus;
+    protected readonly ?int $actorId;
 
     /**
      * @param int $obligationId The ID of the obligation that changed status.
      * @param string $newStatus The new status value that was applied.
      * @param string|null $previousStatus The status the obligation held before this change, when known.
+     * @param int|null $actorId The member who made the change, or null when the engine did.
      */
-    public function __construct(int $obligationId, string $newStatus, ?string $previousStatus = null)
+    public function __construct(int $obligationId, string $newStatus, ?string $previousStatus = null, ?int $actorId = null)
     {
+        $this->actorId = $actorId;
         $this->obligationId = $obligationId;
         $this->newStatus = $newStatus;
         $this->previousStatus = $previousStatus;
@@ -50,6 +53,15 @@ class ObligationStatusChanged implements Event
     public function getObligationId(): int
     {
         return $this->obligationId;
+    }
+
+    /**
+     * The member who started the change, or null when the engine did.
+     * A note names this member, never whoever happens to be signed in.
+     */
+    public function getActorId(): ?int
+    {
+        return $this->actorId;
     }
 
     /**

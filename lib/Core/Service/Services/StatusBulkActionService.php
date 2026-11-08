@@ -58,7 +58,8 @@ class StatusBulkActionService
      * @param array<string,string> $actionStatusMap action name => status value
      * @param string[]            $deleteActions   action names that hard-delete
      * @param PermanentDeletePolicy|null $policy   rules a permanent delete must satisfy
-     * @param callable(int,string):void|null $afterStatusWrite runs after each successful status write
+     * @param callable(int,string,?string):void|null $afterStatusWrite runs after each successful status write,
+     *                                                         with the status the record held before
      * @return int Number of records changed.
      * @throws DeletionBlockedException When the policy refuses the permanent delete.
      */
@@ -99,11 +100,14 @@ class StatusBulkActionService
             return $this->restoreTrashed($datastore, $ids, $status, $policy->getTrashedStatuses(), $afterStatusWrite);
         }
 
-        return $this->each($ids, static function (int $id) use ($datastore, $status, $afterStatusWrite): void {
+        return $this->each($ids, function (int $id) use ($datastore, $status, $afterStatusWrite): void {
+            // Read the status first, only when someone wants to hear about the change.
+            $previous = $afterStatusWrite !== null ? $this->statusBefore($datastore, $id) : null;
+
             $datastore->update($id, ['status' => $status]);
 
             if ($afterStatusWrite !== null) {
-                $afterStatusWrite($id, $status);
+                $afterStatusWrite($id, $status, $previous);
             }
         });
     }
@@ -113,7 +117,7 @@ class StatusBulkActionService
      *
      * @param array<int|string> $ids
      * @param string[] $trashedStatuses
-     * @param callable(int,string):void|null $afterStatusWrite runs after each successful status write
+     * @param callable(int,string,?string):void|null $afterStatusWrite runs after each successful status write
      */
     private function restoreTrashed(
         DatastoreHasPrimaryKey $datastore,
@@ -135,7 +139,7 @@ class StatusBulkActionService
                 $datastore->update((int) $id, ['status' => $status]);
 
                 if ($afterStatusWrite !== null) {
-                    $afterStatusWrite((int) $id, $status);
+                    $afterStatusWrite((int) $id, $status, $this->statusOf($record));
                 }
 
                 $affected++;
@@ -230,6 +234,19 @@ class StatusBulkActionService
         }
 
         return '#' . $id;
+    }
+
+    /**
+     * The status a record holds now, or null when it cannot be read. The write
+     * that follows reports a missing record or a datastore failure itself.
+     */
+    private function statusBefore(DatastoreHasPrimaryKey $datastore, int $id): ?string
+    {
+        try {
+            return $this->statusOf($datastore->find($id));
+        } catch (RecordNotFoundException | DatastoreErrorException $e) {
+            return null;
+        }
     }
 
     private function statusOf(object $record): ?string

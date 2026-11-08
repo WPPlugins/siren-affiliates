@@ -1,5 +1,6 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react'
 import type { RecordCapabilities } from '@core/types/store-records'
+import type { TriggerEventIntegration } from '@core/types/trigger-event'
 
 export type Platform = 'web' | 'wordpress'
 export type Tier = 'lite' | 'essentials' | 'plus' | 'pro'
@@ -99,6 +100,18 @@ export interface PlatformExtensions {
    * that screen. Otherwise it opens the Manage Currencies dialog.
    */
   currenciesPath?: string
+  /**
+   * The integrations on an event's screen, each with what a merchant can do
+   * about it. A platform with an integrations directory supplies it. Elsewhere
+   * the screen lists them by name.
+   */
+  eventIntegrations?: ComponentType<{ integrations: TriggerEventIntegration[] }>
+  /** Shows the name and email of these collaborators as a file to download. */
+  collaboratorExportDialog?: ComponentType<{ ids: number[]; label?: string; onClose: () => void }>
+  /** The word for a collaborator's active status, where active means something else on the platform's screens. */
+  collaboratorActiveLabel?: string
+  /** The button beside Activity that opens a screen's analytics page. Only a platform with analytics supplies it. */
+  analyticsButton?: ComponentType<{ to: string }>
 }
 
 const allowEverything: PlanCheck = () => true

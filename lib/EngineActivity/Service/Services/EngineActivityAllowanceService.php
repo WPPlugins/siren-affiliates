@@ -32,8 +32,15 @@ class EngineActivityAllowanceService
     private const TIER_ALLOWANCES = [
         'essentials' => 5000,
         'plus' => 50000,
-        'pro' => 500000,
+        'pro' => 100000,
     ];
+
+    /**
+     * The monthly limit of an org known to hold no plan, the same as Essentials.
+     * Enough to see that Siren works, not so much that it costs a lot. Founder
+     * ruling, 2026-11-06.
+     */
+    public const NO_PLAN_ALLOWANCE = 5000;
 
     /**
      * Resolves the monthly allowance the given entitlement tokens grant.
@@ -43,6 +50,11 @@ class EngineActivityAllowanceService
      * authoritative authority) or when no recognised tier token is present:
      * without a known plan tier there is no ceiling to warn against, and an
      * absent warning is strictly better than a wrong one.
+     *
+     * An empty list stays null here on purpose. An outage answers with an
+     * empty list as well as a lapse does, so the list cannot say the org holds
+     * no plan. {@see \Siren\SaaS\EngineActivity\PlanStanding\PlanStandings}
+     * reads the answer's status to apply {@see NO_PLAN_ALLOWANCE}.
      *
      * @param string[]|null $entitlements Raw entitlement tokens, or null for
      *                                    an unrestricted session.
@@ -65,5 +77,25 @@ class EngineActivityAllowanceService
         }
 
         return $allowance;
+    }
+
+    /**
+     * The tier with the highest allowance among the tokens, or null with none.
+     *
+     * @param string[] $entitlements
+     */
+    public function highestTier(array $entitlements): ?string
+    {
+        $highest = null;
+
+        foreach ($entitlements as $token) {
+            $allowance = self::TIER_ALLOWANCES[$token] ?? null;
+
+            if ($allowance !== null && ($highest === null || $allowance > self::TIER_ALLOWANCES[$highest])) {
+                $highest = $token;
+            }
+        }
+
+        return $highest;
     }
 }

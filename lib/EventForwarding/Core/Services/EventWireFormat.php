@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\EventForwarding\Core\Exceptions\EventReferenceNotFoundException;
 use Siren\EventForwarding\Core\Exceptions\InvalidEventPayloadException;
+use Siren\EventForwarding\Core\Interfaces\CarriesOptionalFields;
 use Siren\EventForwarding\Core\Interfaces\EventCodec;
 use Siren\EventForwarding\Core\Interfaces\EventCodecStorageService;
 
@@ -38,6 +39,9 @@ use Siren\EventForwarding\Core\Interfaces\EventCodecStorageService;
  *   null. Cloud dates the records the event writes by it, within the bounds
  *   in {@see \Siren\Core\Services\OccurredAtContext}.
  * - `data` is the event, encoded by the codec registered for the slug.
+ * - `optional` is an object of fields a receiver may go without, left out when
+ *   there are none. A receiver ignores whatever it does not read there, so a
+ *   site and Cloud can update in either order. See {@see CarriesOptionalFields}.
  *
  * @see EventCodec
  */
@@ -92,7 +96,7 @@ class EventWireFormat
      * @param string $eventId A UUID the sender chose for this event. Keep it for every retry.
      * @param DateTimeInterface|null $occurredAt When the event happened.
      * @param string $origin {@see ORIGIN_SITE}, or {@see ORIGIN_CLOUD} for an event raised again from a Cloud webhook.
-     * @return array{slug: string, body: array{version: int, eventId: string, origin: string, occurredAt: string|null, data: array<string, mixed>}}
+     * @return array{slug: string, body: array{version: int, eventId: string, origin: string, occurredAt: string|null, data: array<string, mixed>, optional?: array<string, mixed>}}
      * @throws InvalidEventPayloadException When the event has no wire format or an envelope field is unusable.
      * @throws DatastoreErrorException When a reference could not be read.
      */
@@ -112,18 +116,22 @@ class EventWireFormat
             throw new InvalidEventPayloadException('origin', 'origin must be one of: ' . implode(', ', self::ORIGINS) . '.');
         }
 
-        return [
-            'slug' => $codec::getSlug(),
-            'body' => [
-                'version' => self::VERSION,
-                'eventId' => strtolower($eventId),
-                'origin' => $origin,
-                'occurredAt' => $occurredAt === null
-                    ? null
-                    : DateTimeImmutable::createFromInterface($occurredAt)->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),
-                'data' => $codec->encode($event),
-            ],
+        $body = [
+            'version' => self::VERSION,
+            'eventId' => strtolower($eventId),
+            'origin' => $origin,
+            'occurredAt' => $occurredAt === null
+                ? null
+                : DateTimeImmutable::createFromInterface($occurredAt)->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),
+            'data' => $codec->encode($event),
         ];
+        $optional = $codec instanceof CarriesOptionalFields ? $codec->encodeOptional($event) : [];
+
+        if ($optional !== []) {
+            $body['optional'] = $optional;
+        }
+
+        return ['slug' => $codec::getSlug(), 'body' => $body];
     }
 
     /**
@@ -144,14 +152,24 @@ class EventWireFormat
 
         $envelope = $this->readEnvelope($body);
 
-        return $codec->decode($envelope['data'], $envelope['version']);
+        return $this->withOptional($codec, $codec->decode($envelope['data'], $envelope['version']), $envelope['optional']);
+    }
+
+    /**
+     * The decoded event with the optional fields its codec can use.
+     *
+     * @param array<string, mixed> $optional The envelope's `optional` object.
+     */
+    public function withOptional(EventCodec $codec, Event $event, array $optional): Event
+    {
+        return $codec instanceof CarriesOptionalFields ? $codec->applyOptional($event, $optional) : $event;
     }
 
     /**
      * Reads and checks the envelope.
      *
      * @param array<string, mixed> $body
-     * @return array{version: int, eventId: string, origin: string, occurredAt: DateTimeImmutable|null, data: array<string, mixed>}
+     * @return array{version: int, eventId: string, origin: string, occurredAt: DateTimeImmutable|null, data: array<string, mixed>, optional: array<string, mixed>}
      * @throws InvalidEventPayloadException
      */
     public function readEnvelope(array $body): array
@@ -176,6 +194,8 @@ class EventWireFormat
             'origin' => $origin,
             'occurredAt' => $this->readOccurredAt($reader),
             'data' => WirePayloadReader::fromValue($reader->raw('data'), 'data')->toArray(),
+            // Whatever a sender puts here, it never costs the event.
+            'optional' => is_array($body['optional'] ?? null) ? $body['optional'] : [],
         ];
     }
 

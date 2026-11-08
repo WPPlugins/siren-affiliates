@@ -1,13 +1,7 @@
-import { cn } from '@service/components/lib/utils'
-import { FlowArrow, FlowChart, FlowStep } from './FlowChart'
 import { useTranslation } from '@service/i18n'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@service/components/ui/tooltip'
 import type { ProgramGroupSorter } from '@core/types/program-group'
+import { EditorFlow, foldCards, type EditorFlowSection } from './editor-flow'
+import { EditorFlowChart, EditorFlowSummary } from './EditorFlowChart'
 
 interface ProgramGroupFlowDiagramProps {
   /** Selected sorter type */
@@ -16,123 +10,98 @@ interface ProgramGroupFlowDiagramProps {
   programCount: number
   /** Program names (optional, for display) */
   programNames?: string[]
+  /** Scrolls the form to a section when its card is clicked */
+  onStepClick?: (sectionId: string) => void
+  /** The section of the form in view */
+  activeSection?: string | null
   /** Optional className */
   className?: string
 }
 
 // Friendly labels for sorter types
-const sorterLabels: Record<ProgramGroupSorter, { short: string; detail: string }> = {
-  newestBindingWins: { short: 'Last Touch', detail: 'the most recent engagement' },
-  oldestBindingWins: { short: 'First Touch', detail: 'the earliest engagement' },
+const sorterLabels: Record<ProgramGroupSorter, string> = {
+  newestBindingWins: 'the most recent engagement',
+  oldestBindingWins: 'the earliest engagement',
 }
 
+/** How many programs the chart draws before naming the rest in one card. */
+const MAX_PROGRAMS = 6
+
 /**
- * Vertical flowchart showing how a program group processes conversions
- * across multiple programs.
+ * How a program group handles a sale: the group's programs merge into its sorter,
+ * and the sorter splits them into one program that pays and the rest that don't.
  */
 export function ProgramGroupFlowDiagram({
   sorterType,
   programCount,
   programNames = [],
+  onStepClick,
+  activeSection,
   className,
 }: ProgramGroupFlowDiagramProps) {
-  const { translate } = useTranslation()
+  const { translate, translatePlural } = useTranslation()
   const hasPrograms = programCount > 0
+  
+  const programsSection: EditorFlowSection = { id: 'programs', name: translate('Programs') }
+  const structureSection: EditorFlowSection = { id: 'program-group-structure', name: translate('Program Group Structure') }
+
+  // Names stand for programs only when there's one for each. Otherwise the chart counts them,
+  // so it never invents a name while they load, or for a program the list leaves out.
+  const programs =
+    programNames.length === programCount
+      ? programNames.map((name, index) => ({ id: `program-${index}`, value: name, section: programsSection }))
+      : [{ id: 'program-count', value: translatePlural('%d program', '%d programs', programCount).replace('%d', String(programCount)), section: programsSection }]
+
+  const flow = new EditorFlow()
+
+  if (hasPrograms) {
+    flow.fan(
+      'programs',
+      translate('Customer engages with'),
+      foldCards(programs, MAX_PROGRAMS, (count) => ({
+        id: 'program-more',
+        value: translate('and %d more').replace('%d', String(count)),
+        section: programsSection,
+      })),
+    )
+  } else {
+    flow.step({
+      id: 'programs',
+      eyebrow: translate('Customer engages with'),
+      value: translate('Select programs'),
+      unanswered: true,
+      section: programsSection,
+    })
+  }
+
+  flow.step({
+    id: 'sorter',
+    eyebrow: translate('Group selects one program based on'),
+    value: translate(sorterLabels[sorterType]),
+    note: `(${translate('prevents double payouts')})`,
+    section: structureSection,
+  })
+
+  const winner = {
+    id: 'winner',
+    eyebrow: translate('The winner'),
+    value: translate('pays commission'),
+  }
+
+  if (programCount > 1) {
+    flow.branch(winner, { id: 'others', eyebrow: translate('The other programs'), value: translate('pay nothing for this conversion') })
+  } else {
+    flow.step(winner)
+  }
 
   return (
-    <FlowChart
-      title={translate('How Program Groups Work')}
+    <EditorFlowChart
+      title={translate('How this group works')}
+      flow={flow}
+      onStepClick={onStepClick}
+      activeSection={activeSection}
       className={className}
-      footer={
-        <>
-          {/* Summary */}
-          <div className={cn(
-            'mt-4 pt-3 border-t text-xs text-center',
-            hasPrograms ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400'
-          )}>
-            {hasPrograms ? (
-              <>
-                <span className="text-foreground font-medium">{programCount} programs</span>
-                {' → '}
-                <span className="text-foreground font-medium">{sorterLabels[sorterType].short}</span>
-                {' → '}
-                <span className="text-foreground font-medium">1 winner</span>
-              </>
-            ) : (
-              <span className="font-medium">{translate('Select at least one program to activate this group.')}</span>
-            )}
-          </div>
-        </>
-      }
-    >
-      {/* Step 1: Customer engages with programs in the group */}
-      <FlowStep active highlight warning={!hasPrograms}>
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">{translate('Customer engages with')}</div>
-          <div className="font-medium text-sm">
-            {hasPrograms ? (
-              programCount === 1 ? (
-                <span>{programNames[0] || '1 program'}</span>
-              ) : programCount === 2 ? (
-                <>
-                  {programNames[0] || 'Program 1'}
-                  <span className="text-muted-foreground"> and </span>
-                  {programNames[1] || 'Program 2'}
-                </>
-              ) : (
-                <TooltipProvider delayDuration={200}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="cursor-help">
-                        {programNames[0] || 'Program 1'}
-                        <span className="text-muted-foreground"> and {programCount - 1} more</span>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" className="max-w-xs bg-popover text-popover-foreground border p-2">
-                      <ul className="text-xs space-y-1">
-                        {programNames.length > 0 ? (
-                          programNames.map((name, i) => <li key={i}>{name}</li>)
-                        ) : (
-                          Array.from({ length: programCount }, (_, i) => (
-                            <li key={i}>Program {i + 1}</li>
-                          ))
-                        )}
-                      </ul>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )
-            ) : (
-              <span className="text-amber-700 dark:text-amber-400">{translate('Select programs')}</span>
-            )}
-          </div>
-        </div>
-      </FlowStep>
-
-      <FlowArrow />
-
-      {/* Step 2: Group selects one program */}
-      <FlowStep active highlight>
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">{translate('Group selects one program based on')}</div>
-          <div className="font-medium text-sm text-primary">
-            {sorterLabels[sorterType].detail}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            ({translate('prevents double payouts')})
-          </div>
-        </div>
-      </FlowStep>
-
-      <FlowArrow />
-
-      {/* Step 3: Winning program pays out */}
-      <FlowStep active>
-        <div className="text-center">
-          <div className="text-xs text-muted-foreground mb-1">{translate('The winning program')}</div>
-          <div className="font-medium text-sm">{translate('pays out its commission')}</div>
-        </div>
-      </FlowStep>
-    </FlowChart>
+      footer={!hasPrograms && <EditorFlowSummary>{translate('Select at least one program to activate this group.')}</EditorFlowSummary>}
+    />
   )
 }

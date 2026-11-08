@@ -29,4 +29,10 @@ class PassthroughUnitOfWork implements UnitOfWork
     public function fail(\Throwable $reason): void
     {
     }
+
+    /** @inheritDoc */
+    public function afterCommit(callable $work): void
+    {
+        $work();
+    }
 }

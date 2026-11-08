@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Notes\Database\Service\Datastores\Note\NotesTable;
+use Siren\Notes\Database\Service\Datastores\NoteVersion\NoteVersionsTable;
 
 /**
  * Contributes Notes tables to the Utilities Status tables report.
@@ -16,6 +17,9 @@ class RegisterNotesExpectedTables implements CanHandle
 {
     public function __construct(
         protected NotesTable $notesTable,
+        // The report lists the table itself, by its definition.
+        // @phpstan-ignore phpnomad.database.concreteTableHint
+        protected NoteVersionsTable $noteVersionsTable,
     ) {
     }
 
@@ -25,5 +29,6 @@ class RegisterNotesExpectedTables implements CanHandle
             return;
         }
         $event->addTable($this->notesTable);
+        $event->addTable($this->noteVersionsTable);
     }
 }

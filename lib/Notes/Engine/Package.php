@@ -26,7 +26,7 @@ final class Package implements PackageInterface
     public function getInitializers(PackageSlot $slot): array
     {
         return match ($slot) {
-            PackageSlot::Service => [new Service\Initializer()],
+            PackageSlot::Service => [new Service\Initializer(), new Service\PayoutOutcomeInitializer(), new Service\NearMissInitializer()],
             default => [],
         };
     }

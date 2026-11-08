@@ -45,4 +45,13 @@ interface NoteDatastore extends Datastore, DatastoreHasPrimaryKey, DatastoreHasW
         ?string $from = null,
         ?string $to = null
     ): int;
+
+    /**
+     * Puts note ids in the order a feed lists them.
+     *
+     * @param int[] $noteIds
+     * @param string $order 'DESC' (newest first) or 'ASC'.
+     * @return list<int>
+     */
+    public function inFeedOrder(array $noteIds, string $order = 'DESC'): array;
 }

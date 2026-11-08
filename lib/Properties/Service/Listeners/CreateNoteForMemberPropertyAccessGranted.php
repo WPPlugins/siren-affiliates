@@ -12,7 +12,8 @@ use Throwable;
 /**
  * Records a member gaining access to a Property, in that Property's activity.
  *
- * Links the member's user record only so the note can name them by email.
+ * Links the member's user record, so the note names them by email when it is
+ * shown. The note stores no address.
  *
  * @see \Siren\Properties\Core\Events\MemberPropertyAccessGranted
  * @see \Siren\Notes\Core\Services\NoteCreateService::createNote()

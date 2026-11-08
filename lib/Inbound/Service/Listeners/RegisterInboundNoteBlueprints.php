@@ -32,11 +32,11 @@ class RegisterInboundNoteBlueprints implements CanHandle
     {
         $event->addNote(
             self::FOREIGN_CURRENCY_LINES_LEFT_OUT,
-            fn(array $data) => 'Transaction #{transactionId} is in a currency that program {programName} does not pay in, so it earned nothing on those lines. Siren does not convert currencies.'
+            fn(array $data) => '{transactionName} is in a currency that program {programName} does not pay in, so it earned nothing on those lines. Siren does not convert currencies.'
         );
         $event->addNote(
             self::FOREIGN_CURRENCY_LINES_LEFT_OUT_OF_POOL,
-            fn(array $data) => 'Transaction #{transactionId} is in a currency that distributor {distributorName} does not pay in, so those lines were left out of its pool. Siren does not convert currencies.'
+            fn(array $data) => '{transactionName} is in a currency that distributor {distributorName} does not pay in, so those lines were left out of its pool. Siren does not convert currencies.'
         );
     }
 }

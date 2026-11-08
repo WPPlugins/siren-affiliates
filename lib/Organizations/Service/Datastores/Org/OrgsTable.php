@@ -15,6 +15,9 @@ class OrgsTable extends Table
     /** Length of a text column. Request validations read it from here. */
     public const NAME_LENGTH = 255;
 
+    /** An IANA name is under 64 characters. */
+    public const TIME_ZONE_LENGTH = 64;
+
     public function getUnprefixedName(): string
     {
         return 'orgs';
@@ -32,7 +35,7 @@ class OrgsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '1';
+        return '2';
     }
 
     public function getColumns(): array
@@ -44,6 +47,9 @@ class OrgsTable extends Table
             new Column('status', 'VARCHAR', [50], 'NOT NULL DEFAULT \'active\''),
             new Column('apiKey', 'VARCHAR', [255], 'NOT NULL'),
             new Column('apiSecret', 'VARCHAR', [255], 'NOT NULL'),
+            // An IANA name such as America/New_York. Only reads use it, to say
+            // which days a moment falls on. Analytics stores every moment in UTC.
+            new Column('timeZone', 'VARCHAR', [self::TIME_ZONE_LENGTH], "NOT NULL DEFAULT 'UTC'"),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn(),
         ];

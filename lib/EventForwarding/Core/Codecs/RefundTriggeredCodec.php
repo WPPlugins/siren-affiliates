@@ -5,6 +5,8 @@ namespace Siren\EventForwarding\Core\Codecs;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Commerce\Events\RefundTriggered;
 use Siren\EventForwarding\Core\Enums\ForwardedEventSlug;
+use Siren\Commerce\Models\RefundDetails;
+use Siren\EventForwarding\Core\Interfaces\CarriesOptionalFields;
 use Siren\EventForwarding\Core\Interfaces\EventCodec;
 use Siren\EventForwarding\Core\Services\RefundDetailsWireFormat;
 use Siren\EventForwarding\Core\Services\TransactionReferenceWireFormat;
@@ -26,8 +28,12 @@ use Siren\EventForwarding\Core\Services\WirePayloadReader;
  * the whole order cancels the whole transaction, so it happens once.
  * WooCommerce raises it again when a refunded order is later trashed, and
  * that second one changes nothing.
+ *
+ * How the order ended travels as `refundKind` in the envelope's `optional`
+ * object, one of {@see RefundDetails::KINDS}, so a Siren Cloud that does not
+ * know it still records the refund. See {@see CarriesOptionalFields}.
  */
-class RefundTriggeredCodec implements EventCodec
+class RefundTriggeredCodec implements EventCodec, CarriesOptionalFields
 {
     protected RefundDetailsWireFormat $refunds;
 
@@ -69,6 +75,29 @@ class RefundTriggeredCodec implements EventCodec
             $this->transactions->decode($reader->object('transaction'), $propertyId),
             $refund === null ? null : $this->refunds->decode($refund)
         );
+    }
+
+    /**
+     * @return array{refundKind?: string}
+     */
+    public function encodeOptional(Event $event): array
+    {
+        $kind = $this->expect($event)->getRefund()?->getKind();
+
+        return $kind === null ? [] : ['refundKind' => $kind];
+    }
+
+    public function applyOptional(Event $event, array $optional): Event
+    {
+        $event = $this->expect($event);
+        $kind = $optional['refundKind'] ?? null;
+        $refund = $event->getRefund();
+
+        if ($refund === null || !in_array($kind, RefundDetails::KINDS, true)) {
+            return $event;
+        }
+
+        return new RefundTriggered($event->getTransaction(), $refund->withKind($kind));
     }
 
     public function getDedupeKey(Event $event): ?string

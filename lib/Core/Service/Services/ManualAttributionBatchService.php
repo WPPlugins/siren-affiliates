@@ -3,6 +3,7 @@
 namespace Siren\Core\Service\Services;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Conversions\Core\Interfaces\ManualAttribution;
@@ -36,7 +37,8 @@ class ManualAttributionBatchService
     public function __construct(
         TransactionDatastore     $transactions,
         ManualAttribution $attributionService,
-        LoggerStrategy           $logger
+        LoggerStrategy           $logger,
+        protected ?CurrentMemberId $member = null
     ) {
         $this->transactions = $transactions;
         $this->attributionService = $attributionService;
@@ -67,7 +69,7 @@ class ManualAttributionBatchService
                     continue;
                 }
 
-                $this->attributionService->attributeTransaction($transaction, $collaborator, $type);
+                $this->attributionService->attributeTransaction($transaction, $collaborator, $type, $this->member?->get());
                 $affected++;
             } catch (RecordNotFoundException $e) {
                 // Skip non-existent transactions.

@@ -20,6 +20,7 @@ class NoteDatastore implements NoteDatastoreInterface
     use WithDatastorePrimaryKeyDecorator;
 
     protected NoteSourceDatastore $noteSourceDatastore;
+    protected NoteDatastoreHandler $notes;
 
     /**
      * @param NoteFeeds|null $feeds Which other types a zoomed-out feed lists.
@@ -32,6 +33,7 @@ class NoteDatastore implements NoteDatastoreInterface
     )
     {
         $this->datastoreHandler = $datastoreHandler;
+        $this->notes = $datastoreHandler;
         $this->noteSourceDatastore = $noteSourceDatastore;
     }
 
@@ -41,7 +43,8 @@ class NoteDatastore implements NoteDatastoreInterface
      * Pulls note ids from the junction table (indexed lookup), slices to the
      * requested page, and only hydrates the page's worth of Note records — so
      * a record with thousands of notes stays bounded at `$limit` rows loaded
-     * per request.
+     * per request. Neither read goes through the per-record cache, which would
+     * cost several trips to the cache for every link in the feed.
      *
      * Filtering:
      *  - $matchingIds restricts the result set to a pre-computed id list
@@ -77,11 +80,7 @@ class NoteDatastore implements NoteDatastoreInterface
                 return [];
             }
 
-            if (strtoupper($order) === 'ASC') {
-                sort($noteIds);
-            } else {
-                rsort($noteIds);
-            }
+            $noteIds = $this->inFeedOrder($noteIds, $order);
 
             if ($limit !== null) {
                 $noteIds = array_slice($noteIds, max(0, $offset), $limit);
@@ -91,9 +90,9 @@ class NoteDatastore implements NoteDatastoreInterface
                 return [];
             }
 
-            $notes = $this->datastoreHandler->findMultiple($noteIds);
+            $notes = $this->notes->notesWithIds($noteIds);
 
-            // findMultiple does not guarantee input order; re-sort to match $noteIds.
+            // The read does not guarantee input order; re-sort to match $noteIds.
             $byId = [];
             foreach ($notes as $note) {
                 $byId[$note->getId()] = $note;
@@ -110,6 +109,24 @@ class NoteDatastore implements NoteDatastoreInterface
         } catch (\Exception $e) {
             return [];
         }
+    }
+
+    /**
+     * A note's id follows its time, so a feed lists notes by id.
+     *
+     * @inheritDoc
+     */
+    public function inFeedOrder(array $noteIds, string $order = 'DESC'): array
+    {
+        $noteIds = array_values(array_map('intval', $noteIds));
+
+        if (strtoupper($order) === 'ASC') {
+            sort($noteIds);
+        } else {
+            rsort($noteIds);
+        }
+
+        return $noteIds;
     }
 
     /**
@@ -179,9 +196,7 @@ class NoteDatastore implements NoteDatastoreInterface
         }
         $clauses[] = ['column' => 'id', 'operator' => 'IN', 'value' => array_values(array_unique(array_map('intval', $timelineIds)))];
 
-        $scoped = $this->datastoreHandler->andWhere($clauses);
-
-        return array_map(static fn ($n) => $n->getId(), $scoped);
+        return $this->notes->idsWhere($clauses);
     }
 
     /**

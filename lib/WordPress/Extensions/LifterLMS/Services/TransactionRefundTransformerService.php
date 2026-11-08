@@ -105,6 +105,6 @@ class TransactionRefundTransformerService
             return null;
         }
 
-        return new RefundTriggered($transaction, new RefundDetails($paymentId === null || $paymentId <= 0 ? null : (string) $paymentId, null, [], false, 'llms'));
+        return new RefundTriggered($transaction, new RefundDetails($paymentId === null || $paymentId <= 0 ? null : (string) $paymentId, null, [], false, 'llms', RefundDetails::KIND_REFUND));
     }
 }

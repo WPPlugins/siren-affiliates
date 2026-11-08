@@ -27,7 +27,7 @@ interface ConversionsState {
   update: (id: number, input: ConversionInput) => Promise<Conversion>
   delete: (id: number) => Promise<void>
   bulkApprove: (ids: number[]) => Promise<void>
-  bulkReject: (ids: number[]) => Promise<void>
+  bulkReject: (ids: number[], reason?: string) => Promise<void>
   bulkMarkPending: (ids: number[]) => Promise<void>
   bulkDelete: (ids: number[]) => Promise<void>
   bulkPermanentDelete: (ids: number[]) => Promise<void>
@@ -154,10 +154,10 @@ export const useConversionsStore = create<ConversionsState>((set, get) => ({
     }
   },
 
-  bulkReject: async (ids) => {
+  bulkReject: async (ids, reason) => {
     set({ isSubmitting: true, error: null })
     try {
-      await conversionsApi.bulk('reject', ids)
+      await conversionsApi.reject(ids, reason)
       set({ isSubmitting: false })
       toast.success(`${ids.length} conversion(s) rejected`)
       get().fetchList({ page: get().page, perPage: get().perPage })

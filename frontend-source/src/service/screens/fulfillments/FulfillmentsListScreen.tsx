@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useAnalyticsListFilter } from '@service/hooks/useAnalyticsListFilter'
+import { usePlatform } from '@service/contexts/platform'
+import { FilterContextBanner } from '@service/components/data-table/FilterContextBanner'
 import { AlertTriangle, Settings2, Sparkles } from 'lucide-react'
 import { Link } from '@service/components/Link'
 import { useFulfillmentsStore } from '@service/stores/fulfillments'
@@ -28,16 +31,19 @@ type SortOrder = 'asc' | 'desc'
  * The list filter. 'attention' is not a fulfillment status: a fulfillment with
  * a refused payout keeps its own status, so that choice filters on the payouts.
  */
-type StatusFilter = 'all' | 'attention' | 'pending' | 'processing' | 'complete' | 'failed'
+type StatusFilter = 'all' | 'attention' | 'waiting' | 'pending' | 'processing' | 'complete' | 'failed'
 
 function filterParams(filter: StatusFilter): { status?: string; payoutStatus?: string } {
   if (filter === 'all') return {}
   if (filter === 'attention') return { payoutStatus: 'failed' }
+  if (filter === 'waiting') return { payoutStatus: 'waiting' }
   return { status: filter }
 }
 
 export function FulfillmentsListScreen() {
   const { translate } = useTranslation()
+  const linked = useAnalyticsListFilter()
+  const AnalyticsButton = usePlatform().extensions?.analyticsButton
   const {
     items,
     total,
@@ -60,9 +66,13 @@ export function FulfillmentsListScreen() {
   const [showAutofulfillers, setShowAutofulfillers] = useState(() => searchParams.get('setup') === 'payouts')
   // A failed payout's notice and email link here with ?filter=attention,
   // which opens the list on the payouts that need attention.
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
-    searchParams.get('filter') === 'attention' ? 'attention' : 'all',
-  )
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
+    if (searchParams.get('filter') === 'attention') return 'attention'
+    // A number on an analytics screen opens the payouts it counts.
+    if (linked.on && searchParams.get('status') === 'failed') return 'attention'
+    if (linked.on && searchParams.get('status') === 'waiting') return 'waiting'
+    return 'all'
+  })
   // Rows picked for sending automatically. Only automatic payouts act on a
   // selection here, and they ship with Essentials and up.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -85,8 +95,11 @@ export function FulfillmentsListScreen() {
       orderBy: sortField,
       order: sortOrder,
       ...filterParams(statusFilter),
+      ...linked.params,
     })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter])
+    // The filters a link brought are plain strings, so they compare by value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, linked.params.from, linked.params.to, linked.params.currency])
 
   const buildParams = (overrides: Partial<{
     page: number
@@ -99,6 +112,7 @@ export function FulfillmentsListScreen() {
     orderBy: overrides.orderBy ?? sortField,
     order: overrides.order ?? sortOrder,
     ...filterParams(statusFilter),
+    ...linked.params,
   })
 
   const handlePageChange = (newPage: number) => {
@@ -206,6 +220,7 @@ export function FulfillmentsListScreen() {
         </h1>
         <div className="flex flex-wrap items-center gap-2">
         <ActivityDrawer sourceType="fulfillment" contextLabel="all fulfillments" />
+        {AnalyticsButton && <AnalyticsButton to="/fulfillments/analytics" />}
         {import.meta.env.FEATURE_AUTOFULFILLERS ? (
           <Button variant="outline" onClick={() => setShowAutofulfillers(true)} data-tour="autofulfillers">
             <Settings2 className="h-4 w-4 mr-2" />
@@ -228,6 +243,8 @@ export function FulfillmentsListScreen() {
       )}
       {import.meta.env.FEATURE_AUTOFULFILLERS && <FulfillmentsAutoRefresh />}
 
+      <FilterContextBanner filters={linked.items} />
+
       {error && (
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
           {error}
@@ -242,6 +259,7 @@ export function FulfillmentsListScreen() {
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
             <SelectItem value="attention">{translate('Needs attention')}</SelectItem>
+            {statusFilter === 'waiting' && <SelectItem value="waiting">{translate('Waiting')}</SelectItem>}
             <SelectItem value="pending">{translate('Pending')}</SelectItem>
             <SelectItem value="processing">{translate('Processing')}</SelectItem>
             <SelectItem value="complete">{translate('Complete')}</SelectItem>

@@ -11,8 +11,10 @@ use Siren\Collaborators\Core\Models\Collaborator;
  * a conversion still has to say whose it is after the collaborator went to
  * the trash, and after the collaborator was deleted for good.
  *
- * A collaborator in the trash keeps the real name with a marker. A deleted one
- * has no name left to give, so the answer is null. The screens read a missing
+ * A collaborator in the trash is shown by the plain name, with no marker. The
+ * record keeps its status and the link to it still works, so its own screen
+ * says it is in the trash. A deleted one has no name left to give, so the
+ * answer is null. The screens read a missing
  * name as "the record is gone": they say "Deleted collaborator" in the
  * reader's language and leave out the link to a profile that no longer exists.
  */
@@ -29,12 +31,6 @@ class CollaboratorLabelService
             return null;
         }
 
-        $name = CollaboratorDisplayName::forMerchant($collaborator);
-
-        if ($collaborator->getStatus() === CollaboratorAvailabilityService::TRASHED) {
-            return $name . ' (trashed)';
-        }
-
-        return $name;
+        return CollaboratorDisplayName::forMerchant($collaborator);
     }
 }

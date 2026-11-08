@@ -19,6 +19,8 @@ interface ConfirmDialogProps {
   title: React.ReactNode
   /** Says what happens and whether it can be undone. */
   description: React.ReactNode
+  /** The button that backs out. Defaults to "Cancel". */
+  cancelLabel?: string
   /** The action button's text, such as "Remove". */
   confirmLabel: string
   /** The action button's text while the action runs, such as "Removing...". */
@@ -27,6 +29,8 @@ interface ConfirmDialogProps {
   onConfirm: () => void | Promise<void>
   /** A destructive red button. True by default, since most confirmations guard a removal. */
   destructive?: boolean
+  /** Places focus when the dialog closes, as when it opened from no button. */
+  onCloseAutoFocus?: (event: Event) => void
   /** Anything the person sets before confirming, such as a checkbox. */
   children?: React.ReactNode
 }
@@ -45,10 +49,12 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
+  cancelLabel,
   confirmLabel,
   busyLabel,
   onConfirm,
   destructive = true,
+  onCloseAutoFocus,
   children,
 }: ConfirmDialogProps) {
   const { translate } = useTranslation()
@@ -68,15 +74,17 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {children}
-        <DialogFooter>
+        {/* On a narrow screen the buttons stack in the order written, so the
+            safe choice comes first and the action sits below it. */}
+        <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-0">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            {translate('Cancel')}
+            {cancelLabel ?? translate('Cancel')}
           </Button>
           <Button variant={destructive ? 'destructive' : 'default'} onClick={handleConfirm} disabled={busy}>
             {busy ? busyLabel : confirmLabel}

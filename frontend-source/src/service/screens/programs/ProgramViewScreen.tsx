@@ -8,6 +8,7 @@ import { useProgramsStore } from '@service/stores/programs'
 import { useConversionsStore } from '@service/stores/conversions'
 import { useEngagementsStore } from '@service/stores/engagements'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
+import { useRegistryStore } from '@service/stores/registries'
 import { incentiveConfigAsNumbers } from '@core/utils/money'
 import type { ProgramEngagementType } from '@core/types/program'
 
@@ -41,6 +42,9 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
+import { EventChart } from '@service/components/event-chart'
+import { eventNameFromId } from '@service/components/event-chart/read-event-chart'
+import { CardColumns } from '@service/components/CardColumns'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
@@ -92,6 +96,7 @@ export function ProgramViewScreen() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { isWordPress, extensions } = usePlatform()
+  const AnalyticsButton = extensions?.analyticsButton
   const ApplicationForms = extensions.programApplicationForms
   const { current, isLoading, error, fetchOne, clearCurrent } = useProgramsStore()
 
@@ -112,6 +117,16 @@ export function ProgramViewScreen() {
     isLoading: collaboratorsLoading,
     fetchList: fetchCollaborators,
   } = useCollaboratorsStore()
+
+  const engagementTypeOptions = useRegistryStore((state) => state.engagementTypes)
+  const fetchEngagementTypes = useRegistryStore((state) => state.fetchEngagementTypes)
+
+  useEffect(() => {
+    fetchEngagementTypes()
+  }, [fetchEngagementTypes])
+
+  // The name the event chart gives a type: the registry's, or the id in words when the registry has none.
+  const engagementTypeName = (type: string) => engagementTypeOptions.find((option) => option.id === type)?.name ?? eventNameFromId(type)
 
   useEffect(() => {
     if (id) {
@@ -280,6 +295,7 @@ export function ProgramViewScreen() {
         </div>
         <div className="flex items-center gap-2">
           <ActivityDrawer sourceType="program" sourceId={current.id} contextLabel={current.name} />
+          {AnalyticsButton && <AnalyticsButton to={`/programs/${current.id}/analytics`} />}
           <Button asChild data-tour="program-edit">
             <Link to={`/programs/${current.id}`}>
               <Pencil className="h-4 w-4 mr-2" />
@@ -289,10 +305,12 @@ export function ProgramViewScreen() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-3">
-        {/* Flow Diagram */}
+      <div className="grid items-start gap-6 md:grid-cols-3">
+        {/* How the program works: top left beside the core facts, and last on a phone */}
         <ProgramFlowDiagram
+          className="order-last md:order-none"
           engagementTypes={getEngagementTypeIds(current.engagementTypes)}
+          engagementTypeNames={Object.fromEntries(getEngagementTypeIds(current.engagementTypes).map((type) => [type, engagementTypeName(type)]))}
           resolverType={current.incentiveResolverType}
           incentiveType={current.incentiveType}
           transactionCompilers={current.transactionCompilers || []}
@@ -310,7 +328,7 @@ export function ProgramViewScreen() {
               : undefined
           }
           commissionConfig={incentiveConfigAsNumbers(current.incentiveCalculation || current.incentiveConfig || {})}
-          // The diagram draws each payout the way the card beside it does.
+          // The diagram draws each payout the way the Configuration card does.
           formatAmount={(stored) => formatMoney(stored, current.units)}
           conversionTypes={current.incentiveCalculation?.activeConversionTypes || current.incentiveConfig?.activeConversionTypes}
           postConversionActions={current.postConversionActions}
@@ -444,7 +462,7 @@ export function ProgramViewScreen() {
               <dl>
                 <dt className="text-sm text-muted-foreground">{translate('Tracked Engagement Types')}</dt>
                 <dd className="font-medium text-sm">
-                  {current.engagementTypes.map((et) => et.type.replace(/([A-Z])/g, ' $1').trim()).join(', ')}
+                  {current.engagementTypes.map((et) => engagementTypeName(et.type)).join(', ')}
                 </dd>
               </dl>
             )}
@@ -456,16 +474,13 @@ export function ProgramViewScreen() {
             )}
           </CardContent>
         </Card>
+
+        {/* The chart: second after the core facts, on every width */}
+        <EventChart className="col-span-full" subject={{ kind: 'program', program: current }} />
       </div>
 
-      {ApplicationForms && current && (
-        <div className="mt-8">
-          <ApplicationForms programId={current.id} />
-        </div>
-      )}
-
-      {/* Conversions Table */}
-      <div className="mt-8">
+      <CardColumns columns="wide" className="mt-8">
+        {/* Conversions Table */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -485,10 +500,8 @@ export function ProgramViewScreen() {
             />
           </CardContent>
         </Card>
-      </div>
 
-      {/* Engagements Table */}
-      <div className="mt-6">
+        {/* Engagements Table */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -508,10 +521,10 @@ export function ProgramViewScreen() {
             />
           </CardContent>
         </Card>
-      </div>
+      </CardColumns>
 
       {/* Collaborators Table */}
-      <div className="mt-6">
+      <CardColumns columns="pair" className="mt-6">
         <Card data-tour="program-collaborators">
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -531,7 +544,8 @@ export function ProgramViewScreen() {
             />
           </CardContent>
         </Card>
-      </div>
+        {ApplicationForms && current && <ApplicationForms programId={current.id} />}
+      </CardColumns>
     </div>
   )
 }

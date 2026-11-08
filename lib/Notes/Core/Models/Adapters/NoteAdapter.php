@@ -31,6 +31,8 @@ class NoteAdapter implements ModelAdapter
             'creationSource' => $model->getCreationSource(),
             'creationSourceId' => $model->getCreationSourceId(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
+            'body' => $model->getBody(),
+            'editedDate' => $this->dateFormatterService->getDateStringOrNull($model->getEditedDate()),
         ];
     }
 
@@ -48,6 +50,8 @@ class NoteAdapter implements ModelAdapter
             Arr::get($array, 'creationSource'),
             Arr::get($array, 'creationSourceId'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
+            Arr::get($array, 'body'),
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'editedDate')),
         );
     }
 }

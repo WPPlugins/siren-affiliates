@@ -9,6 +9,7 @@ use Siren\Engagements\Core\Events\ProgramEligibilityResolverRegistryInitiated;
 use Siren\Engagements\Core\Interfaces\ProgramEligibilityResolver;
 use Siren\Engagements\Core\Interfaces\ProgramEligibilityResolverProviderService as ProgramEligibilityResolverProviderServiceInterface;
 use Siren\Engagements\Core\Registries\ProgramEligibilityResolverRegistry;
+use Siren\Engagements\Core\Services\DirectBindingProgramEligibilityResolver;
 
 /**
  * Concrete eligibility provider. Broadcasts the registry-initiated event
@@ -57,6 +58,33 @@ class ProgramEligibilityResolverProviderService implements ProgramEligibilityRes
         $eligible = [];
         /** @var ProgramEligibilityResolver $resolver */
         foreach ($this->registry->getAll() as $resolver) {
+            foreach ($resolver->resolveEligibleProgramIds($collaboratorId, $candidateProgramIds) as $programId) {
+                $eligible[(int) $programId] = true;
+            }
+        }
+
+        return array_keys($eligible);
+    }
+
+    /**
+     * @inheritDoc
+     * @throws DatastoreErrorException
+     */
+    public function getProgramIdsEligibleWithoutDirectBinding(int $collaboratorId, array $candidateProgramIds): array
+    {
+        if (empty($candidateProgramIds)) {
+            return [];
+        }
+
+        $this->initRegistry();
+
+        $eligible = [];
+        /** @var ProgramEligibilityResolver $resolver */
+        foreach ($this->registry->getAll() as $resolver) {
+            if ($resolver instanceof DirectBindingProgramEligibilityResolver) {
+                continue;
+            }
+
             foreach ($resolver->resolveEligibleProgramIds($collaboratorId, $candidateProgramIds) as $programId) {
                 $eligible[(int) $programId] = true;
             }

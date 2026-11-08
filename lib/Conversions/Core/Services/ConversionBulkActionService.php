@@ -121,7 +121,7 @@ class ConversionBulkActionService
             return 0;
         }
 
-        $this->approveService->approveConversions(...$conversions);
+        $this->approveService->approveConversionsByMember(...$conversions);
 
         return count($conversions);
     }
@@ -141,7 +141,7 @@ class ConversionBulkActionService
             return 0;
         }
 
-        return $this->rejectService->rejectConversions(...$conversions);
+        return $this->rejectService->rejectConversionsByMember(...$conversions);
     }
 
     /**

@@ -18,6 +18,7 @@ use Siren\Organizations\Service\Listeners\RegisterOrgNoteSourceDataResolver;
 use Siren\Organizations\Service\Rest\GetOrgById;
 use Siren\Organizations\Service\Rest\GetOrgs;
 use Siren\Organizations\Service\Rest\ChangeOrgSlug;
+use Siren\Organizations\Service\Rest\ChangeOrgTimeZone;
 use Siren\Organizations\Service\Rest\CheckOrgSlug;
 use Siren\Organizations\Service\Rest\LookupOrg;
 use Siren\Organizations\Service\Rest\UpdateOrg;
@@ -43,6 +44,7 @@ final class Initializer implements HasClassDefinitions, HasControllers, HasListe
             GetOrgs::class,
             UpdateOrg::class,
             ChangeOrgSlug::class,
+            ChangeOrgTimeZone::class,
             LookupOrg::class,    // Must come before GetOrgById: /orgs/lookup vs /orgs/{id}
             CheckOrgSlug::class, // Likewise: /orgs/slug-check vs /orgs/{id}
             GetOrgById::class,

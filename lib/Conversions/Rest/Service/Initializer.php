@@ -24,6 +24,7 @@ final class Initializer implements HasControllers
             UpdateConversion::class,
             DeleteConversion::class,
             ConversionBulkAction::class,
+            RejectConversions::class,
         ];
     }
 }

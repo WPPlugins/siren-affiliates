@@ -12,6 +12,7 @@ use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Service\Rest\Events\ConversionActionEvent;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Notes\Core\Services\NoteCreateService;
+use Siren\Notes\Service\Support\ActingMember;
 
 /**
  * Creates a note when a conversion is moved to pending status via a REST action.
@@ -19,6 +20,10 @@ use Siren\Notes\Core\Services\NoteCreateService;
  * Listens to the ConversionActionEvent (fired by the interceptor chain after
  * bulk or single-item conversion REST actions), filters for the markPending action,
  * and creates a note for each affected conversion.
+ *
+ * Only a request raises this event, for the person who made it, and the
+ * listener runs inside that request. So the signed-in member is the one who
+ * marked the conversions pending, and no engine path reaches this note.
  *
  * @see \Siren\Conversions\Service\Rest\Events\ConversionActionEvent
  * @see \Siren\Notes\Core\Services\NoteCreateService::createNote()
@@ -29,6 +34,7 @@ class CreateNoteForConversionPending implements CanHandle
         protected NoteCreateService $noteCreateService,
         protected ConversionDatastore $conversionDatastore,
         protected EngagementDatastore $engagementDatastore,
+        protected ActingMember $member,
         protected LoggerStrategy $logger
     ) {
     }
@@ -86,7 +92,8 @@ class CreateNoteForConversionPending implements CanHandle
                 'conversion_pending',
                 'conversion',
                 $conversionId,
-                $sources
+                [...$sources, ...$this->member->sources()],
+                $this->member->detailsOrSystem()
             );
         } catch (Throwable $e) {
             $this->logger->error($e->getMessage(), ['exception' => $e]);

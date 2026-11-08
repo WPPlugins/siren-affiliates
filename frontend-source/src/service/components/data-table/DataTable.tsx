@@ -79,6 +79,13 @@ export interface DataTableProps<T extends { id: number }> {
    * are open and gives each a button with aria-expanded to toggle it.
    */
   renderExpanded?: (item: T) => React.ReactNode
+
+  /**
+   * The row for the record the screen is about, such as the collaborator
+   * whose metric is open beside a leaderboard. It is shaded and marked with
+   * aria-current, so it can be found at a glance and by a screen reader.
+   */
+  currentRowId?: number
 }
 
 export function DataTable<T extends { id: number }>({
@@ -100,6 +107,7 @@ export function DataTable<T extends { id: number }>({
   renderExpanded,
   sampleKey,
   sample = false,
+  currentRowId,
 }: DataTableProps<T>) {
   // The tour's example records stand in for an empty list, and never for
   // real ones. They can't be selected, opened or changed.
@@ -251,6 +259,7 @@ export function DataTable<T extends { id: number }>({
                     onDelete={onDelete}
                     hasHoverActions={hasHoverActions}
                     isSample={showsSample}
+                    isCurrent={currentRowId !== undefined && item.id === currentRowId}
                   />
                   {expanded !== null && expanded !== undefined && (
                     <TableRow className="hover:bg-transparent">
@@ -285,6 +294,8 @@ interface DataTableRowProps<T extends { id: number }> {
   hasHoverActions?: boolean
   /** An example record from the product tour: marked, shaded, and not interactive. */
   isSample?: boolean
+  /** The row for the record the screen is about. */
+  isCurrent?: boolean
 }
 
 /**
@@ -313,6 +324,7 @@ function DataTableRow<T extends { id: number }>({
   onDelete,
   hasHoverActions,
   isSample = false,
+  isCurrent = false,
 }: DataTableRowProps<T>) {
   const [isHovered, setIsHovered] = React.useState(false)
   // An example row shows a ticked box where the tour explains selecting.
@@ -323,7 +335,13 @@ function DataTableRow<T extends { id: number }>({
       data-state={isSelected || sampleSelected ? 'selected' : undefined}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={cn('group', isSample && 'bg-primary/5 hover:bg-primary/5')}
+      aria-current={isCurrent ? 'true' : undefined}
+      className={cn(
+        'group',
+        isSample && 'bg-primary/5 hover:bg-primary/5',
+        // The soft accent the sidebar marks the open page with, and nothing louder.
+        isCurrent && 'bg-accent hover:bg-accent'
+      )}
       // Nothing in an example row can be clicked or reached with the keyboard.
       {...(isSample ? { inert: '', 'data-tour-sample-row': 'true' } : {})}
     >

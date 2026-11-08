@@ -23,6 +23,7 @@ use Siren\Fulfillments\Core\Models\PayoutCredentials;
 use Siren\Extensions\PayPal\Core\Models\PayPalReceiver;
 use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Metrics\Core\Models\Metric;
+use Siren\Notes\Core\Models\DeletedNoteText;
 use Siren\Notes\Core\Models\Note;
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Opportunities\Core\Models\Opportunity;
@@ -85,6 +86,8 @@ final class PlatformManagerGrant
         Distributor::class,
         Metric::class,
         Note::class,
+        // Reading what a deleted handwritten note said. Admins hold every grant.
+        DeletedNoteText::class,
         Currency::class,
         CustomCurrency::class,
         CreditEntry::class,

@@ -59,6 +59,6 @@ class CancelConversions implements CanHandle
             'status' => 'rejected'
         ]);
 
-        $this->event->broadcast(new ConversionRejected($conversion));
+        $this->event->broadcast(new ConversionRejected($conversion, true));
     }
 }

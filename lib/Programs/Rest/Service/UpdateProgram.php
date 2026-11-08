@@ -51,6 +51,8 @@ use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 use Siren\Programs\Rest\Service\Services\ChosenPostConversionActions;
+use Siren\Programs\Core\Events\ProgramSettingsChanged;
+use Siren\Programs\Service\Services\ProgramSettingsSnapshot;
 use Siren\Users\Core\Enums\Capabilities;
 use Siren\Users\Service\Middleware\RequiresCapabilityMiddlewareFactory;
 
@@ -77,6 +79,14 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
 
     protected ReferencedRecordsMiddlewareFactory $references;
     protected CollaboratorDatastore $collaborators;
+    protected ProgramSettingsSnapshot $settings;
+
+    /**
+     * The program's settings as they were before the save, read for the edit note.
+     *
+     * @var array<string, string>|null
+     */
+    protected ?array $settingsBefore = null;
 
     public function __construct(
         Response                                 $response,
@@ -97,9 +107,11 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
         ReferencedRecordsMiddlewareFactory $references,
         CollaboratorDatastore $collaborators,
         RequiresCapabilityMiddlewareFactory $capabilityMiddleware,
-        ChosenPostConversionActions $chosenActions
+        ChosenPostConversionActions $chosenActions,
+        ProgramSettingsSnapshot $settings
     )
     {
+        $this->settings = $settings;
         $this->chosenActions = $chosenActions;
         $this->capabilityMiddleware = $capabilityMiddleware;
         $this->references = $references;
@@ -264,6 +276,9 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
     public function getResponse(Request $request): Response
     {
         try {
+            // What the program was, so the edit note can say what changed.
+            $this->settingsBefore = $this->settings->take((int) $request->getParam('id'));
+
             $attributes = $this->buildAttributes($request);
 
             // Updating a record when there's nothing to update throws an exception.
@@ -330,7 +345,26 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
         return [
             // Listeners of the action event write the record's related rows, so it
             // is only broadcast when the record itself was saved.
-            new OnSuccess(new EventInterceptor(fn() => new ProgramActionEvent(ActionTypes::Update, $request, $response), $this->event)), $this->responseNormalizerInterceptor, $this->opportunityIdResponseInterceptor
+            new OnSuccess(new EventInterceptor(fn() => new ProgramActionEvent(ActionTypes::Update, $request, $response), $this->event)),
+            // After those listeners, so the program is read as it now is.
+            new OnSuccess(new EventInterceptor(fn() => $this->settingsChanged((int) $request->getParam('id')), $this->event)),
+            $this->responseNormalizerInterceptor,
+            $this->opportunityIdResponseInterceptor
         ];
+    }
+
+    /**
+     * What the save changed. When the program could not be read before or
+     * after, there is nothing to compare, and the event holds two empty lists.
+     */
+    protected function settingsChanged(int $programId): ProgramSettingsChanged
+    {
+        $before = $this->settingsBefore;
+        $this->settingsBefore = null;
+        $after = $before === null ? null : $this->settings->take($programId);
+
+        return $before === null || $after === null
+            ? new ProgramSettingsChanged($programId, [], [])
+            : new ProgramSettingsChanged($programId, $before, $after);
     }
 }

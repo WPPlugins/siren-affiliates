@@ -27,9 +27,8 @@ use Siren\Users\Service\Services\AuthService;
  * Endpoint: GET /usage/engine-activity
  *
  * Returns used vs allowance so the dashboard can show the meter and stage
- * warnings as the org approaches its plan allowance. Purely informational —
- * the allowance is a soft cap (overage bills per engagement; nothing shuts
- * off), so there is no enforcement anywhere on this path.
+ * warnings as the org approaches its plan allowance. Purely informational:
+ * billing or the plan rules decide what happens at the allowance, elsewhere.
  *
  * Also says whether the engine is paused right now (`paused`) and what the
  * org received while it was (`queuedEvents`: waiting, failed, and when the
@@ -37,9 +36,10 @@ use Siren\Users\Service\Services\AuthService;
  * are waiting.
  *
  * The allowance is resolved from the access token's `entitlements` claim
- * (the same claim the capability gate uses); the usage counts are read from
- * the tenant-scoped monthly aggregate, so the org is whichever one the
- * session is bound to.
+ * (the same claim the capability gate uses). An empty claim can mean no plan,
+ * so the service asks what limit the org runs under, and adds `planStanding`
+ * when it knows one. The usage counts are read from the tenant-scoped monthly
+ * aggregate, so the org is whichever one the session is bound to.
  *
  * @see \Siren\EngineActivity\Service\Services\EngineActivityUsageService
  */

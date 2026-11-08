@@ -93,6 +93,17 @@ class RegisterAdminMenus
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/collaborators')
         );
 
+        // What this setup can trigger with its programs. It reads as program
+        // setup, so it takes the Programs submenu's capability.
+        add_submenu_page(
+            'siren_main_menu',
+            $this->translator->translate('Events'),
+            $this->translator->translate('Events'),
+            'siren_' . Roles::ProgramManager,
+            'siren_events',
+            fn() => $this->renderTemplate('wpl::public/templates/admin/screens/events')
+        );
+
         add_submenu_page(
             'siren_main_menu',
             $this->translator->translate('Conversions'),

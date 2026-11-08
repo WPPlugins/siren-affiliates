@@ -5,6 +5,7 @@ namespace Siren\Notes\Core\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
+use Siren\Notes\Core\Support\NoteWording;
 
 /**
  * Registers note blueprint templates for status-change activity events.
@@ -29,10 +30,13 @@ class RegisterStatusChangeNoteBlueprints implements CanHandle
             return;
         }
 
-        $event->addNote('obligation_status_changed', fn(array $data) => 'Obligation #{obligationId} status changed to {newStatus}');
-        $event->addNote('collaborator_status_changed', fn(array $data) => 'Collaborator status changed to {newStatus}');
-        $event->addNote('program_status_changed', fn(array $data) => 'Program {programName} status changed to {newStatus}');
-        $event->addNote('distributor_status_changed', fn(array $data) => 'Distributor {distributorName} status changed to {newStatus}');
-        $event->addNote('conversion_pending', fn(array $data) => 'Conversion #{conversionId} marked as pending');
+        // A note stores the status before and after the change when it is
+        // written. An older note has neither, and reads without them. The
+        // "by" says who acted, and reads "the system" when no member did.
+        $event->addNote('obligation_status_changed', fn(array $data) => 'Obligation #{obligationId} status changed' . (new NoteWording($data))->statusChange() . (new NoteWording($data))->obligationBecause());
+        $event->addNote('collaborator_status_changed', fn(array $data) => 'Collaborator status changed' . (new NoteWording($data))->statusChange() . (new NoteWording($data))->by());
+        $event->addNote('program_status_changed', fn(array $data) => 'Program {programName} status changed' . (new NoteWording($data))->statusChange() . (new NoteWording($data))->by());
+        $event->addNote('distributor_status_changed', fn(array $data) => 'Distributor {distributorName} status changed' . (new NoteWording($data))->statusChange() . (new NoteWording($data))->by());
+        $event->addNote('conversion_pending', fn(array $data) => '{conversionName} marked as pending' . (new NoteWording($data))->by());
     }
 }

@@ -7,7 +7,6 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Models\Conversion;
-use Siren\StoreRecords\Core\Support\Rows;
 
 /**
  * The transactions list's "Credited" filter.
@@ -39,7 +38,12 @@ class CreditedFilterMiddleware implements Middleware
         }
 
         $wantsCredited = in_array($credited, [true, 1, '1', 'true'], true);
-        $ids = $this->creditedTransactionIds();
+        // "Everything else" can only be right with all of them, so that read isn't capped.
+        [$ids, $capped] = $this->creditedTransactionIds($wantsCredited ? LinkedSales::MAX_ROWS_READ : null);
+
+        if ($capped) {
+            LinkedSales::noteCapped($request);
+        }
 
         if ($ids === []) {
             if (!$wantsCredited) {
@@ -58,26 +62,37 @@ class CreditedFilterMiddleware implements Middleware
     }
 
     /**
-     * @return int[]
+     * The credited sales, newest conversion first.
+     *
+     * @return array{0: list<int>, 1: bool} The IDs, and whether it stopped short.
      * @throws DatastoreErrorException
      */
-    protected function creditedTransactionIds(): array
+    protected function creditedTransactionIds(?int $maxRows): array
     {
         $ids = [];
-
-        $conversions = Rows::of(
-            $this->conversions->andWhere([['column' => 'transactionId', 'operator' => 'IS NOT NULL', 'value' => null]]),
-            Conversion::class
+        $pages = LinkedSales::pages(
+            $this->conversions,
+            [['column' => 'transactionId', 'operator' => 'IS NOT NULL', 'value' => null]],
+            'id',
+            Conversion::class,
+            static fn(Conversion $conversion): int => (int) $conversion->getId(),
+            $maxRows,
         );
 
-        foreach ($conversions as $conversion) {
-            $transactionId = $conversion->getTransactionId();
+        foreach ($pages as $page) {
+            foreach ($page as $conversion) {
+                $transactionId = $conversion->getTransactionId();
 
-            if ($transactionId !== null) {
-                $ids[$transactionId] = true;
+                if ($transactionId !== null) {
+                    $ids[$transactionId] = true;
+                }
+            }
+
+            if ($maxRows !== null && count($ids) > LinkedSales::MAX_SALES) {
+                return [array_slice(array_keys($ids), 0, LinkedSales::MAX_SALES), true];
             }
         }
 
-        return array_keys($ids);
+        return [array_keys($ids), $pages->getReturn()];
     }
 }

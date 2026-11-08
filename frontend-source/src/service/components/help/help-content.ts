@@ -17,6 +17,10 @@ export type HelpTopic =
   | 'what-is-distributor'
   | 'what-is-metric'
   | 'what-is-payout'
+  | 'record-flow-chart'
+  | 'event-chart'
+  | 'what-is-event'
+  | 'event-status'
   // Collaborator Dashboard
   | 'collab-referral-code'
   | 'collab-referral-url'
@@ -282,6 +286,32 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
     summary:
       'An engagement is a record of a customer interaction attributed to a collaborator - like clicking a referral link, using a coupon code, or visiting content. Engagements link collaborators to potential conversions.',
     learnMoreTopic: 'what-is-engagement',
+  },
+
+  'record-flow-chart': {
+    title: 'How this chart reads',
+    summary:
+      'One graph of the records behind this one: engagements, sales, conversions, rewards and payouts. A record that several paths share appears once, and the paths merge into it. A darker line counted. A grey branch did not, and a dashed card says why it stopped, in the words of its activity note. A sale nothing came of still draws, with a dashed card saying what the records show. Selecting a card traces its route. Select it again, or press Escape, to go back. Only the underlined links leave the screen. A win that no longer stands says how it ended. Rejected means it was turned down before anyone approved it. Reversed means it was approved first and then taken back. Cancelled with the order means the order was refunded, cancelled or failed before approval.',
+  },
+
+  'event-chart': {
+    title: 'How this chart reads',
+    summary:
+      import.meta.env.FEATURE_PROGRAM_GROUPS || import.meta.env.FEATURE_DISTRIBUTORS
+        ? "A record reads from the events it uses. Each line goes to something that uses that event, and a dashed line adds points to a pool. Everything that can pay ends at one card, with one line from each group, because only one of a group's programs pays on a sale. Whether they all pay depends on who is enrolled. Selecting a card traces its lines. Select it again, or press Escape, to go back. Only the underlined links leave the screen."
+        : 'A program reads from the events it uses. Each line goes to a program that uses that event. Everything that can pay ends at one card. Whether they all pay depends on who is enrolled. Selecting a card traces its lines. Select it again, or press Escape, to go back. Only the underlined links leave the screen.',
+  },
+
+  'what-is-event': {
+    title: 'What is an Event?',
+    summary:
+      'An event is something that can start an engagement, such as a site visit or a coupon code being used. A program picks the events it counts. This list shows the events your setup can trigger, and the ones it could with an integration or another edition.',
+  },
+
+  'event-status': {
+    title: 'What the status means',
+    summary:
+      'Available means something in your setup can produce this event today, not that it has happened yet. Siren reads the integrations each store runs, as of their last report, so a plugin added since a site last reported may not show yet, and a test connection counts as connected.',
   },
 
   'what-is-conversion': {
@@ -1007,7 +1037,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'collab-this-month': {
     title: 'This Month',
     summary:
-      'Payable and paid rewards from sales made during the current calendar month. Rewards still awaiting approval are not included.',
+      'Payable and paid rewards from sales made during the current calendar month. Rewards still awaiting approval are not included. The line below it compares this month so far with the same point last month.',
     learnMoreTopic: 'collab-dashboard-detail',
   },
 
@@ -1698,7 +1728,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'engine-activity': {
     title: 'Engine activity',
     summary:
-      'The work Siren does for your programs each month. Each engagement it records, such as a referred visit or a coupon use, counts once, and so does each metric it updates, such as a collaborator’s totals. Test sales never count. The count starts again on the first of each month. Past your plan’s allowance, your overage setting under Billing & Usage decides what happens: usage credits pay for more, or new activity waits in a queue until the month resets.',
+      'The work Siren does for your programs each month. Each engagement it records, such as a referred visit or a coupon use, counts once, and so does each metric it updates, such as a collaborator’s totals. Test sales never count. The count starts again on the first of each month. Past your plan’s allowance, your overage setting under Billing & Usage decides what happens: usage credits pay for more, or new activity pauses until the month resets. Without a plan, new activity pauses at a monthly limit until the month resets or you choose a plan.',
   },
 
   'siren-cloud-connector': {

@@ -15,9 +15,9 @@ use Siren\Notes\Core\Services\NoteCreateService;
 /**
  * Creates a note for each conversion when conversions are awarded.
  *
- * Iterates through every conversion in the event, looks up the collaborator via the
- * engagement, and records each as a separate note with conversion, collaborator, and
- * program sources.
+ * Iterates through every conversion in the event, looks up the collaborator and
+ * opportunity via the engagement, and records each as a separate note with conversion,
+ * program, transaction, collaborator, and opportunity sources.
  *
  * @see \Siren\Conversions\Core\Events\ConversionsAwarded
  * @see \Siren\Notes\Core\Services\NoteCreateService::createNote()
@@ -43,7 +43,7 @@ class CreateNoteForConversionAwarded implements CanHandle
         $transaction = $event->getTransaction();
 
         foreach ($event->getConversions() as $conversion) {
-            $collaboratorId = $this->getCollaboratorIdFromEngagement($conversion->getEngagementId());
+            $engagement = $this->findEngagement($conversion->getEngagementId());
 
             $sources = [
                 ['sourceId' => $conversion->getId(), 'sourceType' => 'conversion'],
@@ -54,8 +54,9 @@ class CreateNoteForConversionAwarded implements CanHandle
                 $sources[] = ['sourceId' => $transaction->getId(), 'sourceType' => 'transaction'];
             }
 
-            if ($collaboratorId !== null) {
-                $sources[] = ['sourceId' => $collaboratorId, 'sourceType' => 'collaborator'];
+            if ($engagement !== null) {
+                $sources[] = ['sourceId' => $engagement->getCollaboratorId(), 'sourceType' => 'collaborator'];
+                $sources[] = ['sourceId' => $engagement->getOpportunityId(), 'sourceType' => 'opportunity'];
             }
 
             try {
@@ -72,18 +73,18 @@ class CreateNoteForConversionAwarded implements CanHandle
     }
 
     /**
-     * Resolves the collaborator ID from an engagement record.
+     * Reads the conversion's engagement, which holds its collaborator and opportunity.
      *
      * @param int $engagementId The engagement to look up.
-     * @return int|null The collaborator ID, or null if the engagement could not be found.
+     * @return \Siren\Engagements\Core\Models\Engagement|null The engagement, or null if it could not be read.
      * @see \Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore::find()
      */
-    protected function getCollaboratorIdFromEngagement(int $engagementId): ?int
+    protected function findEngagement(int $engagementId): ?\Siren\Engagements\Core\Models\Engagement
     {
         try {
             /** @var \Siren\Engagements\Core\Models\Engagement $engagement */
             $engagement = $this->engagementDatastore->find($engagementId);
-            return $engagement->getCollaboratorId();
+            return $engagement;
         } catch (RecordNotFoundException $e) {
             // The record is gone. There is nothing to add to the note, and
             // nothing failed, so nothing is logged.

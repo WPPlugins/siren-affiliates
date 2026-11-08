@@ -8,6 +8,7 @@ use Siren\Conversions\Core\Models\Conversion;
 use Siren\Customers\Core\Datastores\CustomerOpportunity\Interfaces\CustomerOpportunityDatastore;
 use Siren\Customers\Core\Models\CustomerOpportunity;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
+use Siren\Engagements\Core\Interfaces\PrunedEngagementArchive;
 use Siren\Engagements\Core\Models\Engagement;
 use Siren\Engagements\Core\Services\EngagementExpiryService;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
@@ -43,7 +44,8 @@ class OpportunityPruningService implements OpportunityPruningServiceInterface
         protected ConversionDatastore $conversions,
         protected MappingDatastore $mappings,
         protected CustomerOpportunityDatastore $customerOpportunities,
-        protected EngagementExpiryService $expiry
+        protected EngagementExpiryService $expiry,
+        protected PrunedEngagementArchive $archive
     ) {
     }
 
@@ -57,6 +59,11 @@ class OpportunityPruningService implements OpportunityPruningServiceInterface
         $expired = $this->expiredEngagements($opportunityId, $now);
         if ($expired === null) {
             return false;
+        }
+
+        // First, and outside the loop: if this throws, nothing is deleted.
+        if ($expired !== []) {
+            $this->archive->archive($expired);
         }
 
         foreach ($expired as $engagementId) {

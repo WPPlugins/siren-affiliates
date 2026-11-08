@@ -19,6 +19,16 @@ export interface ListTransactionsParams {
   status?: string
   /** True for sales a conversion credits to a collaborator, false for the rest. */
   credited?: boolean
+  /** The first and last day, both included, from a number on an analytics screen. */
+  from?: string
+  to?: string
+  currency?: string
+  collaboratorId?: number
+  refunded?: number
+  /** Keeps what an attributed revenue number counts. */
+  attributed?: number
+  /** Keeps what a total revenue number counts. */
+  counted?: number
   orderBy?: string
   order?: 'asc' | 'desc'
 }
@@ -57,6 +67,13 @@ export const transactionsApi = {
       s: params?.search,
       status: params?.status,
       credited: params?.credited === undefined ? undefined : params.credited ? '1' : '0',
+      from: params?.from,
+      to: params?.to,
+      currency: params?.currency,
+      collaboratorId: params?.collaboratorId,
+      refunded: params?.refunded,
+      attributed: params?.attributed,
+      counted: params?.counted,
       orderBy: params?.orderBy,
       order: params?.order,
       fields: 'id,status,dateCreated,details,totalValue,totalsByCurrency,currency,source,sourceId,sourcePropertyId,isTest',

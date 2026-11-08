@@ -11,6 +11,7 @@ interface TransactionsState {
   page: number
   perPage: number
   totalPages: number
+  cappedAt: number | null
 
   // Loading states
   isLoading: boolean
@@ -39,6 +40,7 @@ export const useTransactionsStore = create<TransactionsState>((set) => ({
   page: 1,
   perPage: 10,
   totalPages: 0,
+  cappedAt: null,
   isLoading: false,
   isSubmitting: false,
   error: null,
@@ -57,6 +59,7 @@ export const useTransactionsStore = create<TransactionsState>((set) => ({
         page: response.page,
         perPage: response.perPage,
         totalPages: response.totalPages,
+        cappedAt: response.cappedAt ?? null,
         isLoading: false,
       })
     } catch (err) {

@@ -32,6 +32,11 @@ export interface PayoutExport {
 }
 
 export interface ListFulfillmentsParams {
+  /** The first and last day a payout was paid, both included, from a number on an analytics screen. */
+  from?: string
+  to?: string
+  /** Only fulfillments holding a payout in this currency. */
+  currency?: string
   // Offset-based pagination (preferred)
   offset?: number
   number?: number
@@ -49,6 +54,11 @@ export interface ListFulfillmentsParams {
   order?: 'asc' | 'desc'
 }
 
+export interface ListFailedPayoutsParams {
+  page?: number
+  perPage?: number
+}
+
 export const fulfillmentsApi = {
   /**
    * List fulfillment batches with pagination, filtering, and sorting.
@@ -64,10 +74,39 @@ export const fulfillmentsApi = {
       number,
       status: params?.status,
       payoutStatus: params?.payoutStatus,
+      from: params?.from,
+      to: params?.to,
+      currency: params?.currency,
       orderBy: params?.orderBy,
       order: params?.order,
       fields: 'id,status,dateCreated,dateModified,payoutCount,paidCount,unpaidCount,failedCount,waitingCount,totalValue,currency',
     }).then(response => fulfillmentListResponse.parse(response) as ApiListResponse<Fulfillment>)
+  },
+
+  /**
+   * One page of the payouts whose last automatic attempt failed, one row per
+   * payout. The API leaves the reason null for anyone but an org-wide session.
+   */
+  listFailedPayouts: (params?: ListFailedPayoutsParams) => {
+    const perPage = params?.perPage ?? 10
+    const page = params?.page ?? 1
+
+    return api.get<ApiListResponse<Payout>>('/payouts', {
+      status: 'failed',
+      offset: (page - 1) * perPage,
+      number: perPage,
+      fields: 'id,status,value,currency,collaboratorId,collaboratorName,fulfillmentId,failureReason,dateFailed,dateCreated',
+    }).then(response => payoutListResponse.parse(response) as ApiListResponse<Payout>)
+  },
+
+  /**
+   * How many payouts failed, which is the row count of
+   * {@link fulfillmentsApi.listFailedPayouts}. One row is asked for and only
+   * the total is read.
+   */
+  countFailedPayouts: async (): Promise<number> => {
+    const response = await api.get<{ total?: number }>('/payouts', { status: 'failed', number: 1, offset: 0, fields: 'id' })
+    return Number(response?.total ?? 0)
   },
 
   /**

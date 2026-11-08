@@ -5,6 +5,7 @@ namespace Siren\Customers\Service\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
+use Siren\Notes\Core\Support\NoteWording;
 
 /**
  * Registers the notes a shopper's erasure adds to a collaborator's activity.
@@ -33,11 +34,11 @@ class RegisterCustomerNoteBlueprints implements CanHandle
         );
         $event->addNote(
             self::CUSTOMER_LINKED,
-            fn(array $data) => '{customerLabel} was linked to {collaboratorName}, who now earns from their purchases for life.'
+            fn(array $data) => '{customerLabel} was linked to {collaboratorName}, who now earns from their purchases for life.' . (new NoteWording($data))->closingBy('Linked')
         );
         $event->addNote(
             self::CUSTOMER_UNLINKED,
-            fn(array $data) => '{customerLabel} was unlinked from {collaboratorName}, who won\'t earn from their future purchases.'
+            fn(array $data) => '{customerLabel} was unlinked from {collaboratorName}, who won\'t earn from their future purchases.' . (new NoteWording($data))->closingBy('Unlinked')
         );
         $event->addNote(
             self::CUSTOMERS_MERGED,

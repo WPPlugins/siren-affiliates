@@ -8,10 +8,25 @@ use Siren\Conversions\Core\Models\Conversion;
 class ConversionApproved implements Event
 {
     protected Conversion $conversion;
+    protected readonly ?int $actorId;
 
-    public function __construct(Conversion $conversion)
+    /**
+     * @param Conversion $conversion The conversion that was approved.
+     * @param int|null $actorId The member who approved it, or null when a rule or the engine did.
+     */
+    public function __construct(Conversion $conversion, ?int $actorId = null)
     {
         $this->conversion = $conversion;
+        $this->actorId = $actorId;
+    }
+
+    /**
+     * The member who started the change, or null when the engine did.
+     * A note names this member, never whoever happens to be signed in.
+     */
+    public function getActorId(): ?int
+    {
+        return $this->actorId;
     }
 
     /**

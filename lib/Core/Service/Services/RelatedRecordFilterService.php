@@ -61,6 +61,17 @@ class RelatedRecordFilterService
         return $filters;
     }
 
+    /**
+     * Whether a feature narrows this route by $param, for a route that has its
+     * own way to read the param when no feature does.
+     *
+     * @param class-string|string $subject What the route lists.
+     */
+    public function handles(string $subject, string $param): bool
+    {
+        return array_key_exists($param, $this->filtersFor($subject)->all());
+    }
+
     private function filtersFor(string $subject): RelatedRecordFilters
     {
         if (!isset($this->filtersBySubject[$subject])) {

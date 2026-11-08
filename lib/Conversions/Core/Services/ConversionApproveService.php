@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Events\ConversionApproved;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Conversions\Core\Models\Conversion;
 
 /**
@@ -34,7 +35,7 @@ class ConversionApproveService
     protected EventStrategy $event;
     protected RewardApprovedAnnouncer $rewards;
 
-    public function __construct(ConversionDatastore $conversions, EventStrategy $event, RewardApprovedAnnouncer $rewards)
+    public function __construct(ConversionDatastore $conversions, EventStrategy $event, RewardApprovedAnnouncer $rewards, protected ?CurrentMemberId $member = null)
     {
         $this->rewards = $rewards;
         $this->event = $event;
@@ -63,6 +64,28 @@ class ConversionApproveService
      */
     public function approveConversions(Conversion ...$conversions)
     {
+        $this->approveAs(null, $conversions);
+    }
+
+    /**
+     * Approves conversions a person asked to approve, and puts that member on
+     * each {@see ConversionApproved} so the activity note names them. Used by
+     * the REST actions only. A rule or the engine approving a conversion calls
+     * {@see approveConversions()}, and its note reads "the system".
+     *
+     * @param Conversion ...$conversions The conversion models to approve.
+     * @return void
+     */
+    public function approveConversionsByMember(Conversion ...$conversions)
+    {
+        $this->approveAs($this->member?->get(), $conversions);
+    }
+
+    /**
+     * @param Conversion[] $conversions
+     */
+    private function approveAs(?int $actorId, array $conversions): void
+    {
         $conversions = array_values(array_filter(
             $conversions,
             fn(Conversion $conversion) => $conversion->getStatus() !== self::APPROVED
@@ -76,7 +99,7 @@ class ConversionApproveService
         foreach($conversions as $model) {
             /** @var Conversion $model */
             $model = $this->conversions->find($model->getId());
-            $this->event->broadcast(new ConversionApproved($model));
+            $this->event->broadcast(new ConversionApproved($model, $actorId));
             $approved[] = $model;
         }
 

@@ -2,6 +2,10 @@
 
 namespace Siren\Conversions\Rest\Service;
 
+use Siren\Conversions\Rest\Service\Middlewares\NoTestSalesFilterMiddleware;
+use Siren\Core\Service\Middlewares\DayRangeFilterMiddleware;
+use Siren\Core\Interfaces\ListTimeZone;
+use Siren\Core\Service\Services\UtcListTimeZone;
 use Siren\Core\Service\Middlewares\PageSizeMiddleware;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Auth\Interfaces\CurrentContextResolverStrategy;
@@ -113,7 +117,9 @@ class GetConversions implements Controller, HasMiddleware, HasValidations, HasIn
         CurrentContextResolverStrategy           $currentContextResolverStrategy,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
-        ConversionLookupService $lookupService
+        ConversionLookupService $lookupService,
+        protected ?ListTimeZone $listTimeZone = null,
+        protected ?NoTestSalesFilterMiddleware $noTestSales = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -250,6 +256,8 @@ class GetConversions implements Controller, HasMiddleware, HasValidations, HasIn
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, Conversion::class),
             new FilterMiddleware(static::FILTERABLE_COLUMNS, static::SEARCHABLE_COLUMNS),
             new ValidationMiddleware($this),
+            new DayRangeFilterMiddleware($this->listTimeZone ?? new UtcListTimeZone()),
+            ...($this->noTestSales === null ? [] : [$this->noTestSales]),
             new FieldResolverMiddleware($this->fieldResolverRegistry),
             new PageSizeMiddleware(),
         ];

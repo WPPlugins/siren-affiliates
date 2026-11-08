@@ -6,6 +6,8 @@ use DateTime;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\EngineActivity\Core\Enums\EngineActivityTypes;
 use Siren\EngineActivity\Core\Interfaces\EngineActivityPeriodDatastore;
+use Siren\EngineActivity\Core\Interfaces\PlanlessUsageTerms;
+use Siren\EngineActivity\Core\Models\PlanlessTerms;
 
 /**
  * Summarises the current org's engine-activity usage for a billing month.
@@ -22,13 +24,16 @@ class EngineActivityUsageService
 {
     protected EngineActivityPeriodDatastore $datastore;
     protected EngineActivityAllowanceService $allowances;
+    protected ?PlanlessUsageTerms $planless;
 
     public function __construct(
         EngineActivityPeriodDatastore $datastore,
-        EngineActivityAllowanceService $allowances
+        EngineActivityAllowanceService $allowances,
+        ?PlanlessUsageTerms $planless = null
     ) {
         $this->datastore = $datastore;
         $this->allowances = $allowances;
+        $this->planless = $planless;
     }
 
     /**
@@ -44,7 +49,8 @@ class EngineActivityUsageService
      *     used: int,
      *     allowance: int|null,
      *     percentUsed: float|null,
-     *     resetsOn: string
+     *     resetsOn: string,
+     *     planStanding?: array{kind: string, pausesOn: string|null, limitStartsOn: string|null}
      * }
      * @throws DatastoreErrorException
      */
@@ -69,9 +75,10 @@ class EngineActivityUsageService
         }
 
         $used = $counts[EngineActivityTypes::Engagement] + $counts[EngineActivityTypes::Metric];
-        $allowance = $this->allowances->allowanceFor($entitlements);
+        $terms = $this->termsFor($entitlements, $period, $used);
+        $allowance = $terms !== null ? $terms->allowance : $this->allowances->allowanceFor($entitlements);
 
-        return [
+        $usage = [
             'period' => $period,
             'engagements' => $counts[EngineActivityTypes::Engagement],
             'metrics' => $counts[EngineActivityTypes::Metric],
@@ -82,6 +89,12 @@ class EngineActivityUsageService
                 : null,
             'resetsOn' => (new DateTime($now->format('Y-m-01')))->modify('+1 month')->format('Y-m-d'),
         ];
+
+        if ($terms !== null && $this->standingOf($terms) !== null) {
+            $usage['planStanding'] = $this->standingOf($terms);
+        }
+
+        return $usage;
     }
 
     /**
@@ -103,15 +116,17 @@ class EngineActivityUsageService
      *     used: int,
      *     allowance: int|null,
      *     percentUsed: float|null,
-     *     resetsOn: string
+     *     resetsOn: string,
+     *     planStanding?: array{kind: string, pausesOn: string|null, limitStartsOn: string|null}
      * }
      */
     public function emptyUsage(?array $entitlements, ?DateTime $now = null): array
     {
         $now = $now ?? new DateTime();
-        $allowance = $this->allowances->allowanceFor($entitlements);
+        $terms = $this->termsFor($entitlements, $now->format('Y-m'), 0);
+        $allowance = $terms !== null ? $terms->allowance : $this->allowances->allowanceFor($entitlements);
 
-        return [
+        $usage = [
             'period' => $now->format('Y-m'),
             'engagements' => 0,
             'metrics' => 0,
@@ -119,6 +134,39 @@ class EngineActivityUsageService
             'allowance' => $allowance,
             'percentUsed' => $allowance !== null && $allowance > 0 ? 0.0 : null,
             'resetsOn' => (new DateTime($now->format('Y-m-01')))->modify('+1 month')->format('Y-m-d'),
+        ];
+
+        if ($terms !== null && $this->standingOf($terms) !== null) {
+            $usage['planStanding'] = $this->standingOf($terms);
+        }
+
+        return $usage;
+    }
+
+    /**
+     * An empty claim is the only one that can mean no plan. Null, a plan and
+     * an unknown answer all leave the allowance to the tokens.
+     *
+     * @param string[]|null $entitlements
+     */
+    protected function termsFor(?array $entitlements, string $period, int $used): ?PlanlessTerms
+    {
+        return $entitlements === [] ? $this->planless?->forCurrentOrg($period, $used) : null;
+    }
+
+    /**
+     * @return array{kind: string, pausesOn: string|null, limitStartsOn: string|null}|null Null when nothing holds the org yet.
+     */
+    protected function standingOf(PlanlessTerms $terms): ?array
+    {
+        if ($terms->kind === null) {
+            return null;
+        }
+
+        return [
+            'kind' => $terms->kind,
+            'pausesOn' => $terms->pausesOn,
+            'limitStartsOn' => $terms->limitStartsOn,
         ];
     }
 }

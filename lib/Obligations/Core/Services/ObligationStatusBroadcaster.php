@@ -3,6 +3,7 @@
 namespace Siren\Obligations\Core\Services;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Obligations\Core\Events\ObligationStatusChanged;
 
 /**
@@ -23,7 +24,7 @@ class ObligationStatusBroadcaster
 {
     protected EventStrategy $events;
 
-    public function __construct(EventStrategy $events)
+    public function __construct(EventStrategy $events, protected ?CurrentMemberId $member = null)
     {
         $this->events = $events;
     }
@@ -39,12 +40,24 @@ class ObligationStatusBroadcaster
      * @param string|null $previousStatus
      * @return void
      */
-    public function broadcastIfChanged(int $obligationId, string $newStatus, ?string $previousStatus): void
+    public function broadcastIfChanged(int $obligationId, string $newStatus, ?string $previousStatus, ?int $actorId = null): void
     {
         if ($previousStatus === null || $previousStatus === $newStatus) {
             return;
         }
 
-        $this->events->broadcast(new ObligationStatusChanged($obligationId, $newStatus, $previousStatus));
+        $this->events->broadcast(new ObligationStatusChanged($obligationId, $newStatus, $previousStatus, $actorId));
+    }
+
+    /**
+     * Broadcasts the change a person asked for, with that member on the event
+     * so the activity note names them. Used by the REST actions only. The
+     * engine calls {@see broadcastIfChanged()} with the member its own event
+     * carries, such as the one who approved or rejected the conversion, or
+     * with none, and the note then reads "the system".
+     */
+    public function broadcastIfChangedByMember(int $obligationId, string $newStatus, ?string $previousStatus): void
+    {
+        $this->broadcastIfChanged($obligationId, $newStatus, $previousStatus, $this->member?->get());
     }
 }

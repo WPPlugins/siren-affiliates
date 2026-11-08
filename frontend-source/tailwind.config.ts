@@ -69,6 +69,10 @@ const config: Config = {
           DEFAULT: 'hsl(var(--primary))',
           foreground: 'hsl(var(--primary-foreground))',
         },
+        badge: {
+          DEFAULT: 'hsl(var(--badge))',
+          foreground: 'hsl(var(--badge-foreground))',
+        },
         secondary: {
           DEFAULT: 'hsl(var(--secondary))',
           foreground: 'hsl(var(--secondary-foreground))',

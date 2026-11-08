@@ -8,6 +8,7 @@ import type { EngagementStatus } from '@core/types/engagement'
 import { useTranslation } from '@service/i18n'
 import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { RecordFlowChart } from '@service/components/RecordFlowChart'
 import {
   Button,
   Card,
@@ -103,7 +104,7 @@ export function EngagementDetailScreen() {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
         {!isWordPress && (
           <Button variant="ghost" size="icon" onClick={() => navigate('/engagements')} aria-label={translate('Back')}>
@@ -128,13 +129,13 @@ export function EngagementDetailScreen() {
         </div>
       </div>
 
-      <div className="space-y-6">
-        <Card>
+      <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
+        <Card className="xl:col-start-1 xl:row-start-1">
           <CardHeader>
             <CardTitle>{translate('Engagement Details')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid grid-cols-2 gap-4">
+            <dl className="grid grid-cols-2 gap-4 [&_dd]:[overflow-wrap:anywhere]">
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
                 <dd className="text-sm mt-1">{statusLabels[current.status]}</dd>
@@ -163,12 +164,16 @@ export function EngagementDetailScreen() {
           </CardContent>
         </Card>
 
-        <Card>
+        <div className="xl:col-span-full xl:row-start-2">
+          <RecordFlowChart recordType="engagement" recordId={current.id} />
+        </div>
+
+        <Card className="xl:col-start-2 xl:row-start-1">
           <CardHeader>
             <CardTitle>{translate('Related Entities')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid grid-cols-2 gap-4">
+            <dl className="grid grid-cols-2 gap-4 [&_dd]:[overflow-wrap:anywhere]">
               <div>
                 <dt className="text-sm font-medium text-muted-foreground">{translate('Collaborator')}</dt>
                 <dd className="text-sm mt-1">

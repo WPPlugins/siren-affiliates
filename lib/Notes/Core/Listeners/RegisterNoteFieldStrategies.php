@@ -22,8 +22,11 @@ class RegisterNoteFieldStrategies implements CanHandle
     public function handle(Event $event): void
     {
         $event->add('dateCreated', TemporalStrategy::class);
+        $event->add('editedDate', TemporalStrategy::class);
 
         $event->add('sources', CollectionStrategy::class);
+
+        $event->add('links', CollectionStrategy::class);
 
         // `sourceData` is a free-form map used for template interpolation —
         // empty must serialize as `{}`, not `[]`, so the frontend Zod record

@@ -87,7 +87,7 @@ class SalesSource implements CustomerDataSource
      * @return list<array{transaction: Transaction, credited: bool}>
      * @throws DatastoreErrorException
      */
-    protected function transactionsOf(CustomerDataSubject $subject): array
+    public function transactionsOf(CustomerDataSubject $subject): array
     {
         $engagementIds = [];
 

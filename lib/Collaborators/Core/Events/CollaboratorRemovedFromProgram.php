@@ -13,7 +13,8 @@ final class CollaboratorRemovedFromProgram implements Event
 {
     public function __construct(
         protected readonly int $collaboratorId,
-        protected readonly int $programId
+        protected readonly int $programId,
+        protected readonly ?int $actorId = null
     ) {
     }
 
@@ -35,6 +36,15 @@ final class CollaboratorRemovedFromProgram implements Event
     public function getProgramId(): int
     {
         return $this->programId;
+    }
+
+    /**
+     * The member who started the change, or null when the engine did.
+     * A note names this member, never whoever happens to be signed in.
+     */
+    public function getActorId(): ?int
+    {
+        return $this->actorId;
     }
 
     /**

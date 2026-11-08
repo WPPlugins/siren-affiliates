@@ -15,6 +15,7 @@ use Siren\Extensions\Stripe\Core\Models\ConnectOnboarding;
 use Siren\Extensions\PayPal\Core\Models\PayPalReceiver;
 use Siren\Engagements\Core\Models\Engagement;
 use Siren\Fulfillments\Core\Models\Payout;
+use Siren\Notes\Core\Models\AnyHandwrittenNote;
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Roles\Grants\PlatformManagerGrant;
 use WP_User;
@@ -73,6 +74,13 @@ class SetUserPermissions implements CanHandle
         if ($user->has_cap('administrator')) {
             $caps[] = $this->actionToCapabilityAdapter->getCapability(
                 new Action(ActionTypes::Delete, LocalDataAccess::class)
+            );
+
+            // Deleting a handwritten note someone else wrote. The author
+            // deletes their own note without it. Siren Cloud keeps it for org
+            // admins the same way.
+            $caps[] = $this->actionToCapabilityAdapter->getCapability(
+                new Action(ActionTypes::Delete, AnyHandwrittenNote::class)
             );
         }
 

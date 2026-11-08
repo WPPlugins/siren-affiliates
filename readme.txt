@@ -3,7 +3,7 @@ Contributors: alexstandiford, skagia
 Tags: affiliate, referral, affiliate marketing, commission, partner program
 Requires at least: 6.4
 Tested up to: 7.1
-Stable tag: 3.6.267
+Stable tag: 3.6.268
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -110,6 +110,8 @@ To rebuild the compiled assets from the included source:
 The compiled output is written to `frontend-source/dist/wordpress-lite/`, mirroring the bundles shipped under `frontend/`. Build configuration is included in `frontend-source/vite.config.ts`, `frontend-source/package.json`, `frontend-source/tailwind.config.ts`, and `frontend-source/postcss.config.js`.
 
 This plugin also bundles Select2 for specific extension admin screens. The upstream Select2 source is publicly available at https://github.com/select2/select2
+
+The chart on record screens is compiled into those bundles from these npm packages, at the versions in `frontend-source/package-lock.json`: [dagre](https://github.com/dagrejs/dagre) and [graphlib](https://github.com/dagrejs/graphlib), both MIT, and [d3-shape](https://github.com/d3/d3-shape) and [d3-path](https://github.com/d3/d3-path), both ISC. Their license text is in `THIRD-PARTY-LICENSES.txt`.
 
 == Installation ==
 
@@ -222,6 +224,37 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 22. Siren Cloud: move the commission and payout work off your store
 
 == Changelog ==
+
+= 3.6.268 =
+
+* New: In Siren Cloud, the dashboard shows analytics. Pick a tile, such as attributed revenue, conversions, rewards earned, active collaborators or engagements, to chart it, and see revenue by program, program group, collaborator group, property and collaborator. Choose the date range, what to compare it with, and the currency and property, and export any table or the whole report as CSV.
+* New: In Siren Cloud, Fulfillments, Collaborators and Applications have their own analytics pages, and so does each program, collaborator, collaborator group and distributor. Open them with the Analytics button beside Activity. Click a number or a point on a chart to open the records behind it, and export a set of collaborators as CSV.
+* New: In Siren Cloud, analytics reach back through the sales and records already in your account. While Siren fills in that history, a card whose dates reach further back says so. Set the time zone analytics count days in under Settings, Organization.
+* Improved: In Siren Cloud, Stripe and Shopify sales that nobody referred now show on the Transactions screen. They earn no rewards.
+* Improved: In Siren Cloud, the menu shows how many payouts failed beside Fulfillments. The count opens a list of those payouts with the reason each one failed.
+* Improved: In Siren Cloud, an application form's screen has Copy link, Embed and Open buttons at the top, beside Activity.
+* Improved: In Siren Cloud, each metric opens on its own screen with its distributor's leaderboard for that period and its row marked. Credit a metric takes an optional number of points, shows only when an active distributor counts manual credits, and names any distributor a credit didn't reach.
+* Fixed: The Top collaborators card on the Siren Cloud dashboard keeps counting a conversion after it is approved.
+* New: Managers can write notes in the activity of a collaborator, program, conversion, reward, payout or sale. Add note opens an editor with a live preview, and typing a brace searches for a record by type, name or ID to link it. Authors can edit or delete their notes at any time. An edited note shows Edited, which opens every earlier version with who wrote it and when. A deleted note leaves a line in the activity, and administrators and platform managers can still read what it said. Notes stay in Siren and send no email.
+* New: Rejecting a conversion, one at a time or in bulk, lets you add a short reason. It shows with the rejection in the conversion's activity.
+* New: An Events screen lists the events your setup can trigger and the ones it could, with what each one needs. Opening an event shows what uses it, which integrations produce it and how it's triggered.
+* New: Program, Program Group and Distributor screens chart the events each record uses and what else uses them. Everything that can pay on the same sale meets at one card, and each event card links to that event's screen.
+* New: A distributor's screen shows its leaderboard for the current period and every earlier one, with each period's dates and whether it is open or closed. Search by name, filter by status or by who has scored, and sort by points, name or share.
+* Improved: Engagement, conversion, obligation and transaction screens show a chart of how the sale was decided, from engagements through conversions, rewards, payouts, renewals and refunds. Select any card to trace its route. On wide screens, short cards on record screens sit side by side.
+* Improved: The Program, Program Group and Distributor editors draw how the settings shape a result, such as engagement types merging into a conversion or a pool splitting among collaborators. Click a card to jump to that part of the form. On phones the chart shows below the form.
+* Improved: A transaction's screen shows the property it came from, its customer, the coupon code used, whether it was a test, and the rewards it earned with their payouts. A sale's id reads as an order number for WooCommerce, Easy Digital Downloads and LifterLMS orders, and as a source ID for every other sale.
+* Improved: Activity names records in words, such as a sale by its order number and amount and a conversion by its sale and program. Changes to programs and distributors show who made them, with the old and new value. Status changes show what the status was and became, and the member who made the change. Changes Siren makes on its own read as made by the system.
+* Improved: Activity says why a sale or conversion did not pay, such as a repeat purchase or a sale after the attribution window, whether an order was refunded, cancelled or voided, and why a payout was held back, is waiting for payout setup, or failed. The Siren API's refund event takes an optional kind to say which.
+* Improved: Activity notes link the member involved instead of storing their email address, and read "a member" once that member is removed. Notes already written stay as they are.
+* Improved: A program or collaborator in the trash shows by its plain name on the records that came from it, and the name still links to it.
+* Improved: Activity panels open faster on stores with a long history.
+* Fixed: Activity shows each entry's time in your own time zone, and its date filter covers the whole of the days you pick.
+* Fixed: Conversion and obligation screens, and the obligations list, show when a reward is held for review and why.
+* Fixed: Stripe and Shopify sales keep the coupon code they used, a sale from a source with no name of its own shows that source in words, and a transaction's Related Conversions table shows each status in full on a phone.
+* Fixed: People enrolled through a collaborator group count in a program's Collaborators total, once even when they are also enrolled directly, and show in its Enrolled Collaborators table and filtered Collaborators list. Removing collaborators from a program in bulk leaves group members enrolled and says so.
+* Fixed: The Group column on the Programs list names each program's group, and the diagram for a program that pays a fixed amount per lead shows its setup as complete.
+* Fixed: A collaborator's Earnings page lists recent payments newest first and always includes the latest one, and its This Month and Performance figures compare with the same point last month.
+* Fixed: A sale is saved and credited even when Siren can't update its earnings and activity totals at that moment.
 
 = 3.6.267 =
 
@@ -557,11 +590,6 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 = 3.2.5 =
 
 * Fixed: An issue that could stop Siren Lite from loading or showing its admin menu.
-
-= 3.2.4 =
-
-* Fixed: The collaborator selector on WooCommerce, Easy Digital Downloads, LifterLMS, and North Commerce screens.
-* Improved: More reliable database setup when Siren Lite is installed.
 
 == Upgrade Notice ==
 

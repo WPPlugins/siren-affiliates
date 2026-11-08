@@ -24,6 +24,7 @@ final class RecordedRefund
      * @param int $unmatchedLines How many lines the platform named that matched no sale line. Their money was spread over the order.
      * @param DateTimeImmutable $refundedAt When the refund was recorded.
      * @param string|null $source The platform it came from, such as `shopify`.
+     * @param string|null $kind How the platform ended the order. Null when it did not say. {@see \Siren\Commerce\Models\RefundDetails::KINDS}
      */
     public function __construct(
         private readonly int $transactionId,
@@ -36,8 +37,14 @@ final class RecordedRefund
         private readonly bool $whole,
         private readonly int $unmatchedLines,
         private readonly DateTimeImmutable $refundedAt,
-        private readonly ?string $source = null
+        private readonly ?string $source = null,
+        private readonly ?string $kind = null
     ) {
+    }
+
+    public function getKind(): ?string
+    {
+        return $this->kind;
     }
 
     public function getTransactionId(): int

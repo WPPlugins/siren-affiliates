@@ -3,6 +3,7 @@
 namespace Siren\Reporting\Service\Services;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -13,7 +14,9 @@ use Throwable;
 
 /**
  * The dashboard's program summary for the current calendar month, compared
- * with the month before.
+ * with the same days of the month before, so the first week of a month is not
+ * measured against a whole month. `previous` always means those same days.
+ * `previousWhole`, where it is sent, is all of last month.
  *
  * Money is shown in the organization's own currency. Each amount says
  * whether there was money in other currencies too, which it leaves out. A
@@ -63,10 +66,12 @@ class ProgramSummaryService
      */
     public function summarize(array $sections, ?DateTimeImmutable $now = null): array
     {
-        $now ??= new DateTimeImmutable();
+        // Rows are stored on the server's clock, so every window is read on it too.
+        $now = ($now ?? new DateTimeImmutable())->setTimezone(new DateTimeZone(date_default_timezone_get()));
         $start = $now->modify('first day of this month')->setTime(0, 0);
         $end = $start->modify('+1 month');
         $previousStart = $start->modify('-1 month');
+        $previousEnd = DateRangeResolver::samePointInPreviousMonth($now);
         $currency = $this->mainCurrency();
 
         $months = ['current' => $start->format('Y-m'), 'previous' => $previousStart->format('Y-m')];
@@ -74,16 +79,16 @@ class ProgramSummaryService
         $hasRewards = in_array(self::REWARDS, $sections, true);
 
         if (in_array(self::SALES, $sections, true)) {
-            $summary += $this->section('sales', fn() => $this->sales($start, $end, $previousStart, $currency));
-            $summary += $this->section('conversions', fn() => $this->conversions($previousStart, $end, $months));
+            $summary += $this->section('sales', fn() => $this->sales($start, $end, $previousStart, $previousEnd, $currency));
+            $summary += $this->section('conversions', fn() => $this->conversions($start, $end, $previousStart, $previousEnd, $months));
         }
 
         if ($hasRewards) {
-            $summary += $this->section('rewards', fn() => $this->rewards($previousStart, $end, $months, $currency));
+            $summary += $this->section('rewards', fn() => $this->rewards($start, $end, $previousStart, $previousEnd, $months, $currency));
         }
 
         if (in_array(self::COLLABORATORS, $sections, true)) {
-            $summary += $this->section('collaborators', fn() => $this->collaboratorCounts($months));
+            $summary += $this->section('collaborators', fn() => $this->collaboratorCounts($previousStart, $previousEnd, $months));
         }
 
         if (in_array(self::SALES, $sections, true) && in_array(self::COLLABORATORS, $sections, true)) {
@@ -125,16 +130,17 @@ class ProgramSummaryService
      * @return array<string, mixed>
      * @throws DatastoreErrorException
      */
-    protected function sales(DateTimeImmutable $start, DateTimeImmutable $end, DateTimeImmutable $previousStart, string $currency): array
+    protected function sales(DateTimeImmutable $start, DateTimeImmutable $end, DateTimeImmutable $previousStart, DateTimeImmutable $previousEnd, string $currency): array
     {
         return [
             'referred' => [
                 'current' => $this->money($this->queries->referredRevenue($start, $end), $currency),
-                'previous' => $this->money($this->queries->referredRevenue($previousStart, $start), $currency),
+                'previous' => $this->money($this->queries->referredRevenue($previousStart, $previousEnd), $currency),
+                'previousWhole' => $this->money($this->queries->referredRevenue($previousStart, $start), $currency),
             ],
             'store' => [
                 'current' => $this->money($this->queries->storeRevenue($start, $end), $currency),
-                'previous' => $this->money($this->queries->storeRevenue($previousStart, $start), $currency),
+                'previous' => $this->money($this->queries->storeRevenue($previousStart, $previousEnd), $currency),
             ],
         ];
     }
@@ -144,31 +150,38 @@ class ProgramSummaryService
      * @return array<string, array{total: int, sales: int, leads: int}>
      * @throws DatastoreErrorException
      */
-    protected function conversions(DateTimeImmutable $previousStart, DateTimeImmutable $end, array $months): array
+    protected function conversions(DateTimeImmutable $start, DateTimeImmutable $end, DateTimeImmutable $previousStart, DateTimeImmutable $previousEnd, array $months): array
     {
-        $counts = [];
+        return [
+            'current' => $this->conversionTally($start, $end, $months['current']),
+            'previous' => $this->conversionTally($previousStart, $previousEnd, $months['previous']),
+            'previousWhole' => $this->conversionTally($previousStart, $start, $months['previous']),
+        ];
+    }
 
-        foreach ($months as $key => $month) {
-            $counts[$key] = ['total' => 0, 'sales' => 0, 'leads' => 0];
-        }
+    /**
+     * @return array{total: int, sales: int, leads: int}
+     * @throws DatastoreErrorException
+     */
+    protected function conversionTally(DateTimeImmutable $start, DateTimeImmutable $end, string $month): array
+    {
+        $tally = ['total' => 0, 'sales' => 0, 'leads' => 0];
 
-        foreach ($this->queries->conversionCounts($previousStart, $end) as $row) {
-            $key = array_search($row['period'], $months, true);
-
-            if ($key === false) {
+        foreach ($this->queries->conversionCounts($start, $end) as $row) {
+            if ($row['period'] !== $month) {
                 continue;
             }
 
-            $counts[$key]['total'] += $row['count'];
+            $tally['total'] += $row['count'];
 
             if (in_array($row['type'], self::SALE_TYPES, true)) {
-                $counts[$key]['sales'] += $row['count'];
+                $tally['sales'] += $row['count'];
             } elseif (in_array($row['type'], self::LEAD_TYPES, true)) {
-                $counts[$key]['leads'] += $row['count'];
+                $tally['leads'] += $row['count'];
             }
         }
 
-        return $counts;
+        return $tally;
     }
 
     /**
@@ -176,28 +189,37 @@ class ProgramSummaryService
      * @return array<string, mixed>
      * @throws DatastoreErrorException
      */
-    protected function rewards(DateTimeImmutable $previousStart, DateTimeImmutable $end, array $months, string $currency): array
+    protected function rewards(DateTimeImmutable $start, DateTimeImmutable $end, DateTimeImmutable $previousStart, DateTimeImmutable $previousEnd, array $months, string $currency): array
     {
         $held = $this->queries->heldRewards();
-        $earned = ['current' => [], 'previous' => []];
-
-        foreach ($this->queries->earnedRewards($previousStart, $end) as $row) {
-            $key = array_search($row['period'], $months, true);
-
-            if ($key !== false) {
-                $earned[$key][$row['currency']] = ($earned[$key][$row['currency']] ?? 0) + $row['total'];
-            }
-        }
 
         return [
             'owed' => $this->money($this->queries->owedRewards(), $currency),
             'held' => $this->money($held['totals'], $currency),
             'heldCount' => $held['count'],
             'earned' => [
-                'current' => $this->money($earned['current'], $currency),
-                'previous' => $this->money($earned['previous'], $currency),
+                'current' => $this->money($this->earnedTotals($start, $end, $months['current']), $currency),
+                'previous' => $this->money($this->earnedTotals($previousStart, $previousEnd, $months['previous']), $currency),
+                'previousWhole' => $this->money($this->earnedTotals($previousStart, $start, $months['previous']), $currency),
             ],
         ];
+    }
+
+    /**
+     * @return array<string, int> The total by currency code.
+     * @throws DatastoreErrorException
+     */
+    protected function earnedTotals(DateTimeImmutable $start, DateTimeImmutable $end, string $month): array
+    {
+        $totals = [];
+
+        foreach ($this->queries->earnedRewards($start, $end) as $row) {
+            if ($row['period'] === $month) {
+                $totals[$row['currency']] = ($totals[$row['currency']] ?? 0) + $row['total'];
+            }
+        }
+
+        return $totals;
     }
 
     /**
@@ -205,7 +227,7 @@ class ProgramSummaryService
      * @return array{active: int, joined: array{current: int, previous: int}}
      * @throws DatastoreErrorException
      */
-    protected function collaboratorCounts(array $months): array
+    protected function collaboratorCounts(DateTimeImmutable $previousStart, DateTimeImmutable $previousEnd, array $months): array
     {
         $byMonth = $this->queries->activeCollaboratorsByJoinMonth();
 
@@ -213,7 +235,7 @@ class ProgramSummaryService
             'active' => array_sum($byMonth),
             'joined' => [
                 'current' => $byMonth[$months['current']] ?? 0,
-                'previous' => $byMonth[$months['previous']] ?? 0,
+                'previous' => $this->queries->activeCollaboratorsJoined($previousStart, $previousEnd),
             ],
         ];
     }

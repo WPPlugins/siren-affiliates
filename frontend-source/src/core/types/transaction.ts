@@ -59,6 +59,8 @@ export interface TransactionRefund {
   refundId?: string | null
   refundIdFromPlatform: boolean
   refundedAt?: string | null
+  /** How the platform ended the order, when it said. */
+  kind?: 'refund' | 'cancelled' | 'voided' | null
   amount: number
   currency: string
   lines: TransactionRefundLine[]

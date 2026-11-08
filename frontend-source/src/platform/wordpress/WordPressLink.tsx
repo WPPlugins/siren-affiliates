@@ -16,6 +16,7 @@ const ROUTE_TO_PAGE_MAP: Record<string, string> = {
   '/conversions': 'siren_conversions',
   '/customers': 'siren_customers',
   '/engagements': 'siren_engagements',
+  '/events': 'siren_events',
   '/fulfillments': 'siren_fulfillments',
   '/obligations': 'siren_obligations',
   '/programs': 'siren_programs',
@@ -41,7 +42,7 @@ function getWordPressPageParam(): string {
  */
 function getPageForRoute(route: string): string | null {
   // Strip query string before matching route prefix
-  const routePath = route.split('?')[0]
+  const routePath = route.split(/[?#]/)[0]
   for (const [prefix, page] of Object.entries(ROUTE_TO_PAGE_MAP)) {
     if (routePath === prefix || routePath.startsWith(prefix + '/')) {
       return page
@@ -69,7 +70,10 @@ function buildWordPressUrl(to: string): string {
     url.searchParams.set('page', targetPage)
   }
 
-  url.searchParams.set('route', to)
+  // A hash, such as a note's, belongs on the page's own URL. The route alone goes in the query.
+  const [route, hash] = to.split('#')
+  url.searchParams.set('route', route)
+  url.hash = hash ? `#${hash}` : ''
   return url.toString()
 }
 
@@ -92,7 +96,7 @@ function isCrossPageNavigation(route: string): boolean {
  * This allows users to navigate between different Siren pages and open links in new tabs.
  */
 export const WordPressLink = forwardRef<HTMLAnchorElement, WordPressLinkProps>(
-  function WordPressLink({ to, replace = false, children, onClick, ...props }, ref) {
+  function WordPressLink({ to, replace = false, children, onClick, target, ...props }, ref) {
     const navigate = useNavigate()
 
     const handleClick = useCallback(
@@ -104,6 +108,11 @@ export const WordPressLink = forwardRef<HTMLAnchorElement, WordPressLinkProps>(
 
         // Don't handle if default was prevented
         if (e.defaultPrevented) {
+          return
+        }
+
+        // A link meant for another tab stays with the browser
+        if (target && target !== '_self') {
           return
         }
 
@@ -128,7 +137,7 @@ export const WordPressLink = forwardRef<HTMLAnchorElement, WordPressLinkProps>(
         // For middle-click, Ctrl+click, etc., let the browser handle it
         // The href attribute will be the full WordPress URL
       },
-      [to, replace, navigate, onClick]
+      [to, replace, target, navigate, onClick]
     )
 
     return (
@@ -136,6 +145,7 @@ export const WordPressLink = forwardRef<HTMLAnchorElement, WordPressLinkProps>(
         ref={ref}
         href={buildWordPressUrl(to)}
         onClick={handleClick}
+        target={target}
         {...props}
       >
         {children}

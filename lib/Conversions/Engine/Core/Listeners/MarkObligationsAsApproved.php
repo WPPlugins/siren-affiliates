@@ -72,8 +72,10 @@ class MarkObligationsAsApproved implements CanHandle
             // Broadcast the transition so reporting (and any other
             // downstream listener) can react. Without this, internally
             // promoted obligations stay invisible to materialised
-            // balances/earnings aggregates.
-            $this->broadcaster->broadcastIfChanged($obligationId, ObligationStatuses::Approved, $previousStatus);
+            // balances/earnings aggregates. The member who approved the
+            // conversion approved its reward too, so the note names them. An
+            // automatic approval carries no member and reads "the system".
+            $this->broadcaster->broadcastIfChanged($obligationId, ObligationStatuses::Approved, $previousStatus, $event->getActorId());
         } catch (RecordNotFoundException|DuplicateEntryException $e) {
             //Ignore
         } catch (DatastoreErrorException $e) {

@@ -18,6 +18,7 @@ use Siren\Obligations\Service\Rest\Events\ObligationActionEvent;
 use Siren\Obligations\Service\Services\ObligationLifecycleReader;
 use Siren\Reporting\Core\Interfaces\CollaboratorEarningsPeriodDatastore;
 use Siren\Reporting\Core\Models\CollaboratorEarningsPeriod;
+use Siren\Reporting\Service\Services\RollupWrites;
 
 /**
  * Updates collaborator earnings period aggregates when obligations change.
@@ -50,6 +51,13 @@ use Siren\Reporting\Core\Models\CollaboratorEarningsPeriod;
  * transition and the status-changed event drives the single delta — a small
  * redundancy in dispatch for clean event semantics on each surface.
  *
+ * The delta is worked out when the event fires, from the status the obligation
+ * has at that moment. It is written once the work that changed the obligation
+ * is saved, so a period that can't be written never costs that work. See
+ * {@see RollupWrites}. A sale creates an obligation and approves it in one unit
+ * of work, so working out the delta later would see it approved on both events
+ * and count it twice.
+ *
  * Note: A nightly batch job should run ComputeEarningsPeriodsService to
  * reconcile any drift that may occur over time.
  *
@@ -68,23 +76,31 @@ class UpdateEarningsPeriodOnObligationChange implements CanHandle
     protected CollaboratorEarningsPeriodDatastore $earningsDatastore;
     protected ObligationLifecycleReader $reader;
     protected LoggerStrategy $logger;
+    protected RollupWrites $rollups;
 
     public function __construct(
         ObligationDatastore $obligationDatastore,
         CollaboratorEarningsPeriodDatastore $earningsDatastore,
         ObligationLifecycleReader $reader,
-        LoggerStrategy $logger
+        LoggerStrategy $logger,
+        RollupWrites $rollups
     ) {
         $this->obligationDatastore = $obligationDatastore;
         $this->earningsDatastore = $earningsDatastore;
         $this->reader = $reader;
         $this->logger = $logger;
+        $this->rollups = $rollups;
     }
 
     /**
      * @inheritDoc
      */
     public function handle(Event $event): void
+    {
+        $this->rollups->guard(fn() => $this->recordChange($event));
+    }
+
+    protected function recordChange(Event $event): void
     {
         if (!$this->reader->isRelevant($event)) {
             return;
@@ -130,20 +146,17 @@ class UpdateEarningsPeriodOnObligationChange implements CanHandle
             // Determine the delta to apply.
             if ($isCreate && $isCurrentlyEarning) {
                 // New obligation that lands directly in an earning status: add value.
-                $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'day', $dayValue, $value);
-                $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'month', $monthValue, $value);
+                $this->addToPeriods($obligation, $dayValue, $monthValue, $value);
                 return;
             }
 
             if (!$isCreate && $previousStatus !== null && $previousStatus !== $currentStatus) {
                 if ($wasEarning && !$isCurrentlyEarning) {
                     // Transitioned out of earning (e.g., approved → rejected): subtract value.
-                    $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'day', $dayValue, -$value);
-                    $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'month', $monthValue, -$value);
+                    $this->addToPeriods($obligation, $dayValue, $monthValue, -$value);
                 } elseif (!$wasEarning && $isCurrentlyEarning) {
                     // Transitioned into earning (e.g., draft → approved, approved → complete): add value.
-                    $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'day', $dayValue, $value);
-                    $this->applyDelta($obligation->getCollaboratorId(), $obligation->getAwardType(), 'month', $monthValue, $value);
+                    $this->addToPeriods($obligation, $dayValue, $monthValue, $value);
                 }
                 // If both were earning statuses (approved → complete), no change needed.
             }
@@ -152,6 +165,20 @@ class UpdateEarningsPeriodOnObligationChange implements CanHandle
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
         }
+    }
+
+    /**
+     * Adds a delta to the obligation's day and month once its change is saved.
+     */
+    protected function addToPeriods(Obligation $obligation, string $dayValue, string $monthValue, int $delta): void
+    {
+        $collaboratorId = $obligation->getCollaboratorId();
+        $currency = $obligation->getAwardType();
+
+        $this->rollups->afterSave(function () use ($collaboratorId, $currency, $dayValue, $monthValue, $delta): void {
+            $this->applyDelta($collaboratorId, $currency, 'day', $dayValue, $delta);
+            $this->applyDelta($collaboratorId, $currency, 'month', $monthValue, $delta);
+        });
     }
 
     /**

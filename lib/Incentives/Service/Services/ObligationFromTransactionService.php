@@ -20,6 +20,8 @@ use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Events\ObligationIssued;
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Obligations\Core\Enums\ObligationHoldReasons;
+use Siren\Obligations\Core\Enums\RewardNotIssuedReasons;
+use Siren\Obligations\Core\Services\RewardNotIssuedAnnouncer;
 use Siren\Obligations\Core\Services\RewardHolds;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
@@ -44,6 +46,7 @@ class ObligationFromTransactionService
     /**
      * @param RewardHolds|null $holds The holds asked for while the reward was worked out. The container always supplies it.
      * @param TestSaleContext|null $testSales Whether a test sale is being recorded. The container always supplies it.
+     * @param RewardNotIssuedAnnouncer|null $unissued Says why a conversion got no reward. The container always supplies it.
      */
     public function __construct(
 			ConversionDatastore        $conversionDatastore,
@@ -57,7 +60,8 @@ class ObligationFromTransactionService
             EventStrategy              $eventStrategy,
 			LoggerStrategy             $logger,
             ?RewardHolds               $holds = null,
-            protected ?TestSaleContext $testSales = null
+            protected ?TestSaleContext $testSales = null,
+            protected ?RewardNotIssuedAnnouncer $unissued = null
     )
     {
         $this->holds = $holds ?? new RewardHolds();
@@ -100,7 +104,17 @@ class ObligationFromTransactionService
             $holdReason = ObligationHoldReasons::TestSale;
         }
 
-        if (is_null($conversionId) || is_null($obligationAmount) || $obligationAmount->getValue() < 0) {
+        if (is_null($conversionId) || (!is_null($obligationAmount) && $obligationAmount->getValue() < 0)) {
+            return null;
+        }
+
+        // The resolver did not pick this engagement. The conversion is a
+        // near miss when another engagement was picked instead.
+        if (is_null($obligationAmount)) {
+            if (!$renewal) {
+                $this->announceWhenAnotherEngagementWon($conversionId);
+            }
+
             return null;
         }
 
@@ -121,16 +135,23 @@ class ObligationFromTransactionService
         }
 
         if(!$renewal && $engagement->getStatus() !== 'active'){
+            $this->unissued?->announce($conversion, $engagement, RewardNotIssuedReasons::EngagementNotActive, $engagement->getStatus());
+
             return null;
         }
 
-        // Bail if anything is inactive.
-        if(
-            $program->getStatus() !== 'active' ||
-            $collaborator->getStatus() !== 'active'
-        ){
+        // Bail if anything is inactive. The conversion stays recorded, and
+        // the activity notes say why it has no reward.
+        if($program->getStatus() !== 'active'){
+            $this->unissued?->announce($conversion, $engagement, RewardNotIssuedReasons::ProgramInactive, $program->getStatus());
+
             return null;
-            //TODO: CAPTURE THIS IN THE NOTES API.
+        }
+
+        if($collaborator->getStatus() !== 'active'){
+            $this->unissued?->announce($conversion, $engagement, RewardNotIssuedReasons::CollaboratorInactive, $collaborator->getStatus());
+
+            return null;
         }
 
         // A reward of nothing, such as a share of a free trial's $0 first
@@ -142,6 +163,7 @@ class ObligationFromTransactionService
         if ($obligationAmount->getValue() === 0) {
             if (!$renewal) {
                 $this->recordWinOfNothing($conversion);
+                $this->unissued?->announce($conversion, $engagement, RewardNotIssuedReasons::RewardOfNothing);
             }
 
             return null;
@@ -162,13 +184,44 @@ class ObligationFromTransactionService
             // so downstream listeners (notes, reporting balances, conversion
             // binding, etc.) react to internally-issued obligations the same
             // as REST-issued ones.
-            $this->eventStrategy->broadcast(new ObligationIssued($obligation, $conversionId));
+            $this->eventStrategy->broadcast(new ObligationIssued($obligation, $conversionId, $conversion->getTransactionId(), $program->getId()));
 
             return $obligation;
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
             return null;
         }
+    }
+
+    /**
+     * Says why a conversion got no reward when the program chose another
+     * engagement for the sale, which is when the opportunity holds more than
+     * one active engagement in the program.
+     *
+     * A conversion whose lookups fail, or that has no rival, says nothing,
+     * since nothing shows it was passed over.
+     */
+    protected function announceWhenAnotherEngagementWon(int $conversionId): void
+    {
+        if ($this->unissued === null) {
+            return;
+        }
+
+        try {
+            /** @var Conversion $conversion */
+            $conversion = $this->conversionDatastore->find($conversionId);
+
+            /** @var Engagement $engagement */
+            $engagement = $this->engagementDatastore->find($conversion->getEngagementId());
+
+            if ($this->engagementDatastore->getActiveEngagementCount($engagement->getOpportunityId(), $engagement->getProgramId()) < 2) {
+                return;
+            }
+        } catch (RecordNotFoundException|DatastoreErrorException $e) {
+            return;
+        }
+
+        $this->unissued->announce($conversion, $engagement, RewardNotIssuedReasons::AnotherEngagementChosen);
     }
 
     /**

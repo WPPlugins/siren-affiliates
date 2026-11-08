@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Commerce\Events\SaleInitialized;
 use Siren\Conversions\Core\Events\ConversionInitialized;
 use Siren\Conversions\Core\Events\SaleReadyToAward;
+use Siren\Conversions\Engine\Core\Services\SaleOutcomeAnnouncer;
 
 /**
  * Starts the awards for a sale once {@see RecordSale} has written its
@@ -20,7 +21,9 @@ use Siren\Conversions\Core\Events\SaleReadyToAward;
  *
  * Any other sale raises {@see SaleInitialized}, then
  * {@see ConversionInitialized} carrying the transaction that was recorded,
- * so programs award on it.
+ * so programs award on it. When no program awarded anything and the sale's
+ * visitor had an engagement, the sale is announced as a near miss
+ * ({@see SaleOutcomeAnnouncer}).
  *
  * @implements CanHandle<SaleReadyToAward>
  */
@@ -28,7 +31,10 @@ class InitializeSaleConversion implements CanHandle
 {
     protected EventStrategy $eventStrategy;
 
-    public function __construct(EventStrategy $eventStrategy)
+    /**
+     * @param SaleOutcomeAnnouncer|null $outcome Announces a sale that earned nothing. The container always supplies it.
+     */
+    public function __construct(EventStrategy $eventStrategy, protected ?SaleOutcomeAnnouncer $outcome = null)
     {
         $this->eventStrategy = $eventStrategy;
     }
@@ -60,5 +66,7 @@ class InitializeSaleConversion implements CanHandle
             $sale->getBindingId(),
             $sale->getBindingDataType(),
         ));
+
+        $this->outcome?->announceWhenNothingWasEarned($event->getTransaction(), $opportunityId);
     }
 }

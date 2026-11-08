@@ -137,17 +137,17 @@
         },
         {
             "name": "novatorius/service-kernel",
-            "version": "v0.1.3",
-            "version_normalized": "0.1.3.0",
+            "version": "v0.1.4",
+            "version_normalized": "0.1.4.0",
             "source": {
                 "type": "git",
                 "url": "git@github.com:Novatorius/service-kernel.git",
-                "reference": "bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae"
+                "reference": "878874ce44879f0a6a603408584a846ebd423cfa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Novatorius/service-kernel/zipball/bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae",
-                "reference": "bf15e0f3072965dbae4a8ab67b3af0fdd1c166ae",
+                "url": "https://api.github.com/repos/Novatorius/service-kernel/zipball/878874ce44879f0a6a603408584a846ebd423cfa",
+                "reference": "878874ce44879f0a6a603408584a846ebd423cfa",
                 "shasum": ""
             },
             "require": {
@@ -167,7 +167,7 @@
                 "phpnomad/tests": "^0.3.0",
                 "phpunit/phpunit": "^9.6"
             },
-            "time": "2026-09-28T19:28:26+00:00",
+            "time": "2026-11-08T19:31:11+00:00",
             "type": "library",
             "installation-source": "source",
             "autoload": {
@@ -187,7 +187,7 @@
                 ]
             },
             "license": [
-                "proprietary"
+                "GPL-2.0-or-later"
             ],
             "authors": [
                 {
@@ -197,7 +197,7 @@
             ],
             "description": "Shared SaaS runtime kernel for Novatorius PHPNomad services — HTTP request/response, REST/event/cache/console strategies, database install + where-decorator utilities, and the Application boot skeleton.",
             "support": {
-                "source": "https://github.com/Novatorius/service-kernel/tree/v0.1.3",
+                "source": "https://github.com/Novatorius/service-kernel/tree/v0.1.4",
                 "issues": "https://github.com/Novatorius/service-kernel/issues"
             },
             "install-path": "../novatorius/service-kernel"
@@ -209,12 +209,12 @@
             "source": {
                 "type": "git",
                 "url": "git@github.com:Novatorius/tasks-mysql.git",
-                "reference": "05a1128f7950d6dbc8e7e92577d99306247c08c4"
+                "reference": "b1aae6ea241926b3659981ff703d4efbffddc190"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Novatorius/tasks-mysql/zipball/05a1128f7950d6dbc8e7e92577d99306247c08c4",
-                "reference": "05a1128f7950d6dbc8e7e92577d99306247c08c4",
+                "url": "https://api.github.com/repos/Novatorius/tasks-mysql/zipball/b1aae6ea241926b3659981ff703d4efbffddc190",
+                "reference": "b1aae6ea241926b3659981ff703d4efbffddc190",
                 "shasum": ""
             },
             "require": {
@@ -232,7 +232,7 @@
                 "phpnomad/tests": "^0.3.0",
                 "phpunit/phpunit": "^9.6"
             },
-            "time": "2026-09-28T19:28:29+00:00",
+            "time": "2026-11-08T19:31:14+00:00",
             "default-branch": true,
             "type": "library",
             "installation-source": "source",
@@ -252,7 +252,7 @@
                 ]
             },
             "license": [
-                "proprietary"
+                "GPL-2.0-or-later"
             ],
             "authors": [
                 {
@@ -262,7 +262,7 @@
             ],
             "description": "MySQL-backed TaskStrategy + IdempotencyStore for phpnomad/tasks — durable lane-partitioned queue with atomic claims (FOR UPDATE SKIP LOCKED), lease recovery, priorities, retry backoff, and queue-depth stats.",
             "support": {
-                "source": "https://github.com/Novatorius/tasks-mysql/tree/v0.4.0",
+                "source": "https://github.com/Novatorius/tasks-mysql/tree/main",
                 "issues": "https://github.com/Novatorius/tasks-mysql/issues"
             },
             "install-path": "../novatorius/tasks-mysql"
@@ -274,12 +274,12 @@
             "source": {
                 "type": "git",
                 "url": "git@github.com:Novatorius/worker.git",
-                "reference": "e53c7e04f98a104379fe7864bfb92d077b973ca1"
+                "reference": "7e1cc1761e5690a2702b2c5a264dd4868944cd9e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Novatorius/worker/zipball/e53c7e04f98a104379fe7864bfb92d077b973ca1",
-                "reference": "e53c7e04f98a104379fe7864bfb92d077b973ca1",
+                "url": "https://api.github.com/repos/Novatorius/worker/zipball/7e1cc1761e5690a2702b2c5a264dd4868944cd9e",
+                "reference": "7e1cc1761e5690a2702b2c5a264dd4868944cd9e",
                 "shasum": ""
             },
             "require": {
@@ -296,7 +296,7 @@
             "suggest": {
                 "ext-pcntl": "Enables SIGTERM/SIGINT graceful draining and multi-lane supervision; without it the worker still runs but recycles only on the lifetime bounds."
             },
-            "time": "2026-07-18T12:33:35+00:00",
+            "time": "2026-11-08T19:31:18+00:00",
             "default-branch": true,
             "bin": [
                 "bin/worker"
@@ -319,7 +319,7 @@
                 ]
             },
             "license": [
-                "proprietary"
+                "GPL-2.0-or-later"
             ],
             "authors": [
                 {

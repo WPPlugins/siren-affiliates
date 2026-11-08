@@ -5,8 +5,10 @@ namespace Siren\Engagements\Database\Service;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastoreHandler;
+use Siren\Engagements\Core\Interfaces\TriggerTypeColumn;
 use Siren\Engagements\Database\Service\Datastores\Engagement\EngagementDatabaseDatastoreHandler;
 use Siren\Engagements\Database\Service\Listeners\RegisterEngagementsExpectedTables;
+use Siren\Engagements\Database\Service\Services\StoredTriggerTypeColumn;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
 /**
@@ -20,6 +22,8 @@ final class Initializer implements HasClassDefinitions, HasListeners
         return [
             // Engagements
             EngagementDatabaseDatastoreHandler::class => EngagementDatastoreHandler::class,
+            // Replaces the assumed column from Engagements' own initializer.
+            StoredTriggerTypeColumn::class => TriggerTypeColumn::class,
         ];
     }
 

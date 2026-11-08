@@ -5,6 +5,7 @@ namespace Siren\Engagements\Core\Services;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
@@ -13,6 +14,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Engagements\Core\Events\EngagementCreationProposed;
 use Siren\Engagements\Core\Events\EngagementSuppressed;
 use Siren\Engagements\Core\Interfaces\EngagementCalculationStrategyProviderService;
+use Siren\Engagements\Core\Interfaces\TriggerTypeColumn;
 use Siren\Engagements\Core\Models\Engagement;
 use Siren\Engagements\Core\Models\EngagementCalculationContext;
 use Siren\Engagements\Core\Models\EngagementCalculationResult;
@@ -46,7 +48,9 @@ class EngagementTriggerService
         EngagementCalculationStrategyProviderService  $calculations,
         CollaboratorDatastore                 $collaborators,
         EventStrategy                         $events,
-        ?OccurredAtContext                    $occurredAt = null
+        protected TriggerTypeColumn           $triggerTypeColumn,
+        ?OccurredAtContext                    $occurredAt = null,
+        protected ?EngagementNotTriggeredAnnouncer $notTriggered = null
     ) {
         $this->occurredAt = $occurredAt;
         $this->programEngagementTypes = $programEngagementTypes;
@@ -105,6 +109,10 @@ class EngagementTriggerService
         Opportunity  $opportunity
     ): array {
         if (!$this->canTrigger($program, $triggeringCollaborator, $opportunity)) {
+            // The link or coupon matched, and a record it names is not
+            // active. Say so on the activity notes, at most once a day.
+            $this->notTriggered?->announce($engagementType, $program, $triggeringCollaborator, $opportunity);
+
             return [];
         }
 
@@ -166,7 +174,7 @@ class EngagementTriggerService
         $engagements = [];
         foreach ($calc->calculate($context) as $result) {
             /** @var EngagementCalculationResult $result */
-            $engagement = $this->upsertEngagement($program, $opportunity, $result->collaboratorId, $result->score);
+            $engagement = $this->upsertEngagement($program, $opportunity, $result->collaboratorId, $result->score, $engagementType);
             if ($engagement !== null) {
                 $engagements[] = $engagement;
             }
@@ -197,7 +205,7 @@ class EngagementTriggerService
      * pre-refactor accumulator semantics for repeated triggers on the
      * same opportunity).
      */
-    private function upsertEngagement(Program $program, Opportunity $opportunity, int $collaboratorId, int $score): ?Engagement
+    private function upsertEngagement(Program $program, Opportunity $opportunity, int $collaboratorId, int $score, string $triggerType): ?Engagement
     {
         $existing = $this->getActiveEngagement($collaboratorId, $program->getId(), $opportunity->getId());
 
@@ -209,6 +217,9 @@ class EngagementTriggerService
                     'opportunityId' => $opportunity->getId(),
                     'status' => 'active',
                     'score' => $score,
+                    // The raw trigger id, the engagement's type. Stays with the
+                    // row: a repeat trigger adds score and keeps the first type.
+                    'triggerType' => $triggerType,
                 ];
 
                 // A forwarded event dates the engagement when it happened.
@@ -217,7 +228,15 @@ class EngagementTriggerService
                     $attributes['dateCreated'] = $this->dateFormatter->getDateStringOrNull($this->occurredAt->now());
                 }
 
-                return $this->engagements->create($attributes);
+                // A table without the column would refuse the write, and that
+                // must not cost anyone a reward.
+                if (!$this->triggerTypeColumn->isPresent()) {
+                    unset($attributes['triggerType']);
+                }
+
+                /** @var Engagement $created */
+                $created = $this->engagements->create($attributes);
+                return $created;
             }
 
             $this->engagements->update($existing->getId(), [

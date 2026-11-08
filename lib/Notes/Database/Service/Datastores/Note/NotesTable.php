@@ -46,7 +46,7 @@ class NotesTable extends Table
 
     public function getTableVersion(): string
     {
-        return '3';
+        return '4';
     }
 
     /** @inheritDoc */
@@ -57,7 +57,11 @@ class NotesTable extends Table
             new Column('content', 'VARCHAR', [255], 'NOT NULL'),
             new Column('creationSource', 'VARCHAR', [32], 'NOT NULL'),
             new Column('creationSourceId', 'BIGINT'),
-            (new DateCreatedFactory())->toColumn()
+            (new DateCreatedFactory())->toColumn(),
+            // What a member wrote in a handwritten note. Every other note leaves it empty.
+            new Column('body', 'TEXT', null, 'NULL'),
+            // When a member last changed their note. Empty until they do.
+            new Column('editedDate', 'TIMESTAMP', null, 'NULL DEFAULT NULL'),
         ]);
     }
 

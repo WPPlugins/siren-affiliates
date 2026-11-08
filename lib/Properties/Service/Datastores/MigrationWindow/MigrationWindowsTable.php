@@ -40,6 +40,9 @@ class MigrationWindowsTable extends Table
             // What the merchant chose for each of the store's currencies whose
             // code the org already had, as JSON. NULL until they choose.
             new Column('currencyResolutions', 'TEXT', null, 'NULL'),
+            // When the first batch of this window landed. NULL until one does,
+            // and again each time an admin opens the window.
+            new Column('importedAt', 'DATETIME', null, 'DEFAULT NULL'),
         ];
     }
 

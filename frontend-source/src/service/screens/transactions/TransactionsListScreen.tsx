@@ -12,6 +12,8 @@ import {
   transactionStatusLabels,
 } from './transaction-status'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
+import { useAnalyticsListFilter } from '@service/hooks/useAnalyticsListFilter'
+import { collaboratorsApi } from '@service/api/collaborators'
 import type { ColumnDef } from '@service/components/data-table'
 import {
   Button,
@@ -35,6 +37,7 @@ import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 import { propertiesApi, type Property } from '@service/api/properties'
 import { isOrderSource, orderAdminUrl } from './order-link'
+import { transactionSourceLabel } from './transaction-source'
 
 type SortField = 'dateCreated' | 'status'
 type SortOrder = 'asc' | 'desc'
@@ -72,6 +75,16 @@ export function TransactionsListScreen() {
   )
 
   const [searchParams, setSearchParams] = useSearchParams()
+  const linked = useAnalyticsListFilter()
+  const linkedParams = { from: linked.params.from, to: linked.params.to, currency: linked.params.currency, attributed: linked.params.attributed, counted: linked.params.counted }
+  const linkedCollaborator = linked.on ? Number(searchParams.get('collaboratorId')) || undefined : undefined
+  const linkedRefunded = linked.on && searchParams.get('refunded') === '1' ? 1 : undefined
+  const [linkedName, setLinkedName] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!linkedCollaborator) return
+    void collaboratorsApi.get(linkedCollaborator).then((c) => setLinkedName(c.fullName ?? null)).catch(() => setLinkedName(null))
+  }, [linkedCollaborator])
 
   const {
     items,
@@ -79,6 +92,7 @@ export function TransactionsListScreen() {
     page,
     perPage,
     totalPages,
+    cappedAt,
     isLoading,
     isSubmitting,
     error,
@@ -148,8 +162,13 @@ export function TransactionsListScreen() {
       order: sortOrder,
       status: statusFilter !== 'all' ? statusFilter : undefined,
       credited: creditedParam(creditedFilter),
+      ...linkedParams,
+      collaboratorId: linkedCollaborator,
+      refunded: linkedRefunded,
     })
-  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, creditedFilter])
+    // The filters a link brought are plain strings, so they compare by value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchList, localPerPage, sortField, sortOrder, statusFilter, creditedFilter, linkedRefunded, linked.params.attributed, linked.params.counted, linked.params.from, linked.params.to, linked.params.currency, linkedCollaborator])
 
   const buildParams = (overrides: Partial<{
     page: number
@@ -162,6 +181,9 @@ export function TransactionsListScreen() {
     perPage: overrides.perPage ?? localPerPage,
     status: (overrides.status ?? statusFilter) !== 'all' ? (overrides.status ?? statusFilter) : undefined,
     credited: creditedParam(creditedFilter),
+    ...linkedParams,
+    collaboratorId: linkedCollaborator,
+    refunded: linkedRefunded,
     orderBy: overrides.orderBy ?? sortField,
     order: overrides.order ?? sortOrder,
   })
@@ -252,7 +274,7 @@ export function TransactionsListScreen() {
         const adminUrl = orderAdminUrl(transaction, properties)
         return transaction.source ? (
           <span className="text-sm">
-            {sourceLabels[transaction.source] || transaction.source}
+            {transactionSourceLabel(transaction.source, sourceLabels)}
             {transaction.sourceId && (
               <span className="block font-mono">
                 {!isOrderSource(transaction.source)
@@ -352,9 +374,37 @@ export function TransactionsListScreen() {
       displayValue: creditedLabels[creditedFilter],
       onRemove: () => handleCreditedChange('all'),
     },
+    ...linked.items,
+    ...(linkedRefunded
+      ? [{
+          key: 'refunded',
+          label: translate('Refunds'),
+          value: '1',
+          displayValue: translate('Refunded'),
+          onRemove: () => {
+            searchParams.delete('refunded')
+            setSearchParams(searchParams)
+          },
+        }]
+      : []),
+    ...(linkedCollaborator
+      ? [{
+          key: 'collaboratorId',
+          label: 'Collaborator',
+          value: String(linkedCollaborator),
+          displayValue: linkedName ?? `#${linkedCollaborator}`,
+          onRemove: () => {
+            searchParams.delete('collaboratorId')
+            setSearchParams(searchParams)
+          },
+        }]
+      : []),
   ]
 
   const handleClearAllFilters = () => {
+    linked.removeFrom(searchParams)
+    searchParams.delete('collaboratorId')
+    searchParams.delete('refunded')
     handleStatusChange('all')
     handleCreditedChange('all')
   }
@@ -385,6 +435,14 @@ export function TransactionsListScreen() {
       </div>
 
       <FilterContextBanner filters={filterItems} onClearAll={handleClearAllFilters} />
+
+      {cappedAt != null && (
+        <div role="status" className="mb-4 p-3 rounded-md border text-sm text-muted-foreground">
+          {total < cappedAt
+            ? translate('These dates hold too many sales to read at once, so this list holds only the matches among the newest ones. Narrow the dates to see the rest.')
+            : translate('This filter matches too many sales to open at once, so this list holds the newest %s. Narrow the dates to see older ones.').replace('%s', cappedAt.toLocaleString())}
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">

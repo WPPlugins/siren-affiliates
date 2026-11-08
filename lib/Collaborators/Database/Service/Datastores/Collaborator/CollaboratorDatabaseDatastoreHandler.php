@@ -31,6 +31,26 @@ class CollaboratorDatabaseDatastoreHandler extends TenantScopedDatabaseDatastore
         $this->serviceProvider = $serviceProvider;
     }
 
+    /** @inheritDoc */
+    public function idsWhere(array $conditions, ?string $orderBy = null, string $order = 'ASC'): array
+    {
+        $this->initiateQuery(null, null, $orderBy, $order)->buildConditions($this->scopedConditions($conditions));
+
+        try {
+            $results = $this->serviceProvider->queryStrategy->query($this->serviceProvider->queryBuilder);
+        } catch (RecordNotFoundException $e) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($results as $result) {
+            $ids[] = (int) ((array) $result)['id'];
+        }
+
+        return $ids;
+    }
+
     /**
      * @inheritDoc
      *

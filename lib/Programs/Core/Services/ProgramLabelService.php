@@ -11,8 +11,8 @@ use Siren\Programs\Core\Models\Program;
  * them. They still have to say which program it was after the program went to
  * the trash, and after it was deleted for good.
  *
- * A program in the trash keeps the real name with a marker. A deleted one has
- * no name left to give, so the answer is null. The screens read a missing
+ * A program in the trash keeps its plain name. Its own screen says it is in the
+ * trash. A deleted one has no name left to give, so the answer is null. The screens read a missing
  * name as "the record is gone" and say "Deleted program".
  */
 class ProgramLabelService
@@ -31,10 +31,6 @@ class ProgramLabelService
         $name = trim((string) $program->getName());
         if ($name === '') {
             $name = sprintf('Program #%d', $program->getId());
-        }
-
-        if ($program->getStatus() === ProgramAvailabilityService::TRASHED) {
-            return $name . ' (trashed)';
         }
 
         return $name;

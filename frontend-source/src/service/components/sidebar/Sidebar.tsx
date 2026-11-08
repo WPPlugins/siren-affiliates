@@ -203,6 +203,8 @@ export interface SidebarProps {
   onMobileClose?: () => void
   /** Holds the account menu open, for the product tour. */
   accountMenuOpen?: boolean
+  /** Content at the very top of the account menu, above the account section. */
+  accountMenuTop?: React.ReactNode
   /** Starts the product tour. With it, the account menu offers "Take the tour". */
   onStartTour?: () => void
 }
@@ -290,6 +292,7 @@ function OrgSwitcher({
   setIsDark,
   forceOpen = false,
   onStartTour,
+  menuTop,
 }: {
   isCollapsed: boolean
   currentOrgName?: string
@@ -313,6 +316,7 @@ function OrgSwitcher({
   setIsDark: (value: boolean) => void
   forceOpen?: boolean
   onStartTour?: () => void
+  menuTop?: React.ReactNode
 }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -351,7 +355,13 @@ function OrgSwitcher({
           </Button>
         </DropdownMenuTrigger>
       </RailTooltip>
-      <DropdownMenuContent side={isCollapsed ? 'right' : 'top'} align={isCollapsed ? 'end' : 'start'} className="w-56">
+      {/* Extra content makes a tall menu, so it scrolls before it leaves a short screen. */}
+      <DropdownMenuContent
+        side={isCollapsed ? 'right' : 'top'}
+        align={isCollapsed ? 'end' : 'start'}
+        className={cn('w-56', menuTop && 'max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto')}
+      >
+        {menuTop}
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
             <p className="text-sm font-medium leading-none">{currentOrgName ?? 'Siren'}</p>
@@ -518,6 +528,7 @@ export function Sidebar({
   mobileOpen = false,
   onMobileClose,
   accountMenuOpen = false,
+  accountMenuTop,
   onStartTour,
 }: SidebarProps) {
   const [collapsedPreference, setIsCollapsed] = useCollapsedPreference()
@@ -729,6 +740,7 @@ export function Sidebar({
             setIsDark={setIsDark}
             forceOpen={accountMenuOpen}
             onStartTour={onStartTour}
+            menuTop={accountMenuTop}
           />
         )}
       </div>

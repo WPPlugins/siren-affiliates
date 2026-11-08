@@ -41,6 +41,35 @@ export function onForbidden(listener: ForbiddenListener): () => void {
   }
 }
 
+type FailedReadListener = () => void
+
+const failedReadListeners = new Set<FailedReadListener>()
+let failedReads = 0
+
+/**
+ * Subscribes to a read failing, whether the network dropped it or the server
+ * answered with an error. Returns the unsubscribe function. It fires before
+ * the caller hears, so a screen that keys off it never draws a frame of the
+ * failed state without it. Nothing is retried.
+ */
+export function onReadFailed(listener: FailedReadListener): () => void {
+  failedReadListeners.add(listener)
+  return () => {
+    failedReadListeners.delete(listener)
+  }
+}
+
+/** How many reads have failed since the app opened. */
+export function failedReadCount(): number {
+  return failedReads
+}
+
+function noteFailure(method: string): void {
+  if (method.toUpperCase() !== 'GET') return
+  failedReads += 1
+  failedReadListeners.forEach((listener) => listener())
+}
+
 /**
  * Custom error class for API errors.
  */
@@ -143,7 +172,7 @@ async function request<T>(
   const tunnelled = isNonPretty && (upperMethod === 'PUT' || upperMethod === 'PATCH' || upperMethod === 'DELETE')
 
   // Headers are built per attempt, so a retry carries the renewed token.
-  const send = (token: string | undefined) => {
+  const send = async (token: string | undefined) => {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     }
@@ -160,11 +189,16 @@ async function request<T>(
       headers['X-HTTP-Method-Override'] = upperMethod
     }
 
-    return fetch(url, {
-      method: tunnelled ? 'POST' : method,
-      headers,
-      body,
-    })
+    try {
+      return await fetch(url, {
+        method: tunnelled ? 'POST' : method,
+        headers,
+        body,
+      })
+    } catch (err) {
+      noteFailure(method)
+      throw err
+    }
   }
 
   const sentToken = apiConfig.token
@@ -197,6 +231,7 @@ async function request<T>(
   }
 
   if (!response.ok) {
+    noteFailure(method)
     let errorCode = 'unknown_error'
     let errorMessage = 'An unknown error occurred'
     let errorData: Record<string, unknown> | undefined
@@ -211,7 +246,7 @@ async function request<T>(
       // Handle PHPNomad error format: { error: { message, context } }
       else if (json.error) {
         errorMessage = json.error.message || errorMessage
-        errorCode = json.error.context?.type || errorCode
+        errorCode = json.error.context?.type || (typeof json.error.code === 'string' && json.error.code !== '' ? json.error.code : errorCode)
         errorData = json.error.context
 
         // Extract validation error messages

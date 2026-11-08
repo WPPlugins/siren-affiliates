@@ -24,7 +24,7 @@ use Siren\Reporting\Service\Services\ProgramSummaryService;
 
 /**
  * GET /reporting/program-summary: the dashboard's numbers for this calendar
- * month, compared with last month.
+ * month, compared with the same days of last month.
  *
  * For people who read the whole organization's records. A collaborator, who
  * reads only their own, is refused. Each section needs a read of its own

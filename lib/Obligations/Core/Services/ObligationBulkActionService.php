@@ -160,7 +160,7 @@ class ObligationBulkActionService
                 $this->datastore->update($obligationId, $attributes);
                 $affected++;
 
-                $this->broadcaster->broadcastIfChanged($obligationId, $status, $previousStatus);
+                $this->broadcaster->broadcastIfChangedByMember($obligationId, $status, $previousStatus);
             } catch (RecordNotFoundException $e) {
                 // Skip records that no longer exist.
             } catch (DatastoreErrorException $e) {

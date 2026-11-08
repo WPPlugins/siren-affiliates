@@ -42,6 +42,11 @@ final class PlatformOverrides implements HasClassDefinitions
             // and the mapping upgrade routine finds it by email.
             WordPressPlatformUserLookup::class => PlatformUserLookup::class,
 
+            // The Notes engine binds a lookup that finds nobody. On
+            // WordPress a member is a WordPress user, and a payout note
+            // names the one who started the action by their address.
+            \Siren\WordPress\Core\Services\WordPressMemberEmailLookup::class => \Siren\Notes\Core\Interfaces\MemberEmailLookup::class,
+
             // The Validations initializer binds "no token page". A WordPress
             // site has one: a visit that carries an action token is answered
             // with the result of that action.

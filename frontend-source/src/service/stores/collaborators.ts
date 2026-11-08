@@ -204,9 +204,16 @@ export const useCollaboratorsStore = create<CollaboratorsState>((set, get) => ({
   bulkRemoveFromProgram: async (ids, programId) => {
     set({ isSubmitting: true, error: null })
     try {
-      await collaboratorsApi.bulk('removeFromProgram', ids, { programId })
+      const result = await collaboratorsApi.bulk('removeFromProgram', ids, { programId })
+      const removed = result?.affected ?? ids.length
       set({ isSubmitting: false })
-      toast.success(`${ids.length} collaborator(s) removed from program`)
+      if (removed > 0) {
+        toast.success(`${removed} collaborator(s) removed from program`)
+      }
+      // The server doesn't count anyone a collaborator group still enrolls.
+      if (removed < ids.length) {
+        toast.warning(`${ids.length - removed} collaborator(s) not removed. They may be enrolled through a collaborator group.`)
+      }
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to remove collaborators from program'

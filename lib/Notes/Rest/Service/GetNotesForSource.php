@@ -24,10 +24,12 @@ use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsAny;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Core\Service\Interceptors\ListResponseWrapperInterceptor;
+use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Notes\Core\Datastores\Note\Interfaces\NoteDatastore;
 use Siren\Notes\Core\Datastores\NoteSource\NoteSourceDatastore;
 use Siren\Notes\Core\Events\NoteResolverRegistryInitiated;
 use Siren\Notes\Core\Models\Note;
+use Siren\Notes\Core\Support\NoteSourceTypes;
 use Siren\Notes\Core\Services\NoteFeeds;
 use Siren\Notes\Core\Services\NoteSearchService;
 use Siren\Notes\Core\Services\NoteSourceReadScope;
@@ -51,6 +53,7 @@ use Siren\Notes\Service\Registries\NoteFieldResolverRegistry;
  *
  * Available fields:
  * - Core: id, content, creationSource, creationSourceId, dateCreated
+ *   (`dateCreated` carries its UTC offset, as every other list's dates do)
  * - Extended: renderedContent, sourceData, sources
  *
  * A type can limit which of its records a request reads the feed of
@@ -58,6 +61,10 @@ use Siren\Notes\Service\Registries\NoteFieldResolverRegistry;
  * the zoomed-out feed lists only notes linked to a record inside it. Types
  * that set no limit, which is every type but Properties, coupons,
  * application forms and notifications, read as before.
+ *
+ * A note holds no personal data. The member a note names is linked as a
+ * record, and the address is read for the whole page of notes when it is shown
+ * ({@see \Siren\Notes\Service\Listeners\RegisterExtendedNoteResolvers}).
  *
  * A zoomed-out feed also lists the notes of any type a module joins to it
  * ({@see NoteFeeds}). In Siren Cloud that is how notes about the whole
@@ -84,6 +91,7 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
     protected NoteDatastore $datastore;
     protected NoteSearchService $searchService;
     protected CurrentContextResolverStrategy $currentContextResolver;
+    protected ?NoteResolverRegistryInitiated $resolversInitiated = null;
 
     public function __construct(
         EventStrategy                    $event,
@@ -216,6 +224,10 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
                 $to
             );
 
+            // Tell the resolvers which notes this page shows, so a member a
+            // note links is read for the whole page at once.
+            $this->resolversInitiated?->page->set(array_values($notes));
+
             $fieldsParam = $request->getParam('fields');
             $fields = $fieldsParam
                 ? (is_array($fieldsParam) ? $fieldsParam : explode(',', $fieldsParam))
@@ -271,7 +283,8 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
      */
     public function getMiddleware(Request $request): array
     {
-        $this->event->broadcast(new NoteResolverRegistryInitiated($this->fieldResolverRegistry));
+        $this->resolversInitiated = new NoteResolverRegistryInitiated($this->fieldResolverRegistry);
+        $this->event->broadcast($this->resolversInitiated);
 
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Read, Note::class),
@@ -288,6 +301,7 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
     {
         return [
             new ListResponseWrapperInterceptor(),
+            new ResponseNormalizerInterceptor(),
         ];
     }
 
@@ -300,15 +314,7 @@ class GetNotesForSource implements Controller, HasMiddleware, HasValidations, Ha
     {
         return [
             'sourceType' => (new ValidationSet())->setRequired()
-                ->addValidation(fn() => new IsAny([
-                    'collaborator', 'obligation', 'conversion', 'payout',
-                    'fulfillment', 'engagement', 'transaction', 'program',
-                    'opportunity', 'distribution', 'distributor', 'org',
-                    'collaborator_group', 'property', 'customer', 'coupon', 'product',
-                    'application_form',
-                    'notification',
-                    'notification_rule',
-                ])),
+                ->addValidation(fn() => new IsAny(NoteSourceTypes::FEEDS)),
             'sourceId' => (new ValidationSet())
                 ->addValidation(fn() => new IsType(BasicTypes::Integer)),
             'number' => (new ValidationSet())

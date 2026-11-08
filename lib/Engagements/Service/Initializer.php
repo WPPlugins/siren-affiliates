@@ -13,7 +13,9 @@ use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService a
 use Siren\Engagements\Core\Interfaces\ProgramEligibilityResolverProviderService as ProgramEligibilityResolverProviderServiceInterface;
 use Siren\Engagements\Core\Listeners\RegisterCoreEngagementTriggerStrategies;
 use Siren\Engagements\Service\Listeners\RegisterExtendedEngagementResolvers;
+use Siren\Engagements\Core\Interfaces\PrunedEngagementArchive;
 use Siren\Engagements\Service\Services\EngagementCalculationStrategyProviderService;
+use Siren\Engagements\Service\Services\NoPrunedEngagementArchive;
 use Siren\Engagements\Service\Services\EngagementTriggerStrategyProviderService;
 use Siren\Engagements\Service\Services\ProgramEligibilityResolverProviderService;
 use Siren\Utilities\Core\Events\UtilitiesInfoRequested;
@@ -30,6 +32,10 @@ final class Initializer implements HasClassDefinitions, HasListeners
             EngagementTriggerStrategyProviderService::class => EngagementStrategyProviderServiceInterface::class,
             ProgramEligibilityResolverProviderService::class => ProgramEligibilityResolverProviderServiceInterface::class,
             EngagementCalculationStrategyProviderService::class => EngagementCalculationStrategyProviderServiceInterface::class,
+            // Siren Cloud's capture binds the real archive after this.
+            NoPrunedEngagementArchive::class => PrunedEngagementArchive::class,
+            // A build with its own engagements table binds the stored column after this.
+            \Siren\Engagements\Service\Services\AssumedTriggerTypeColumn::class => \Siren\Engagements\Core\Interfaces\TriggerTypeColumn::class,
         ];
     }
 

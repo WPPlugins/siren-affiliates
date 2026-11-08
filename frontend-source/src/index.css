@@ -25,6 +25,9 @@
     --border: 220 13% 90%;
     --input: 220 13% 90%;
     --ring: 164 84% 27%;
+    /* Sidebar count pills. Pink so they stand out from the green row text and selected rows. 5.5:1 with white. */
+    --badge: 333 71% 45%;
+    --badge-foreground: 0 0% 100%;
     --radius: 0.5rem;
   }
 
@@ -53,6 +56,9 @@
     --border: 235 58% 17%;
     --input: 235 58% 17%;
     --ring: 164 100% 50%;
+    /* 6.8:1 with the dark foreground, and 3.6:1 against a selected row. */
+    --badge: 330 81% 66%;
+    --badge-foreground: 236 100% 5%;
   }
 }
 

@@ -20,6 +20,7 @@ import {
   extractPercentile,
 } from '@service/utils/reporting-helpers'
 import { summarizeMoney, type MoneySummary } from '@service/utils/collaborator-money'
+import { previousMonthOf } from '@service/utils/month-comparison'
 
 interface CollaboratorDashboardState {
   // Configuration (from sirenConfig)
@@ -60,6 +61,8 @@ interface CollaboratorDashboardState {
   // Reporting data
   activityChartData: ChartDataPoint[]
   activityCounts: ActivityCounts | null
+  /** The month activityCounts is compared with, such as '2026-10'. */
+  activityPreviousMonth: string
   standingPercentile: number | null
   isLoadingReporting: boolean
 
@@ -112,6 +115,7 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
   // Reporting initial state
   activityChartData: [],
   activityCounts: null,
+  activityPreviousMonth: previousMonthOf(new Date()),
   standingPercentile: null,
   isLoadingReporting: false,
 
@@ -271,7 +275,7 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
           entity: 'engagements',
           metrics: ['count'],
           dimensions: ['type'],
-          date_range: { current: 'month', previous: 'previous:month' },
+          date_range: { current: 'month', previous: 'previous:month-so-far' },
           filters: [['is', 'collaboratorId', [collaboratorId]]],
         }),
       ])
@@ -279,7 +283,11 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
       const activityChartData = toChartData(chartResponse, { pivotOn: 'type' })
       const activityCounts = toActivityCounts(countsResponse)
 
-      set({ activityChartData, activityCounts, isLoadingReporting: false })
+      // The server's month, so the wording cannot disagree with the window it read.
+      const currentStart = new Date(`${countsResponse.meta.date_range?.start}T00:00:00Z`)
+      const activityPreviousMonth = previousMonthOf(Number.isNaN(currentStart.getTime()) ? new Date() : currentStart)
+
+      set({ activityChartData, activityCounts, activityPreviousMonth, isLoadingReporting: false })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch activity data'
       set({ error: message, isLoadingReporting: false })

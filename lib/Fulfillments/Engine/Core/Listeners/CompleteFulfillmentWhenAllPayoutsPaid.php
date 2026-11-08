@@ -32,6 +32,6 @@ class CompleteFulfillmentWhenAllPayoutsPaid implements CanHandle
      */
     public function handle(Event $event): void
     {
-        $this->settlement->completeIfAllPaid($event->getPayout()->getFulfillmentId());
+        $this->settlement->completeIfAllPaid($event->getPayout()->getFulfillmentId(), $event->getActorId());
     }
 }

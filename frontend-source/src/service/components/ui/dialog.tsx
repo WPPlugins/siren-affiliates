@@ -27,16 +27,53 @@ const DialogOverlay = React.forwardRef<
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
+/**
+ * The part of the page the person can see. When something on a page is wider
+ * than the phone, the browser widens the layout and the screen shows only a
+ * slice of it, so a dialog centred on the layout lands partly off screen.
+ * This returns the visible slice in that case, and null when the visible
+ * area matches the layout, which is the normal case.
+ */
+function visibleSlice(): { left: number; width: number } | null {
+  if (typeof window === 'undefined' || !window.visualViewport) return null
+  const { offsetLeft, width } = window.visualViewport
+  if (!width || width >= window.innerWidth - 1) return null
+  return { left: offsetLeft, width }
+}
+
+function useVisibleSlice() {
+  const [slice, setSlice] = React.useState(visibleSlice)
+  React.useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => setSlice(visibleSlice())
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [])
+  return slice
+}
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, style, ...props }, ref) => {
+  const slice = useVisibleSlice()
+  const keepOnScreen = slice
+    ? { left: slice.left + slice.width / 2, width: slice.width - 32, maxWidth: slice.width - 32 }
+    : undefined
+  return (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
+      style={{ ...keepOnScreen, ...style }}
       className={cn(
-        'fixed left-[50%] top-[50%] z-[999999] grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-4 shadow-lg duration-200 sm:w-full sm:p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg',
+        'fixed left-[50%] top-[50%] z-[999999] grid min-w-0 w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-4 shadow-lg duration-200 sm:w-full sm:p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg',
         className
       )}
       {...props}
@@ -48,7 +85,8 @@ const DialogContent = React.forwardRef<
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
-))
+  )
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogHeader = ({

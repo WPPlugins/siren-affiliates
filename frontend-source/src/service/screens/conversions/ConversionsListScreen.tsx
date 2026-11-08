@@ -15,9 +15,12 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
+import { RejectConversionsDialog } from '@service/components/RejectConversionsDialog'
 import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
 import { useListRequest } from '@service/hooks/useListRequest'
+import { useAnalyticsListFilter } from '@service/hooks/useAnalyticsListFilter'
+import { useRecordName } from '@service/hooks/useRecordName'
 
 type SortField = 'dateCreated' | 'status' | 'type'
 type SortOrder = 'asc' | 'desc'
@@ -49,6 +52,7 @@ export function ConversionsListScreen() {
   deleted: translate('Trashed'),
 }
   const [searchParams, setSearchParams] = useSearchParams()
+  const linked = useAnalyticsListFilter()
 
   const {
     items,
@@ -76,6 +80,8 @@ export function ConversionsListScreen() {
   // Read straight from the URL so the list and the link can never disagree.
   const collaboratorIdFilter = searchParams.get('collaboratorId') || ''
   const programIdFilter = searchParams.get('programId') || ''
+  const collaboratorName = useRecordName('collaborator', collaboratorIdFilter)
+  const programName = useRecordName('program', programIdFilter)
 
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
   const [typeFilter, setTypeFilter] = useState<string>(initialType)
@@ -121,6 +127,9 @@ export function ConversionsListScreen() {
     transactionId: transactionIdFilter ? parseInt(transactionIdFilter) : undefined,
     collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
     programId: programIdFilter ? parseInt(programIdFilter) : undefined,
+    from: linked.params.from,
+    to: linked.params.to,
+    noTest: linked.params.noTest,
   })
 
 
@@ -163,8 +172,16 @@ export function ConversionsListScreen() {
     setSelectedIds(new Set())
   }
 
+  // Reject asks for an optional reason first. An error keeps the dialog open.
+  const [rejectingIds, setRejectingIds] = useState<number[] | null>(null)
+
   const handleBulkReject = async () => {
-    await bulkReject(Array.from(selectedIds))
+    setRejectingIds(Array.from(selectedIds))
+  }
+
+  const rejectWithReason = async (reason: string) => {
+    if (!rejectingIds) return
+    await bulkReject(rejectingIds, reason)
     setSelectedIds(new Set())
   }
 
@@ -364,7 +381,7 @@ export function ConversionsListScreen() {
       key: 'collaboratorId',
       label: 'Collaborator',
       value: collaboratorIdFilter,
-      displayValue: `#${collaboratorIdFilter}`,
+      displayValue: collaboratorName ?? `#${collaboratorIdFilter}`,
       onRemove: () => {
         searchParams.delete('collaboratorId')
         setSearchParams(searchParams)
@@ -374,15 +391,17 @@ export function ConversionsListScreen() {
       key: 'programId',
       label: 'Program',
       value: programIdFilter,
-      displayValue: `#${programIdFilter}`,
+      displayValue: programName ?? `#${programIdFilter}`,
       onRemove: () => {
         searchParams.delete('programId')
         setSearchParams(searchParams)
       },
     }] : []),
+    ...linked.items.filter((item) => item.key !== 'currency'),
   ]
 
   const handleClearAllFilters = () => {
+    linked.removeFrom(searchParams)
     handleStatusChange('all')
     handleTypeChange('all')
     setTransactionIdFilter('')
@@ -441,6 +460,13 @@ export function ConversionsListScreen() {
         actions={bulkActions}
         onClear={() => setSelectedIds(new Set())}
         isProcessing={isSubmitting}
+      />
+
+      <RejectConversionsDialog
+        open={rejectingIds !== null}
+        onClose={() => setRejectingIds(null)}
+        count={rejectingIds?.length ?? 0}
+        onReject={rejectWithReason}
       />
 
       {lastDeletedIds && lastDeletedIds.length > 0 && !isDeletedView && (

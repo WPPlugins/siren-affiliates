@@ -84,4 +84,16 @@ interface CollaboratorDatastore extends Datastore, DatastoreHasWhere, DatastoreH
      * @throws DatastoreErrorException
      */
     public function getOrgIdsWithCollaboratorEmail(string $email): array;
+
+    /**
+     * The ids of the collaborators that match, in order, inside the same
+     * scope as a list read, with no record built or cached for any of them.
+     *
+     * @param array<int, mixed> $conditions The condition groups a `where()` takes.
+     * @param string|null $orderBy The column to order by.
+     * @param string $order ASC or DESC.
+     * @return list<int>
+     * @throws DatastoreErrorException
+     */
+    public function idsWhere(array $conditions, ?string $orderBy = null, string $order = 'ASC'): array;
 }

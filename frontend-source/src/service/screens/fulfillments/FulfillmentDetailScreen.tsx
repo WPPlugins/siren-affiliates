@@ -37,6 +37,14 @@ const statusColors: Record<PayoutStatus, string> = {
   failed: 'status-badge status-red',
 }
 
+/**
+ * Automatic payouts, in the editions that ship them. Touching the store in an
+ * edition without them throws, and that took the whole screen with it.
+ */
+const useAutofulfillers: () => Pick<ReturnType<typeof useAutofulfillersStore.getState>, 'items' | 'methods' | 'fetchAll' | 'fetchMethods'> = import.meta.env.FEATURE_AUTOFULFILLERS
+  ? useAutofulfillersStore
+  : () => ({ items: [], methods: [], fetchAll: async () => {}, fetchMethods: async () => {} })
+
 export function FulfillmentDetailScreen() {
   const { translate, translatePlural } = useTranslation()
   const { formatMoney, definitionFor } = useMoneyFormatter()
@@ -69,7 +77,7 @@ export function FulfillmentDetailScreen() {
     methods: fulfillmentMethods,
     fetchAll: fetchAutofulfillers,
     fetchMethods: fetchFulfillmentMethods,
-  } = useAutofulfillersStore()
+  } = useAutofulfillers()
 
   // The product tour opens an example fulfillment here. It never comes from
   // the API, and nothing on it can be changed.

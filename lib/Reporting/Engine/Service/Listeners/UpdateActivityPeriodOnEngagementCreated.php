@@ -13,6 +13,7 @@ use Siren\Engagements\Core\Models\Engagement;
 use Siren\Reporting\Core\Interfaces\CollaboratorActivityPeriodDatastore;
 use Siren\Reporting\Core\Models\CollaboratorActivityPeriod;
 use Siren\Reporting\Service\Services\ActivityPeriodKeys;
+use Siren\Reporting\Service\Services\RollupWrites;
 use Siren\Transactions\Core\Services\TestSaleContext;
 
 /**
@@ -22,6 +23,10 @@ use Siren\Transactions\Core\Services\TestSaleContext;
  * to the activity type categories used by the performance dashboard chart.
  *
  * Uses incremental delta updates for O(1) performance per change.
+ *
+ * The count is written once the work that triggered the engagements is saved,
+ * so a period that can't be written never costs that work. See
+ * {@see RollupWrites}.
  *
  * Note: A nightly batch job should run ComputeActivityPeriodsService
  * to reconcile any drift that may occur over time.
@@ -54,6 +59,7 @@ class UpdateActivityPeriodOnEngagementCreated implements CanHandle
     public function __construct(
         CollaboratorActivityPeriodDatastore $activityDatastore,
         LoggerStrategy $logger,
+        protected RollupWrites $rollups,
         ActivityPeriodKeys $keys = new ActivityPeriodKeys(),
         protected ?TestSaleContext $testSales = null
     ) {
@@ -72,11 +78,16 @@ class UpdateActivityPeriodOnEngagementCreated implements CanHandle
             return;
         }
 
-        $activityType = self::STRATEGY_TO_ACTIVITY_TYPE[$event->getTriggerStrategyId()] ?? $event->getTriggerStrategyId();
+        $this->rollups->guard(function () use ($event): void {
+            $activityType = self::STRATEGY_TO_ACTIVITY_TYPE[$event->getTriggerStrategyId()] ?? $event->getTriggerStrategyId();
+            $engagements = $this->onePerVisitor($event->getEngagements());
 
-        foreach ($this->onePerVisitor($event->getEngagements()) as $engagement) {
-            $this->recordActivity($engagement, $activityType);
-        }
+            $this->rollups->afterSave(function () use ($engagements, $activityType): void {
+                foreach ($engagements as $engagement) {
+                    $this->recordActivity($engagement, $activityType);
+                }
+            });
+        });
     }
 
     /**

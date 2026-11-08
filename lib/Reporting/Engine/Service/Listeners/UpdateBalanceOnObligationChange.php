@@ -15,6 +15,7 @@ use Siren\Obligations\Core\Models\Obligation;
 use Siren\Obligations\Service\Rest\Events\ObligationActionEvent;
 use Siren\Obligations\Service\Services\ObligationLifecycleReader;
 use Siren\Reporting\Service\Services\RecalculateCollaboratorBalanceService;
+use Siren\Reporting\Service\Services\RollupWrites;
 
 /**
  * Updates collaborator balance aggregates when obligations change.
@@ -51,6 +52,10 @@ use Siren\Reporting\Service\Services\RecalculateCollaboratorBalanceService;
  * status update, but the recalc is idempotent — a small price for clean event
  * semantics on each surface.
  *
+ * The balance is written once the work that changed the obligation is saved,
+ * so a balance that can't be written never costs that work. See
+ * {@see RollupWrites}.
+ *
  * @implements CanHandle<ObligationActionEvent|ObligationIssued|ObligationCompleted|ObligationStatusChanged>
  */
 class UpdateBalanceOnObligationChange implements CanHandle
@@ -59,24 +64,32 @@ class UpdateBalanceOnObligationChange implements CanHandle
     protected RecalculateCollaboratorBalanceService $recalculator;
     protected ObligationLifecycleReader $reader;
     protected LoggerStrategy $logger;
+    protected RollupWrites $rollups;
 
     public function __construct(
         ObligationDatastore $obligationDatastore,
         RecalculateCollaboratorBalanceService $recalculator,
         ObligationLifecycleReader $reader,
-        LoggerStrategy $logger
+        LoggerStrategy $logger,
+        RollupWrites $rollups
     )
     {
         $this->obligationDatastore = $obligationDatastore;
         $this->recalculator = $recalculator;
         $this->reader = $reader;
         $this->logger = $logger;
+        $this->rollups = $rollups;
     }
 
     /**
      * @inheritDoc
      */
     public function handle(Event $event): void
+    {
+        $this->rollups->guard(fn() => $this->recalculateFor($event));
+    }
+
+    protected function recalculateFor(Event $event): void
     {
         if (!$this->reader->isRelevant($event)) {
             return;
@@ -96,23 +109,24 @@ class UpdateBalanceOnObligationChange implements CanHandle
                 return;
             }
 
-            $this->recalculator->recalculateBalance(
-                $obligation->getCollaboratorId(),
-                $obligation->getAwardType(),
-                $obligation->getStatus()
-            );
+            $statuses = [$obligation->getStatus()];
 
             // Recalculate the previous status bucket too whenever a status
             // change is signaled. Without this, the balance at the previous
             // status would stay stale.
             $previousStatus = $this->reader->previousStatusOf($event);
             if ($previousStatus !== null && $previousStatus !== $obligation->getStatus()) {
-                $this->recalculator->recalculateBalance(
-                    $obligation->getCollaboratorId(),
-                    $obligation->getAwardType(),
-                    $previousStatus
-                );
+                $statuses[] = $previousStatus;
             }
+
+            $collaboratorId = $obligation->getCollaboratorId();
+            $currency = $obligation->getAwardType();
+
+            $this->rollups->afterSave(function () use ($collaboratorId, $currency, $statuses): void {
+                foreach ($statuses as $status) {
+                    $this->recalculator->recalculateBalance($collaboratorId, $currency, $status);
+                }
+            });
         } catch (RecordNotFoundException $e) {
             // Obligation has already been deleted; nothing to recalculate.
         } catch (DatastoreErrorException $e) {

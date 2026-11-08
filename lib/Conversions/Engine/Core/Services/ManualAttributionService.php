@@ -38,12 +38,13 @@ class ManualAttributionService implements ManualAttribution
      * @param Transaction $transaction The transaction to attribute to the collaborator.
      * @param Collaborator $collaborator The collaborator receiving credit for the transaction.
      * @param string $type The conversion type identifier for this attribution.
+     * @param int|null $actorId The member who asked for it, or null when no person did.
      * @return void
      * @see ManualAttributionRequested
      * @see ConversionInitialized
      * @see TransactionConversionAutoApprover
      */
-    public function attributeTransaction(Transaction $transaction, Collaborator $collaborator, string $type): void
+    public function attributeTransaction(Transaction $transaction, Collaborator $collaborator, string $type, ?int $actorId = null): void
     {
         if (!$this->aProgramTakes($type)) {
             return;
@@ -55,6 +56,7 @@ class ManualAttributionService implements ManualAttribution
             $collaborator,
             $transaction,
             $opportunity,
+            $actorId,
         ));
 
         // Triggers the conversion/obligation creation process.

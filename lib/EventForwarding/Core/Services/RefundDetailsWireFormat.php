@@ -22,6 +22,11 @@ use Siren\EventForwarding\Core\Exceptions\InvalidEventPayloadException;
  * own id or the product's SKU, never by a Siren line id: a connected site
  * has no lines of its own, so Siren Cloud matches the line on its side.
  *
+ * A receiver refuses a key this object does not name, and a connected site can
+ * run a newer version than Siren Cloud does, so no key can be added here. How
+ * the order ended travels beside the data, see
+ * {@see \Siren\EventForwarding\Core\Codecs\RefundTriggeredCodec::encodeOptional()}.
+ *
  * @see RefundDetails
  */
 class RefundDetailsWireFormat

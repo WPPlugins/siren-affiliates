@@ -194,6 +194,10 @@ class RefundLineRecorder
             return $refund->isCumulative() ? RefundNotRecorded::ALREADY_RECORDED : RefundNotRecorded::NOTHING_LEFT;
         }
 
+        // A refund of part of the order leaves the order standing, so it is a
+        // refund. So is a back-filled one, which comes from the store's own
+        // record of a refund.
+        $kind = $refund->getKind() ?? ($whole ? null : RefundDetails::KIND_REFUND);
         $fromPlatform = $reference !== null;
         $reference ??= RefundLines::GENERATED_ID_PREFIX . (count(array_filter(array_keys($references), fn($key) => $key !== '')) + 1);
         $refundedAt = $refundedAt !== null
@@ -210,7 +214,7 @@ class RefundLineRecorder
         $claimAs = $fromPlatform && !$mapped ? $refundType : null;
 
         try {
-            $written = $this->unitOfWork->run(fn() => $this->write($transaction, $result['allocations'], $byId, $reference, $refundedAt, $claimAs, $earlier));
+            $written = $this->unitOfWork->run(fn() => $this->write($transaction, $result['allocations'], $byId, $reference, $refundedAt, $claimAs, $earlier, $kind));
         } catch (RefundAlreadyClaimed $e) {
             // Another request recorded the same refund a moment earlier.
             return RefundNotRecorded::ALREADY_RECORDED;
@@ -230,7 +234,8 @@ class RefundLineRecorder
             $remaining <= 0,
             $result['unmatched'],
             $refundedAt,
-            $refund->getSource()
+            $refund->getSource(),
+            $kind
         );
     }
 
@@ -240,7 +245,7 @@ class RefundLineRecorder
      * @return list<array{detailId: int, refundOf: int, refundOfName: string, refundOfType: string, value: int, quantity: int, units: string}>
      * @throws DatastoreErrorException
      */
-    protected function write(Transaction $transaction, array $allocations, array $byId, string $reference, DateTimeImmutable $refundedAt, ?string $claimAs = null, bool $earlier = false): array
+    protected function write(Transaction $transaction, array $allocations, array $byId, string $reference, DateTimeImmutable $refundedAt, ?string $claimAs = null, bool $earlier = false, ?string $kind = null): array
     {
         $written = [];
 
@@ -267,6 +272,10 @@ class RefundLineRecorder
 
             if ($allocation['quantity'] > 0) {
                 $attributes[RefundLines::REFUNDED_QUANTITY] = (string) $allocation['quantity'];
+            }
+
+            if ($kind !== null) {
+                $attributes[RefundLines::KIND] = $kind;
             }
 
             if ($earlier) {

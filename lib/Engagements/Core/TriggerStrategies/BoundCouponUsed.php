@@ -81,6 +81,19 @@ class BoundCouponUsed implements EngagementTriggerStrategy
                     )
                 );
             }
+
+            // The visit vanished when no active program credited it. Hand the
+            // programs the collaborator is enrolled in but that are not active
+            // to the trigger service, which turns them away and says why. A
+            // visit an active program credited needs no such note, and skips
+            // the extra reads.
+            if ($result === []) {
+                foreach ($this->activeProgramService->getEligibleInactivePrograms($this->getId(), $collaborator->getId()) as $inactive) {
+                    $this->engagementTriggerService->triggerEngagements(
+                        $this->getId(), $inactive, $collaborator, $event->getOpportunity()
+                    );
+                }
+            }
         }
 
         return $result;

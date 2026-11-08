@@ -24,8 +24,14 @@ use Siren\Transactions\Database\Service\Datastores\TransactionDetail\Transaction
  */
 class ProgramSummaryDatabaseQueries implements ProgramSummaryQueries
 {
-    /** Conversions that still credit someone. A rejected or expired one does not. */
-    protected const COUNTED_CONVERSIONS = ['pending', 'approved'];
+    /**
+     * Conversions that still credit someone. A rejected or expired one does not.
+     *
+     * An approved conversion is stored as `complete`, see
+     * {@see \Siren\Conversions\Core\Services\ConversionApproveService::APPROVED}.
+     * `approved` only reaches the table when `POST /conversions` is sent that status.
+     */
+    protected const COUNTED_CONVERSIONS = ['pending', 'approved', 'complete'];
 
     /** Sales that did not go through. Their revenue is not counted. */
     protected const UNCOUNTED_SALES = ['failed', 'cancelled'];
@@ -171,6 +177,21 @@ class ProgramSummaryDatabaseQueries implements ProgramSummaryQueries
         }
 
         return $counts;
+    }
+
+    /** @inheritDoc */
+    public function activeCollaboratorsJoined(DateTimeInterface $start, DateTimeInterface $end): int
+    {
+        $joined = $this->tables->from($this->collaborators, ['id'], [
+            ['type' => 'AND', 'clauses' => [
+                ['column' => 'status', 'operator' => '=', 'value' => 'active'],
+                ...$this->window($start, $end),
+            ]],
+        ]);
+
+        $rows = $this->tables->rows("SELECT COUNT(*) AS total FROM $joined AS collaborator");
+
+        return (int) ($rows[0]['total'] ?? 0);
     }
 
     /** @inheritDoc */

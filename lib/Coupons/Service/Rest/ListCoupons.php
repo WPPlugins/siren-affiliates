@@ -24,7 +24,8 @@ use Throwable;
  * Filters: `propertyId` and `integration` (a coupon matches when one of its
  * store copies does), `search` (a code, a store id or a collaborator's
  * name), `linked` (`yes` or `no`), `holderId`, `kind` (`attribution`, the
- * default, or `credit`), `includeRemoved`, `suggested`, `page` and `perPage`.
+ * default, or `credit`), `includeRemoved`, `suggested`, `transactionId` (the
+ * coupons used on that sale), `page` and `perPage`.
  */
 class ListCoupons implements Controller, HasMiddleware
 {
@@ -58,6 +59,7 @@ class ListCoupons implements Controller, HasMiddleware
             'kind' => $request->getParam('kind') === 'credit' ? 'credit' : 'attribution',
             'includeRemoved' => $flag('includeRemoved'),
             'suggested' => $flag('suggested'),
+            'transactionId' => $integer('transactionId'),
         ];
 
         if ($filters['kind'] === 'credit' && $this->creditCodes?->canRead() === false) {

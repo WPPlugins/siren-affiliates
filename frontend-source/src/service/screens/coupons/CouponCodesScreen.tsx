@@ -321,8 +321,9 @@ export function CouponCodesScreen({
         return (
           <Link to={`/collaborators/${coupon.holder.id}/view`} className="text-sm text-primary hover:underline">
             {coupon.holder.name}
-            {coupon.holder.status !== 'active' && coupon.holder.status !== '' ? (
-              <span className="ml-1 text-xs text-muted-foreground">({coupon.holder.status === 'deleted' ? translate('trashed') : coupon.holder.status})</span>
+            {/* A collaborator in the trash shows by the plain name. Other statuses, such as inactive, still show. */}
+            {coupon.holder.status !== 'active' && coupon.holder.status !== '' && coupon.holder.status !== 'deleted' ? (
+              <span className="ml-1 text-xs text-muted-foreground">({coupon.holder.status})</span>
             ) : null}
           </Link>
         )

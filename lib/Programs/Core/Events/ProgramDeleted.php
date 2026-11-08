@@ -13,13 +13,23 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 final class ProgramDeleted implements Event
 {
     public function __construct(
-        protected readonly int $programId
+        protected readonly int $programId,
+        protected readonly string $name = ''
     ) {
     }
 
     public function getProgramId(): int
     {
         return $this->programId;
+    }
+
+    /**
+     * The name the program had before it was deleted, or an empty string when
+     * the caller could not read it.
+     */
+    public function getName(): string
+    {
+        return $this->name;
     }
 
     public static function getId(): string

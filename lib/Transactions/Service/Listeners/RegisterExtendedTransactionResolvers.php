@@ -129,8 +129,8 @@ class RegisterExtendedTransactionResolvers implements CanHandle
             $refunds = [];
 
             foreach ($refundLines as $line) {
-                $about = $described[$line->getId()] ?? ['refundOf' => null, 'refundId' => '', 'refundedQuantity' => 0, 'refundedAt' => null];
-                $key = $about['refundId'] !== '' ? $about['refundId'] : 'line-' . $line->getId();
+                $about = $described[$line->getId()] ?? ['refundOf' => null, 'refundId' => '', 'refundedQuantity' => 0, 'refundedAt' => null, 'kind' => null];
+                $key = ($about['refundId'] !== '' ? $about['refundId'] : 'line-' . $line->getId()) . '|' . $about['kind'];
                 $value = MoneyMath::lineTotal($line->getValue()->getValue(), $line->getQuantity());
                 $currency = $line->getValue()->getCurrency()->getId();
 
@@ -138,6 +138,7 @@ class RegisterExtendedTransactionResolvers implements CanHandle
                     'refundId' => $about['refundId'] !== '' ? $about['refundId'] : null,
                     'refundIdFromPlatform' => $about['refundId'] !== '' && !str_starts_with($about['refundId'], RefundLines::GENERATED_ID_PREFIX),
                     'refundedAt' => $about['refundedAt'],
+                    'kind' => $about['kind'],
                     'amount' => 0,
                     'currency' => $currency,
                     'lines' => [],

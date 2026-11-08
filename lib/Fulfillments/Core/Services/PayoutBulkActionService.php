@@ -2,6 +2,7 @@
 
 namespace Siren\Fulfillments\Core\Services;
 
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
@@ -45,7 +46,8 @@ class PayoutBulkActionService
         DateFormatterService $dateFormatterService,
         EventStrategy        $event,
         LoggerStrategy       $logger,
-        PayoutSentAnnouncer  $sent
+        PayoutSentAnnouncer  $sent,
+        protected ?CurrentMemberId $member = null
     ) {
         $this->sent = $sent;
         $this->datastore = $datastore;
@@ -96,7 +98,7 @@ class PayoutBulkActionService
                     // sent the first time it is paid.
                     $paid = $this->datastore->find((int) $id);
                     $paid = $paid instanceof Payout ? $paid : $payout;
-                    $this->event->broadcast(new PayoutPaid($paid));
+                    $this->event->broadcast(new PayoutPaid($paid, $this->member?->get()));
                     $this->sent->announce($paid);
                 } elseif ($action === 'markUnpaid' && $payout->getStatus() !== 'unpaid') {
                     $this->datastore->update((int) $id, [

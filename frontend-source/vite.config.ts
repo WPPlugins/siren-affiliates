@@ -24,6 +24,10 @@ import fs from 'fs'
  * customerOwnershipPrompt does the same for the controls that link a
  * customer to a collaborator for life.
  *
+ * eventUpgradePrompt links an event a higher edition holds to the pricing page.
+ * The free plugin says which edition has the event, with no link. eventIngestion
+ * carries the code samples for sending events, on the two editions that take them.
+ *
  * moveToCloud is the Siren Cloud connector's move to Siren Cloud, which runs
  * as one job and replaces the manual migrate-and-switch steps in Connection
  * settings.
@@ -51,6 +55,8 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFilters: false,
     customerFiltersPrompt: false,
     licensing: false,
+    eventUpgradePrompt: false,
+    eventIngestion: false,
     moveToCloud: false,
   },
   essentials: {
@@ -75,6 +81,8 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFilters: false,
     customerFiltersPrompt: true,
     licensing: true,
+    eventUpgradePrompt: true,
+    eventIngestion: false,
     moveToCloud: false,
   },
   plus: {
@@ -99,6 +107,8 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFilters: true,
     customerFiltersPrompt: true,
     licensing: false,
+    eventUpgradePrompt: true,
+    eventIngestion: false,
     moveToCloud: false,
   },
   // Pro extends Plus — same surface area today; bumped via tier defines as
@@ -125,6 +135,8 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFilters: true,
     customerFiltersPrompt: true,
     licensing: true,
+    eventUpgradePrompt: true,
+    eventIngestion: true,
     moveToCloud: false,
   },
   // The Siren Cloud connector knows every edition's concepts, as Cloud
@@ -151,6 +163,8 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFilters: true,
     customerFiltersPrompt: true,
     licensing: false,
+    eventUpgradePrompt: false,
+    eventIngestion: false,
     moveToCloud: true,
   },
   // SaaS is the hosted offering — gets every feature.
@@ -176,6 +190,8 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFilters: true,
     customerFiltersPrompt: true,
     licensing: false,
+    eventUpgradePrompt: true,
+    eventIngestion: true,
     moveToCloud: false,
   },
 }
@@ -334,6 +350,7 @@ export default defineConfig(({ mode, command }) => {
     'conversions': path.resolve(__dirname, 'src/platform/wordpress/entries/conversions.tsx'),
     'customers': path.resolve(__dirname, 'src/platform/wordpress/entries/customers.tsx'),
     'engagements': path.resolve(__dirname, 'src/platform/wordpress/entries/engagements.tsx'),
+    'events': path.resolve(__dirname, 'src/platform/wordpress/entries/events.tsx'),
     'fulfillments': path.resolve(__dirname, 'src/platform/wordpress/entries/fulfillments.tsx'),
     'obligations': path.resolve(__dirname, 'src/platform/wordpress/entries/obligations.tsx'),
     'programs': path.resolve(__dirname, 'src/platform/wordpress/entries/programs.tsx'),

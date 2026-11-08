@@ -17,7 +17,19 @@ import { isPageActive, type SidebarGroup } from './groups'
  * many applications wait, and nothing shows for zero. Text is a label, such as
  * the plan a page needs in the demo.
  */
-export type NavBadges = Record<string, string | number>
+export type NavBadges = Record<string, string | number | NavCount>
+
+/**
+ * A count with its own words and its own destination. `label` is what a
+ * screen reader hears after the number, such as "failed", and `to` is where
+ * the page's link goes while the count shows, so the number opens the list it
+ * counts.
+ */
+export interface NavCount {
+  count: number
+  label: string
+  to?: string
+}
 
 interface GroupNavProps {
   groups: SidebarGroup[]
@@ -29,7 +41,23 @@ interface GroupNavProps {
 
 function countOf(badges: NavBadges | undefined, to: string): number {
   const value = badges?.[to]
+  if (typeof value === 'object' && value !== null) return value.count > 0 ? value.count : 0
   return typeof value === 'number' && value > 0 ? value : 0
+}
+
+/** What a page's link opens: the list its count counts, or the page. */
+function linkTarget(badges: NavBadges | undefined, to: string): string {
+  const value = badges?.[to]
+  return typeof value === 'object' && value !== null && value.to && countOf(badges, to) > 0 ? value.to : to
+}
+
+/** The word after a group's count. The first page with a count of its own names it. */
+function groupLabel(group: SidebarGroup, badges: NavBadges | undefined, waiting: string): string {
+  for (const page of group.pages) {
+    const value = badges?.[page.to]
+    if (typeof value === 'object' && value !== null && countOf(badges, page.to) > 0) return value.label
+  }
+  return waiting
 }
 
 function groupCount(group: SidebarGroup, badges: NavBadges | undefined): number {
@@ -37,12 +65,12 @@ function groupCount(group: SidebarGroup, badges: NavBadges | undefined): number 
 }
 
 /** A count, which a screen reader hears as "3 waiting". */
-function CountPill({ count }: { count: number }) {
+function CountPill({ count, label }: { count: number; label?: string }) {
   const { translate } = useTranslation()
   return (
-    <span className="ml-auto min-w-[1.25rem] flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
+    <span className="ml-auto min-w-[1.25rem] flex-shrink-0 rounded-full bg-badge px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-badge-foreground tabular-nums">
       {count}
-      <span className="sr-only"> {translate('waiting')}</span>
+      <span className="sr-only"> {translate(label ?? 'waiting')}</span>
     </span>
   )
 }
@@ -60,7 +88,7 @@ function PageBadge({ badges, to }: { badges?: NavBadges; to: string }) {
   const value = badges?.[to]
   if (typeof value === 'string' && value !== '') return <LabelBadge text={value} />
   const count = countOf(badges, to)
-  return count > 0 ? <CountPill count={count} /> : null
+  return count > 0 ? <CountPill count={count} label={typeof value === 'object' ? value.label : undefined} /> : null
 }
 
 /**
@@ -152,7 +180,7 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
               type="button"
               aria-expanded={isOpen}
               aria-controls={isOpen ? regionId : undefined}
-              aria-label={groupButtonName(label, count, translate('waiting'))}
+              aria-label={groupButtonName(label, count, translate(groupLabel(group, navBadges, 'waiting')))}
               onClick={() => toggle(group.key, isOpen)}
               className={cn(
                 'flex w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors hover:bg-accent hover:text-accent-foreground',
@@ -164,7 +192,7 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
             >
               <Icon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
               <span className="truncate">{label}</span>
-              {count > 0 && <CountPill count={count} />}
+              {count > 0 && <CountPill count={count} label={groupLabel(group, navBadges, 'waiting')} />}
               <ChevronDown
                 className={cn('h-3.5 w-3.5 flex-shrink-0 transition-transform', count > 0 ? 'ml-1' : 'ml-auto', isOpen && 'rotate-180')}
                 aria-hidden="true"
@@ -181,7 +209,7 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
                   return (
                     <li key={page.to}>
                       <Link
-                        to={page.to}
+                        to={linkTarget(navBadges, page.to)}
                         aria-current={isActive ? 'page' : undefined}
                         data-tour-page={page.to}
                         data-tour={`nav-link-${page.to.replace(/^\//, '').replace(/\//g, '-')}`}
@@ -262,7 +290,7 @@ function GroupFlyout({ group, isCurrent, navBadges }: { group: SidebarGroup; isC
         <button
           ref={triggerRef}
           type="button"
-          aria-label={groupButtonName(label, count, translate('waiting'))}
+          aria-label={groupButtonName(label, count, translate(groupLabel(group, navBadges, 'waiting')))}
           data-current={isCurrent ? 'true' : undefined}
           onPointerEnter={onPointerEnter}
           onPointerLeave={onPointerLeave}
@@ -282,7 +310,7 @@ function GroupFlyout({ group, isCurrent, navBadges }: { group: SidebarGroup; isC
           )}
         >
           <Icon className="h-4 w-4" />
-          {count > 0 && <span className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-primary" aria-hidden="true" />}
+          {count > 0 && <span className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-badge" aria-hidden="true" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -308,7 +336,7 @@ function GroupFlyout({ group, isCurrent, navBadges }: { group: SidebarGroup; isC
           const isActive = isPageActive(pathname, page.to)
           return (
             <DropdownMenuItem key={page.to} asChild className={cn('cursor-pointer text-[13px]', isActive && 'bg-accent font-medium')}>
-              <Link to={page.to} aria-current={isActive ? 'page' : undefined}>
+              <Link to={linkTarget(navBadges, page.to)} aria-current={isActive ? 'page' : undefined}>
                 <span className="truncate">{translate(page.label)}</span>
                 <PageBadge badges={navBadges} to={page.to} />
               </Link>
