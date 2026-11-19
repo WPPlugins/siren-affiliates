@@ -21,6 +21,7 @@ import {
   Input,
   Label,
 } from '@service/components/ui'
+import { useCan } from '@service/components/permissions'
 
 type Editing =
   | { mode: 'add' }
@@ -44,6 +45,8 @@ interface CustomFieldsCardProps {
  */
 export function CustomFieldsCard({ collaboratorId, fields: initial }: CustomFieldsCardProps) {
   const { translate } = useTranslation()
+  // The fields are part of the collaborator's record.
+  const canChange = useCan('update', 'collaborator')
   const [fields, setFields] = useState<CollaboratorCustomFields>(initial)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [name, setName] = useState('')
@@ -98,10 +101,12 @@ export function CustomFieldsCard({ collaboratorId, fields: initial }: CustomFiel
             <CardTitle>{translate('Custom fields')}</CardTitle>
             <CardDescription>{translate('Extra details you keep about this collaborator')}</CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={() => open({ mode: 'add' })}>
-            <Plus className="h-3.5 w-3.5 mr-1" />
-            {translate('Add field')}
-          </Button>
+          {canChange && (
+            <Button variant="outline" size="sm" onClick={() => open({ mode: 'add' })}>
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              {translate('Add field')}
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent>
@@ -113,6 +118,7 @@ export function CustomFieldsCard({ collaboratorId, fields: initial }: CustomFiel
                   <dt className="text-sm text-muted-foreground font-mono break-all">{fieldKey}</dt>
                   <dd className="font-medium break-words whitespace-pre-wrap">{fields[fieldKey]}</dd>
                 </dl>
+                {canChange && (
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
                     variant="ghost"
@@ -133,6 +139,7 @@ export function CustomFieldsCard({ collaboratorId, fields: initial }: CustomFiel
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
+                )}
               </li>
             ))}
           </ul>

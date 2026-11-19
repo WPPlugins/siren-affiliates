@@ -27,7 +27,7 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Vendor\PHPNomad\Rest\Middleware\ValidationMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Traits\WithEndpointBase;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
-use Siren\Programs\Core\Models\Program;
+use Siren\Collaborators\Core\Models\CollaboratorApplications;
 use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
 use Siren\Collaborators\Service\Providers\CollaboratorsServiceConfigurationProvider;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
@@ -138,7 +138,9 @@ class CreateSignupFormJwt implements Controller, HasMiddleware, HasValidations, 
     public function getMiddleware(Request $request): array
     {
         return [
-            $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, Program::class),
+            // Building a signup form is building an application form, the
+            // permission Siren Cloud's form routes check too.
+            $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, CollaboratorApplications::class),
             // A list the plan leaves out is refused before it is checked.
             new CallbackMiddleware(function (Request $request): void {
                 foreach (self::PLAN_GATED_LISTS as $param => $capability) {

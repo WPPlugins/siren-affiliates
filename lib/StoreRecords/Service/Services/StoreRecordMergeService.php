@@ -100,7 +100,7 @@ class StoreRecordMergeService
         $unanswered = array_values(array_filter($conflicts, fn (MergeConflict $conflict) => !$answers->has($conflict->key) || !$conflict->accepts($answers->get($conflict->key))));
 
         if ($unanswered !== []) {
-            throw new MergeConflictException(\esc_html($unanswered));
+            /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured data returned as JSON, never echoed as HTML. */ throw new MergeConflictException($unanswered);
         }
 
         $ids = array_map(fn (StoreRecord $record) => $record->getId(), $merged);

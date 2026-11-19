@@ -2,6 +2,7 @@ import * as React from 'react'
 import { TourSampleBadge } from '@service/components/tour-sample'
 import { X } from 'lucide-react'
 import { useTranslation } from '@service/i18n'
+import { usePermitted, type Permission } from '@service/components/permissions'
 import {
   Button,
   Dialog,
@@ -14,6 +15,12 @@ import {
 
 export interface BulkAction {
   label: string
+  /**
+   * What the person's role needs to take the action, such as `update` on
+   * `program`. The bar leaves out an action the role lacks, and draws
+   * nothing when it lacks them all.
+   */
+  requires: Permission | Permission[]
   onClick: () => void | Promise<void>
   variant?: 'default' | 'destructive' | 'outline'
   confirmMessage?: string
@@ -38,7 +45,7 @@ export interface BulkActionBarProps {
 
 export function BulkActionBar({
   selectedCount,
-  actions,
+  actions: offered,
   onClear,
   isProcessing = false,
   sample = false,
@@ -47,8 +54,9 @@ export function BulkActionBar({
   const [confirmAction, setConfirmAction] = React.useState<BulkAction | null>(null)
   const [isExecuting, setIsExecuting] = React.useState(false)
   const [confirmError, setConfirmError] = React.useState<string | null>(null)
+  const actions = usePermitted(offered)
 
-  if (selectedCount === 0) {
+  if (selectedCount === 0 || actions.length === 0) {
     return null
   }
 

@@ -6,13 +6,14 @@ import { DataTable, FilterContextBanner, FilterLink } from '@service/components/
 import type { ColumnDef } from '@service/components/data-table'
 import { HelpTooltip } from '@service/components/help'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@service/components/ui'
+import { usePlatform } from '@service/contexts/platform'
 import { useTranslation } from '@service/i18n'
-import { needsWords, statusColors, statusLabels } from './labels'
+import { eventPath, needsWords, statusColors, statusLabels } from './labels'
 
 /** A row of the table, whose rows want a number for an id. An event's id is `eventId`. */
 type EventRow = Omit<TriggerEvent, 'id'> & { id: number; eventId: string }
 
-const STATUSES: TriggerEventStatus[] = ['available', 'needs_integration', 'needs_upgrade']
+const STATUSES: TriggerEventStatus[] = ['available', 'needs_integration', 'needs_upgrade', 'archived']
 
 function isStatus(value: string | null): value is TriggerEventStatus {
   return STATUSES.includes(value as TriggerEventStatus)
@@ -25,6 +26,9 @@ function isStatus(value: string | null): value is TriggerEventStatus {
  */
 export function EventsListScreen() {
   const { translate } = useTranslation()
+  const { extensions } = usePlatform()
+  const ListActions = extensions.eventsListActions
+  const ListNotice = extensions.eventsListNotice
   const [searchParams, setSearchParams] = useSearchParams()
   const [events, setEvents] = useState<TriggerEvent[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -132,7 +136,10 @@ export function EventsListScreen() {
           {translate('Events')}
           <HelpTooltip topic="what-is-event" side="right" />
         </h1>
+        {ListActions && <ListActions />}
       </div>
+
+      {ListNotice && <ListNotice />}
 
       <FilterContextBanner filters={filterItems} onClearAll={() => setStatus('all')} />
 
@@ -145,7 +152,7 @@ export function EventsListScreen() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
-            {STATUSES.map((status) => (
+            {STATUSES.filter((status) => status !== 'archived' || events.some((event) => event.status === 'archived')).map((status) => (
               <SelectItem key={status} value={status}>
                 {labels[status]}
               </SelectItem>
@@ -159,7 +166,7 @@ export function EventsListScreen() {
         data={rows}
         isLoading={isLoading}
         emptyMessage={translate('No events found.')}
-        getRowHref={(event) => `/events/${event.eventId}`}
+        getRowHref={(event) => eventPath(event.eventId)}
         getRowLabel={(event) => event.name}
       />
     </div>

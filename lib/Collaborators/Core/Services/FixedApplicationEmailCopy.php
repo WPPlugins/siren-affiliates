@@ -23,7 +23,7 @@ class FixedApplicationEmailCopy implements ApplicationEmailCopy
         return null;
     }
 
-    public function approvalEmail(Collaborator $collaborator, string $token, array $programIds, array $distributorIds, array $groupIds): ?ComposedEmail
+    public function approvalEmail(Collaborator $collaborator, string $token, array $programIds, array $distributorIds, array $groupIds, string $recipient): ?ComposedEmail
     {
         return null;
     }

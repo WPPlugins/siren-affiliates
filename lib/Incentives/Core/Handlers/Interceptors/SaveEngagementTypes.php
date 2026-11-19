@@ -5,10 +5,13 @@ namespace Siren\Incentives\Core\Handlers\Interceptors;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
+use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
+use Siren\Engagements\Core\Services\ConfiguredTriggers;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\Engagements\Core\Interfaces\EngagementCalculationStrategyProviderService;
+use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
 use Siren\Incentives\Core\Traits\WithMetadataHandlerEventValidations;
 use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
 use Siren\Programs\Core\Models\ProgramEngagementType;
@@ -36,6 +39,14 @@ use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
  * Validation rejects: missing `calculationType`, unregistered calc id,
  * missing required args declared by the calc's `getRequiredArgs()`.
  *
+ * The list replaces what the program held, with one exception. A trigger
+ * the program already holds that isn't registered here, such as a coupon
+ * trigger while no store integration with coupons is connected, can't be
+ * offered by the editor or named by the request. It is kept as stored, with
+ * its amount, unless the request lists it in `removedEngagementTypes`:
+ *
+ *   "removedEngagementTypes": ["boundCouponUsed"]
+ *
  * @extends CanHandle<ProgramActionEvent>
  */
 class SaveEngagementTypes implements CanHandle
@@ -46,7 +57,8 @@ class SaveEngagementTypes implements CanHandle
         protected ProgramEngagementTypeDatastore        $datastore,
         protected ConfigDatastore                       $configs,
         protected EngagementCalculationStrategyProviderService $calculations,
-        protected LoggerStrategy                        $logger
+        protected LoggerStrategy                        $logger,
+        protected EngagementTriggerStrategyProviderService $triggers
     ) {}
 
     /**
@@ -72,10 +84,15 @@ class SaveEngagementTypes implements CanHandle
         $programId = $event->getProgramId();
 
         try {
-            $this->clearExistingRows($programId);
+            $kept = $this->clearExistingRows($programId, $this->removedTypes($event->getRequest()));
 
             foreach ($engagementTypes as $type => $config) {
                 if (!is_string($type) || empty($type) || !is_array($config)) {
+                    continue;
+                }
+
+                // Already held and left as it was.
+                if (in_array($type, $kept, true)) {
                     continue;
                 }
 
@@ -114,25 +131,64 @@ class SaveEngagementTypes implements CanHandle
     }
 
     /**
+     * Deletes the program's rows and their args, except the ones the save
+     * keeps as they are.
+     *
+     * @param string[] $removed The held triggers the request removes on purpose.
+     * @return string[] The triggers kept.
      * @throws DatastoreErrorException
      */
-    private function clearExistingRows(int $programId): void
+    private function clearExistingRows(int $programId, array $removed): array
     {
         $existing = $this->datastore->andWhere([
             ['column' => 'programId', 'operator' => '=', 'value' => $programId],
         ]);
 
+        $kept = [];
+        $replaced = [];
+        $available = null;
         foreach ($existing as $row) {
             /** @var ProgramEngagementType $row */
+            $type = $row->getEngagementType();
+            $available ??= ConfiguredTriggers::keys($this->triggers->getAll(), true);
+
+            if (!in_array($type, $available, true) && !in_array($type, $removed, true)) {
+                $kept[] = $type;
+            } else {
+                $replaced[] = $row;
+            }
+        }
+
+        foreach ($replaced as $row) {
             $this->configs->deleteWhere([
                 ['column' => 'type', 'operator' => '=', 'value' => 'programEngagementTypeArg'],
                 ['column' => 'subtype', 'operator' => '=', 'value' => (string) $row->getId()],
             ]);
         }
 
-        $this->datastore->deleteWhere([
-            ['column' => 'programId', 'operator' => '=', 'value' => $programId],
-        ]);
+        if ($kept === []) {
+            $this->datastore->deleteWhere([
+                ['column' => 'programId', 'operator' => '=', 'value' => $programId],
+            ]);
+        } else {
+            foreach ($replaced as $row) {
+                $this->datastore->delete($row->getId());
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * The held triggers this request removes on purpose.
+     *
+     * @return string[]
+     */
+    private function removedTypes(Request $request): array
+    {
+        $removed = $request->getParam('removedEngagementTypes');
+
+        return is_array($removed) ? array_values(array_filter($removed, 'is_string')) : [];
     }
 
     /**

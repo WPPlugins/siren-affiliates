@@ -79,7 +79,8 @@ class StorefrontVisitRecorder
     }
 
     /**
-     * Records a visit for the collaborator who owns a tracking code.
+     * Records a visit for the collaborator who owns a tracking code. The
+     * visit's request carries the code as `linkKey`.
      *
      * @param string $code The tracking code from the referral link.
      * @return int|null The opportunity the visit was recorded on, or null when the code names no active collaborator.
@@ -93,7 +94,10 @@ class StorefrontVisitRecorder
             return null;
         }
 
-        $request = new InternalRequest(['collaboratorId' => $collaboratorId, 'userId' => null]);
+        // The code resolved to this collaborator's own tracking alias, so it
+        // travels with the visit as its link key. Attribution reads only the
+        // collaborator id. Siren Cloud keeps the key beside the engagement.
+        $request = new InternalRequest(['collaboratorId' => $collaboratorId, 'userId' => null, 'linkKey' => trim($code)]);
 
         // The engagement trigger finds the collaborator on the current request.
         $this->requestStrategy->setCurrentRequest($request);

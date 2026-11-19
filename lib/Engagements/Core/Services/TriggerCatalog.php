@@ -61,7 +61,7 @@ class TriggerCatalog
     ];
 
     /** The integrations a coupon event can come from. */
-    protected const COUPON_INTEGRATIONS = ['wc', 'edd', 'llms', 'nc', 'stripe', 'shopify'];
+    protected const COUPON_INTEGRATIONS = ['wc', 'edd', 'llms', 'nc', 'stripe', 'shopify', 'medusa'];
 
     /** The integrations a course or lesson event can come from. */
     protected const COURSE_INTEGRATIONS = ['llms', 'ld'];
@@ -73,7 +73,7 @@ class TriggerCatalog
      * The integrations a sale can come from: everything with a sale transformer
      * or an inbound order mapping.
      */
-    protected const SALE_INTEGRATIONS = ['wc', 'edd', 'llms', 'ld', 'nc', 'gf', 'nf', 'stripe', 'shopify'];
+    protected const SALE_INTEGRATIONS = ['wc', 'edd', 'llms', 'ld', 'nc', 'gf', 'nf', 'stripe', 'shopify', 'medusa'];
 
     public function __construct(protected TranslationService $translator)
     {
@@ -95,6 +95,7 @@ class TriggerCatalog
             new TriggerIntegration('wordpress-core', 'WordPress', true, 'wordpress'),
             new TriggerIntegration('stripe', 'Stripe', false, 'stripe'),
             new TriggerIntegration('shopify', 'Shopify', false, 'shopify'),
+            new TriggerIntegration('medusa', 'Medusa', false, 'medusa'),
         ];
 
         $byId = [];

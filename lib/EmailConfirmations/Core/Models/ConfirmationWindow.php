@@ -58,10 +58,22 @@ final class ConfirmationWindow implements DataModel, HasSingleIntIdentity
         protected int $orgId,
         protected int $openedAt,
         protected ?int $warnedAt,
-        ?string $createdLoginId = null
+        ?string $createdLoginId = null,
+        protected bool $loginConfirmedAtErase = false
     ) {
         $this->id = $id;
         $this->createdLoginId = $createdLoginId;
+    }
+
+    /**
+     * Whether the login's address was confirmed when the account was erased.
+     * Only a row kept to retry the login's delete sets it. After the erase,
+     * only someone using the login can confirm its address, so a login
+     * confirmed later may be someone else's.
+     */
+    public function wasLoginConfirmedAtErase(): bool
+    {
+        return $this->loginConfirmedAtErase;
     }
 
     /**

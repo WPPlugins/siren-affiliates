@@ -41,9 +41,18 @@ final class StoreProduct
      * Those stay listed, since their past sales link to them, but they are not
      * sold now. Other integrations use `private` for things they do sell, such
      * as a membership reached by its own link.
+     *
+     * A Medusa store offers a product only once it is `published`. Medusa
+     * keeps a product being made as `draft`, one waiting for approval as
+     * `proposed` and a refused one as `rejected`. A product sent with no
+     * status counts as offered, as on every platform.
      */
     public static function offeredAtStatus(string $integration, ?string $status): bool
     {
+        if ($integration === 'medusa') {
+            return $status === null || $status === 'published';
+        }
+
         return $status !== 'trash' && !($integration === 'wc' && $status === 'private');
     }
 

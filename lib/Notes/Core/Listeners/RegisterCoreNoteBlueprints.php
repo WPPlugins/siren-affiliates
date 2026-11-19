@@ -46,11 +46,11 @@ class RegisterCoreNoteBlueprints implements CanHandle
         $event->addNote('conversion_cancelled_by_refund', fn(array $data) => (new NoteWording($data))->conversionCancelledWithOrder());
 
         // Payout lifecycle
-        $event->addNote('payout_created', fn(array $data) => 'Payout #{payoutId} created for {collaboratorName}');
+        $event->addNote('payout_created', fn(array $data) => 'Payout #{payoutId} created for {collaboratorName}' . (new NoteWording($data))->by());
         $event->addNote('payout_paid', fn(array $data) => 'Payout #{payoutId} marked as paid' . (new NoteWording($data))->by());
 
         // Fulfillment lifecycle
-        $event->addNote('fulfillment_created', fn(array $data) => 'Fulfillment #{fulfillmentId} created');
+        $event->addNote('fulfillment_created', fn(array $data) => 'Fulfillment #{fulfillmentId} created' . (new NoteWording($data))->by());
         $event->addNote('fulfillment_status_changed', fn(array $data) => 'Fulfillment #{fulfillmentId} status changed' . (new NoteWording($data))->statusChange() . (new NoteWording($data))->by());
 
         // Collaborator lifecycle

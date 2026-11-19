@@ -114,9 +114,11 @@ class RegisterExtendedNoteResolvers implements CanHandle
 
             foreach ($notes as $note) {
                 foreach ($linksByNote[$note->getId()] ?? [] as $source) {
-                    if ($source->getSourceType() === ActingMember::SOURCE_TYPE && !array_key_exists($source->getSourceId(), $emails)) {
+                    $isMember = self::isMemberLink($source->getSourceType());
+
+                    if ($isMember && !array_key_exists($source->getSourceId(), $emails)) {
                         $memberIds[$source->getSourceId()] = $source->getSourceId();
-                    } elseif ($source->getSourceType() !== ActingMember::SOURCE_TYPE && $source->getSourceType() !== HandwrittenNote::REASON_FOR_SOURCE_TYPE) {
+                    } elseif (!$isMember && $source->getSourceType() !== HandwrittenNote::REASON_FOR_SOURCE_TYPE) {
                         $idsByType[$source->getSourceType()][$source->getSourceId()] = $source->getSourceId();
                     }
                 }
@@ -174,12 +176,20 @@ class RegisterExtendedNoteResolvers implements CanHandle
 
             $data = [];
             $memberId = null;
+            $affectedId = null;
 
             foreach ($linksByNote[$noteId] as $source) {
                 // A member is linked, never copied. Their address is read
-                // below, from the page's one batch.
+                // below, from the page's one batch. So is the address of the
+                // member the note is about.
                 if ($source->getSourceType() === ActingMember::SOURCE_TYPE) {
                     $memberId ??= $source->getSourceId();
+
+                    continue;
+                }
+
+                if ($source->getSourceType() === ActingMember::AFFECTED_SOURCE_TYPE) {
+                    $affectedId ??= $source->getSourceId();
 
                     continue;
                 }
@@ -216,6 +226,13 @@ class RegisterExtendedNoteResolvers implements CanHandle
                 $data['memberEmail'] = $words;
             }
 
+            // Only the member's record names them. A note stores no address.
+            unset($data['affectedMemberEmail']);
+
+            if ($affectedId !== null && ($emails[$affectedId] ?? null) !== null) {
+                $data['affectedMemberEmail'] = $emails[$affectedId];
+            }
+
             // A person whose record is gone reads a neutral phrase.
             $data = NoteDisplayWords::withFallbacks($data, (string) $this->blueprintProvider->getTemplate($note->getContent()));
 
@@ -240,7 +257,7 @@ class RegisterExtendedNoteResolvers implements CanHandle
             $links = [];
 
             foreach ($linksOf($note) as $source) {
-                if ($source->getSourceType() === ActingMember::SOURCE_TYPE || $source->getSourceType() === HandwrittenNote::REASON_FOR_SOURCE_TYPE) {
+                if (self::isMemberLink($source->getSourceType()) || $source->getSourceType() === HandwrittenNote::REASON_FOR_SOURCE_TYPE) {
                     continue;
                 }
 
@@ -392,6 +409,15 @@ class RegisterExtendedNoteResolvers implements CanHandle
 
             return [];
         }
+    }
+
+    /**
+     * Whether a link names a member: the one who acted, or the one a note is
+     * about. Both are read in the page's one batch of addresses.
+     */
+    private static function isMemberLink(string $sourceType): bool
+    {
+        return $sourceType === ActingMember::SOURCE_TYPE || $sourceType === ActingMember::AFFECTED_SOURCE_TYPE;
     }
 
     /**

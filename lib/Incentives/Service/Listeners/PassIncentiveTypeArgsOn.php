@@ -16,6 +16,12 @@ use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
  * {@see \Siren\Incentives\Core\Handlers\Interceptors\AttachSecondaryEngagementData}
  * reads them back into the response. Register it ahead of that interceptor.
  *
+ * It acts only when ProgramActionEvent::isSingleSave() is true: a Create or
+ * an Update that ProgramBulkAction did not raise. A read, a delete or a bulk
+ * action carrying `incentiveTypeArgs` writes nothing. It reads the rule from
+ * WithMetadataHandlerEventValidations, as every incentive settings
+ * interceptor does.
+ *
  * @implements CanHandle<ProgramActionEvent>
  */
 final class PassIncentiveTypeArgsOn implements CanHandle

@@ -38,6 +38,16 @@ class ActingMember
     /** The source type a member is linked under. */
     public const SOURCE_TYPE = 'user';
 
+    /**
+     * The source type of a member the note is about, such as the member
+     * given access to a store or added to the org. The member who acted is
+     * still linked as {@see SOURCE_TYPE}. The note shows this member's
+     * address as `{affectedMemberEmail}`, read from their record when it is
+     * shown, in the same batch as the members who acted
+     * ({@see \Siren\Notes\Service\Listeners\RegisterExtendedNoteResolvers}).
+     */
+    public const AFFECTED_SOURCE_TYPE = 'member';
+
     public function __construct(protected CurrentUserResolverStrategy $users)
     {
     }
@@ -123,5 +133,15 @@ class ActingMember
     public function sourcesForId(?int $memberId): array
     {
         return $memberId !== null && $memberId > 0 ? [['sourceId' => $memberId, 'sourceType' => self::SOURCE_TYPE]] : [];
+    }
+
+    /**
+     * The source that links a member the note is about, or none.
+     *
+     * @return list<array{sourceId: int, sourceType: string}>
+     */
+    public static function affected(int $memberId): array
+    {
+        return $memberId > 0 ? [['sourceId' => $memberId, 'sourceType' => self::AFFECTED_SOURCE_TYPE]] : [];
     }
 }

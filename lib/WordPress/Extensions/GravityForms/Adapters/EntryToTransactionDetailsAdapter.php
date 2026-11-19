@@ -4,7 +4,6 @@ namespace Siren\WordPress\Extensions\GravityForms\Adapters;
 
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Gravity_Forms\Gravity_Forms\Orders\Factories\GF_Order_Factory;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
@@ -109,12 +108,8 @@ class EntryToTransactionDetailsAdapter
             'externalId' => $externalId,
         ];
 
-        // Add product-specific attributes
-        if ($itemType === 'product') {
-            $detail['attributes'] = [
-                'collaborators' => $this->getFormFieldCollaborators($externalId)
-            ];
-        }
+        // Siren names a product line's owners from its own product records
+        // when it records the sale (SaleLineOwners).
 
         return $detail;
     }
@@ -139,27 +134,5 @@ class EntryToTransactionDetailsAdapter
         
         // Default to product for regular items, fee for unknown types
         return 'product';
-    }
-
-    /**
-     * Gets the collaborators mapped to a specific form field.
-     *
-     * @param string $compositeId
-     *
-     * @return array
-     */
-    protected function getFormFieldCollaborators($compositeId): array
-    {
-        try {
-            return Arr::pluck($this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $compositeId],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'gf_product'],
-            ]), 'localId');
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-
-            return [];
-        }
     }
 }

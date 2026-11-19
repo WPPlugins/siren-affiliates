@@ -10,6 +10,8 @@ import { usePlatform } from '@service/contexts/platform'
 import { getTooltipContent, type HelpTopic } from './help-content'
 import { isDocsHiddenOnPlatform } from './use-docs-content'
 import { useTranslation } from '@service/i18n'
+import { EditorFlowChart } from './EditorFlowChart'
+import { tooltipFlow } from './tooltip-flows'
 
 interface HelpTooltipProps {
   /** Key to look up content in help-content.ts */
@@ -40,9 +42,12 @@ export function HelpTooltip({
   onLearnMore,
 }: HelpTooltipProps) {
   const { isWordPress } = usePlatform()
-  const { translate } = useTranslation()
-  const content = getTooltipContent(topic)
+  const i18n = useTranslation()
+  const { translate } = i18n
   const [open, setOpen] = React.useState(false)
+  const content = getTooltipContent(topic)
+  // A small example chart, for the topics in TOOLTIP_FLOW_TOPICS where a picture explains more than the words.
+  const flow = React.useMemo(() => (open ? tooltipFlow(topic, i18n) : null), [open, topic, i18n])
 
   if (!content) {
     return null
@@ -75,13 +80,14 @@ export function HelpTooltip({
         </TooltipTrigger>
         <TooltipContent
           side={side}
-          className="max-w-xs bg-popover text-popover-foreground border shadow-md p-3"
+          className={`${flow ? 'w-80 max-w-[calc(100vw-2rem)]' : 'max-w-xs'} bg-popover text-popover-foreground border shadow-md p-3`}
         >
           <div className="space-y-2">
             <p className="font-medium text-sm">{translate(content.title)}</p>
             <p className="text-xs text-muted-foreground leading-relaxed">
               {translate(content.summary)}
             </p>
+            {flow && <EditorFlowChart title={translate('For example')} flow={flow} className="mt-2 p-2" />}
             {content.image && (
               <img
                 src={content.image}

@@ -10,6 +10,7 @@ use Siren\Memberships\Core\Datastores\Membership\Interfaces\MembershipDatastore;
 use Siren\Memberships\Core\Enums\Roles;
 use Siren\Memberships\Core\Events\MemberAdded;
 use Siren\Memberships\Core\Events\MemberRemoved;
+use Siren\Memberships\Core\Events\MemberRoleChanged;
 use Siren\Memberships\Core\Models\Membership;
 use Siren\Memberships\Service\Exceptions\InvalidRoleException;
 use Siren\Memberships\Service\Exceptions\LastAdminException;
@@ -235,14 +236,15 @@ class MembershipService
      * @param int $userId The person's user id.
      * @param string $email The person's email, which downstream systems key on.
      * @param string $role The membership role.
+     * @param bool $acceptedInvite Whether the person joined by accepting an invitation.
      */
-    public function announceMemberAdded(int $orgId, int $userId, string $email, string $role): void
+    public function announceMemberAdded(int $orgId, int $userId, string $email, string $role, bool $acceptedInvite = false): void
     {
         if (!Roles::isAssignableByAdmin($role)) {
             return;
         }
 
-        $this->events->broadcast(new MemberAdded($orgId, $userId, $email, $role));
+        $this->events->broadcast(new MemberAdded($orgId, $userId, $email, $role, $acceptedInvite));
     }
 
     /**
@@ -276,6 +278,10 @@ class MembershipService
         }
 
         $this->memberships->update($membership->getId(), ['role' => $role]);
+
+        if ($membership->getRole() !== $role) {
+            $this->events->broadcast(new MemberRoleChanged($orgId, $userId, $membership->getRole(), $role));
+        }
 
         return $this->requireMembership($orgId, $userId);
     }

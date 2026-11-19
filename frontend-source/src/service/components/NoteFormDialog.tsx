@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@service/components/ui'
+import { Checkbox } from '@service/components/ui/checkbox'
 import { ActivityNoteForm } from '@service/components/ActivityNoteForm'
 import { ConfirmDialog } from '@service/components/confirm-dialog'
 import { useTranslation } from '@service/i18n'
@@ -25,6 +26,38 @@ interface NoteFormDialogProps {
   onClose: () => void
   /** Gets focus once the dialog is gone. Leave out when the caller places it. */
   returnFocusTo?: HTMLElement | null
+  /**
+   * A checkbox under the box, such as "Share with Casey Smith". The dialog
+   * only draws it. The caller decides whether to offer it and saves it, so
+   * the dialog knows nothing of any platform. Leave out to draw none.
+   */
+  shareChoice?: NoteShareChoice
+}
+
+/**
+ * The words of the share choice. The caller builds the choice from them, so
+ * every editor says the same thing. `notice` sits under the checkbox and
+ * describes it, whether ticked or not, so the manager knows before sharing
+ * that the collaborator reads the text as written and that later edits show
+ * to them. `unavailable` replaces it when Siren couldn't read whether a saved
+ * note is shared: the checkbox is then drawn disabled, never unticked as if
+ * private.
+ */
+export const NOTE_SHARE_COPY = {
+  label: (name: string | null) => (name ? `Share with ${name}` : 'Share with the collaborator'),
+  notice: (name: string) => `${name} will read this note's text exactly as you wrote it, signed as the organization. If you change it later, they see the change.`,
+  unavailable: "Siren couldn't check whether this note is shared, so the choice is locked for now. Try again in a moment.",
+  saveFailed: 'The note was saved but not shared. Try sharing it again.',
+} as const
+
+/** The share checkbox a note dialog draws. */
+export interface NoteShareChoice {
+  label: string
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  disabled?: boolean
+  /** The sentence under the checkbox that describes it: {@link NOTE_SHARE_COPY}'s `notice` or `unavailable`. */
+  description?: string
 }
 
 /**
@@ -73,6 +106,7 @@ export function NoteFormDialog({
   onSubmit,
   onClose,
   returnFocusTo,
+  shareChoice,
 }: NoteFormDialogProps) {
   const { translate } = useTranslation()
   const viewport = useVisibleViewport()
@@ -80,6 +114,7 @@ export function NoteFormDialog({
   const [body, setBody] = useState(initialBody)
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState(false)
+  const shareId = useId()
 
   const requestClose = () => {
     if (saving) return
@@ -128,6 +163,29 @@ export function NoteFormDialog({
           renderPreview={renderPreview}
           footerClassName="sticky bottom-0 bg-background pb-4 pt-2 sm:pb-6"
           onBodyChange={setBody}
+          extra={
+            shareChoice && (
+              <div className="space-y-1 pt-1">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id={`${shareId}-share`}
+                    checked={shareChoice.checked}
+                    disabled={shareChoice.disabled || saving}
+                    aria-describedby={shareChoice.description ? `${shareId}-share-note` : undefined}
+                    onCheckedChange={(next) => shareChoice.onCheckedChange(next === true)}
+                  />
+                  <label htmlFor={`${shareId}-share`} className="text-sm font-medium leading-none">
+                    {shareChoice.label}
+                  </label>
+                </div>
+                {shareChoice.description && (
+                  <p id={`${shareId}-share-note`} className="text-xs text-muted-foreground">
+                    {shareChoice.description}
+                  </p>
+                )}
+              </div>
+            )
+          }
           onSubmit={submit}
           onCancel={requestClose}
         />

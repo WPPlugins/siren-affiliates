@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Organizations\Core\Datastores\Org\Interfaces\OrgDatastore;
+use Siren\Organizations\Core\Events\OrgSettingChanged;
 use Siren\Organizations\Core\Events\OrgUpdated;
 use Siren\Organizations\Core\Exceptions\InvalidOrgTimeZoneException;
 use Siren\Organizations\Core\Models\Org;
@@ -56,6 +57,7 @@ class OrgTimeZoneChanger
         $this->orgs->update($orgId, ['timeZone' => $zone]);
         $after = $this->find($orgId);
         $this->events->broadcast(new OrgUpdated($after));
+        $this->events->broadcast(new OrgSettingChanged(OrgSettingChanged::TIME_ZONE, ['timeZone' => (string) $after->getTimeZone()]));
 
         return $after;
     }

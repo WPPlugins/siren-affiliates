@@ -22,4 +22,10 @@ class NoMemberEmailLookup implements MemberEmailLookup
     {
         return [];
     }
+
+    /** @inheritDoc */
+    public function idsOfEmails(array $emails): array
+    {
+        return [];
+    }
 }

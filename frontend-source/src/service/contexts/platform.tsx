@@ -1,6 +1,6 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react'
 import type { RecordCapabilities } from '@core/types/store-records'
-import type { TriggerEventIntegration } from '@core/types/trigger-event'
+import type { TriggerEventDetail, TriggerEventIntegration, TriggerEventRoute } from '@core/types/trigger-event'
 
 export type Platform = 'web' | 'wordpress'
 export type Tier = 'lite' | 'essentials' | 'plus' | 'pro'
@@ -106,15 +106,89 @@ export interface PlatformExtensions {
    * the screen lists them by name.
    */
   eventIntegrations?: ComponentType<{ integrations: TriggerEventIntegration[] }>
+  /**
+   * Actions beside the Events heading, such as adding one of the org's own
+   * events. A platform that takes events from a merchant's own site with an
+   * API key supplies it.
+   */
+  eventsListActions?: ComponentType
+  /**
+   * A note under the Events heading, such as that the org's plan doesn't
+   * include events of its own.
+   */
+  eventsListNotice?: ComponentType
+  /**
+   * A note under a way to send an event from the merchant's server, such as
+   * who can make the API key it needs.
+   */
+  eventRouteNote?: ComponentType<{ route: TriggerEventRoute }>
+  /** The latest sends Siren received for one of the org's own events, refused ones included. */
+  customEventSends?: ComponentType<{ event: TriggerEventDetail }>
+  /**
+   * Actions on the page of one of the org's own events, such as renaming and
+   * archiving it. `onChanged` reloads the page's event after either.
+   */
+  customEventActions?: ComponentType<{ event: TriggerEventDetail; onChanged: () => void }>
   /** Shows the name and email of these collaborators as a file to download. */
   collaboratorExportDialog?: ComponentType<{ ids: number[]; label?: string; onClose: () => void }>
   /** The word for a collaborator's active status, where active means something else on the platform's screens. */
   collaboratorActiveLabel?: string
   /** The button beside Activity that opens a screen's analytics page. Only a platform with analytics supplies it. */
   analyticsButton?: ComponentType<{ to: string }>
+  /**
+   * Sharing a handwritten note with the collaborator whose record it is
+   * written on. Only Siren Cloud supplies it, since only its portal shows a
+   * collaborator their activity (decision 7). Without it the note editor
+   * offers no share choice and nothing reads sharing.
+   */
+  noteSharing?: NoteSharingExtension
 }
 
+/** Who a note on a record could be shared with, and whether it is. */
+export interface NoteShareState {
+  /** False when the record is not one collaborator's own, such as a program. */
+  shareable: boolean
+  /** The collaborator's name, for "Share with <name>", or null when not shareable. */
+  collaboratorName: string | null
+}
+
+/**
+ * The reads and the write behind the share choice. Siren Cloud's are in
+ * platform/saas/noteSharing.ts. Packet pkt/1075-v2-note-sharing-ui.
+ */
+export interface NoteSharingExtension {
+  /** Who a new note on this record could be shared with. */
+  target: (sourceType: string, sourceId: number) => Promise<NoteShareState & { collaboratorId: number | null }>
+  /** Whether a saved note is shared now, and with whom it could be. */
+  current: (noteId: number) => Promise<NoteShareState & { shared: boolean }>
+  /** Shares or stops sharing a saved note. Only its author may. Answers the state the server kept. */
+  save: (noteId: number, shared: boolean) => Promise<NoteShareState & { shared: boolean }>
+}
+
+/** The actions a role's grant can name, as the server's ActionTypes enum spells them. */
+export type GrantAction = 'create' | 'read' | 'update' | 'delete'
+
+/**
+ * One action on one target, the target named by its stable key from the
+ * server's grant table (lib/Roles/Grants/GrantTargets.php), such as
+ * `program` or `payout_credentials`.
+ */
+export interface Permission {
+  action: GrantAction
+  target: string
+}
+
+/**
+ * Whether the signed-in person's role may take an action on a target. Siren
+ * Cloud answers from the grants GET /auth/me reports for the session.
+ * WordPress leaves the default, which allows everything, so its screens draw
+ * as they always have. It decides what a screen offers, never what the server
+ * allows: every request is checked there.
+ */
+export type PermissionCheck = (action: GrantAction, target: string) => boolean
+
 const allowEverything: PlanCheck = () => true
+const permitEverything: PermissionCheck = () => true
 
 interface PlatformContextValue {
   platform: Platform
@@ -127,6 +201,7 @@ interface PlatformContextValue {
   tier?: Tier
   capabilities: PlatformCapabilities
   planAllows: PlanCheck
+  permits: PermissionCheck
   extensions: PlatformExtensions
 }
 
@@ -135,6 +210,7 @@ const PlatformContext = createContext<PlatformContextValue>({
   isWordPress: false,
   capabilities: {},
   planAllows: allowEverything,
+  permits: permitEverything,
   extensions: {},
 })
 
@@ -143,6 +219,7 @@ interface PlatformProviderProps {
   tier?: Tier
   capabilities?: PlatformCapabilities
   planAllows?: PlanCheck
+  permits?: PermissionCheck
   extensions?: PlatformExtensions
   children: ReactNode
 }
@@ -152,6 +229,7 @@ export function PlatformProvider({
   tier,
   capabilities,
   planAllows,
+  permits,
   extensions,
   children,
 }: PlatformProviderProps) {
@@ -161,6 +239,7 @@ export function PlatformProvider({
     tier,
     capabilities: capabilities ?? {},
     planAllows: planAllows ?? allowEverything,
+    permits: permits ?? permitEverything,
     extensions: extensions ?? {},
   }
   return (

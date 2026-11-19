@@ -11,6 +11,7 @@ use Siren\ProgramGroups\Core\Models\ProgramGroup;
 use Siren\Programs\Core\Models\Program;
 use Siren\Recipes\Core\Models\RecipeApplyContext;
 use Siren\Recipes\Core\Models\RecipePayload;
+use Siren\Recipes\Core\Models\RecipeVariables;
 
 /**
  * Mutable event dispatched when a recipe should be applied.
@@ -52,6 +53,15 @@ class RecipeApplyRequested implements Event
     protected array $createdAutofulfillers = [];
 
     /**
+     * The trigger id each of the recipe's own events got in this org, by its
+     * recipe key. Filled before programs and distributors, in every batch
+     * that needs it.
+     *
+     * @var \ArrayObject<string, string>
+     */
+    protected readonly \ArrayObject $customEventTriggers;
+
+    /**
      * What happened to each collaborator entry this batch handled, by
      * recipe key, in the order handled.
      *
@@ -74,6 +84,17 @@ class RecipeApplyRequested implements Event
     protected array $perStanzaProgress = [];
 
     /**
+     * What happened to each recipe program beyond being created as written,
+     * by recipe key, in the order recorded.
+     *
+     * @var \ArrayObject<string, array{key: string, outcome: string, reason: string|null, missing: list<string>}>
+     */
+    protected readonly \ArrayObject $programResults;
+
+    /** @var \ArrayObject<string, true> Program keys whose result was cleared, so a job can drop one it stored in an earlier batch. */
+    protected readonly \ArrayObject $clearedProgramKeys;
+
+    /**
      * Optional subscriber called after each progress report so the task
      * handler can flush incrementally to the job row.
      *
@@ -93,11 +114,30 @@ class RecipeApplyRequested implements Event
         /** @var \ArrayObject<string, array{key: string, label: string, outcome: string, reason: string|null, notes: list<string>}> $products */
         $products = new \ArrayObject();
         $this->productResults = $products;
+        /** @var \ArrayObject<string, string> $triggers */
+        $triggers = new \ArrayObject();
+        $this->customEventTriggers = $triggers;
+        /** @var \ArrayObject<string, array{key: string, outcome: string, reason: string|null, missing: list<string>}> $programResults */
+        $programResults = new \ArrayObject();
+        $this->programResults = $programResults;
+        /** @var \ArrayObject<string, true> $cleared */
+        $cleared = new \ArrayObject();
+        $this->clearedProgramKeys = $cleared;
     }
 
     public function getContext(): RecipeApplyContext
     {
         return $this->context;
+    }
+
+    /**
+     * The member who applied the recipe, or null when no member did. A note
+     * names this member, never whoever happens to be signed in when a batch
+     * runs.
+     */
+    public function getActorId(): ?int
+    {
+        return $this->context->actorId;
     }
 
     public function isInBatch(string $stanza): bool
@@ -125,12 +165,36 @@ class RecipeApplyRequested implements Event
         return $this->context->sliceForBatch($stanza, $items);
     }
 
+    /**
+     * Records the trigger id one of the recipe's own events got in this org.
+     */
+    public function setCustomEventTrigger(string $key, string $triggerId): void
+    {
+        $this->customEventTriggers[$key] = $triggerId;
+    }
+
+    /**
+     * The trigger id a program or distributor in the recipe names. A reference
+     * to one of the recipe's own events, `customEvent:<key>`, becomes the id
+     * that event got in this org, or null when it got none, such as where the
+     * plan has no room. Every other trigger id comes back as it is.
+     */
+    public function triggerFor(string $type): ?string
+    {
+        if (!str_starts_with($type, RecipePayload::CUSTOM_EVENT_PREFIX)) {
+            return $type;
+        }
+
+        return $this->customEventTriggers[substr($type, strlen(RecipePayload::CUSTOM_EVENT_PREFIX))] ?? null;
+    }
+
     public function getProgramIdForKey(string $key): ?int
     {
         if (isset($this->createdPrograms[$key])) {
             return $this->createdPrograms[$key]->getId();
         }
-        return $this->context->programIdsByKey[$key] ?? null;
+        return $this->context->programIdsByKey[$key]
+            ?? $this->context->variableAnswers->idFor(RecipeVariables::TYPE_PROGRAM, $key);
     }
 
     public function getProgramGroupIdForKey(string $key): ?int
@@ -138,7 +202,8 @@ class RecipeApplyRequested implements Event
         if (isset($this->createdProgramGroups[$key])) {
             return $this->createdProgramGroups[$key]->getId();
         }
-        return $this->context->programGroupIdsByKey[$key] ?? null;
+        return $this->context->programGroupIdsByKey[$key]
+            ?? $this->context->variableAnswers->idFor(RecipeVariables::TYPE_PROGRAM_GROUP, $key);
     }
 
     public function getDistributorIdForKey(string $key): ?int
@@ -256,6 +321,66 @@ class RecipeApplyRequested implements Event
     public function getProductResults(): array
     {
         return array_values($this->productResults->getArrayCopy());
+    }
+
+    /**
+     * Records what happened to one recipe program beyond being created as
+     * written, so the import's result can say it. CreateRecipePrograms records:
+     *
+     * - `drafted`, with the keys ProgramReadinessService found missing, for a
+     *   program the recipe asked to be live that isn't ready. It is created as
+     *   a draft, so the person can finish it in the setup wizard. Like a
+     *   program the recipe itself sets to `draft`, it is marked as never
+     *   live in the unit of work that creates it, so it comes back from the
+     *   trash as a draft and integrations first hear of it when it goes live.
+     * - `failed`, with the reason, for a program that was not created, such
+     *   as one whose product filter names a store that isn't one of this
+     *   organization's.
+     *
+     * @param string $outcome `drafted` or `failed`.
+     * @param list<string> $missing The readiness keys still missing, for `drafted`.
+     */
+    public function recordProgramResult(string $key, string $outcome, ?string $reason = null, array $missing = []): void
+    {
+        $this->programResults->offsetSet($key, [
+            'key' => $key,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'missing' => $missing,
+        ]);
+    }
+
+    /**
+     * Forgets what was recorded for one recipe program, for a draft that
+     * RecipeDraftGoLive took live, so its result no longer calls it drafted.
+     */
+    public function clearProgramResult(string $key): void
+    {
+        $this->clearedProgramKeys->offsetSet($key, true);
+
+        if ($this->programResults->offsetExists($key)) {
+            $this->programResults->offsetUnset($key);
+        }
+    }
+
+    /**
+     * The keys clearProgramResult() was called for. A recipe job runs each
+     * stanza on its own event and keeps the results between them, so it
+     * drops these from what it kept.
+     *
+     * @return list<string>
+     */
+    public function getClearedProgramKeys(): array
+    {
+        return array_map('strval', array_keys($this->clearedProgramKeys->getArrayCopy()));
+    }
+
+    /**
+     * @return list<array{key: string, outcome: string, reason: string|null, missing: list<string>}>
+     */
+    public function getProgramResults(): array
+    {
+        return array_values($this->programResults->getArrayCopy());
     }
 
     /**

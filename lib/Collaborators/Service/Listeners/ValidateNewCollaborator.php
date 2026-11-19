@@ -24,7 +24,6 @@ use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Services\SignupMembershipClaims;
 use Siren\Programs\Core\Models\Program;
 use Siren\Collaborators\Core\Services\CollaboratorAliasGenerateService;
-use Siren\Roles\Enums\Roles;
 use Siren\Roles\Strategies\SirenUserLocatorStrategy;
 use Siren\Validations\Core\Events\TokenActionSubmitted;
 
@@ -188,7 +187,7 @@ class ValidateNewCollaborator implements CanHandle
                         if ($statusOnSignup !== 'active') {
                             $emailAddresses = $this->copy->approvalRecipients(
                                 $collaborator,
-                                array_values(Arr::pluck($this->managerLocator->getUsersWithAllRoles(Roles::ProgramManager), 'email'))
+                                array_values(Arr::pluck($this->managerLocator->getProgramManagers(), 'email'))
                             );
 
                             // On a multi-org platform the approval link must

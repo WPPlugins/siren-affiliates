@@ -100,28 +100,53 @@ interface IdentityProvisioner
     public function emailConfirmation(string $email): EmailConfirmationResult;
 
     /**
+     * What the identity authority holds for the account it knows by this id:
+     * whether its address is confirmed, the address itself, and when its
+     * password last changed, when the authority knows it.
+     *
+     * Returns Confirmed, Unconfirmed, NoAccount or Unavailable. A Confirmed
+     * or Unconfirmed answer carries the address in getAddress().
+     *
+     * @param string $accountId The authority's id for the account.
+     * @return EmailConfirmationResult
+     */
+    public function accountState(string $accountId): EmailConfirmationResult;
+
+    /**
      * Sends a new confirmation code to the account with exactly this address.
      * The new code replaces any earlier one.
      *
      * Returns Sent, Confirmed (the address is already confirmed, so nothing
      * was sent), NoAccount or Unavailable.
      *
+     * With $reconfirm, a code goes to a confirmed address too. A founder
+     * whose confirmation window is still open needs one, since the
+     * authority's flag does not say who confirmed the address.
+     *
      * @param string $email The account's email address.
+     * @param bool $reconfirm Whether to send a code to a confirmed address as well.
      * @return EmailConfirmationResult
      */
-    public function sendEmailConfirmationCode(string $email): EmailConfirmationResult;
+    public function sendEmailConfirmationCode(string $email, bool $reconfirm = false): EmailConfirmationResult;
 
     /**
      * Confirms the address of the account with exactly this address, using the
      * code the identity authority emailed to it.
      *
-     * Returns Confirmed, InvalidCode, NoAccount or Unavailable.
+     * Returns Confirmed, InvalidCode, NoAccount or Unavailable. An address
+     * that is already confirmed answers Confirmed whatever the code, and only
+     * a Confirmed answer whose spentCode() is true means this code confirmed
+     * it.
+     *
+     * With $reconfirm, the code is checked against a confirmed address too,
+     * so only a live code answers Confirmed, and its spentCode() is true.
      *
      * @param string $email The account's email address.
      * @param string $code The code from the confirmation email.
+     * @param bool $reconfirm Whether to check the code even when the address is confirmed.
      * @return EmailConfirmationResult
      */
-    public function confirmEmail(string $email, string $code): EmailConfirmationResult;
+    public function confirmEmail(string $email, string $code, bool $reconfirm = false): EmailConfirmationResult;
 
     /**
      * Same as {@see confirmEmail()}, for the account the identity authority
@@ -138,11 +163,29 @@ interface IdentityProvisioner
      * The address of an account nobody has confirmed yet, found by the id a
      * confirmation link carries.
      *
+     * With $reconfirm, a confirmed address is returned too. A founder whose
+     * confirmation window is still open needs a new link even then, since
+     * the authority's flag does not say who confirmed the address.
+     *
      * @param string $accountId The identity authority's id for the account.
+     * @param bool $reconfirm Whether to return the address when it is confirmed as well.
      * @return string|null Null when there is no such account, its address is
-     *         confirmed, or the authority could not be asked.
+     *         confirmed and $reconfirm is false, or the authority could not
+     *         be asked.
      */
-    public function unconfirmedAddress(string $accountId): ?string;
+    public function unconfirmedAddress(string $accountId, bool $reconfirm = false): ?string;
+
+    /**
+     * Whether the account the identity authority knows by this id holds a
+     * password, read without spending any code. A confirmation link proves
+     * only that someone reads the mail, so for an account with a password it
+     * must be spent inside that account's own sign-in.
+     *
+     * @param string $accountId The identity authority's id for the account.
+     * @return bool|null Null when there is no such account or the authority
+     *         could not be asked.
+     */
+    public function holdsPassword(string $accountId): ?bool;
 
     /**
      * Moves an account whose address nobody has confirmed to a new address,
@@ -172,14 +215,23 @@ interface IdentityProvisioner
      * Siren account and its address are gone, and so only the login a signup
      * created is ever named.
      *
+     * With $evenConfirmed, an account with a confirmed address is deleted
+     * too. Only a caller that knows its own signup created the login may ask
+     * for this, such as the sweep erasing an account nobody tied to the
+     * account holder ever confirmed. The authority's flag does not say who
+     * confirmed the address, so a login left behind would let whoever chose
+     * its password sign up again into a confirmed account.
+     *
      * Returns Deleted, NoAccount (nothing to delete), Confirmed (refused,
-     * nothing deleted) or Unavailable. The result's reason says why it was
-     * Unavailable, such as a missing delete credential.
+     * nothing deleted, never with $evenConfirmed) or Unavailable. The
+     * result's reason says why it was Unavailable, such as a missing delete
+     * credential.
      *
      * @param string $accountId The authority's id for the account.
+     * @param bool $evenConfirmed Whether to delete it when its address is confirmed as well.
      * @return EmailConfirmationResult
      */
-    public function deleteUnconfirmedAccountById(string $accountId): EmailConfirmationResult;
+    public function deleteUnconfirmedAccountById(string $accountId, bool $evenConfirmed = false): EmailConfirmationResult;
 
     /**
      * Stops an account whose address nobody has confirmed from signing in,
@@ -195,6 +247,25 @@ interface IdentityProvisioner
      * @return EmailConfirmationResult
      */
     public function deactivateUnconfirmedAccount(string $email): EmailConfirmationResult;
+
+    /**
+     * Stops the account the identity authority knows by this id from signing
+     * in, keeping the account, so support can bring it back. Deactivating one
+     * already inactive reports Deactivated.
+     *
+     * Deactivates an account with a confirmed address too. Only a caller that
+     * knows its own signup created the login may ask for this, such as the
+     * sweep closing an account nobody tied to the account holder confirmed.
+     * The authority's flag does not say who confirmed the address, so a login
+     * left active would let whoever chose its password sign up again into a
+     * confirmed account.
+     *
+     * Returns Deactivated, NoAccount or Unavailable.
+     *
+     * @param string $accountId The authority's id for the account.
+     * @return EmailConfirmationResult
+     */
+    public function deactivateAccountById(string $accountId): EmailConfirmationResult;
 
     /**
      * Lets a deactivated account sign in again, for support reopening it.

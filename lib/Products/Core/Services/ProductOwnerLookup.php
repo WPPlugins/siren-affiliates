@@ -14,7 +14,8 @@ use Siren\StoreRecords\Core\Support\StoreIdentityFields as Fields;
 
 /**
  * Who earns from the products a sale names: the one place Collaborator
- * Product Sold, its metric and the inbound owner stamp read product owners.
+ * Product Sold, its metric and every recorded sale line's owners
+ * ({@see SaleLineOwners}) read product owners.
  *
  * A sale line names a product by its store's id. The listing at the sale's
  * Property, integration and id leads to the Siren product, and its owners
@@ -114,6 +115,74 @@ class ProductOwnerLookup
         }
 
         return array_merge([], ...array_map('array_values', array_values($families)));
+    }
+
+    /**
+     * The owners of each sale line, by the line's key: the owners of the
+     * product the line sold, or, for a variation with no owners of its own,
+     * its parent product's, by the same rules as {@see self::ownersOfSale()}.
+     * A line that sells no product but names the one it is charged for as
+     * its parent, such as a subscription's signup fee, takes that product's
+     * owners. Lines that name neither are left out.
+     *
+     * @param string $integration The store's integration, such as `wc` or `medusa`.
+     * @param int|null $propertyId The sale's Property, or null on a WordPress install.
+     * @param array<array-key, mixed> $lines The sale's lines.
+     * @param bool $allowWide Whether a Property 0 listing counts for this Property's sale.
+     * @return array<array-key, list<int>> Owner ids by line key, empty for a line whose product has none.
+     */
+    public function ownersOfLines(string $integration, ?int $propertyId, array $lines, bool $allowWide): array
+    {
+        $named = [];
+
+        foreach ($lines as $key => $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+
+            $platformId = ProductSaleLinks::productIdOf($line);
+            $parent = ProductSaleLinks::parentIdOf($line);
+
+            if ($platformId !== null || $parent !== null) {
+                $named[$key] = [$platformId, $parent];
+            }
+        }
+
+        if ($named === []) {
+            return [];
+        }
+
+        $platformIds = array_values(array_unique(array_filter(array_column($named, 0), fn($id) => $id !== null)));
+        $owners = self::byText($this->ownersByProduct($integration, $propertyId, $platformIds, $allowWide));
+        $namedParents = [];
+
+        foreach ($named as [$platformId, $parent]) {
+            if ($platformId !== null && $parent !== null) {
+                $namedParents[$platformId] = $parent;
+            }
+        }
+
+        $unowned = array_values(array_filter($platformIds, fn(string $id) => !isset($owners[$id])));
+        $parentOf = $unowned === [] ? [] : $this->parentsOf($integration, $propertyId, $unowned, $namedParents, $allowWide);
+        $parents = array_values($parentOf);
+
+        foreach ($named as [$platformId, $parent]) {
+            if ($platformId === null) {
+                $parents[] = $parent;
+            }
+        }
+
+        $parents = array_values(array_unique(array_filter($parents, fn($id) => $id !== null)));
+        $inherited = $parents === [] ? [] : self::byText($this->ownersByProduct($integration, $propertyId, $parents, $allowWide));
+        $byLine = [];
+
+        foreach ($named as $key => [$platformId, $parent]) {
+            $byLine[$key] = $platformId === null
+                ? ($inherited[(string) $parent] ?? [])
+                : ($owners[$platformId] ?? (isset($parentOf[$platformId]) ? ($inherited[$parentOf[$platformId]] ?? []) : []));
+        }
+
+        return $byLine;
     }
 
     /**

@@ -121,6 +121,19 @@ export function BlockFlowGraph<TData>({ model, current, currentPaths, boxes, ren
     void traced.trace(node.id)
   }
 
+  // The whole card, or the whole label, is one button that traces its lines.
+  const selectButton = (node: FlowViewNode<TData>) => (
+    <Button
+      type="button"
+      variant="ghost"
+      aria-label={nodeLabel(node)}
+      aria-pressed={traced.tracedId === node.id}
+      aria-current={node.current ? 'true' : undefined}
+      onClick={() => select(node)}
+      className="absolute inset-0 z-[1] h-auto w-auto rounded-[inherit] p-0 hover:bg-foreground/5 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-300"
+    />
+  )
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && current && traced.tracedId !== current) void traced.trace(current)
   }
@@ -219,18 +232,23 @@ export function BlockFlowGraph<TData>({ model, current, currentPaths, boxes, ren
                 className="absolute [font-variant-numeric:tabular-nums]"
                 style={{ width: widths?.get(node.id) ?? sizing.width, left: rect?.left ?? 0, top: rect?.top ?? 0 }}
               >
-                <FlowStep size="compact" active={node.counted || node.current} className={node.current ? 'bg-sky-50/70 dark:bg-sky-950/20' : undefined} dashed={node.dashed}>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-label={nodeLabel(node)}
-                    aria-pressed={traced.tracedId === node.id}
-                    aria-current={node.current ? 'true' : undefined}
-                    onClick={() => select(node)}
-                    className="absolute inset-0 z-[1] h-auto w-auto rounded-[inherit] p-0 hover:bg-foreground/5 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-300"
-                  />
-                  <div className={cn('pointer-events-none relative z-[2]', !node.counted && !node.current && 'text-muted-foreground')}>{renderNode(node)}</div>
-                </FlowStep>
+                {node.plain ? (
+                  <div
+                    data-plain="true"
+                    className={cn(
+                      'relative rounded-md bg-muted/70 px-2.5 py-1.5 text-center text-xs leading-[1.4] [text-wrap:balance]',
+                      traced.nodes.has(node.id) && 'ring-1 ring-sky-600/60 dark:ring-sky-300/60',
+                    )}
+                  >
+                    {selectButton(node)}
+                    <div className="pointer-events-none relative z-[2]">{renderNode(node)}</div>
+                  </div>
+                ) : (
+                  <FlowStep size="compact" active={node.counted || node.current} className={node.current ? 'bg-sky-50/70 dark:bg-sky-950/20' : undefined} dashed={node.dashed}>
+                    {selectButton(node)}
+                    <div className={cn('pointer-events-none relative z-[2]', !node.counted && !node.current && 'text-muted-foreground')}>{renderNode(node)}</div>
+                  </FlowStep>
+                )}
               </div>
             )
           })}

@@ -45,6 +45,7 @@ import { ProgramFlowDiagram } from '@service/components/help/ProgramFlowDiagram'
 import { EventChart } from '@service/components/event-chart'
 import { eventNameFromId } from '@service/components/event-chart/read-event-chart'
 import { CardColumns } from '@service/components/CardColumns'
+import { Permitted } from '@service/components/permissions'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
@@ -293,17 +294,39 @@ export function ProgramViewScreen() {
           </div>
           <p className="text-muted-foreground mt-1">{current.description}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="program" sourceId={current.id} contextLabel={current.name} />
           {AnalyticsButton && <AnalyticsButton to={`/programs/${current.id}/analytics`} />}
-          <Button asChild data-tour="program-edit">
-            <Link to={`/programs/${current.id}`}>
-              <Pencil className="h-4 w-4 mr-2" />
-              {translate('Edit Program')}
-            </Link>
-          </Button>
+          <Permitted requires={{ action: 'update', target: 'program' }}>
+            {current.status === 'draft' ? (
+              <Button asChild data-tour="program-edit">
+                <Link to={`/programs/${current.id}/setup`}>
+                  <Pencil className="h-4 w-4 mr-2" />
+                  {translate('Continue setup')}
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild data-tour="program-edit">
+                <Link to={`/programs/${current.id}`}>
+                  <Pencil className="h-4 w-4 mr-2" />
+                  {translate('Edit Program')}
+                </Link>
+              </Button>
+            )}
+          </Permitted>
         </div>
       </div>
+
+      {current.status === 'draft' && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed bg-muted/40 p-4">
+          <p className="text-sm font-medium">{translate("Setup isn't finished")}</p>
+          <Permitted requires={{ action: 'update', target: 'program' }}>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/programs/${current.id}/setup`}>{translate('Continue setup')}</Link>
+            </Button>
+          </Permitted>
+        </div>
+      )}
 
       <div className="grid items-start gap-6 md:grid-cols-3">
         {/* How the program works: top left beside the core facts, and last on a phone */}
@@ -388,7 +411,7 @@ export function ProgramViewScreen() {
                 )}
                 {config?.payoutPerTransaction != null && (
                   <div className="flex justify-between">
-                    <span className="text-sm text-muted-foreground">{translate('Payout per Transaction')}</span>
+                    <span className="text-sm text-muted-foreground">{translate('Reward per Transaction')}</span>
                     <span className="font-medium">
                       {formatAmount(config.payoutPerTransaction, current.units)}
                     </span>
@@ -396,7 +419,7 @@ export function ProgramViewScreen() {
                 )}
                 {config?.payoutPerProduct != null && (
                   <div className="flex justify-between">
-                    <span className="text-sm text-muted-foreground">{translate('Payout per Product')}</span>
+                    <span className="text-sm text-muted-foreground">{translate('Reward per Product')}</span>
                     <span className="font-medium">
                       {formatAmount(config.payoutPerProduct, current.units)}
                     </span>
@@ -404,13 +427,14 @@ export function ProgramViewScreen() {
                 )}
                 {config?.payoutPerLead != null && (
                   <div className="flex justify-between">
-                    <span className="text-sm text-muted-foreground">{translate('Payout per Lead')}</span>
+                    <span className="text-sm text-muted-foreground">{translate('Reward per Lead')}</span>
                     <span className="font-medium">
                       {formatAmount(config.payoutPerLead, current.units)}
                     </span>
                   </div>
                 )}
-                {config?.autoApprove !== undefined && (
+                {/* Auto-approve applies to sales, so a lead program shows no row for it. */}
+                {config?.autoApprove !== undefined && current.incentiveType !== 'leadFixed' && (
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">{translate('Auto-Approve')}</span>
                     <span className="font-medium">{config.autoApprove ? 'Yes' : 'No'}</span>

@@ -36,4 +36,26 @@ interface CollaboratorsProgramsDatastore extends Datastore, DatastoreHasWhere, D
      * @throws DatastoreErrorException
      */
     public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void;
+
+    /**
+     * Removes the collaborators from the program together. A collaborator who
+     * is not in it is skipped. Each pair removed raises RecordDeleted, as a
+     * delete of one row does.
+     *
+     * @param int $programId
+     * @param int ...$collaboratorIds
+     * @return void
+     * @throws DatastoreErrorException
+     */
+    public function unbindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void;
+
+    /**
+     * The ids of the collaborators in the program, read without loading a
+     * model for each.
+     *
+     * @param int $programId
+     * @return list<int>
+     * @throws DatastoreErrorException
+     */
+    public function collaboratorIdsOfProgram(int $programId): array;
 }

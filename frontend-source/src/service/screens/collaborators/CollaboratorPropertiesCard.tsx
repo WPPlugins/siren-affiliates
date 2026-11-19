@@ -19,6 +19,7 @@ import { propertiesApi, type Property } from '@service/api/properties'
 import { HelpTooltip } from '@service/components/help'
 import { ConfirmDialog } from '@service/components/confirm-dialog'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 
 interface PropertyLink {
   propertyId: number
@@ -43,6 +44,10 @@ interface PropertyLink {
  */
 export function CollaboratorPropertiesCard({ collaboratorId }: { collaboratorId: number }) {
   const { translate } = useTranslation()
+  // Linking a collaborator to a store, and resending the move email, are
+  // connected site setup, which the server keeps for admins. Updating the
+  // org is the grant only an admin holds.
+  const canChange = useCan('update', 'org')
   const sourceLabels: Record<string, string> = {
     signup: translate('Signed up there'),
     migration: translate('Came with its migration'),
@@ -139,12 +144,15 @@ export function CollaboratorPropertiesCard({ collaboratorId }: { collaboratorId:
                       {translate('Waiting for %s to confirm this record joins collaborator %d.')
                         .replace('%s', link.email || translate('the person'))
                         .replace('%d', String(link.mergeInto))}{' '}
-                      <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={resend}>
-                        {translate('Resend email')}
-                      </Button>
+                      {canChange && (
+                        <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={resend}>
+                          {translate('Resend email')}
+                        </Button>
+                      )}
                     </span>
                   ) : null}
                 </span>
+                {canChange && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -154,11 +162,12 @@ export function CollaboratorPropertiesCard({ collaboratorId }: { collaboratorId:
                 >
                   <X className="h-4 w-4" />
                 </Button>
+                )}
               </li>
             ))}
           </ul>
         )}
-        {unlinked.length > 0 ? (
+        {canChange && unlinked.length > 0 ? (
           <div className="flex gap-2">
             <Select value={adding} onValueChange={setAdding}>
               <SelectTrigger className="flex-1" aria-label={translate('Property to add')}>

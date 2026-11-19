@@ -157,9 +157,14 @@ async function request<T>(
     params?: Record<string, string | number | undefined>
     /** Called with the headers of a successful response, before its body is read. */
     onHeaders?: (headers: Headers) => void
+    /** Headers added to every attempt of this request. */
+    headers?: Record<string, string>
+    /** The base URL this request goes to. Defaults to the shared base. */
+    baseUrl?: string
   }
 ): Promise<T> {
-  const url = buildUrl(apiConfig.baseUrl, endpoint, options?.params)
+  const baseUrl = options?.baseUrl ?? apiConfig.baseUrl
+  const url = buildUrl(baseUrl, endpoint, options?.params)
 
   const body = options?.body ? JSON.stringify(options.body) : undefined
 
@@ -167,7 +172,7 @@ async function request<T>(
   // ?rest_route= fallback URLs (HTTP 405). WordPress natively supports
   // X-HTTP-Method-Override, so we tunnel those methods over POST when using
   // the non-pretty permalink URL format.
-  const isNonPretty = apiConfig.baseUrl.includes('?rest_route=')
+  const isNonPretty = baseUrl.includes('?rest_route=')
   const upperMethod = method.toUpperCase()
   const tunnelled = isNonPretty && (upperMethod === 'PUT' || upperMethod === 'PATCH' || upperMethod === 'DELETE')
 
@@ -175,6 +180,10 @@ async function request<T>(
   const send = async (token: string | undefined) => {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+    }
+
+    if (options?.headers) {
+      Object.assign(headers, options.headers)
     }
 
     if (apiConfig.nonce) {
@@ -313,7 +322,13 @@ export interface ListPage<T> {
  * total in a response header. `page` starts at 1. A server that sends no
  * total is taken to have returned everything it has.
  */
-async function getPage<T>(endpoint: string, page: number, perPage: number): Promise<ListPage<T>> {
+async function getPage<T>(
+  endpoint: string,
+  page: number,
+  perPage: number,
+  extraHeaders?: Record<string, string>,
+  baseUrl?: string
+): Promise<ListPage<T>> {
   let total: number | null = null
 
   const items = await request<T[]>('GET', endpoint, {
@@ -323,6 +338,8 @@ async function getPage<T>(endpoint: string, page: number, perPage: number): Prom
       const value = raw == null || raw === '' ? NaN : Number(raw)
       total = Number.isFinite(value) ? value : null
     },
+    headers: extraHeaders,
+    baseUrl,
   })
 
   const list = Array.isArray(items) ? items : []
@@ -330,21 +347,47 @@ async function getPage<T>(endpoint: string, page: number, perPage: number): Prom
   return { items: list, total: total ?? (page - 1) * perPage + list.length }
 }
 
-export const api = {
-  get: <T>(endpoint: string, params?: Record<string, string | number | undefined>) =>
-    request<T>('GET', endpoint, { params }),
+function buildClient(headers?: Record<string, string>, baseUrl?: string) {
+  return {
+    get: <T>(endpoint: string, params?: Record<string, string | number | undefined>) =>
+      request<T>('GET', endpoint, { params, headers, baseUrl }),
 
-  getPage,
+    getPage: <T>(endpoint: string, page: number, perPage: number) => getPage<T>(endpoint, page, perPage, headers, baseUrl),
 
-  post: <T>(endpoint: string, body?: unknown) =>
-    request<T>('POST', endpoint, { body }),
+    post: <T>(endpoint: string, body?: unknown) =>
+      request<T>('POST', endpoint, { body, headers, baseUrl }),
 
-  put: <T>(endpoint: string, body?: unknown) =>
-    request<T>('PUT', endpoint, { body }),
+    put: <T>(endpoint: string, body?: unknown) =>
+      request<T>('PUT', endpoint, { body, headers, baseUrl }),
 
-  patch: <T>(endpoint: string, body?: unknown) =>
-    request<T>('PATCH', endpoint, { body }),
+    patch: <T>(endpoint: string, body?: unknown) =>
+      request<T>('PATCH', endpoint, { body, headers, baseUrl }),
 
-  delete: <T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) =>
-    request<T>('DELETE', endpoint, { params: params as Record<string, string | number | undefined> }),
+    delete: <T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) =>
+      request<T>('DELETE', endpoint, { params: params as Record<string, string | number | undefined>, headers, baseUrl }),
+  }
+}
+
+export const api = buildClient()
+
+/** The header a per-org portal request names its org in. The server admits it only for an active collaborator membership. */
+export const PORTAL_ORG_HEADER = 'X-Siren-Portal-Org'
+
+/**
+ * The API client for one org's portal pages (portal v2). Every request it
+ * sends carries {@link PORTAL_ORG_HEADER} with the org id, so the server
+ * reads that org whichever org the session token names. `api` itself never
+ * sends the header, so the admin app and person-level pages are unchanged.
+ *
+ * The header is a routing hint, never a grant: the server checks the
+ * account's own membership on every request.
+ *
+ * `baseUrl` sends this org's requests to that base instead of the shared
+ * one, for an org on its own server. Left out, the client follows the shared
+ * base exactly as before.
+ *
+ * Packets pkt/1075-v2-client-portal-org and pkt/1075-v2-org-fanout.
+ */
+export function portalOrgApi(orgId: number, options: { baseUrl?: string } = {}): typeof api {
+  return buildClient({ [PORTAL_ORG_HEADER]: String(orgId) }, options.baseUrl)
 }

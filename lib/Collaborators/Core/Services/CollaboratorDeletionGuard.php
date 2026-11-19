@@ -13,8 +13,9 @@ use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
  * Every path that removes a collaborator asks here: the datastore's delete,
  * which the delete route, the bulk permanent delete and the merge all end in,
  * and the erasure a person's privacy request runs. The bulk action asks for
- * the whole list first, so a refusal leaves every collaborator in it as they
- * were.
+ * the whole list first, so a refusal then leaves every collaborator in it as
+ * they were. It asks again for each one as it deletes, and a refusal then
+ * stops the run and names who was already deleted.
  */
 class CollaboratorDeletionGuard
 {

@@ -28,6 +28,7 @@ import { HelpTooltip } from '@service/components/help'
 import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview'
 import { PlanUpgradeNotice } from '@service/components/plan-upgrade-notice'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 import { collaboratorsApi } from '@service/api/collaborators'
 import {
   MAX_PRODUCT_OWNERS,
@@ -88,6 +89,9 @@ export function ProductViewScreen() {
   const { isWordPress, planAllows } = usePlatform()
   // Choosing who owns a product is a plan feature. The product itself is not.
   const canOwn = planAllows('product-ownership')
+  // Renaming, merging, splitting and choosing owners all change the product.
+  // A role that only reads products sees it without those buttons.
+  const mayChange = useCan('update', 'product')
   const properties = usePropertyNames()
 
   useEffect(() => {
@@ -221,7 +225,7 @@ export function ProductViewScreen() {
       header: translate('Last seen'),
       cell: (listing) => formatDate(listing.lastSeenAt),
     },
-    ...(product.listings.length > 1
+    ...(product.listings.length > 1 && mayChange
       ? [
           {
             id: 'actions',
@@ -250,14 +254,18 @@ export function ProductViewScreen() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="product" sourceId={product.id} contextLabel={product.name} />
-          <Button variant="outline" onClick={() => setFindingMatch(true)}>
-            <Merge className="h-4 w-4" aria-hidden="true" />
-            {translate('Merge with…')}
-          </Button>
-          <Button onClick={() => setRenaming(true)}>
-            <Pencil className="h-4 w-4" aria-hidden="true" />
-            {translate('Rename')}
-          </Button>
+          {mayChange && (
+            <>
+              <Button variant="outline" onClick={() => setFindingMatch(true)}>
+                <Merge className="h-4 w-4" aria-hidden="true" />
+                {translate('Merge with…')}
+              </Button>
+              <Button onClick={() => setRenaming(true)}>
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                {translate('Rename')}
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -295,14 +303,16 @@ export function ProductViewScreen() {
                         ))}
                       </span>
                     </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" onClick={() => setMerging({ products: [product, match.product], survivorId: product.id })}>
-                        {translate('Merge')}
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => dismiss(match)}>
-                        {translate('Not the same')}
-                      </Button>
-                    </div>
+                    {mayChange && (
+                      <div className="flex gap-2">
+                        <Button size="sm" onClick={() => setMerging({ products: [product, match.product], survivorId: product.id })}>
+                          {translate('Merge')}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => dismiss(match)}>
+                          {translate('Not the same')}
+                        </Button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -317,7 +327,7 @@ export function ProductViewScreen() {
                 {translate('Owners')}
                 <HelpTooltip topic="product-owners" side="right" />
               </CardTitle>
-              {canOwn ? (
+              {canOwn && mayChange ? (
                 <Button size="sm" variant="outline" onClick={() => setPicking(true)} disabled={saving || room <= 0}>
                   <UserPlus className="h-4 w-4" aria-hidden="true" />
                   {translate('Link to collaborator')}
@@ -337,15 +347,17 @@ export function ProductViewScreen() {
                     <Link to={`/collaborators/${owner.id}`} className="text-primary hover:underline">
                       {owner.name}
                     </Link>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setUnlinking(owner)}
-                      disabled={saving}
-                      aria-label={`${translate('Unlink')} ${owner.name}`}
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                    </Button>
+                    {mayChange && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setUnlinking(owner)}
+                        disabled={saving}
+                        aria-label={`${translate('Unlink')} ${owner.name}`}
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

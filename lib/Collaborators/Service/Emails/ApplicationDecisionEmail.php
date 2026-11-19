@@ -10,10 +10,13 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Events\CollaboratorMembershipsNaming;
 use Siren\Collaborators\Core\Interfaces\ApplicationEmailCopy;
 use Siren\Collaborators\Core\Interfaces\CollaboratorAccountLinks;
+use Siren\Collaborators\Core\Interfaces\RechecksApplicationEmails;
 use Siren\Collaborators\Core\Interfaces\SignupEmailEnvelope;
 use Siren\Collaborators\Core\Interfaces\SignupEmailTemplates;
 use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Jobs\Core\Exceptions\EmailNoLongerWantedException;
+use Siren\Jobs\Core\Exceptions\RetryableJobException;
 use Siren\Jobs\Core\Models\ComposedEmail;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Models\Program;
@@ -28,7 +31,10 @@ use Siren\Programs\Core\Models\Program;
  *
  * The approved and declined emails come whole from the platform's
  * {@see ApplicationEmailCopy} when it renders them in a layout of its own,
- * as Siren Cloud does.
+ * as Siren Cloud does. Every try asks the copy again whether the email
+ * still goes, and one switched off since it was queued ends its job
+ * without sending. When the copy cannot read the answer, the try fails and
+ * runs again later, and nothing is sent on a guess.
  */
 abstract class ApplicationDecisionEmail extends SignupEmailComposer
 {
@@ -57,11 +63,40 @@ abstract class ApplicationDecisionEmail extends SignupEmailComposer
      * @param string $template {@see \Siren\Collaborators\Core\Interfaces\SignupEmailTemplates::APPROVED} or DECLINED.
      * @param callable(): array<string, mixed> $variables The template's variables, read only when the template renders.
      * @throws DatastoreErrorException When a value could not be read, so the email job tries again.
+     * @throws EmailNoLongerWantedException When the email was switched off since it was queued.
+     * @throws RetryableJobException When the copy could not read whether the email still goes.
      */
     protected function renderDecision(string $template, string $subject, Collaborator $collaborator, callable $variables): ComposedEmail
     {
+        // Asked again on every try, before anything renders. The copy cannot
+        // tell the merchant's switch from the collaborator's own.
+        if (!$this->stillSends($template, $collaborator)) {
+            throw new EmailNoLongerWantedException(\esc_html(EmailNoLongerWantedException::EMAIL_SWITCHED_OFF));
+        }
+
         return $this->copy->email($template, $collaborator)
             ?? $this->render($template, $subject, $collaborator, $variables());
+    }
+
+    /**
+     * The copy's answer as the job sends. A copy that can recheck
+     * ({@see RechecksApplicationEmails}) answers without guessing, and a
+     * value it cannot read fails the try so the job runs again later. Any
+     * other copy answers as it did at queue time.
+     *
+     * @throws RetryableJobException When the copy could not read the answer.
+     */
+    protected function stillSends(string $template, Collaborator $collaborator): bool
+    {
+        if (!$this->copy instanceof RechecksApplicationEmails) {
+            return $this->copy->sends($template, $collaborator);
+        }
+
+        try {
+            return $this->copy->stillSends($template, $collaborator);
+        } catch (DatastoreErrorException $e) {
+            throw new RetryableJobException(\esc_html('Could not read whether the email still goes, so it was not sent and will be tried again: ' . $e->getMessage()), null, $e);
+        }
     }
 
     /**

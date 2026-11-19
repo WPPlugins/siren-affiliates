@@ -15,12 +15,14 @@ use Siren\Products\Engine\Service\Listeners\LinkSaleLinesToProducts;
 use Siren\Products\Engine\Service\Listeners\MirrorProductOwnerMappings;
 use Siren\Products\Engine\Service\Listeners\RecordStoreProducts;
 use Siren\Products\Engine\Service\Listeners\RemoveDeletedCollaboratorsProductOwners;
+use Siren\Products\Engine\Service\Listeners\StampSaleLineOwners;
+use Siren\Transactions\Core\Events\TransactionCreateRequested;
 use Siren\Transactions\Core\Events\TransactionLinesRecorded;
 
 /**
  * The Products engine's Service layer: the listeners that record every
- * store's product events, link sale lines to products, and keep products'
- * owners in step with the owner mappings still written.
+ * store's product events, name and link sale lines' products and owners,
+ * and keep products' owners in step with the owner mappings still written.
  */
 final class Initializer implements HasListeners
 {
@@ -34,6 +36,8 @@ final class Initializer implements HasListeners
             ProductUpdated::class => RecordStoreProducts::class,
             ProductDeleted::class => RecordStoreProducts::class,
             ProductsImported::class => RecordStoreProducts::class,
+            // Every sale's lines take their products' owners before they are stored.
+            TransactionCreateRequested::class => StampSaleLineOwners::class,
             // Every sale line that names a product links to it.
             TransactionLinesRecorded::class => LinkSaleLinesToProducts::class,
             // Owners written as mappings, by any writer, reach the product.

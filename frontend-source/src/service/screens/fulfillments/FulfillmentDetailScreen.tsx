@@ -29,6 +29,7 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { AutofulfillResultNotice } from './AutofulfillResultNotice'
 import { useTourSample } from '@service/contexts/tour-sample'
 import { TourSampleBanner } from '@service/components/tour-sample'
+import { useCan, type Permission } from '@service/components/permissions'
 
 const statusColors: Record<PayoutStatus, string> = {
   paid: 'status-badge status-green',
@@ -45,9 +46,14 @@ const useAutofulfillers: () => Pick<ReturnType<typeof useAutofulfillersStore.get
   ? useAutofulfillersStore
   : () => ({ items: [], methods: [], fetchAll: async () => {}, fetchMethods: async () => {} })
 
+
+const PAY: Permission = { action: 'update', target: 'payout' }
 export function FulfillmentDetailScreen() {
   const { translate, translatePlural } = useTranslation()
   const { formatMoney, definitionFor } = useMoneyFormatter()
+  // Sending, exporting, retrying and marking payouts are all one grant,
+  // update on payout. Approving a payout and sending it share it.
+  const canPay = useCan('update', 'payout')
 
   const statusLabels: Record<PayoutStatus, string> = {
   paid: translate('Paid'),
@@ -274,7 +280,7 @@ export function FulfillmentDetailScreen() {
       header: translate('Status'),
       cell: (payout) => (
         <div>
-          <span className={statusColors[payout.status]}>
+          <span className={statusColors[payout.status]} data-tour="payout-status">
             {waitingOn(payout) ? translate('Waiting') : statusLabels[payout.status]}
           </span>
           {waitingOn(payout) && (
@@ -325,7 +331,7 @@ export function FulfillmentDetailScreen() {
     ? payouts.filter((payout) => payout.status === 'failed').length
     : 0
 
-  if (failedCount > 0) {
+  if (failedCount > 0 && canPay) {
     columns.push({
       id: 'retry',
       header: '',
@@ -336,6 +342,7 @@ export function FulfillmentDetailScreen() {
             size="sm"
             disabled={isSubmitting || isSample}
             onClick={() => retryPayout(current.id, payout.id)}
+            data-tour="payout-retry"
           >
             <RotateCw className="h-4 w-4 mr-2" />
             {translate('Retry')}
@@ -367,10 +374,12 @@ export function FulfillmentDetailScreen() {
   const bulkActions = [
     {
       label: translate('Mark Paid'),
+      requires: PAY,
       onClick: handleBulkMarkPaid,
     },
     {
       label: translate('Mark Unpaid'),
+      requires: PAY,
       onClick: handleBulkMarkUnpaid,
     },
   ]
@@ -385,7 +394,7 @@ export function FulfillmentDetailScreen() {
           </Button>
         )}
         <h1 className="text-2xl font-semibold">Fulfillment {current.id}</h1>
-        {sendsAutomatically && (
+        {sendsAutomatically && canPay && (
           <Button
             onClick={() => setShowAutofulfillConfirm(true)}
             disabled={isSubmitting || isSample}
@@ -395,18 +404,20 @@ export function FulfillmentDetailScreen() {
             {automaticLabel}
           </Button>
         )}
-        <Button
-          variant="outline"
-          onClick={() => setShowFulfillConfirm(true)}
-          disabled={isSubmitting || isSample}
-          data-tour="fulfill-payouts"
-        >
-          {isSubmitting
-            ? 'Processing...'
-            : sendsAutomatically
-              ? translate('Export CSV')
-              : 'Fulfill Payouts'}
-        </Button>
+        {canPay && (
+          <Button
+            variant="outline"
+            onClick={() => setShowFulfillConfirm(true)}
+            disabled={isSubmitting || isSample}
+            data-tour="fulfill-payouts"
+          >
+            {isSubmitting
+              ? 'Processing...'
+              : sendsAutomatically
+                ? translate('Export CSV')
+                : 'Fulfill Payouts'}
+          </Button>
+        )}
         <span className="ml-auto text-sm text-muted-foreground">
           {payouts.length} item{payouts.length !== 1 ? 's' : ''}
         </span>
@@ -424,7 +435,7 @@ export function FulfillmentDetailScreen() {
           <div className="text-xs text-muted-foreground">Total Value</div>
           <div className="text-lg font-semibold">{formatAmount(totals.total, fulfillmentCurrency)}</div>
         </div>
-        <div className="rounded-lg border bg-muted/30 px-4 py-3">
+        <div className="rounded-lg border bg-muted/30 px-4 py-3" data-tour="fulfillment-currency">
           <div className="text-xs text-muted-foreground">Currency</div>
           <div className="text-lg font-semibold">{fulfillmentCurrency}</div>
         </div>
@@ -456,7 +467,9 @@ export function FulfillmentDetailScreen() {
           {failedCount === 1
             ? translate('1 automatic payout failed and was not sent.')
             : `${failedCount} ${translate('automatic payouts failed and were not sent.')}`}{' '}
-          {translate('Each failed payout below says why. Fix the cause, then retry.')}
+          {canPay
+            ? translate('Each failed payout below says why. Fix the cause, then retry.')
+            : translate('Each failed payout below says why. Ask an admin or payout manager to retry it.')}
         </div>
       )}
 
@@ -473,6 +486,8 @@ export function FulfillmentDetailScreen() {
         sample={isSample}
         isLoading={false}
         emptyMessage={translate('No payouts in this fulfillment.')}
+        recordTarget="payout"
+        rowTour="payout-row"
         selectable
         selectedIds={selectedPayoutIds}
         onSelectionChange={setSelectedPayoutIds}

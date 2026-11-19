@@ -2,9 +2,17 @@
 
 namespace Siren\LiteApplication\Listeners;
 
+use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
-use Siren\Roles\Enums\Roles;
+use Siren\Conversions\Core\Models\Conversion;
+use Siren\Fulfillments\Core\Models\Fulfillment;
+use Siren\Organizations\Core\Models\OrgWideRecords;
+use Siren\Programs\Core\Models\Program;
+use Siren\Recipes\Core\Models\RecipeAccess;
+use Siren\Roles\Grants\WordPressCapabilities;
+use Siren\Transactions\Core\Models\Transaction;
 use Siren\Translations\Core\Services\TranslationService;
+use Siren\Utilities\Core\Models\UtilitiesAccess;
 
 class RegisterAdminMenus
 {
@@ -66,7 +74,10 @@ class RegisterAdminMenus
         add_menu_page(
             $this->translator->translate('Siren'),
             $this->translator->translate('Siren'),
-            'siren_platform_manager',
+            // The tabbed screen opens on Utilities, so it takes that
+            // screen's permission. A role without it still reaches the Siren
+            // menu through the first screen it may open.
+            WordPressCapabilities::toRead(UtilitiesAccess::class),
             'siren_main_menu',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/support'),
             self::MENU_ICON_DATA_URI,
@@ -79,7 +90,7 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Programs'),
             $this->translator->translate('Programs'),
-            'siren_' . Roles::ProgramManager,
+            WordPressCapabilities::toRead(Program::class),
             'siren_programs',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/programs')
         );
@@ -88,7 +99,10 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Collaborators'),
             $this->translator->translate('Collaborators'),
-            'siren_' . Roles::PlatformManager,
+            // A collaborator reads their own profile in the portal, so this
+            // org-wide screen takes the org-wide list permission, which every
+            // staff role holds and a collaborator never does.
+            WordPressCapabilities::toRead(OrgWideRecords::class),
             'siren_collaborators',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/collaborators')
         );
@@ -99,7 +113,7 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Events'),
             $this->translator->translate('Events'),
-            'siren_' . Roles::ProgramManager,
+            WordPressCapabilities::toRead(Program::class),
             'siren_events',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/events')
         );
@@ -108,7 +122,7 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Conversions'),
             $this->translator->translate('Conversions'),
-            'siren_' . Roles::FulfillmentManager,
+            WordPressCapabilities::toRead(Conversion::class),
             'siren_conversions',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/conversions')
         );
@@ -117,7 +131,9 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Obligations'),
             $this->translator->translate('Obligations'),
-            'siren_' . Roles::FulfillmentManager,
+            // Org-wide, like Collaborators: a collaborator reads only their own
+            // obligations, in the portal.
+            WordPressCapabilities::toRead(OrgWideRecords::class),
             'siren_obligations',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/obligations')
         );
@@ -126,7 +142,7 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Fulfillments'),
             $this->translator->translate('Fulfillments'),
-            'siren_' . Roles::FulfillmentManager,
+            WordPressCapabilities::toRead(Fulfillment::class),
             'siren_fulfillments',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/fulfillments')
         );
@@ -135,7 +151,7 @@ class RegisterAdminMenus
             'siren_main_menu',
             $this->translator->translate('Transactions'),
             $this->translator->translate('Transactions'),
-            'siren_' . Roles::FulfillmentManager,
+            WordPressCapabilities::toRead(Transaction::class),
             'siren_transactions',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/transactions')
         );
@@ -144,7 +160,7 @@ class RegisterAdminMenus
             self::HIDDEN_PARENT_SLUG,
             $this->translator->translate('Edit Transaction'),
             $this->translator->translate('Edit Transaction'),
-            'siren_' . Roles::FulfillmentManager,
+            WordPressCapabilities::toRead(Transaction::class),
             'siren_transactions_edit',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/edit-transaction')
         );
@@ -153,13 +169,13 @@ class RegisterAdminMenus
         // /engagements and /engagements/:id need a real WordPress page to land
         // on, but the only entry point users will hit is the "Engagement ID"
         // link from the conversion detail screen, so it should not appear in
-        // the visible admin sidebar. Conversions and Obligations both use
-        // siren_fulfillment_manager, so engagements follows that convention.
+        // the visible admin sidebar. Org-wide, like Collaborators: a
+        // collaborator reads only their own engagements, in the portal.
         add_submenu_page(
             self::HIDDEN_PARENT_SLUG,
             $this->translator->translate('Engagements'),
             $this->translator->translate('Engagements'),
-            'siren_' . Roles::FulfillmentManager,
+            WordPressCapabilities::toRead(OrgWideRecords::class),
             'siren_engagements',
             fn() => $this->renderTemplate('wpl::public/templates/admin/screens/engagements')
         );
@@ -168,13 +184,13 @@ class RegisterAdminMenus
         // emits handoff URLs like ?page=siren-recipe&recipe=<base64>. The
         // Import tab now lives under the Siren top-level menu, so this
         // hidden slug redirects to the new URL while preserving the payload.
-        // Capability matches the Programs submenu — recipes create programs,
-        // groups, and distributors.
+        // It opens for whoever may apply a recipe, the permission the Import
+        // tab's apply route checks.
         $legacyRecipeHook = add_submenu_page(
             self::HIDDEN_PARENT_SLUG,
             $this->translator->translate('Import Recipe'),
             $this->translator->translate('Import Recipe'),
-            'siren_' . Roles::ProgramManager,
+            WordPressCapabilities::for(ActionTypes::Create, RecipeAccess::class),
             'siren-recipe',
             static fn() => null
         );

@@ -3,6 +3,7 @@
 namespace Siren\Recipes\Service\Projections;
 
 use Siren\Jobs\Core\Models\Job;
+use Siren\Recipes\Service\Executors\RecipeImportJobExecutor;
 
 /**
  * One-way projector: generic {@see Job} of type 'recipe_import' →
@@ -39,10 +40,41 @@ final class RecipeImportJobProjection
             'collaboratorSummary' => $this->collaboratorSummary($this->collaboratorResults($result)),
             'productResults' => $this->resultsOf($result, 'productResults'),
             'productSummary' => $this->outcomeCounts($this->resultsOf($result, 'productResults')),
+            'programResults' => $this->resultsOf($result, 'programResults'),
             'source' => $this->source($result),
             'errorMessage' => $job->getErrorMessage(),
+            'linkedRecords' => $this->linkedRecords($result),
+            'failureKind' => is_string($result[RecipeImportJobExecutor::FAILURE_KIND_RESULT_KEY] ?? null) ? $result[RecipeImportJobExecutor::FAILURE_KIND_RESULT_KEY] : null,
             'dateCreated' => $job->getCreatedDate()->format(\DateTime::ATOM),
         ];
+    }
+
+    /**
+     * The existing records the import was linked to, as setup wrote them,
+     * in recipe order. Empty for an import without variables.
+     *
+     * @param array<mixed> $result
+     * @return list<array{key: string, name: string, type: string, id: int, recordName: string}>
+     */
+    protected function linkedRecords(array $result): array
+    {
+        $rows = [];
+
+        foreach (is_array($result[RecipeImportJobExecutor::LINKED_RECORDS_RESULT_KEY] ?? null) ? $result[RecipeImportJobExecutor::LINKED_RECORDS_RESULT_KEY] : [] as $row) {
+            if (!is_array($row) || !is_numeric($row['id'] ?? null)) {
+                continue;
+            }
+
+            $rows[] = [
+                'key' => (string) ($row['key'] ?? ''),
+                'name' => (string) ($row['name'] ?? ''),
+                'type' => (string) ($row['type'] ?? ''),
+                'id' => (int) $row['id'],
+                'recordName' => (string) ($row['recordName'] ?? ''),
+            ];
+        }
+
+        return $rows;
     }
 
     /**

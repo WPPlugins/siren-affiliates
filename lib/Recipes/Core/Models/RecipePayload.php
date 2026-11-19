@@ -15,6 +15,9 @@ namespace Siren\Recipes\Core\Models;
  */
 class RecipePayload
 {
+    /** What starts a program's or distributor's reference to one of the recipe's own events. */
+    public const CUSTOM_EVENT_PREFIX = 'customEvent:';
+
     protected string $name;
     protected string $description;
     /** @var array<string, array<mixed>> */
@@ -42,6 +45,12 @@ class RecipePayload
 
     /** @var array<string, array<mixed>> */
     protected array $products;
+
+    /** @var array<string, array<mixed>> */
+    protected array $customEvents;
+
+    /** @var array<string, array<mixed>> */
+    protected array $variables;
     protected int $version;
     protected ?string $recipeId;
 
@@ -64,6 +73,8 @@ class RecipePayload
      * @param array<string, array<mixed>> $autofulfillers Keyed autofulfiller definitions.
      * @param array<string, array<mixed>> $notifications Keyed notification rule definitions.
      * @param array<string, array<mixed>> $products Keyed product definitions.
+     * @param array<string, array<mixed>> $customEvents Keyed definitions of the org's own trigger events.
+     * @param array<string, array<mixed>> $variables Records the site already has, keyed by variable identifier ({@see RecipeVariables}).
      */
     public function __construct(
         string  $name,
@@ -81,7 +92,9 @@ class RecipePayload
         array   $currencies = [],
         array   $autofulfillers = [],
         array   $notifications = [],
-        array   $products = []
+        array   $products = [],
+        array   $customEvents = [],
+        array   $variables = []
     ) {
         if ($version < 1) {
             throw new \InvalidArgumentException('Recipe version must be at least 1.');
@@ -96,6 +109,8 @@ class RecipePayload
         $this->autofulfillers = $autofulfillers;
         $this->notifications = $notifications;
         $this->products = $products;
+        $this->customEvents = $customEvents;
+        $this->variables = $variables;
         $this->version = $version;
         $this->recipeId = $recipeId;
         $this->collaboratorGroups = $collaboratorGroups;
@@ -184,6 +199,67 @@ class RecipePayload
     public function getNotifications(): array
     {
         return $this->notifications;
+    }
+
+    /**
+     * A program's or distributor's definition with each trigger it names
+     * passed through `$resolve`, which takes a trigger reference and gives
+     * the id to save, or null to leave it out. Only a reference to one of the
+     * recipe's own events, `customEvent:<key>`, is passed. Every other
+     * trigger stays as it is.
+     *
+     * @param array<mixed> $definition
+     * @param callable(string): ?string $resolve
+     * @return array<mixed>
+     */
+    public static function withResolvedTriggers(array $definition, callable $resolve): array
+    {
+        if (!isset($definition['engagementTypes']) || !is_array($definition['engagementTypes'])) {
+            return $definition;
+        }
+
+        $resolved = [];
+
+        foreach ($definition['engagementTypes'] as $entry) {
+            if (is_array($entry) && is_string($entry['type'] ?? null) && str_starts_with($entry['type'], self::CUSTOM_EVENT_PREFIX)) {
+                $type = $resolve($entry['type']);
+
+                if (!is_string($type)) {
+                    continue;
+                }
+
+                $entry['type'] = $type;
+            }
+
+            $resolved[] = $entry;
+        }
+
+        $definition['engagementTypes'] = $resolved;
+
+        return $definition;
+    }
+
+    /**
+     * The org's own trigger events the recipe uses, by recipe-local key. A
+     * program or distributor names one as `customEvent:<key>`.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public function getCustomEvents(): array
+    {
+        return $this->customEvents;
+    }
+
+    /**
+     * The records the site already has that the recipe refers to, keyed by
+     * variable identifier, each with its `type`, `name` and optional `help`,
+     * in recipe order ({@see RecipeVariables}).
+     *
+     * @return array<string, array<mixed>>
+     */
+    public function getVariables(): array
+    {
+        return $this->variables;
     }
 
     /**

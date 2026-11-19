@@ -38,6 +38,7 @@ class OAuthClientAdapter implements ModelAdapter
             'trusted' => $model->isTrusted() ? 1 : 0,
             'dateUpdated' => $this->dateFormatterService->getDateStringOrNull($model->getDateUpdated()),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
+            'softwareId' => $model->getSoftwareId(),
         ];
     }
 
@@ -59,6 +60,7 @@ class OAuthClientAdapter implements ModelAdapter
             (bool) ($array['trusted'] ?? false),
             $this->dateFormatterService->getDateTimeOrNull($array['dateUpdated'] ?? null),
             $this->dateFormatterService->getDateTimeOrNull($array['dateCreated'] ?? null),
+            isset($array['softwareId']) ? (string) $array['softwareId'] : null,
         );
     }
 }

@@ -8,6 +8,7 @@ import { HelpTooltip } from '@service/components/help'
 import { BulkPickerModal } from '@service/components/bulk-picker-modal'
 import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 import { productsApi, liveListings, MAX_PRODUCT_OWNERS, type Product } from '@service/api/products'
 import { integrationName } from './integrationLabels'
 
@@ -21,6 +22,8 @@ const PICKER_PER_PAGE = 10
  */
 export function CollaboratorProductsCard({ collaboratorId }: { collaboratorId: number }) {
   const { translate } = useTranslation()
+  // Linking a collaborator to a product writes the product's owners.
+  const mayChange = useCan('update', 'product')
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [picking, setPicking] = useState(false)
@@ -85,10 +88,12 @@ export function CollaboratorProductsCard({ collaboratorId }: { collaboratorId: n
             {translate('Products')}
             <HelpTooltip topic="product-owners" side="right" />
           </CardTitle>
-          <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {translate('Link to a product')}
-          </Button>
+          {mayChange && (
+            <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {translate('Link to a product')}
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent>
@@ -117,10 +122,12 @@ export function CollaboratorProductsCard({ collaboratorId }: { collaboratorId: n
                       .join(', ') || translate('Not sold anywhere now')}
                   </span>
                 </span>
-                <Button size="sm" variant="outline" onClick={() => setUnlinking(product)} aria-label={`${translate('Unlink')} ${product.name}`}>
-                  <X className="h-4 w-4" aria-hidden="true" />
-                  {translate('Unlink')}
-                </Button>
+                {mayChange && (
+                  <Button size="sm" variant="outline" onClick={() => setUnlinking(product)} aria-label={`${translate('Unlink')} ${product.name}`}>
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    {translate('Unlink')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

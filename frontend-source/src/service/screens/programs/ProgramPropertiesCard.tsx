@@ -134,6 +134,7 @@ export function ProgramPropertiesCard({ draft }: { draft: ProgramPropertiesDraft
 
         {reach === 'chosen' ? (
           <StagedMembershipManager<Property, Property>
+            requires={{ action: 'update', target: 'program' }}
             title={translate('Properties')}
             currentItems={current}
             currentColumns={columns}

@@ -8,7 +8,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@service/components/ui/sheet'
-import { ActivityTimeline } from '@service/components/ActivityTimeline'
+import { ActivityTimeline, type ActivityReader } from '@service/components/ActivityTimeline'
 import type { NoteSourceType } from '@core/types/note'
 
 interface ActivityDrawerProps {
@@ -35,6 +35,11 @@ interface ActivityDrawerProps {
   open?: boolean
   /** Called when a controlled drawer closes. */
   onOpenChange?: (open: boolean) => void
+  /**
+   * Read the feed from here instead of the manager's notes route. The drawer
+   * is then read-only, with no search or date filters. Memoize it.
+   */
+  reader?: ActivityReader
 }
 
 /**
@@ -54,6 +59,7 @@ export function ActivityDrawer({
   pageSize = 30,
   open: controlledOpen,
   onOpenChange,
+  reader,
 }: ActivityDrawerProps) {
   const [ownOpen, setOwnOpen] = useState(false)
   const controlled = controlledOpen !== undefined
@@ -68,6 +74,8 @@ export function ActivityDrawer({
   // to the target. Without this the drawer would stay closed and the hash
   // would be ignored.
   useEffect(() => {
+    // A reader's lines are not the manager's notes, so a #note-X address names nothing in them.
+    if (reader) return
     const openIfHashPresent = () => {
       if (/^#note-\d+$/.test(window.location.hash)) {
         setOwnOpen(true)
@@ -76,7 +84,7 @@ export function ActivityDrawer({
     openIfHashPresent()
     window.addEventListener('hashchange', openIfHashPresent)
     return () => window.removeEventListener('hashchange', openIfHashPresent)
-  }, [])
+  }, [reader])
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -106,6 +114,7 @@ export function ActivityDrawer({
               contextLabel={contextLabel}
               pageSize={pageSize}
               notesLocked={notesLocked}
+              reader={reader}
               embedded
             />
           )}

@@ -23,6 +23,10 @@ import type { RecipeData } from '@service/api/recipes'
 import { incentiveConfigAsNumbers } from '@core/utils/money'
 import { applyEnhancementPatch, type EnhancementKey } from '@service/recipes/enhancements'
 import { rewriteDescribedValues } from '@service/recipes/describedValues'
+import type { DistributorCondition } from '@core/types/distributor'
+import { SCORE_TOTAL_POOL_RESOLVER } from '@core/types/distributor-shared'
+import { namesList } from '@service/i18n/text'
+import { conditionRules } from '@service/utils/distributor-bonus-words'
 
 /**
  * Display metadata for the recipe browser's facets and groupings. The clusters,
@@ -274,6 +278,17 @@ const POOL_RESOLVER_LABELS: Record<string, string> = {
   evenlySharedPool: 'Split evenly',
   topScoreWins: 'To the top performer',
   revenueSinceLastDistribution: 'Revenue since the last payout',
+  [SCORE_TOTAL_POOL_RESOLVER]: 'The scores added up',
+}
+
+/**
+ * Who a recipe's distributor pays, as words that follow its label. A recipe
+ * doesn't say whether the scores are money, so a score bound names no amount.
+ */
+function conditionsWords(conditions: DistributorCondition[] | undefined): string | null {
+  const translate = (text: string) => text
+  const rules = conditionRules(Array.isArray(conditions) ? conditions : [], undefined, { translate, translatePlural: (singular, plural, count) => (count === 1 ? singular : plural) })
+  return rules.length > 0 ? namesList(rules, translate) : null
 }
 
 const DISTRIBUTION_RESOLVER_LABELS: Record<string, string> = {
@@ -325,6 +340,8 @@ function recipeCurrencyLeads(units: string | undefined, currencies: Record<strin
 /** The props the program flow diagram needs, derived from a recipe program. */
 export interface ProgramDiagramProps {
   engagementTypes: string[]
+  /** Names for triggers the recipe brings, such as `customEvent:comment`, which no registry knows yet. */
+  engagementTypeNames?: Record<string, string>
   resolverType?: string
   incentiveType?: string
   transactionCompilers: string[]
@@ -366,7 +383,8 @@ export type RecipeConstruct =
       group: GroupDiagramProps
     }
   | {
-      kind: 'Distributor'
+      /** A distributor, or one of the org's own events the recipe adds. */
+      kind: 'Distributor' | 'Event'
       name: string
       description?: string
       roleNote?: string
@@ -383,6 +401,7 @@ interface PayloadProgram {
   transactionCompilers?: string[]
   units?: string
 }
+interface PayloadCustomEvent { name?: string; description?: string }
 interface PayloadCurrency { code?: string; name?: string; symbol?: string; symbolPosition?: string }
 interface PayloadGroup { name?: string; description?: string; sorter?: string; programs?: string[] }
 interface PayloadDistributor {
@@ -391,6 +410,7 @@ interface PayloadDistributor {
   distributionResolver?: string
   distributionPoolResolver?: string
   schedule?: unknown[]
+  conditions?: DistributorCondition[]
 }
 
 function parsePayload(recipe: CatalogRecipe): Record<string, unknown> | null {
@@ -444,7 +464,29 @@ export function parseRecipeConstructs(
   const notes = recipe.constructNotes ?? {}
   const programs = (payload.programs as Record<string, PayloadProgram>) ?? {}
   const recipeCurrencies = (payload.currencies as Record<string, PayloadCurrency>) ?? {}
+  const customEvents = (payload.customEvents as Record<string, PayloadCustomEvent>) ?? {}
+  const eventNames: Record<string, string> = Object.fromEntries(
+    Object.entries(customEvents)
+      .filter(([, event]) => event?.name)
+      .map(([key, event]) => [`customEvent:${key}`, event.name as string]),
+  )
   const out: RecipeConstruct[] = []
+
+  // The org's own events come first: the programs and distributors below use them.
+  for (const event of Object.values(customEvents)) {
+    if (!event?.name) continue
+    out.push({
+      kind: 'Event',
+      name: event.name,
+      description: event.description,
+      roleNote: notes[event.name],
+      specs: [
+        { label: 'Sent by', value: 'Your site, with an API key' },
+        { label: 'Credits', value: 'The collaborator each send names' },
+        { label: 'If you have one by this name', value: 'Siren uses yours' },
+      ],
+    })
+  }
 
   for (const p of Object.values(programs)) {
     if (!p?.name) continue
@@ -455,6 +497,7 @@ export function parseRecipeConstructs(
       roleNote: notes[p.name],
       program: {
         engagementTypes: (p.engagementTypes ?? []).map((e) => e.type ?? '').filter(Boolean),
+        engagementTypeNames: eventNames,
         resolverType: p.incentiveResolverType,
         incentiveType: p.incentiveType,
         // Created programs always include the line-item compiler; default it so
@@ -487,6 +530,7 @@ export function parseRecipeConstructs(
 
   for (const d of Object.values((payload.distributors as Record<string, PayloadDistributor>) ?? {})) {
     if (!d?.name) continue
+    const paysOnly = conditionsWords(d.conditions)
     out.push({
       kind: 'Distributor',
       name: d.name,
@@ -496,6 +540,7 @@ export function parseRecipeConstructs(
         { label: 'Split', value: DISTRIBUTION_RESOLVER_LABELS[d.distributionResolver ?? ''] ?? 'Shared by the group' },
         { label: 'Pool', value: POOL_RESOLVER_LABELS[d.distributionPoolResolver ?? ''] ?? 'Shared revenue' },
         { label: 'Schedule', value: Array.isArray(d.schedule) && d.schedule.length ? 'Recurring' : 'Scheduled' },
+        ...(paysOnly ? [{ label: 'Pays only those who', value: paysOnly }] : []),
       ],
     })
   }

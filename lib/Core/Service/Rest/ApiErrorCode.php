@@ -152,4 +152,15 @@ final class ApiErrorCode
     {
         return $response->setStatus($status)->setJson(['error' => ['message' => $message, 'code' => $code]]);
     }
+
+    /**
+     * 410: the organization archived this event of its own, so Siren no
+     * longer records sends to its address. An unknown address is a 404.
+     */
+    public const EVENT_ARCHIVED = 'event_archived';
+
+    /**
+     * 403: the organization's plan allows no more events of its own, or none.
+     */
+    public const EVENT_LIMIT_REACHED = 'event_limit_reached';
 }

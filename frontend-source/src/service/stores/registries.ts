@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { CurrencyOption, RegistryOption } from '@core/types/registry'
+import type { DistributorConditionOption } from '@core/types/distributor'
 import { registriesApi } from '@service/api/registries'
 
 interface RegistryState {
@@ -17,6 +18,8 @@ interface RegistryState {
   metricFilterTypes: RegistryOption[]
   transactionSources: RegistryOption[]
   programGroupSorters: RegistryOption[]
+  /** The condition types a distributor can hold. Empty where the server lists none. */
+  distributorConditions: DistributorConditionOption[]
 
   // Loading states
   isLoading: boolean
@@ -38,6 +41,7 @@ interface RegistryState {
     metricFilterTypes: boolean
     transactionSources: boolean
     programGroupSorters: boolean
+    distributorConditions: boolean
   }
 
   /** True once the currency registry has been asked for, so screens that only format amounts load it once. */
@@ -59,6 +63,7 @@ interface RegistryState {
   fetchMetricFilterTypes: () => Promise<void>
   fetchTransactionSources: () => Promise<void>
   fetchProgramGroupSorters: () => Promise<void>
+  fetchDistributorConditions: () => Promise<void>
   fetchAll: () => Promise<void>
   clearError: () => void
 }
@@ -79,6 +84,7 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
   metricFilterTypes: [],
   transactionSources: [],
   programGroupSorters: [],
+  distributorConditions: [],
 
   // Loading states
   isLoading: false,
@@ -98,6 +104,7 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
     metricFilterTypes: false,
     transactionSources: false,
     programGroupSorters: false,
+    distributorConditions: false,
   },
 
   ensureCurrencies: () => {
@@ -353,6 +360,25 @@ export const useRegistryStore = create<RegistryState>((set, get) => ({
       set((state) => ({
         error: err instanceof Error ? err.message : 'Failed to fetch program group sorters',
         loadingStates: { ...state.loadingStates, programGroupSorters: false },
+      }))
+    }
+  },
+
+  fetchDistributorConditions: async () => {
+    set((state) => ({
+      loadingStates: { ...state.loadingStates, distributorConditions: true },
+    }))
+    try {
+      const response = await registriesApi.distributorConditions()
+      set((state) => ({
+        distributorConditions: response.options ?? [],
+        loadingStates: { ...state.loadingStates, distributorConditions: false },
+      }))
+    } catch {
+      // A server without the conditions route answers 404. The editor then offers no conditions, as before.
+      set((state) => ({
+        distributorConditions: [],
+        loadingStates: { ...state.loadingStates, distributorConditions: false },
       }))
     }
   },

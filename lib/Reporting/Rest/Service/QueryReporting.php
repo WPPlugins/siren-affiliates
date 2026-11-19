@@ -27,6 +27,7 @@ use Siren\Reporting\Service\Services\ReportingQueryTranslator;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
+use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 
 /**
  * POST endpoint for querying reporting data.
@@ -71,6 +72,7 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
     protected CollaboratorDatastore $collaboratorDatastore;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
+    protected PropertyContextProvider $propertyContext;
 
     public function __construct(
         ReportingQueryTranslator $translator,
@@ -81,6 +83,7 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
         CollaboratorDatastore $collaboratorDatastore,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
+        PropertyContextProvider $propertyContext,
         ?CouponCodeHolder $couponHolders = null
     )
     {
@@ -93,6 +96,7 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
+        $this->propertyContext = $propertyContext;
     }
 
     /**
@@ -100,10 +104,30 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
      */
     public function getResponse(Request $request): Response
     {
+        $entity = $request->getParam('entity');
+        $metrics = $request->getParam('metrics', []);
+        $metrics = is_array($metrics) ? $metrics : [];
+
+        // Balance and earnings rollups carry no Property, so they cannot be
+        // narrowed to the Properties a member may access. Refuse the read
+        // instead of returning organization-wide reward totals. Percentile
+        // reports read the standings rollup, which carries a Property, and
+        // stay available. The gate is the member's access, not the Property
+        // they are viewing, so a member with every Property is unaffected.
+        if (
+            $entity === 'obligations'
+            && !$this->hasPercentileMetric($metrics)
+            && $this->propertyContext->getAccessiblePropertyIds() !== null
+        ) {
+            return $this->response->setJson([
+                'error' => 'Obligation reports are unavailable for property-limited access.',
+            ])->setStatus(403);
+        }
+
         // Get query from request body
         $query = [
-            'entity' => $request->getParam('entity'),
-            'metrics' => $request->getParam('metrics', []),
+            'entity' => $entity,
+            'metrics' => $metrics,
             'dimensions' => $request->getParam('dimensions', []),
             'date_range' => $request->getParam('date_range'),
             'filters' => $this->enforceOwnerScope($request),
@@ -124,6 +148,18 @@ class QueryReporting implements Controller, HasMiddleware, HasValidations, HasIn
         $this->response->setJson($result)->setStatus($isUnsupported ? 422 : 200);
 
         return $this->response;
+    }
+
+    /** @param mixed[] $metrics */
+    protected function hasPercentileMetric(array $metrics): bool
+    {
+        foreach ($metrics as $metric) {
+            if (is_string($metric) && str_starts_with($metric, 'percentile:')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

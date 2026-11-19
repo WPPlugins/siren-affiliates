@@ -39,16 +39,16 @@ interface EarningsCardProps {
   amounts: Array<{ value: number; currency: string; symbol: string }>
   icon: React.ReactNode
   description?: string
-  /** How this month so far compares with the same point last month. */
-  change?: Change
+  /** How this month so far compares with the same point last month, one per currency. */
+  changes?: Array<{ currency: string; change: Change }>
   helpTopic?: HelpTopic
   onLearnMore?: (topic: HelpTopic) => void
 }
 
-function EarningsCard({ label, amounts, icon, description, change, helpTopic, onLearnMore }: EarningsCardProps) {
+function EarningsCard({ label, amounts, icon, description, changes, helpTopic, onLearnMore }: EarningsCardProps) {
   const { formatMoney } = usePortalMoney()
   return (
-    <Card>
+    <Card role="group" aria-label={label}>
       <CardContent className="pt-6">
         <div className="flex items-start justify-between">
           <div className="space-y-1">
@@ -74,7 +74,10 @@ function EarningsCard({ label, amounts, icon, description, change, helpTopic, on
             {description && (
               <p className="text-xs text-muted-foreground">{description}</p>
             )}
-            {change && <ChangeLine change={change} />}
+            {/* One comparison per currency, named when there are several, so none speaks for another. */}
+            {changes?.map(({ currency, change }) => (
+              <ChangeLine key={currency} change={change} prefix={changes.length > 1 ? currency : undefined} />
+            ))}
           </div>
           <div className="p-2 rounded-lg bg-muted">
             {icon}
@@ -104,6 +107,7 @@ export function CollaboratorDashboardScreen() {
     balanceSummary,
     payouts,
     moneyTruncated,
+    payoutsUnloaded,
     isLoadingReporting,
     error,
     fetchProfile,
@@ -139,10 +143,10 @@ export function CollaboratorDashboardScreen() {
     )
   }
 
-  const primaryCurrency = balanceSummary[0]
-  const monthChange = primaryCurrency
-    ? changeFrom(primaryCurrency.thisMonth, primaryCurrency.lastMonthSoFar, primaryCurrency.previousMonth)
-    : undefined
+  const monthChanges = balanceSummary.map((summary) => ({
+    currency: summary.currency,
+    change: changeFrom(summary.thisMonth, summary.lastMonthSoFar, summary.previousMonth),
+  }))
 
   // Every amount below comes from the same summary, which is added up from the
   // collaborator's rewards through the status mapping in collaborator-money.
@@ -189,6 +193,11 @@ export function CollaboratorDashboardScreen() {
             {translate('You have more rewards than this page can add up. The totals below cover your most recent rewards only.')}
           </p>
         )}
+        {payoutsUnloaded && (
+          <p className="mb-3 text-sm text-muted-foreground">
+            {translate("Some payouts couldn't be loaded, so these totals may be low.")}
+          </p>
+        )}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
           <EarningsCard
             label={translate('Payable')}
@@ -216,7 +225,7 @@ export function CollaboratorDashboardScreen() {
             label={translate('This Month')}
             amounts={getAmounts('thisMonth')}
             icon={<TrendingUp className="h-5 w-5" />}
-            change={monthChange}
+            changes={monthChanges}
             helpTopic="collab-this-month"
             onLearnMore={handleLearnMore}
           />

@@ -2,8 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Routes, Route } from 'react-router-dom'
 import { configureApi } from '@service/api/client'
-import { ProgramsListScreen, ProgramsEditScreen, ProgramViewScreen } from '@service/screens/programs'
-import { RecipeBrowserScreen, RecipeDetailScreen, ImportDetailScreen } from '@service/screens/recipes'
+import { ProgramsListScreen, ProgramViewScreen, ProgramCreateWizard, ProgramEditRoute } from '@service/screens/programs'
+import { RecipeBrowserScreen, RecipeDetailScreen, ImportDetailScreen, ImportRecipeScreen } from '@service/screens/recipes'
 import { Toaster } from '@service/components/ui'
 import { WordPressRouter } from '../WordPressRouter'
 import '../types' // Global Window interface augmentation
@@ -27,15 +27,18 @@ if (container) {
         <div className="p-4">
           <Routes>
             <Route path="/programs" element={<ProgramsListScreen />} />
-            <Route path="/programs/new" element={<ProgramsEditScreen />} />
-            <Route path="/programs/:id" element={<ProgramsEditScreen />} />
+            <Route path="/programs/new" element={<ProgramCreateWizard />} />
+            <Route path="/programs/:id" element={<ProgramEditRoute />} />
+            <Route path="/programs/:id/setup" element={<ProgramCreateWizard />} />
             <Route path="/programs/:id/view" element={<ProgramViewScreen />} />
             {/* Recipe browser lives in this mount so the cold start and
                 "Browse recipes" button can navigate to it client-side. */}
             <Route path="/recipes/browse" element={<RecipeBrowserScreen />} />
             <Route path="/recipes/browse/:slug" element={<RecipeDetailScreen />} />
-            {/* Apply enqueues an async import on WordPress; show its progress
-                here so the merchant isn't bounced to a missing route. */}
+            {/* "Use this recipe" opens the import wizard at /import?catalog=<slug>,
+                and the import it applies shows its progress here, so the
+                merchant isn't bounced to a missing route. */}
+            <Route path="/import" element={<ImportRecipeScreen />} />
             <Route path="/import/imports/:jobId" element={<ImportDetailScreen />} />
             {/* Redirect root to programs list */}
             <Route index element={<ProgramsListScreen />} />

@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ChevronDown } from 'lucide-react'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
 import {
@@ -11,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@service/components/ui'
 import { isPageActive, type SidebarGroup } from './groups'
+import { NAV_FOCUS_RING, NavGroupButton, NavPageLink, NavSubList, navListClass, useOpenGroups } from './navRows'
 
 /**
  * A badge beside a page, keyed by route path. A number is a count, such as how
@@ -65,7 +65,7 @@ function groupCount(group: SidebarGroup, badges: NavBadges | undefined): number 
 }
 
 /** A count, which a screen reader hears as "3 waiting". */
-function CountPill({ count, label }: { count: number; label?: string }) {
+export function CountPill({ count, label }: { count: number; label?: string }) {
   const { translate } = useTranslation()
   return (
     <span className="ml-auto min-w-[1.25rem] flex-shrink-0 rounded-full bg-badge px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-badge-foreground tabular-nums">
@@ -99,38 +99,10 @@ function groupButtonName(label: string, count: number, waiting: string): string 
   return count > 0 ? `${label} menu, ${count} ${waiting}` : `${label} menu`
 }
 
-const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const focusRing = NAV_FOCUS_RING
 
 /** Where the browser keeps the groups a person opened by hand. */
 export const OPEN_GROUPS_STORAGE_KEY = 'siren_sidebar_open_groups'
-
-function readOpenGroups(): string[] {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(OPEN_GROUPS_STORAGE_KEY) ?? '[]')
-    return Array.isArray(stored) ? stored.filter((key): key is string => typeof key === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-/**
- * The groups a person opened, kept for their next visit. A browser that
- * refuses storage, such as a private window, keeps them for this page only.
- */
-function useOpenGroups(): [string[], (next: string[]) => void] {
-  const [opened, setOpened] = useState(readOpenGroups)
-
-  const remember = useCallback((next: string[]) => {
-    setOpened(next)
-    try {
-      window.localStorage.setItem(OPEN_GROUPS_STORAGE_KEY, JSON.stringify(next))
-    } catch {
-      // Kept for this page only.
-    }
-  }, [])
-
-  return [opened, remember]
-}
 
 /**
  * The groups with their labels. A group row only opens and closes its pages,
@@ -141,7 +113,7 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
   const { translate } = useTranslation()
   const { pathname } = useLocation()
   const currentKey = groups.find((group) => group.pages.some((page) => isPageActive(pathname, page.to)))?.key ?? null
-  const [opened, remember] = useOpenGroups()
+  const [opened, remember] = useOpenGroups(OPEN_GROUPS_STORAGE_KEY)
   // The current group opens when the person arrives in it, and stays shut if
   // they close it while they remain on its pages.
   const [autoKey, setAutoKey] = useState<string | null>(currentKey)
@@ -149,10 +121,6 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
   useEffect(() => {
     setAutoKey(currentKey)
   }, [currentKey])
-
-  const rowHeight = isDrawer ? 'h-10' : 'h-8'
-  const rowText = isDrawer ? 'text-[15px]' : 'text-[13px]'
-  const pageText = isDrawer ? 'text-sm' : 'text-[13px]'
 
   const toggle = (key: string, isOpen: boolean) => {
     if (isOpen) {
@@ -164,7 +132,7 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
   }
 
   return (
-    <ul className={cn('px-2', isDrawer ? 'space-y-0.5' : 'space-y-px')}>
+    <ul className={navListClass(1, isDrawer)}>
       {groups.map((group) => {
         const isCurrent = group.key === currentKey
         const isOpen = opened.includes(group.key) || autoKey === group.key
@@ -176,58 +144,35 @@ function ExpandedGroups({ groups, isDrawer, navBadges }: Omit<GroupNavProps, 'is
 
         return (
           <li key={group.key} data-tour={`nav-${group.key}`}>
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              aria-controls={isOpen ? regionId : undefined}
-              aria-label={groupButtonName(label, count, translate(groupLabel(group, navBadges, 'waiting')))}
-              onClick={() => toggle(group.key, isOpen)}
-              className={cn(
-                'flex w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors hover:bg-accent hover:text-accent-foreground',
-                rowHeight,
-                rowText,
-                isCurrent ? 'font-medium text-foreground' : 'text-muted-foreground',
-                focusRing
-              )}
-            >
-              <Icon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-              <span className="truncate">{label}</span>
-              {count > 0 && <CountPill count={count} label={groupLabel(group, navBadges, 'waiting')} />}
-              <ChevronDown
-                className={cn('h-3.5 w-3.5 flex-shrink-0 transition-transform', count > 0 ? 'ml-1' : 'ml-auto', isOpen && 'rotate-180')}
-                aria-hidden="true"
-              />
-            </button>
+            <NavGroupButton
+              label={label}
+              icon={<Icon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />}
+              level={1}
+              isOpen={isOpen}
+              isCurrent={isCurrent}
+              isDrawer={isDrawer}
+              controls={regionId}
+              ariaLabel={groupButtonName(label, count, translate(groupLabel(group, navBadges, 'waiting')))}
+              onToggle={() => toggle(group.key, isOpen)}
+              trailing={count > 0 ? <CountPill count={count} label={groupLabel(group, navBadges, 'waiting')} /> : undefined}
+            />
             {isOpen && (
-              <ul
-                id={regionId}
-                aria-label={label}
-                className="relative mt-px mb-1 space-y-px before:absolute before:bottom-1 before:left-[1.05rem] before:top-1 before:w-px before:bg-border"
-              >
-                {group.pages.map((page) => {
-                  const isActive = isPageActive(pathname, page.to)
-                  return (
-                    <li key={page.to}>
-                      <Link
-                        to={linkTarget(navBadges, page.to)}
-                        aria-current={isActive ? 'page' : undefined}
-                        data-tour-page={page.to}
-                        data-tour={`nav-link-${page.to.replace(/^\//, '').replace(/\//g, '-')}`}
-                        className={cn(
-                          'flex items-center gap-2 rounded-md pl-9 pr-2.5 transition-colors hover:bg-accent hover:text-accent-foreground',
-                          rowHeight,
-                          pageText,
-                          isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground',
-                          focusRing
-                        )}
-                      >
-                        <span className="truncate">{translate(page.label)}</span>
-                        <PageBadge badges={navBadges} to={page.to} />
-                      </Link>
-                    </li>
-                  )
-                })}
-              </ul>
+              <NavSubList id={regionId} label={label} level={2} isDrawer={isDrawer}>
+                {group.pages.map((page) => (
+                  <li key={page.to}>
+                    <NavPageLink
+                      to={linkTarget(navBadges, page.to)}
+                      label={translate(page.label)}
+                      level={2}
+                      isActive={isPageActive(pathname, page.to)}
+                      isDrawer={isDrawer}
+                      dataTourPage={page.to}
+                      dataTour={`nav-link-${page.to.replace(/^\//, '').replace(/\//g, '-')}`}
+                      trailing={<PageBadge badges={navBadges} to={page.to} />}
+                    />
+                  </li>
+                ))}
+              </NavSubList>
             )}
           </li>
         )

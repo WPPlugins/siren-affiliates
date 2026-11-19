@@ -17,6 +17,8 @@ export interface EditorFlowCard {
   note?: ReactNode
   /** Reads the card as still needing an answer. The chart's footer says what. */
   unanswered?: boolean
+  /** The form saves without an answer here, so the card is never marked as needing one. */
+  optional?: boolean
   /** Names a card that stands for the items it doesn't draw. */
   more?: string[]
   section?: EditorFlowSection
@@ -104,12 +106,23 @@ export class EditorFlow {
   }
 }
 
-/** Trims a long list to what fits: the first few, and one card naming the rest. */
+/**
+ * Trims a long list to what fits: the first few, and one card naming the rest.
+ * A card that still needs an answer never folds, so it always shows and can
+ * take focus, even past the limit.
+ */
 export function foldCards(cards: EditorFlowCard[], limit: number, more: (count: number) => EditorFlowCard): EditorFlowCard[] {
   if (cards.length <= limit) return cards
 
-  const kept = cards.slice(0, limit - 1)
-  const rest = cards.slice(limit - 1)
+  const needs = (card: EditorFlowCard) => Boolean(card.unanswered) && !card.optional
+  const kept = new Set(cards.filter(needs))
+  for (const card of cards) {
+    if (kept.size >= limit - 1) break
+    kept.add(card)
+  }
 
-  return [...kept, { ...more(rest.length), more: rest.map((card) => String(card.value)) }]
+  const rest = cards.filter((card) => !kept.has(card))
+  if (rest.length === 0) return cards
+
+  return [...cards.filter((card) => kept.has(card)), { ...more(rest.length), more: rest.map((card) => String(card.value)) }]
 }

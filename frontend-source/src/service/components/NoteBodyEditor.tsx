@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { InputRule, mergeAttributes, type Editor, type JSONContent } from '@tiptap/core'
 import Document from '@tiptap/extension-document'
@@ -11,7 +11,7 @@ import { PluginKey } from '@tiptap/pm/state'
 import { exitSuggestion } from '@tiptap/suggestion'
 import { Braces } from 'lucide-react'
 import { Button } from '@service/components/ui/button'
-import { TokenPicker } from '@service/components/TokenPicker'
+import { TokenPicker, useEditorBoundPicker } from '@service/components/TokenPicker'
 import { findRecordById, recordLabel, recordTypeNamed, type NoteRecordItem } from '@service/components/noteRecordSearch'
 import { useRecordPicker } from '@service/components/useRecordPicker'
 import type { NoteLink } from '@core/types/note'
@@ -284,20 +284,7 @@ export function NoteBodyEditor({
     editor?.commands.clearContent()
   }, [editor, resetKey])
 
-  // The picker's popover hears Escape before the editor does, and keeps the
-  // editor from seeing it. So closing the popover ends the search in the
-  // editor too, whatever state the search is in, and a reply that comes
-  // later is dropped. Otherwise the search would go on as typing continues.
-  const pickerState = useMemo(
-    () => ({
-      ...state,
-      close: () => {
-        if (editor && !editor.isDestroyed && RECORD_PICKER_KEY.getState(editor.state)?.active) exitSuggestion(editor.view, RECORD_PICKER_KEY)
-        else state.close()
-      },
-    }),
-    [state, editor],
-  )
+  const pickerState = useEditorBoundPicker(state, editor, RECORD_PICKER_KEY)
 
   return (
     <div className="siren-notification-editor" onWheel={keepPickerScrolling} onTouchMove={keepPickerScrolling}>

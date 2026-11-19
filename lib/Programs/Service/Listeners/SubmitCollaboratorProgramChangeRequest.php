@@ -21,7 +21,6 @@ use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Events\CollaboratorMembershipsNaming;
 use Siren\Collaborators\Core\Services\SignupMembershipClaims;
 use Siren\Programs\Core\Models\Program;
-use Siren\Roles\Enums\Roles;
 use Siren\Roles\Strategies\SirenUserLocatorStrategy;
 use Siren\Validations\Core\Events\TokenActionSubmitted;
 
@@ -174,7 +173,7 @@ class SubmitCollaboratorProgramChangeRequest implements CanHandle
                     $request = is_numeric($payload['iat'] ?? null) ? (string) $payload['iat'] : bin2hex(random_bytes(8));
 
                     if(!($payload['approveOnSignup'] ?? true)) {
-                        $emailAddresses = Arr::pluck($this->managerLocator->getUsersWithAllRoles(Roles::ProgramManager), 'email');
+                        $emailAddresses = Arr::pluck($this->managerLocator->getProgramManagers(), 'email');
 
                         // On a multi-org platform the approval link must name
                         // the org it approves for. The job signs the link when

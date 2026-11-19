@@ -25,7 +25,7 @@
 
 import type { Program, ProgramStatus } from '@core/types/program'
 import type { Distributor, DistributorStatus } from '@core/types/distributor'
-import { REVENUE_POOL_RESOLVER } from '@core/types/distributor'
+import { REVENUE_POOL_RESOLVER } from '@core/types/distributor-shared'
 import type { ProgramGroup, ProgramGroupSorter } from '@core/types/program-group'
 import type { Collaborator, CollaboratorStatus } from '@core/types/collaborator'
 

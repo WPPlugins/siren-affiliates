@@ -12,9 +12,9 @@ use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Rest\Traits\WithEndpointBase;
-use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Commerce\Models\Currency;
 use Siren\Configs\Service\Providers\RegistriesServiceConfigurationProvider;
+use Siren\Configs\Service\Services\CurrencyDefinitions;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
@@ -56,7 +56,7 @@ class GetCurrencies implements Controller, HasMiddleware, HasInterceptors
 
     protected Response $response;
     protected CurrentContextResolverStrategy $currentContextResolver;
-    protected CurrencyProviderService $currencyProvider;
+    protected CurrencyDefinitions $currencies;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
 
@@ -65,7 +65,7 @@ class GetCurrencies implements Controller, HasMiddleware, HasInterceptors
         Response $response,
         RegistriesServiceConfigurationProvider $config,
         CurrentContextResolverStrategy $contextResolverStrategy,
-        CurrencyProviderService $currencyProvider,
+        CurrencyDefinitions $currencies,
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor
     ) {
@@ -73,7 +73,7 @@ class GetCurrencies implements Controller, HasMiddleware, HasInterceptors
         $this->response = $response;
         $this->endpointBaseConfigProvider = $config;
         $this->currentContextResolver = $contextResolverStrategy;
-        $this->currencyProvider = $currencyProvider;
+        $this->currencies = $currencies;
         $this->responseNormalizerInterceptor = $responseNormalizerInterceptor;
         $this->opportunityIdResponseInterceptor = $opportunityIdResponseInterceptor;
     }
@@ -86,27 +86,7 @@ class GetCurrencies implements Controller, HasMiddleware, HasInterceptors
      */
     public function getResponse(Request $request): Response
     {
-        /** @var Currency[] $currencies */
-        $currencies = $this->currencyProvider->getCurrencies();
-
-        $default = $this->currencyProvider->getDefaultCurrency();
-        $defaultCode = $default ? $default->getId() : null;
-
-        $result = array_map(function (Currency $currency) use ($defaultCode) {
-            return [
-                'code' => $currency->getId(),
-                'label' => $currency->getId(),
-                'name' => $currency->getName(),
-                'symbol' => $currency->getSymbol(),
-                'symbolPosition' => $currency->getPosition(),
-                'scale' => $currency->getScale(),
-                'decimalPlaces' => $currency->getDecimalPlaces(),
-                'type' => $currency->getType(),
-                'isDefault' => $currency->getId() === $defaultCode,
-            ];
-        }, $currencies);
-
-        $this->response->setJson(array_values($result))->setStatus(200);
+        $this->response->setJson($this->currencies->all())->setStatus(200);
 
         return $this->response;
     }

@@ -20,6 +20,7 @@ import {
   LoadingSpinner,
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help/HelpTooltip'
+import { Link } from '@service/components/Link'
 import { DataTable, type ColumnDef } from '@service/components/data-table'
 import { HelpDrawer } from '@service/components/help/HelpDrawer'
 import type { HelpTopic } from '@service/components/help/help-content'
@@ -33,12 +34,9 @@ import {
   UNSET_CURRENCY,
   earningsOverTime,
   indexPayoutStatuses,
-  moneyStateFor,
   newestPayoutsFirst,
   payoutDate,
-  payoutStatusOf,
-  rewardStatusBadge,
-  rewardStatusLabel,
+  rewardRowStatus,
 } from '@service/utils/collaborator-money'
 
 // =============================================================================
@@ -106,10 +104,11 @@ interface PayoutItem {
  * Maps Obligation to CommissionItem for display.
  *
  * The label and color come from the one status mapping the portal's totals use, so
- * a row can never be labelled differently from the card it is counted in.
+ * a row can never be labelled differently from the card it is counted in. A reward
+ * whose payout was not loaded is in no card, so its row says so.
  */
 function toCommissionItem(obligation: Obligation, payoutStatuses: Map<number, string>): CommissionItem {
-  const payoutStatus = payoutStatusOf(obligation, payoutStatuses)
+  const status = rewardRowStatus(obligation, payoutStatuses)
 
   return {
     id: obligation.id,
@@ -121,9 +120,9 @@ function toCommissionItem(obligation: Obligation, payoutStatuses: Map<number, st
     orderCurrency: obligation.conversionAmount != null ? UNSET_CURRENCY : currencyOf(obligation),
     commission: obligation.value,
     currency: currencyOf(obligation),
-    statusKey: moneyStateFor(obligation.status, payoutStatus) ?? obligation.status,
-    statusLabel: rewardStatusLabel(obligation.status, payoutStatus),
-    statusBadge: rewardStatusBadge(obligation.status, payoutStatus),
+    statusKey: status.key,
+    statusLabel: status.label,
+    statusBadge: status.badge,
     date: obligation.dateCreated,
     programName: obligation.programName,
   }
@@ -184,13 +183,17 @@ function formatDate(dateString: string) {
 type SortField = 'date' | 'orderTotal' | 'commission' | 'status'
 type SortOrder = 'asc' | 'desc'
 
+/** Where a reward or a payout opens, when the portal has a page for it. The WordPress portal has none, so it passes nothing. */
+export type RecordPath = (type: 'reward' | 'payout', id: number) => string
+
 interface CommissionsTableProps {
   data: CommissionItem[]
   isLoading?: boolean
   onLearnMore: (topic: HelpTopic) => void
+  recordPath?: RecordPath
 }
 
-function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProps) {
+function CommissionsTable({ data, isLoading, onLearnMore, recordPath }: CommissionsTableProps) {
   const { translate } = useTranslation()
   const { formatMoney } = usePortalMoney()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -264,6 +267,11 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
         <>
           <span className="font-mono text-sm">{item.orderId}</span>
           {item.programName && <span className="block text-xs text-muted-foreground">{item.programName}</span>}
+          {recordPath && (
+            <Link to={recordPath('reward', item.id)} className="block text-xs text-primary hover:underline md:hidden" aria-label={`${translate('Details for reward')} #${item.id}`}>
+              {translate('Details')}
+            </Link>
+          )}
         </>
       ),
     },
@@ -289,6 +297,20 @@ function CommissionsTable({ data, isLoading, onLearnMore }: CommissionsTableProp
       headerAdornment: <HelpTooltip topic="collab-earnings-status" onLearnMore={onLearnMore} />,
       cell: (item) => <span className={item.statusBadge}>{item.statusLabel}</span>,
     },
+    ...(recordPath
+      ? [
+          {
+            id: 'details',
+            header: translate('Details'),
+            className: 'hidden md:table-cell',
+            cell: (item: CommissionItem) => (
+              <Link to={recordPath('reward', item.id)} className="text-sm text-primary hover:underline" aria-label={`${translate('Details for reward')} #${item.id}`}>
+                {translate('Details')}
+              </Link>
+            ),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -380,9 +402,10 @@ interface PaymentsTableProps {
   data: PayoutItem[]
   isLoading?: boolean
   onLearnMore: (topic: HelpTopic) => void
+  recordPath?: RecordPath
 }
 
-function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
+function PaymentsTable({ data, isLoading, onLearnMore, recordPath }: PaymentsTableProps) {
   const { translate } = useTranslation()
   const { formatMoney } = usePortalMoney()
   const [expandedId, setExpandedId] = useState<number | null>(null)
@@ -470,7 +493,16 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
       id: 'date',
       header: translate('Date'),
       sortable: true,
-      cell: (payout) => <span className="text-sm">{formatDate(payout.date)}</span>,
+      cell: (payout) => (
+        <>
+          <span className="text-sm">{formatDate(payout.date)}</span>
+          {recordPath && (
+            <Link to={recordPath('payout', payout.id)} className="block text-xs text-primary hover:underline md:hidden" aria-label={`${translate('Details for payout')} #${payout.id}`}>
+              {translate('Details')}
+            </Link>
+          )}
+        </>
+      ),
     },
     {
       id: 'amount',
@@ -496,6 +528,20 @@ function PaymentsTable({ data, isLoading, onLearnMore }: PaymentsTableProps) {
       sortable: true,
       cell: (payout) => <span className={payoutStatusColors[payout.status]}>{payoutStatusLabels[payout.status]}</span>,
     },
+    ...(recordPath
+      ? [
+          {
+            id: 'details',
+            header: translate('Details'),
+            className: 'hidden md:table-cell',
+            cell: (payout: PayoutItem) => (
+              <Link to={recordPath('payout', payout.id)} className="text-sm text-primary hover:underline" aria-label={`${translate('Details for payout')} #${payout.id}`}>
+                {translate('Details')}
+              </Link>
+            ),
+          },
+        ]
+      : []),
   ]
 
   const renderIncluded = (payout: PayoutItem) =>
@@ -633,13 +679,14 @@ function MultiCurrencyAmount({
  * Every figure here is built from the collaborator's rewards and payouts through the
  * status mapping in collaborator-money, so the cards, the chart and the tables agree.
  */
-export function CollaboratorRewardsScreen() {
+export function CollaboratorRewardsScreen({ recordPath }: { recordPath?: RecordPath } = {}) {
   const { translate } = useTranslation()
   const { formatMoney, formatCompactMoney, currencyName } = usePortalMoney()
   const {
     collaboratorId,
     balanceSummary,
     moneyTruncated,
+    payoutsUnloaded,
     isLoadingReporting,
     rewards,
     isLoadingRewards,
@@ -716,6 +763,12 @@ export function CollaboratorRewardsScreen() {
         </p>
       )}
 
+      {payoutsUnloaded && (
+        <p className="text-sm text-muted-foreground">
+          {translate("Some payouts couldn't be loaded, so these totals may be low.")}
+        </p>
+      )}
+
       {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -724,7 +777,7 @@ export function CollaboratorRewardsScreen() {
               Payable
               <HelpTooltip topic="collab-earnings-confirmed" onLearnMore={handleLearnMore} />
             </div>
-            <MultiCurrencyAmount amounts={payableAmounts} colorClass="text-green-600" />
+            <MultiCurrencyAmount amounts={payableAmounts} colorClass="text-green-600 dark:text-green-400" />
             <div className="text-xs text-muted-foreground mt-1">approved, not paid yet</div>
           </CardContent>
         </Card>
@@ -735,7 +788,7 @@ export function CollaboratorRewardsScreen() {
               Awaiting approval
               <HelpTooltip topic="collab-earnings-pending" onLearnMore={handleLearnMore} />
             </div>
-            <MultiCurrencyAmount amounts={awaitingAmounts} colorClass="text-yellow-600" />
+            <MultiCurrencyAmount amounts={awaitingAmounts} colorClass="text-yellow-600 dark:text-yellow-400" />
             <div className="text-xs text-muted-foreground mt-1">sales not approved yet</div>
           </CardContent>
         </Card>
@@ -886,11 +939,11 @@ export function CollaboratorRewardsScreen() {
         </TabsContent>
 
         <TabsContent value="commissions" className="mt-4">
-          <CommissionsTable data={commissionItems} isLoading={isLoadingRewards} onLearnMore={handleLearnMore} />
+          <CommissionsTable data={commissionItems} isLoading={isLoadingRewards} onLearnMore={handleLearnMore} recordPath={recordPath} />
         </TabsContent>
 
         <TabsContent value="payments" className="mt-4">
-          <PaymentsTable data={payoutItems} isLoading={isLoadingPayouts} onLearnMore={handleLearnMore} />
+          <PaymentsTable data={payoutItems} isLoading={isLoadingPayouts} onLearnMore={handleLearnMore} recordPath={recordPath} />
         </TabsContent>
       </Tabs>
 

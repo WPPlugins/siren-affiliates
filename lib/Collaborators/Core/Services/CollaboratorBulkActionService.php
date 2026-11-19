@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Core\Services;
 
+use Siren\Core\Core\Exceptions\BulkDeleteInterruptedException;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Core\Models\PermanentDeletePolicy;
 use InvalidArgumentException;
@@ -118,6 +119,8 @@ class CollaboratorBulkActionService
      * @param array<string, mixed> $params The request's params, for actions another feature runs.
      * @throws InvalidArgumentException When a required id is missing or the action is unknown.
      * @throws CollaboratorDeletionRefusedException When a permanent delete names a collaborator who is still owed a payout.
+     * @throws BulkDeleteInterruptedException When a collaborator's own check refuses after earlier ones were deleted.
+     *                                        The message says which were deleted, which was refused and which were not tried.
      * @throws RecordNotFoundException  When a referenced record does not exist.
      * @throws SignupEmailFailedException When a signup email could not be sent.
      * @throws DeletionBlockedException When a permanent delete is refused.
@@ -138,7 +141,10 @@ class CollaboratorBulkActionService
 
             case 'permanent_delete':
                 // Ask about every collaborator before deleting any, so a refusal
-                // leaves the whole list as it was.
+                // here leaves the whole list as it was. The datastore asks again
+                // for each one as it deletes, and a refusal then, such as a busy
+                // feed lock, can come after earlier ones are gone. That one is
+                // reported with what was deleted.
                 $guard = new CollaboratorDeletionGuard($this->event);
                 foreach ($ids as $id) {
                     $guard->assertCanDelete((int) $id);

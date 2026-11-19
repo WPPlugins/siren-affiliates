@@ -35,7 +35,8 @@ class RecipeImportRequestReader
             $this->flag($params[RecipeImportOptions::CONFIGURATION_ONLY_PARAM] ?? null),
             $this->flag($params[RecipeImportOptions::PAUSED_PARAM] ?? null),
             $key === '' ? null : substr($key, 0, RecipeImportOptions::MAX_IMPORT_KEY_LENGTH),
-            RecipeImportOptions::sourceFrom($params[RecipeImportOptions::SOURCE_PARAM] ?? null)
+            RecipeImportOptions::sourceFrom($params[RecipeImportOptions::SOURCE_PARAM] ?? null),
+            RecipeImportOptions::variableAnswersFrom($params[RecipeImportOptions::VARIABLE_ANSWERS_PARAM] ?? null)
         );
     }
 

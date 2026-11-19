@@ -13,6 +13,7 @@ use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Memberships\Core\Datastores\Membership\Interfaces\MembershipDatastore;
 use Siren\Memberships\Core\Enums\Roles;
 use Siren\Organizations\Core\Interfaces\TenantContextProvider;
+use Siren\Organizations\Service\Services\OrgScope;
 use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 use Siren\Properties\Core\Interfaces\RecordReadRestrictions;
 use Siren\Utilities\Service\Services\LockService;
@@ -79,8 +80,14 @@ class CollaboratorAccountService
      *
      * Registration through a collaborator invite calls this: the invite token
      * proved the address, and a failed link must not cost the person the
-     * account they just created. Callers that report the result to the person
-     * use {@see linkAddress()}.
+     * account they just created. A founder who confirms their address calls
+     * it too ({@see \Siren\Collaborators\Service\Listeners\LinkCollaboratorsOfConfirmedFounder}).
+     * Callers that report the result to the person use {@see linkAddress()}.
+     *
+     * A failure is logged with the account's id in the context as `userId`,
+     * here when the address lookup fails and in {@see linkHere()} when one
+     * org's link fails, so an operator can say whose link is missing
+     * (KB 592).
      *
      * @param int $userId The account to link to.
      * @param string $email An address the person has proved they control.
@@ -90,7 +97,11 @@ class CollaboratorAccountService
         try {
             $this->linkAddress($userId, $email);
         } catch (\Throwable $e) {
-            $this->logger->logException($e instanceof \Exception ? $e : new \Exception($e->getMessage(), (int) $e->getCode(), $e));
+            $this->logger->logException(
+                $e instanceof \Exception ? $e : new \Exception($e->getMessage(), (int) $e->getCode(), $e),
+                'An address could not be linked to its collaborators.',
+                ['userId' => $userId]
+            );
         }
     }
 
@@ -255,6 +266,10 @@ class CollaboratorAccountService
 
     /**
      * Links a collaborator in the org the tenant context points at.
+     *
+     * A failure here costs only this org's link. It is logged with `userId`,
+     * `orgId` and `collaboratorId` in the context and answered as FAILED, so
+     * the rest of the orgs still link.
      */
     protected function linkHere(int $userId, int $orgId, int $collaboratorId): CollaboratorLinkOutcome
     {
@@ -294,7 +309,11 @@ class CollaboratorAccountService
 
             return new CollaboratorLinkOutcome($orgId, $collaboratorId, $status);
         } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
+            $this->logger->logException(
+                $e,
+                'A collaborator could not be linked to an account.',
+                ['userId' => $userId, 'orgId' => $orgId, 'collaboratorId' => $collaboratorId]
+            );
 
             return new CollaboratorLinkOutcome($orgId, $collaboratorId, CollaboratorLinkOutcome::FAILED);
         }
@@ -315,23 +334,15 @@ class CollaboratorAccountService
 
     /**
      * Runs a callback under an org's tenant context, then puts back the
-     * context the caller had.
+     * context the caller had, with no property scope left over.
      *
      * @template T
      * @param callable(): T $callback
      * @return T
      */
-    protected function inOrg(int $orgId, callable $callback)
+    public function inOrg(int $orgId, callable $callback)
     {
-        $originalOrgId = $this->currentOrgId();
-
-        $this->switchToOrg($orgId);
-
-        try {
-            return $callback();
-        } finally {
-            $this->restoreOrg($originalOrgId);
-        }
+        return (new OrgScope($this->tenantContext, $this->propertyContext))->inOrg($orgId, $callback);
     }
 
     /** Clears lower tenant scope before entering an org. */

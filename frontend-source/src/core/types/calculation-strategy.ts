@@ -17,4 +17,10 @@ export interface CalculationStrategyOption {
    * the bound collaborator group's structure's `providedWalkerCapabilities`.
    */
   requiredWalkerCapabilities?: string[]
+  /**
+   * On a distributor calculation: true when its score is money, whole minor
+   * units of the distributor's currency (`ScoresMoney`), such as `saleValue`.
+   * Absent reads as a count of points.
+   */
+  scoresMoney?: boolean
 }

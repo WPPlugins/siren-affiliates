@@ -21,7 +21,9 @@ use Siren\Vendor\PHPNomad\Database\Factories\Index;
  *
  * A row can outlive its organization by one case: when the erase went ahead
  * and the login's delete was refused, the row stays with `createdLoginId` so
- * the sweep can retry the delete.
+ * the sweep can retry the delete. `loginConfirmedAtErase` then says whether
+ * the login's address was confirmed when the account was erased, since only
+ * someone using the login can confirm it after that.
  * {@see \Siren\SaaS\Users\UnconfirmedAccounts\UnconfirmedAccountSweep}
  */
 class ConfirmationWindowsTable extends Table
@@ -41,7 +43,7 @@ class ConfirmationWindowsTable extends Table
     /** @inheritDoc */
     public function getTableVersion(): string
     {
-        return '2';
+        return '3';
     }
 
     /** @inheritDoc */
@@ -63,6 +65,9 @@ class ConfirmationWindowsTable extends Table
             // address, so the row can outlive the erase while the login's
             // delete is retried.
             new Column('createdLoginId', 'VARCHAR', [191], 'NULL DEFAULT NULL'),
+            // Set only on a row kept to retry the login's delete: 1 when the
+            // login's address was confirmed when the account was erased.
+            new Column('loginConfirmedAtErase', 'TINYINT', [1], 'NOT NULL DEFAULT 0'),
         ];
     }
 

@@ -11,11 +11,8 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
-use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
 use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
 use Siren\Utilities\Core\Datastores\LogEntry\Interfaces\LogEntryDatastore;
-use Siren\Utilities\Core\Tasks\PruneLogEntries;
-use Siren\Utilities\Service\Handlers\HandlePruneLogEntries;
 use Siren\Utilities\Service\UpgradeRoutines\InstallUtilitiesService;
 use Siren\Utilities\Service\UpgradeRoutines\InstallMomentsTable;
 use Siren\Utilities\Core\Events\UtilitiesInfoRequested;
@@ -45,9 +42,10 @@ use Siren\Jobs\Core\Events\JobExecutorRegistryInitiated;
  * broadcasts Siren core info into {@see UtilitiesInfoRequested}, and the
  * listener that captures every ItemLogged event into the database-backed
  * log table. Platform layers (WordPress, SaaS) add additional contributors
- * via their own initializers.
+ * via their own initializers. Siren Cloud's schedule sweeps old log entries,
+ * and Cloud registers that task's handler in its own initializers.
  */
-final class Initializer implements CanSetContainer, HasClassDefinitions, HasControllers, HasListeners, HasTaskHandlers, HasUpdates, Loadable
+final class Initializer implements CanSetContainer, HasClassDefinitions, HasControllers, HasListeners, HasUpdates, Loadable
 {
     use HasSettableContainer;
 
@@ -85,16 +83,6 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             // upgrade found that need a look, and their dismissal.
             GetAdminNotices::class,
             DismissAdminNotice::class,
-        ];
-    }
-
-    /** @return array<class-string, class-string> */
-    public function getTaskHandlers(): array
-    {
-        return [
-            // The daily sweep of old log entries. Siren Cloud's schedule
-            // dispatches it.
-            PruneLogEntries::class => HandlePruneLogEntries::class,
         ];
     }
 

@@ -58,6 +58,9 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * - orderBy: Sort column (default 'id')
  * - order: Sort direction ASC/DESC (default 'ASC')
  *
+ * Draft programs are always listed first. The sort applies within the drafts
+ * and within the other programs.
+ *
  * Examples:
  * - GET /programs?fields=id,name,status
  * - GET /programs?fields=id,name&status=active
@@ -173,10 +176,10 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
                 ];
             }
 
-            $programs = $this->programDatastore->where(
+            $programs = $this->getPage(
                 $filters,
-                $request->getParam('number') ?? 10,
-                $request->getParam('offset') ?? 0,
+                (int) ($request->getParam('number') ?? 10),
+                (int) ($request->getParam('offset') ?? 0),
                 $request->getParam('orderBy') ?? 'id',
                 $request->getParam('order') ?? 'ASC'
             );
@@ -196,6 +199,50 @@ class GetPrograms implements Controller, HasMiddleware, HasValidations, HasInter
         }
 
         return $this->response;
+    }
+
+    /**
+     * Reads one page with the draft programs first. Within the drafts and
+     * within the rest, the rows follow the sort the caller picked.
+     *
+     * The datastore sorts on one column, so the drafts and the other programs
+     * are read as two lists that share the caller's filters, and the page is
+     * cut from the two laid end to end. That keeps the order on the server and
+     * lists every program once across pages.
+     *
+     * @param array<int, mixed> $filters
+     * @return array<int, mixed> The programs on the page, drafts first.
+     * @throws DatastoreErrorException
+     */
+    protected function getPage(array $filters, int $number, int $offset, string $orderBy, string $order): array
+    {
+        $drafts = [...$filters, ['type' => 'AND', 'clauses' => [['column' => 'status', 'operator' => '=', 'value' => 'draft']]]];
+        $others = [...$filters, ['type' => 'AND', 'clauses' => [['column' => 'status', 'operator' => '!=', 'value' => 'draft']]]];
+        $number = max(1, $number);
+        $draftCount = $this->programDatastore->countWhere($drafts);
+        $afterDrafts = $offset - $draftCount;
+        $programs = [];
+
+        if ($offset < $draftCount) {
+            $programs = $this->programDatastore->where($drafts, max(1, min($number, $draftCount - $offset)), $offset > 0 ? $offset : null, $orderBy, $order);
+        }
+
+        $remaining = $number - count($programs);
+
+        if ($remaining < 1) {
+            return $programs;
+        }
+
+        try {
+            return [...$programs, ...$this->programDatastore->where($others, $remaining, $afterDrafts > 0 ? $afterDrafts : null, $orderBy, $order)];
+        } catch (RecordNotFoundException $e) {
+            // A page of drafts alone is still a page. With nothing at all, the caller answers an empty list.
+            if ($programs === []) {
+                throw $e;
+            }
+
+            return $programs;
+        }
     }
 
     /** @inheritDoc */

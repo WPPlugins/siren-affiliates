@@ -15,6 +15,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from '@service/compo
 import { usePlatform, type ImportInvitationEditorProps } from '@service/contexts/platform'
 import { useImportJobPolling } from '@service/hooks/useImportJobPolling'
 import { useTranslation } from '@service/i18n'
+import type { FormRequirement } from '@service/utils/form-requirements'
 import type { CsvRow } from './csv'
 import { MappingStep } from './MappingStep'
 import { SKIP, mappingProblems, rememberedMapping, sourceMapping, suggestMapping } from './mapping'
@@ -34,11 +35,46 @@ export type ImportStepKey = 'upload' | 'type' | 'map' | 'choose' | 'preview' | '
 /** The steps of one import type, after the file and its type are known. */
 const STEP_ORDER: ImportStepKey[] = ['map', 'choose', 'preview', 'result']
 
+/**
+ * Every screen's title in order, for a host that draws a step bar, such as
+ * the recipe import wizard. A file already read skips the upload, and a known
+ * type skips its question. A screen's `total` says whether the type asks what
+ * every row gets.
+ */
+export function csvImportStepTitles(
+  total: number,
+  { asksFile, asksType }: { asksFile: boolean; asksType: boolean },
+  translate: (text: string) => string,
+): string[] {
+  const before = (asksFile ? 1 : 0) + (asksType ? 1 : 0)
+  const asksChoices = total - before === STEP_ORDER.length
+  return [
+    ...(asksFile ? [translate('Upload your list')] : []),
+    ...(asksType ? [translate('What’s in this file?')] : []),
+    translate('Match your columns'),
+    ...(asksChoices ? [translate('Choose what they get')] : []),
+    translate('Check your list'),
+    translate('Your import'),
+  ]
+}
+
 /** A button a screen hands to whatever draws it. */
 export interface ImportScreenAction {
   label: string
   onClick: () => void | Promise<void>
   disabled?: boolean
+  /**
+   * What the person must fix on this screen before the action can run, in
+   * main's needs shape, such as `{ key: 'row:row-3', message: 'Fix or drop
+   * this row', targetId: 'import-error-row-3' }` for each row with an error
+   * on "Check your list" (packet B2b). A host that reads it, the recipe
+   * import wizard's CsvWizardScreen, keeps the button pressable with
+   * `aria-disabled` while it lists anything. Hosts that don't read it keep
+   * `disabled`, which still covers every reason.
+   */
+  needs?: FormRequirement[]
+  /** Marks each place `needs` points at, so the screen shows its prompt. The host calls it on a press, before taking the person there. */
+  showNeeds?: () => void
 }
 
 /** One screen of the import, for the page or the wizard to draw. */
@@ -115,6 +151,18 @@ function sectionOf(result: PreviewResult | null, type: PreviewSectionType) {
  * cards, and the onboarding wizard draws them one at a time through
  * `renderScreen`.
  */
+/**
+ * What the person must fix on "Check your list" before Import runs, in main's
+ * needs shape (packet B2b): each row with an error, then the invitation email
+ * when this site can't send it. Each points at the place PreviewStep marks.
+ */
+export function csvPreviewNeeds(problems: Array<[string, unknown]>, emailBlocked: boolean, translate: (text: string) => string): FormRequirement[] {
+  return [
+    ...problems.map(([key]) => ({ key: `row:${key}`, message: translate('Fix or drop this row'), targetId: `import-error-${key}` })),
+    ...(emailBlocked ? [{ key: 'emails', message: translate('Turn off the invitation email'), targetId: 'import-email-summary' }] : []),
+  ]
+}
+
 export function ImportSteps<Choices, Lookups>({
   definition,
   file,
@@ -161,6 +209,8 @@ export function ImportSteps<Choices, Lookups>({
   const [jobId, setJobId] = useState<string | null>(resumeJobId)
   const [alreadyApplied, setAlreadyApplied] = useState(false)
   const [held, setHeld] = useState(false)
+  // A press of Import while rows need a fix marks each of them (packet B2b).
+  const [needsShown, setNeedsShown] = useState(false)
   const { snapshot, error: pollError } = useImportJobPolling(jobId)
 
   // The records names in the file resolve against, and the choices pick from.
@@ -364,6 +414,7 @@ export function ImportSteps<Choices, Lookups>({
   const problemsInMapping = file ? [...mappingProblems(headers, mapping, fields), ...(definition.mappingProblems?.(headers, mapping) ?? [])] : []
   const importCount = counts ? (definition.importCount?.(counts, choices) ?? counts.added + counts.existing) : 0
   const emailBlocked = sendsEmail && invitations !== null && !invitations.available
+  const previewNeeds = csvPreviewNeeds(problems, emailBlocked, translate)
   const fileName = file?.name ?? snapshot?.source?.fileName ?? `${definition.nouns.many}.csv`
   const goTo = (key: ImportStepKey) => () => setStep(key)
   const after = (key: ImportStepKey) => stepOrder[stepOrder.indexOf(key) + 1]
@@ -435,11 +486,9 @@ export function ImportSteps<Choices, Lookups>({
             onEdit={edit}
             onDrop={drop}
             onDropAll={dropAll}
+            marked={needsShown}
           />
           {built.keys.length > 0 && <RecipePanel recipe={built.recipe} fileName={fileName} />}
-          {problems.length > 0 && (
-            <p className="mt-4 text-sm text-muted-foreground">{translate('Fix or drop every row with an error to import.')}</p>
-          )}
           {applyError && (
             <p role="alert" className="mt-4 text-sm text-destructive">
               {applyError}
@@ -458,6 +507,8 @@ export function ImportSteps<Choices, Lookups>({
                 .replace('{many}', definition.nouns.many),
         onClick: apply,
         disabled: applying || preview.loading || preview.error !== null || problems.length > 0 || importCount === 0 || emailBlocked,
+        needs: previewNeeds,
+        showNeeds: () => setNeedsShown(true),
       },
       back: goTo(previous('preview')),
     },

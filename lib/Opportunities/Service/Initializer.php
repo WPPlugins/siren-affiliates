@@ -7,7 +7,6 @@ use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasControllers;
-use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
 use Siren\Opportunities\Core\Datastores\Opportunity\Interfaces\OpportunityDatastore as OpportunityDatastoreInterface;
 use Siren\Opportunities\Core\Datastores\Opportunity\OpportunityDatastore;
 use Siren\Opportunities\Core\Interfaces\ActiveTriggerTypesDatastore;
@@ -27,10 +26,12 @@ use Siren\Opportunities\Service\Services\JustInTimeOpportunityResolver;
 use Siren\Opportunities\Service\Services\NoOpportunityPruningHold;
 use Siren\Opportunities\Service\Services\OpportunityPruningService;
 use Siren\Utilities\Core\Events\RepairActionsRequested;
-use Siren\Opportunities\Core\Tasks\PruneOpportunities;
-use Siren\Opportunities\Service\Handlers\HandlePruneOpportunities;
 
-final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners, HasControllers, HasTaskHandlers
+/**
+ * Siren Cloud's schedule prunes opportunities, and Cloud registers that
+ * task's handler in its own initializers.
+ */
+final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners, HasControllers
 {
     use HasSettableContainer;
 
@@ -55,11 +56,6 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
                 RegisterOpportunityRepairActions::class,
             ],
         ];
-    }
-
-    public function getTaskHandlers(): array
-    {
-        return [PruneOpportunities::class => HandlePruneOpportunities::class];
     }
 
     /** @inheritDoc */

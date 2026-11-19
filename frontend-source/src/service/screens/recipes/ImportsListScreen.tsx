@@ -1,3 +1,4 @@
+import { Permitted } from '@service/components/permissions'
 import { useEffect, useState } from 'react'
 import { Link } from '@service/components/Link'
 import {
@@ -81,9 +82,11 @@ export function ImportsListScreen() {
             {translate('Recent and in-progress recipe imports.')}
           </p>
         </div>
-        <Button asChild>
-          <Link to="/import">{translate('New Import')}</Link>
-        </Button>
+        <Permitted requires={{ action: 'create', target: 'recipe_access' }}>
+          <Button asChild>
+            <Link to="/import">{translate('New Import')}</Link>
+          </Button>
+        </Permitted>
       </div>
 
       {error && (
@@ -107,9 +110,11 @@ export function ImportsListScreen() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Button asChild>
-              <Link to="/import">{translate('Start an import')}</Link>
-            </Button>
+            <Permitted requires={{ action: 'create', target: 'recipe_access' }}>
+              <Button asChild>
+                <Link to="/import">{translate('Start an import')}</Link>
+              </Button>
+            </Permitted>
           </CardContent>
         </Card>
       )}

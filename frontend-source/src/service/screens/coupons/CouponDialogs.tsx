@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { useCan } from '@service/components/permissions'
 import {
   Button,
   Dialog,
@@ -240,7 +241,9 @@ export function CouponStoresDialog({
   const { translate } = useTranslation()
   const [splitting, setSplitting] = useState<CouponIdentity | null>(null)
   const [saving, setSaving] = useState(false)
-  const canSplit = coupon.currency === null && coupon.identities.length > 1
+  // Splitting a store's copy off changes the coupon, so a role that only reads coupons sees the stores alone.
+  const mayChange = useCan('update', 'alias')
+  const canSplit = mayChange && coupon.currency === null && coupon.identities.length > 1
 
   const handleSplit = async () => {
     if (!splitting) return

@@ -13,6 +13,7 @@ import { transactionStatusColors, transactionStatusLabels } from '@service/scree
 import { HelpTooltip } from '@service/components/help'
 import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 import { customersApi, customerTitle, type Customer, type CustomerIdentity, type CustomerPage } from '@service/api/customers'
 import { identityDescription, integrationName, useCollaboratorNames, usePropertyNames } from './helpers'
 import { CustomersBanner } from './CustomersBanner'
@@ -46,8 +47,13 @@ export function CustomerViewScreen() {
   // the link controls, and the links it already has stay listed, because they
   // keep crediting. An edition whose plugin does not ship the links shows the
   // notice on the paid editions and nothing on the free plugin.
-  const canLink = Boolean(import.meta.env.FEATURE_CUSTOMER_OWNERSHIP) && planAllows('customer-linking')
-  const showsLinkPrompt = Boolean(import.meta.env.FEATURE_CUSTOMER_OWNERSHIP_PROMPT) && !canLink
+  const planLinks = Boolean(import.meta.env.FEATURE_CUSTOMER_OWNERSHIP) && planAllows('customer-linking')
+  // Merging, splitting, linking and dismissing a match change the customer's
+  // lifetime links, which need update on opportunity. A role that only reads
+  // them sees the customer without those buttons.
+  const mayChange = useCan('update', 'opportunity')
+  const canLink = planLinks && mayChange
+  const showsLinkPrompt = Boolean(import.meta.env.FEATURE_CUSTOMER_OWNERSHIP_PROMPT) && !planLinks
   const properties = usePropertyNames()
   const nameOf = useCollaboratorNames(page?.customer.collaboratorIds ?? [])
 
@@ -159,10 +165,12 @@ export function CustomerViewScreen() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="customer" sourceId={customer.id} contextLabel={customerTitle(customer)} />
-          <Button variant="outline" onClick={() => setMergeWith(true)}>
-            <Merge className="h-4 w-4" aria-hidden="true" />
-            {translate('Merge with…')}
-          </Button>
+          {mayChange && (
+            <Button variant="outline" onClick={() => setMergeWith(true)}>
+              <Merge className="h-4 w-4" aria-hidden="true" />
+              {translate('Merge with…')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -201,7 +209,7 @@ export function CustomerViewScreen() {
                         .join(' · ')}
                     </span>
                   </span>
-                  {customer.identities.length > 1 && (
+                  {customer.identities.length > 1 && mayChange && (
                     <Button size="sm" variant="outline" onClick={() => setSplitting(identity)}>
                       {translate('Split off')}
                     </Button>
@@ -213,7 +221,7 @@ export function CustomerViewScreen() {
         </CardContent>
       </Card>
 
-      {(canLink || showsLinkPrompt || customer.collaboratorIds.length > 0) && (
+      {(canLink || (showsLinkPrompt && mayChange) || customer.collaboratorIds.length > 0) && (
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -248,7 +256,7 @@ export function CustomerViewScreen() {
                 ))}
               </ul>
             )}
-            {showsLinkPrompt && <PlanUpgradeNotice feature={translate('lifetime customer links')} plan="plus" />}
+            {showsLinkPrompt && mayChange && <PlanUpgradeNotice feature={translate('lifetime customer links')} plan="plus" />}
           </CardContent>
         </Card>
       )}
@@ -269,14 +277,16 @@ export function CustomerViewScreen() {
                     {customerTitle(suggestion.customer)} ({suggestion.customer.label}) ·{' '}
                     {suggestion.customer.identities.map((identity) => integrationName(identity.integration)).join(', ')}
                   </Link>
-                  <span className="flex gap-2">
-                    <Button size="sm" onClick={() => setMergingWith(suggestion.customer)}>
-                      {translate('Merge')}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => dismiss(suggestion.id)}>
-                      {translate('Not the same')}
-                    </Button>
-                  </span>
+                  {mayChange && (
+                    <span className="flex gap-2">
+                      <Button size="sm" onClick={() => setMergingWith(suggestion.customer)}>
+                        {translate('Merge')}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => dismiss(suggestion.id)}>
+                        {translate('Not the same')}
+                      </Button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

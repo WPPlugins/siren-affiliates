@@ -54,6 +54,13 @@ const OBLIGATIONS_FIELDS = [
 ]
 
 /**
+ * The Cloud portal's rewards list asks for what earned each reward in place
+ * of its program's name, since no collaborator screen names a program (A164).
+ * WordPress and the shared store keep {@link OBLIGATIONS_FIELDS}.
+ */
+export const CLOUD_OBLIGATIONS_FIELDS = OBLIGATIONS_FIELDS.map((field) => (field === 'programName' ? 'earnedFor' : field))
+
+/**
  * Every obligation status a collaborator's money can be in, plus rejected so the
  * commissions table can show a reward that was turned down. The list is explicit
  * because the admin lists leave draft out by default.
@@ -69,6 +76,9 @@ const FULL_LIST_PAGE_SIZE = 100
  */
 const FULL_LIST_MAX_PAGES = 50
 
+/** Pages of one list asked for at the same time, so one collaborator never loads the server hard. */
+const FULL_LIST_PAGES_AT_ONCE = 4
+
 /** A whole list read page by page. */
 export interface FullList<T> {
   items: T[]
@@ -80,29 +90,35 @@ export interface FullList<T> {
  * Reads every page of a list endpoint.
  *
  * The portal adds the collaborator's money up itself, so a total over one page of
- * rows would be wrong. This keeps asking until the endpoint has no more rows.
+ * rows would be wrong. The first page says how many rows there are, then the rest
+ * are asked for four at a time, so 836 rewards cost three round trips, not nine.
  */
 async function fetchFullList<T>(
   endpoint: string,
-  params: Record<string, string | number | undefined>
+  params: Record<string, string | number | undefined>,
+  client: typeof api = api
 ): Promise<FullList<T>> {
-  const items: T[] = []
-
-  for (let page = 0; page < FULL_LIST_MAX_PAGES; page++) {
-    const response = await api.get<ApiListResponse<T>>(endpoint, {
+  const readPage = (page: number) =>
+    client.get<ApiListResponse<T>>(endpoint, {
       ...params,
       offset: page * FULL_LIST_PAGE_SIZE,
       number: FULL_LIST_PAGE_SIZE,
     })
 
-    items.push(...response.items)
-
-    if (response.items.length < FULL_LIST_PAGE_SIZE || items.length >= response.total) {
-      return { items, truncated: false }
-    }
+  const first = await readPage(0)
+  if (first.items.length < FULL_LIST_PAGE_SIZE || first.items.length >= first.total) {
+    return { items: first.items, truncated: false }
   }
 
-  return { items, truncated: true }
+  const pagesNeeded = Math.ceil(first.total / FULL_LIST_PAGE_SIZE)
+  const pagesToRead = Math.min(pagesNeeded, FULL_LIST_MAX_PAGES)
+  const responses = [first]
+  for (let start = 1; start < pagesToRead; start += FULL_LIST_PAGES_AT_ONCE) {
+    const batch = Array.from({ length: Math.min(FULL_LIST_PAGES_AT_ONCE, pagesToRead - start) }, (_, i) => readPage(start + i))
+    responses.push(...(await Promise.all(batch)))
+  }
+
+  return { items: responses.flatMap((response) => response.items), truncated: pagesNeeded > FULL_LIST_MAX_PAGES }
 }
 
 /**
@@ -162,23 +178,25 @@ export const collaboratorDashboardApi = {
    * AutoFilterByOwnerMiddleware.
    *
    * @param collaboratorId The collaborator ID
+   * @param client The client to read through. A portal org's client names the org.
+   * @param fields The fields to request. Defaults to {@link OBLIGATIONS_FIELDS}.
    */
-  getAllRewards: (collaboratorId: number): Promise<FullList<Obligation>> =>
+  getAllRewards: (collaboratorId: number, client: typeof api = api, fields: readonly string[] = OBLIGATIONS_FIELDS): Promise<FullList<Obligation>> =>
     fetchFullList<Obligation>('/obligations', {
       collaboratorId,
       status: REWARD_STATUSES,
       orderBy: 'dateCreated',
       order: 'desc',
-      fields: OBLIGATIONS_FIELDS.join(','),
-    }),
+      fields: fields.join(','),
+    }, client),
 
   /**
    * Get every payout of the current collaborator.
    *
    * @param collaboratorId The collaborator ID
    */
-  getAllPayouts: (collaboratorId: number): Promise<FullList<Payout>> =>
-    fetchFullList<Payout>('/payouts', { collaboratorId, orderBy: 'dateCreated', order: 'desc' }),
+  getAllPayouts: (collaboratorId: number, client: typeof api = api): Promise<FullList<Payout>> =>
+    fetchFullList<Payout>('/payouts', { collaboratorId, orderBy: 'dateCreated', order: 'desc' }, client),
 
   /**
    * Get the current collaborator's engagements.

@@ -8,7 +8,8 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Template\Exceptions\TemplateNotFound;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanResolvePaths;
-use Siren\Roles\Enums\Roles;
+use Siren\Collaborators\Core\Models\Alias;
+use Siren\Roles\Grants\WordPressCapabilities;
 use Siren\StoreRecords\Service\Services\RecordCapabilityService;
 use Siren\Translations\Core\Services\TranslationService;
 use Throwable;
@@ -48,7 +49,7 @@ class RegisterCouponCodesAdminMenu implements CanHandle
                 $this->shown() ? 'siren_main_menu' : ' ',
                 $this->translator->translate('Coupon codes'),
                 $this->translator->translate('Coupon codes'),
-                'siren_' . Roles::PlatformManager,
+                WordPressCapabilities::toRead(Alias::class),
                 self::PAGE,
                 fn() => $this->renderTemplate('wpl::public/templates/admin/screens/coupon-codes')
             );

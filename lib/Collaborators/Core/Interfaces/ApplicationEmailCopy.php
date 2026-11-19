@@ -40,15 +40,18 @@ interface ApplicationEmailCopy
 
     /**
      * The whole approval request in the platform's own layout, or null to
-     * render the shared template. The caller adds the signup headers.
+     * render the shared template. The caller adds the signup headers, and
+     * keeps any the copy returns that it does not set itself, such as the
+     * recipient's unsubscribe headers.
      *
      * @param string $token The approval token, signed for the manager it goes to.
      * @param list<int> $programIds The programs the applicant applied to.
      * @param list<int> $distributorIds The distributors the signup also asks for.
      * @param list<int> $groupIds The collaborator groups it asks for.
+     * @param string $recipient The manager's address the request goes to.
      * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException When a value could not be read, so the email job tries again.
      */
-    public function approvalEmail(Collaborator $collaborator, string $token, array $programIds, array $distributorIds, array $groupIds): ?ComposedEmail;
+    public function approvalEmail(Collaborator $collaborator, string $token, array $programIds, array $distributorIds, array $groupIds, string $recipient): ?ComposedEmail;
 
     /**
      * The managers the approval request for this applicant goes to, from

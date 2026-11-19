@@ -13,6 +13,11 @@ type Translate = (text: string) => string
 function bucketWords(activityType: string, translate: Translate): { label: string; note: string } | null {
   const onePerVisitor = translate('Counted once for each collaborator and visitor. Test sales are left out.')
 
+  // One of the org's own events counts on its own.
+  if (activityType.startsWith('custom:')) {
+    return { label: translate('Times it credited a collaborator'), note: translate('Counted once for each collaborator and visitor it credited.') }
+  }
+
   switch (activityType) {
     case 'site_visit':
       return {

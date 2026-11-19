@@ -16,6 +16,7 @@ use Siren\Core\Service\Interceptors\RegistryResponseInterceptor;
 use Siren\Core\Service\Interfaces\RegistryController;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
 use Siren\Engagements\Core\Models\Engagement;
+use Siren\Engagements\Core\Services\ConfiguredTriggers;
 use Siren\Engagements\Service\Providers\EngagementsServiceConfigurationProvider;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
@@ -78,7 +79,9 @@ class GetEngagementTypes implements RegistryController, HasMiddleware, HasInterc
      */
     public function getResponse(Request $request): Response
     {
-        $this->response->setJson($this->strategyProvider->getAll())->setStatus(200);
+        // A strategy that stands for triggers the org set up, such as its own
+        // events, is offered as each of them.
+        $this->response->setJson(ConfiguredTriggers::options($this->strategyProvider->getAll(), true))->setStatus(200);
 
         return $this->response;
     }

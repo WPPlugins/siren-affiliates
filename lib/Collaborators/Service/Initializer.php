@@ -9,7 +9,12 @@ use Siren\Vendor\PHPNomad\Datastore\Events\RecordCreated;
 use Siren\Vendor\PHPNomad\Datastore\Events\RecordDeleted;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
+use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
 use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
+use Siren\Collaborators\Core\Tasks\AnnounceCollaboratorJoinedProgram;
+use Siren\Collaborators\Core\Tasks\AnnounceCollaboratorLeftProgram;
+use Siren\Collaborators\Service\Handlers\HandleAnnounceCollaboratorJoinedProgram;
+use Siren\Collaborators\Service\Handlers\HandleAnnounceCollaboratorLeftProgram;
 use Siren\Collaborators\Core\Datastores\Collaborator\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore as CollaboratorDatastoreInterface;
 use Siren\Collaborators\Core\Datastores\CollaboratorAliases\CollaboratorAliases;
@@ -63,8 +68,19 @@ use Siren\Recipes\Core\Events\RecipeExportRequested;
 use Siren\Recipes\Core\Events\RecipePreviewRequested;
 use Siren\Collaborators\Service\Listeners\RegisterCollaboratorsUtilitiesCounts;
 
-final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
+final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHandlers, HasUpdates
 {
+    /**
+     * @return array<class-string, class-string>
+     */
+    public function getTaskHandlers(): array
+    {
+        return [
+            AnnounceCollaboratorJoinedProgram::class => HandleAnnounceCollaboratorJoinedProgram::class,
+            AnnounceCollaboratorLeftProgram::class => HandleAnnounceCollaboratorLeftProgram::class,
+        ];
+    }
+
     public function getClassDefinitions(): array
     {
         return [
@@ -84,6 +100,9 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             \Siren\Collaborators\Service\Senders\InviteSignupEmailSender::class => \Siren\Collaborators\Core\Interfaces\SignupEmailSender::class,
             // Whether a collaborator has an account. Siren Cloud binds its own.
             \Siren\Collaborators\Core\Services\NoCollaboratorAccountCheck::class => \Siren\Collaborators\Core\Interfaces\CollaboratorAccountCheck::class,
+            // Resending a setup link from sign-in, forgot-password and the
+            // application page. Siren Cloud binds its own.
+            \Siren\Collaborators\Core\Services\NoCollaboratorSetupLinkResender::class => \Siren\Collaborators\Core\Interfaces\CollaboratorSetupLinkResender::class,
 
             // The signup flow's emails, from the Lite module's templates. The
             // SaaS binds its own copies over this in its collaborator
@@ -133,6 +152,9 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // Status Provider
             CollaboratorStatusProvider::class => CollaboratorStatusProviderInterface::class,
 
+            // The time "this month" is counted from, in UTC.
+            \Siren\Collaborators\Service\Services\SystemCollaboratorMoneyClock::class => \Siren\Collaborators\Core\Interfaces\CollaboratorMoneyClock::class,
+
             // Current Request Strategy
             CurrentRequestStrategy::class => CurrentRequestStrategyInterface::class,
 
@@ -146,9 +168,18 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             // The one guard for money still owed before a permanent delete or an erasure.
             CollaboratorDeletionRequested::class => RefuseDeletionWhileMoneyIsOwed::class,
             RecordCreated::class => [
+                // WordPress users only. A Siren Cloud account is never one.
                 MapUserToCollaborator::class,
                 GenerateCollaboratorTrackingAlias::class,
             ],
+            // A Siren Cloud account made with a proved address links the
+            // collaborators under it. Only AuthService raises this, so
+            // WordPress never builds the listener.
+            \Siren\Users\Core\Events\AccountCreatedWithConfirmedAddress::class => \Siren\Collaborators\Service\Listeners\LinkCollaboratorsOfConfirmedAccount::class,
+            // A founder who started before confirming links the collaborators
+            // under their address once they confirm it. Only AuthService and
+            // the Cloud sweep raise this, so WordPress never builds the listener.
+            \Siren\Users\Core\Events\EmailAddressConfirmed::class => \Siren\Collaborators\Service\Listeners\LinkCollaboratorsOfConfirmedFounder::class,
             // An invited person gets their referral code when they become a collaborator.
             \Siren\Vendor\PHPNomad\Datastore\Events\RecordUpdated::class => GenerateCollaboratorTrackingAlias::class,
             CollaboratorResolverRegistryInitiated::class => [

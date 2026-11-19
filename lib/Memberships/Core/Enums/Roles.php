@@ -12,7 +12,9 @@ use Siren\Vendor\PHPNomad\Enum\Traits\Enum;
  * person can be an admin of one org and a platform manager of another). Admins
  * run the org itself: its members, billing, API keys and settings. Platform
  * managers run the program: every Siren record type, org-wide, and nothing
- * that belongs to the org's account.
+ * that belongs to the org's account. Program managers, payout managers and
+ * viewers each hold a narrower part of the platform manager's reach. What
+ * each role may do is its row in {@see \Siren\Roles\Grants\RoleGrants}.
  *
  * The platform manager role was stored as 'member' until it took the name the
  * WordPress edition already used. {@see self::normalize()} is the one place
@@ -38,6 +40,32 @@ class Roles
      * @see \Siren\Roles\Grants\PlatformManagerGrant
      */
     public const PlatformManager = 'platform_manager';
+
+    /**
+     * Runs programs day to day: programs, collaborators, applications,
+     * conversions, stores and integrations. Reads payouts but doesn't send
+     * them, and holds no payout keys.
+     *
+     * @see \Siren\Roles\Grants\RoleGrants
+     */
+    public const ProgramManager = 'program_manager';
+
+    /**
+     * Runs payouts: approves and sends them, and manages the Stripe and
+     * PayPal keys they go out through. Reads the rest of the program without
+     * changing it, and doesn't see applications.
+     *
+     * @see \Siren\Roles\Grants\RoleGrants
+     */
+    public const PayoutManager = 'payout_manager';
+
+    /**
+     * Reads the program and changes nothing, notes included. Payout keys stay
+     * hidden from it.
+     *
+     * @see \Siren\Roles\Grants\RoleGrants
+     */
+    public const Viewer = 'viewer';
 
     /**
      * A collaborator's portal-only tie to the org: the person promotes for
@@ -81,7 +109,7 @@ class Roles
      */
     public static function isStaff(string $role): bool
     {
-        return in_array($role, [self::Admin, self::PlatformManager], true);
+        return in_array($role, [self::Admin, self::PlatformManager, self::ProgramManager, self::PayoutManager, self::Viewer], true);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Siren\Obligations\Rest\Service;
 
+use Siren\Core\Core\Exceptions\BulkDeleteInterruptedException;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
@@ -127,6 +128,11 @@ class ObligationBulkAction implements Controller, HasMiddleware, HasValidations,
         } catch (DeletionBlockedException $e) {
             // Nothing was deleted. The message says which records are in the way.
             $this->response->setError($e->getMessage(), 409);
+            return $this->response;
+        } catch (BulkDeleteInterruptedException $e) {
+            // The run stopped partway. The message names who was deleted,
+            // who failed and who was not tried.
+            $this->response->setError($e->getMessage(), 422);
             return $this->response;
         }
 

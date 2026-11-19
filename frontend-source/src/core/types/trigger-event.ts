@@ -4,7 +4,17 @@
  * Not to be mixed up with an ingest slug, what outside code sends, or a report's
  * activity type, which groups several of these together.
  */
-export type TriggerEventStatus = 'available' | 'needs_integration' | 'needs_upgrade'
+export type TriggerEventStatus = 'available' | 'needs_integration' | 'needs_upgrade' | 'archived'
+
+/** One of the org's own events, which its site sends to its address with an API key. Siren Cloud only. */
+export interface TriggerEventCustom {
+  /** The event type's record id, for renaming and archiving it. */
+  eventTypeId: number
+  slug: string
+  /** Where the site sends it, such as `/event/1234312454132`. */
+  address: string
+  archived: boolean
+}
 
 export interface TriggerEventIntegration {
   id: string
@@ -43,6 +53,8 @@ export interface TriggerEvent {
   programCount: number | null
   /** A plugin added this event, so Siren can say nothing else about it. */
   fromPlugin: boolean
+  /** Set for one of the org's own events. Null or missing for every other event. */
+  custom?: TriggerEventCustom | null
 }
 
 export interface TriggerEventRoute {

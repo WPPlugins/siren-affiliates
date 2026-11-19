@@ -120,7 +120,9 @@ export function indexPayoutStatuses(payouts: MoneyPayout[]): Map<number, string>
  *
  * Returns null for an obligation in no payout. An obligation whose payout is missing
  * from the list reads "unpaid": the money has not been shown to be paid, so it must
- * not be reported as paid.
+ * not be reported as paid. That answer is a floor for callers that cannot say more.
+ * It is not a status the payout was seen in, so the totals and the reward rows ask
+ * {@link payoutIsUnloaded} first and keep such a reward out of "payable".
  */
 export function payoutStatusOf(
   obligation: Pick<MoneyObligation, 'payoutId'>,
@@ -131,6 +133,52 @@ export function payoutStatusOf(
   }
 
   return payoutStatuses.get(obligation.payoutId) ?? 'unpaid'
+}
+
+/**
+ * Whether a complete obligation sits in a payout that is not in the loaded payouts.
+ * Its status is unknown, so it is left out of every money total and counted apart.
+ */
+export function payoutIsUnloaded(
+  obligation: Pick<MoneyObligation, 'status' | 'payoutId'>,
+  payoutStatuses: Map<number, string>
+): boolean {
+  return (
+    obligation.status === 'complete' &&
+    obligation.payoutId !== undefined &&
+    obligation.payoutId !== null &&
+    !payoutStatuses.has(obligation.payoutId)
+  )
+}
+
+/** What a reward row says when its payout was not loaded. */
+export const PAYOUT_UNAVAILABLE_LABEL = 'Payout details unavailable'
+
+/** The status key of a reward row whose payout was not loaded. */
+export const PAYOUT_UNAVAILABLE_KEY = 'payout_unavailable'
+
+/**
+ * The status one reward row shows: its filter key, label and badge.
+ *
+ * A complete reward whose payout was not loaded is in no total, so its row must not read
+ * "Payable" beside totals that leave it out. It reads {@link PAYOUT_UNAVAILABLE_LABEL}
+ * instead. Every other reward follows the one status mapping the totals use.
+ */
+export function rewardRowStatus(
+  obligation: Pick<MoneyObligation, 'status' | 'payoutId'>,
+  payoutStatuses: Map<number, string>
+): { key: string; label: string; badge: string } {
+  if (payoutIsUnloaded(obligation, payoutStatuses)) {
+    return { key: PAYOUT_UNAVAILABLE_KEY, label: PAYOUT_UNAVAILABLE_LABEL, badge: 'status-badge status-gray' }
+  }
+
+  const payoutStatus = payoutStatusOf(obligation, payoutStatuses)
+
+  return {
+    key: moneyStateFor(obligation.status, payoutStatus) ?? obligation.status,
+    label: rewardStatusLabel(obligation.status, payoutStatus),
+    badge: rewardStatusBadge(obligation.status, payoutStatus),
+  }
 }
 
 /** One currency's totals for the collaborator dashboard. All values are minor units. */
@@ -184,7 +232,28 @@ function samePointInPreviousMonth(now: Date): Date {
 }
 
 /**
+ * Reads a server date. The server sends "Y-m-d H:i:s" in UTC with no zone, which
+ * the Date constructor would read in the browser's zone. A string that names its own
+ * zone is read as it is.
+ */
+function parseServerDate(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? `${value.replace(' ', 'T')}Z` : value)
+}
+
+/** What {@link summarizeMoney} returns. */
+export interface MoneySummaryResult {
+  /** One entry per currency, sorted by code. */
+  summaries: MoneySummary[]
+  /** Complete rewards whose payout was not loaded. They are in no total. */
+  unloadedPayoutCount: number
+}
+
+/**
  * Adds a collaborator's obligations up into the three money states, one row per currency.
+ *
+ * A complete reward whose payout is missing from `payouts` has an unknown status. It is
+ * left out of every total and counted in `unloadedPayoutCount`, so a paid reward never
+ * shows as money owed.
  *
  * @param obligations Every obligation of the collaborator, in any status.
  * @param payouts Every payout of the collaborator.
@@ -194,14 +263,20 @@ export function summarizeMoney(
   obligations: MoneyObligation[],
   payouts: MoneyPayout[],
   now: Date = new Date()
-): MoneySummary[] {
+): MoneySummaryResult {
   const payoutStatuses = indexPayoutStatuses(payouts)
+  let unloadedPayoutCount = 0
   const thisMonth = monthKey(now)
   const lastMonth = monthKey(shiftMonths(now, -1))
   const lastMonthPoint = samePointInPreviousMonth(now).getTime()
   const byCurrency = new Map<string, MoneySummary>()
 
   for (const obligation of obligations) {
+    if (payoutIsUnloaded(obligation, payoutStatuses)) {
+      unloadedPayoutCount += 1
+      continue
+    }
+
     const state = moneyStateFor(obligation.status, payoutStatusOf(obligation, payoutStatuses))
 
     if (!state) {
@@ -224,7 +299,7 @@ export function summarizeMoney(
 
     summary.earned += obligation.value
 
-    const created = new Date(obligation.dateCreated)
+    const created = parseServerDate(obligation.dateCreated)
     const createdMonth = Number.isNaN(created.getTime()) ? '' : monthKey(created)
 
     if (createdMonth === thisMonth) {
@@ -234,7 +309,10 @@ export function summarizeMoney(
     }
   }
 
-  return Array.from(byCurrency.values()).sort((a, b) => a.currency.localeCompare(b.currency))
+  return {
+    summaries: Array.from(byCurrency.values()).sort((a, b) => a.currency.localeCompare(b.currency)),
+    unloadedPayoutCount,
+  }
 }
 
 /** A point on the earnings chart: a label plus one value per currency. */
@@ -284,6 +362,10 @@ export function earningsOverTime(
   const buckets = new Map<string, Record<string, number>>()
 
   for (const obligation of obligations) {
+    if (payoutIsUnloaded(obligation, payoutStatuses)) {
+      continue
+    }
+
     const state = moneyStateFor(obligation.status, payoutStatusOf(obligation, payoutStatuses))
 
     if (state !== 'payable' && state !== 'paid') {

@@ -72,8 +72,8 @@ export interface RecordChainEngagement {
   dateModified: string | null
   /** A null name means the collaborator was deleted. */
   collaborator: { id: number; name: string | null }
-  /** A null name means the program was deleted. */
-  program: { id: number; name: string | null }
+  /** A null name means the program was deleted. Absent in a collaborator's portal, which never names a program (A164). */
+  program?: { id: number; name: string | null }
   /** The coupon code held by this collaborator that was used on the opportunity. */
   couponCode?: string | null
   /** The sale that use of the code names. Null when it names none. */
@@ -98,8 +98,8 @@ export interface RecordChainConversion {
   /** How its sale's order ended, when the platform said. */
   orderEnd?: RecordChainOrderEnd | null
   wonNothing: boolean
-  /** Who made the newest decision on it: a member, or Siren on its own. A member's name is null when their record is gone. */
-  decidedBy?: { kind: 'member' | 'system'; name: string | null } | null
+  /** Who made the newest decision on it: a member, Siren on its own, or the organization (a collaborator's own view, which never names a member). A member's name is null when their record is gone. */
+  decidedBy?: { kind: 'member' | 'system' | 'organization'; name: string | null } | null
   /** Why this conversion stopped, or the note that a refund came after its payout. */
   reason?: RecordChainReason | null
   /** What a member wrote when rejecting it. */

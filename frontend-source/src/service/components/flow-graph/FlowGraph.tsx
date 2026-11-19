@@ -16,6 +16,8 @@ export interface FlowGraphLabels {
   notCounted?: string
   /** The dotted line, when the graph has one. */
   dotted: string
+  /** The dashed line, for a chart that has edges of kind `points`. Leave it out and the legend doesn't name them. */
+  points?: string
   /** Folds the lanes back up. */
   foldAgain: string
   /** Names the chart for a screen reader. */
@@ -44,6 +46,19 @@ export interface FlowGraphProps<TData> {
   /** The line under the graph that says what was traced. */
   renderCaption: (caption: FlowGraphCaption<TData>) => ReactNode
   labels: FlowGraphLabels
+  /**
+   * Lanes a wide chart shows before it folds the rest into one card a phase. Left out, the shared
+   * {@link MAX_LANES_WIDE}. A chart that scrolls in a tall panel and has room sets more, so it
+   * folds only what doesn't fit. A narrow chart keeps its own limit.
+   */
+  maxWideLanes?: number
+  /**
+   * How a folded card looks. `dashed` (the default) is the shared look. `card` gives it the border
+   * the other cards have, with the muted fill that says it isn't a step.
+   */
+  foldLook?: 'dashed' | 'card'
+  /** Leaves the legend out when it would show a single kind of line. Left out, the legend always shows. */
+  hideLoneLegend?: boolean
 }
 
 /** A line sample for the legend. */
@@ -66,7 +81,7 @@ export function LegendLine({ className, dotted = false, dashed = false }: { clas
  * its own cards, as FlowStep, and links inside a card stay clickable above the
  * card's own button.
  */
-export function FlowGraph<TData>({ model, current, renderNode, renderFold, nodeLabel, renderCaption, labels }: FlowGraphProps<TData>) {
+export function FlowGraph<TData>({ model, current, renderNode, renderFold, nodeLabel, renderCaption, labels, maxWideLanes = MAX_LANES_WIDE, foldLook = 'dashed', hideLoneLegend = false }: FlowGraphProps<TData>) {
   const scroller = useRef<HTMLDivElement>(null)
   const overlay = useRef<SVGSVGElement>(null)
   const cards = useRef(new Map<string, HTMLDivElement>())
@@ -77,9 +92,12 @@ export function FlowGraph<TData>({ model, current, renderNode, renderFold, nodeL
 
   const narrow = available - 8 < NARROW_WIDTH
 
+  // A chart that has no width yet (not measured, or drawn where nothing lays out) can't say what doesn't fit, so it folds nothing.
+  const unmeasured = available === 0
+
   const view = useMemo(
-    () => buildGraphView(model, { current, maxLanes: narrow ? MAX_LANES_NARROW : MAX_LANES_WIDE, expanded, strict: narrow }),
-    [model, current, narrow, expanded],
+    () => buildGraphView(model, { current, maxLanes: narrow ? MAX_LANES_NARROW : maxWideLanes, expanded: expanded || unmeasured, strict: narrow }),
+    [model, current, narrow, maxWideLanes, expanded, unmeasured],
   )
   const sizing = useMemo(() => flowSizing(view, Math.max(0, available - 8), narrow), [view, available, narrow])
 
@@ -143,33 +161,43 @@ export function FlowGraph<TData>({ model, current, renderNode, renderFold, nodeL
   // Blue means counted, in the legend and on the page, so a route that didn't count isn't traced in it.
   const traceCounted = traced.paths.length === 0 || traced.paths.some((path) => path.counted)
   const dotted = view.edges.some((edge) => edge.ref || edge.kind === 'renew' || edge.kind === 'refund')
-  const lanesFold = model.lanes.length > (narrow ? MAX_LANES_NARROW : MAX_LANES_WIDE)
+  const lanesFold = model.lanes.length > (narrow ? MAX_LANES_NARROW : maxWideLanes)
+  const pointsLine = labels.points !== undefined && view.edges.some((edge) => edge.kind === 'points')
+  const legendKinds = [anyCounted, anyUncounted, dotted, pointsLine].filter(Boolean).length
   const maskLeft = 'linear-gradient(to left, #000 calc(100% - 20px), transparent)'
   const maskRight = 'linear-gradient(to right, #000 calc(100% - 20px), transparent)'
   const mask = fade.left && fade.right ? 'linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent)' : fade.left ? maskLeft : fade.right ? maskRight : undefined
 
   return (
     <div onKeyDown={onKeyDown} data-testid="flow-graph" data-direction={narrow ? 'TB' : 'LR'}>
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="flow-legend">
-        {anyCounted && (
-          <span className="inline-flex items-center gap-1.5">
-            <LegendLine className="text-sky-600 dark:text-sky-300" />
-            {labels.counted}
-          </span>
-        )}
-        {anyUncounted && (
-          <span className="inline-flex items-center gap-1.5">
-            <LegendLine className="text-muted-foreground/40" />
-            {labels.notCounted}
-          </span>
-        )}
-        {dotted && (
-          <span className="inline-flex items-center gap-1.5">
-            <LegendLine className="text-muted-foreground/90" dotted />
-            {labels.dotted}
-          </span>
-        )}
-      </div>
+      {!(hideLoneLegend && legendKinds <= 1) && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="flow-legend">
+          {anyCounted && (
+            <span className="inline-flex items-center gap-1.5">
+              <LegendLine className="text-sky-600 dark:text-sky-300" />
+              {labels.counted}
+            </span>
+          )}
+          {anyUncounted && (
+            <span className="inline-flex items-center gap-1.5">
+              <LegendLine className="text-muted-foreground/40" />
+              {labels.notCounted}
+            </span>
+          )}
+          {dotted && (
+            <span className="inline-flex items-center gap-1.5">
+              <LegendLine className="text-muted-foreground/90" dotted />
+              {labels.dotted}
+            </span>
+          )}
+          {pointsLine && (
+            <span className="inline-flex items-center gap-1.5">
+              <LegendLine className="text-sky-600 dark:text-sky-300" dashed />
+              {labels.points}
+            </span>
+          )}
+        </div>
+      )}
 
       <div
         ref={scroller}
@@ -204,7 +232,7 @@ export function FlowGraph<TData>({ model, current, renderNode, renderFold, nodeL
                 className={cn('absolute transition-opacity duration-200 motion-reduce:transition-none [font-variant-numeric:tabular-nums]', tracing && !isTraced && 'opacity-75')}
                 style={{ width: nodeWidth, left: rect?.left ?? 0, top: rect?.top ?? 0 }}
               >
-                <FlowStep size="compact" active={node.counted || node.current} className={node.current ? 'bg-sky-50/70 dark:bg-sky-950/20' : undefined} dashed={node.dashed}>
+                <FlowStep size="compact" active={node.counted || node.current} className={node.current ? 'bg-sky-50/70 dark:bg-sky-950/20' : undefined} dashed={node.dashed && !(node.fold && foldLook === 'card')}>
                   <Button
                     type="button"
                     variant="ghost"

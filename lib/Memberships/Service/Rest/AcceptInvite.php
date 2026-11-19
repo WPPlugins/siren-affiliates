@@ -217,7 +217,8 @@ class AcceptInvite implements Controller, HasMiddleware, HasValidations
                 $invite->getOrgId(),
                 $userId,
                 $invite->getEmail(),
-                $invite->getRole()
+                $invite->getRole(),
+                true
             );
         } catch (\Throwable $e) {
             $this->logger->error('Announcing the invited member failed: ' . $e->getMessage());

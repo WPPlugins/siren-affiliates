@@ -125,6 +125,8 @@ export interface Program {
    * an engagement is created (e.g. "skip already-attributed customers"). Plus tier.
    */
   engagementFilters?: string[]
+  /** The create wizard steps a draft has been through, in step order. Drafts only. */
+  setupProgress?: string[]
 }
 
 /**
@@ -146,6 +148,11 @@ export interface ProgramInput {
   expirationDays?: number
   /** Backend expects object format: { [type]: { calculationType, calculationArgs } } */
   engagementTypes?: Partial<EngagementTypesInput>
+  /**
+   * Held triggers this setup doesn't offer that the save drops on purpose.
+   * The server keeps every other one as stored.
+   */
+  removedEngagementTypes?: string[]
   transactionCompilers?: string[]
   incentiveConfig?: IncentiveConfig
   lineItemFilters?: LineItemFilter
@@ -153,4 +160,6 @@ export interface ProgramInput {
   postConversionActions?: string[]
   /** Enabled engagement (customer) filter ids (Plus tier). Sent as a flat id list. */
   engagementFilters?: string[]
+  /** The create wizard steps a draft has been through. Sent by the wizard only. */
+  setupProgress?: string[]
 }

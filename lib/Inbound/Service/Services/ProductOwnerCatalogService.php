@@ -246,7 +246,7 @@ class ProductOwnerCatalogService
         $connected = $this->connections?->connectedPropertyIds($source) ?? [];
 
         if (count($connected) > 1) {
-            throw new PropertyRequiredException(\esc_html($connected), 'This organization sells ' . self::labelFor($source) . ' products on more than one property. Choose which property these products are for.');
+            /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured data returned as JSON, never echoed as HTML. */ throw new PropertyRequiredException($connected, 'This organization sells ' . self::labelFor($source) . ' products on more than one property. Choose which property these products are for.');
         }
 
         return $connected === [] ? $source : ForwardedBinding::qualify($source, $connected[0]);

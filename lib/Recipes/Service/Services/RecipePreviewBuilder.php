@@ -29,7 +29,8 @@ class RecipePreviewBuilder
      *     name: string,
      *     description: string,
      *     version: int,
-     *     sections: list<array<string, mixed>>
+     *     sections: list<array<string, mixed>>,
+     *     variables: list<array{key: string, type: string, name: string, help: string|null}>
      * }
      */
     public function build(RecipePayload $payload): array
@@ -64,6 +65,30 @@ class RecipePreviewBuilder
             'description' => $payload->getDescription(),
             'version' => $payload->getVersion(),
             'sections' => $sections,
+            'variables' => $this->variablesOf($payload),
         ];
+    }
+
+    /**
+     * The records the recipe asks the importer to choose, in recipe order,
+     * so the import wizard can ask about each before anyone answers. The
+     * preview checks no answers.
+     *
+     * @return list<array{key: string, type: string, name: string, help: string|null}>
+     */
+    protected function variablesOf(RecipePayload $payload): array
+    {
+        $variables = [];
+
+        foreach ($payload->getVariables() as $key => $variable) {
+            $variables[] = [
+                'key' => (string) $key,
+                'type' => is_string($variable['type'] ?? null) ? $variable['type'] : '',
+                'name' => is_string($variable['name'] ?? null) ? $variable['name'] : (string) $key,
+                'help' => is_string($variable['help'] ?? null) ? $variable['help'] : null,
+            ];
+        }
+
+        return $variables;
     }
 }

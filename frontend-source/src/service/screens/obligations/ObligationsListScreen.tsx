@@ -4,7 +4,7 @@ import { Link } from '@service/components/Link'
 import { useObligationsStore } from '@service/stores/obligations'
 import type { Obligation, ObligationStatus } from '@core/types/obligation'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
-import type { ColumnDef } from '@service/components/data-table'
+import type { BulkAction, ColumnDef } from '@service/components/data-table'
 import {
   Button,
   Dialog,
@@ -31,6 +31,7 @@ import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import { isHeldForReview } from '@service/utils/obligation-hold'
 import { WaitingPayoutsWarning } from './WaitingPayoutsWarning'
+import { Permitted, usePermitted, type Permission } from '@service/components/permissions'
 
 type SortField = 'dateCreated' | 'status' | 'value'
 type SortOrder = 'asc' | 'desc'
@@ -56,6 +57,11 @@ const ALL_STATUSES = 'draft,approved,complete,rejected'
  */
 const isSelectable = (obligation: Obligation) => obligation.status !== 'draft'
 
+
+// Creating fulfillments from obligations is the payouts' side of the work.
+const CREATE_FULFILLMENTS: Permission = { action: 'create', target: 'fulfillment' }
+const DELETE: Permission = { action: 'delete', target: 'obligation' }
+const UPDATE: Permission = { action: 'update', target: 'obligation' }
 export function ObligationsListScreen() {
   const { translate } = useTranslation()
   const { formatMoney, definitionFor } = useMoneyFormatter()
@@ -321,11 +327,11 @@ export function ObligationsListScreen() {
         <FilterLink filterKey="status" filterValue={obligation.status}>
           {isHeldForReview(obligation) ? (
             // A held reward waits for an admin, not just for its conversion.
-            <span className="status-badge status-yellow">
+            <span className="status-badge status-yellow" data-tour="obligation-status">
               {translate('Held for review')}
             </span>
           ) : (
-            <span className={statusColors[obligation.status]}>
+            <span className={statusColors[obligation.status]} data-tour="obligation-status">
               {statusLabels[obligation.status]}
             </span>
           )}
@@ -349,20 +355,24 @@ export function ObligationsListScreen() {
             header: translate('Actions'),
             cell: (obligation: Obligation) => (
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => bulkRestore([obligation.id])}
-                >
-                  {translate('Restore')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => bulkPermanentDelete([obligation.id])}
-                >
-                  {translate('Delete Permanently')}
-                </Button>
+                <Permitted requires={UPDATE}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => bulkRestore([obligation.id])}
+                  >
+                    {translate('Restore')}
+                  </Button>
+                </Permitted>
+                <Permitted requires={DELETE}>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => bulkPermanentDelete([obligation.id])}
+                  >
+                    {translate('Delete Permanently')}
+                  </Button>
+                </Permitted>
               </div>
             ),
           },
@@ -370,14 +380,16 @@ export function ObligationsListScreen() {
       : []),
   ]
 
-  const bulkActions = isDeletedView
+  const bulkActions: BulkAction[] = isDeletedView
     ? [
         {
           label: translate('Restore'),
+          requires: UPDATE,
           onClick: handleBulkRestore,
         },
         {
           label: translate('Delete Permanently'),
+          requires: DELETE,
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: `Permanently delete ${selectedIds.size} obligation(s)? This action cannot be undone.`,
@@ -387,23 +399,31 @@ export function ObligationsListScreen() {
     : [
         {
           label: translate('Create Fulfillments'),
+          requires: CREATE_FULFILLMENTS,
           onClick: () => setShowFulfillmentDialog(true),
         },
         {
           label: translate('Approve'),
+          requires: UPDATE,
           onClick: handleBulkApprove,
         },
         {
           label: translate('Reject'),
+          requires: UPDATE,
           onClick: handleBulkReject,
         },
         {
           label: translate('Delete'),
+          requires: DELETE,
           onClick: handleBulkDelete,
           variant: 'destructive' as const,
           confirmMessage: `Delete ${selectedIds.size} obligation(s)? You can undo from Trash.`,
         },
       ]
+  // A payout manager selects obligations to create fulfillments from them
+  // without changing the obligations, so the rows can be picked whenever one
+  // of the bulk actions is the role's to take.
+  const permittedBulkActions = usePermitted(bulkActions)
 
   const filterItems = [
     {
@@ -497,7 +517,7 @@ export function ObligationsListScreen() {
         <BulkActionBar
           sample
           selectedCount={tourSelectedCount}
-          actions={[{ label: translate('Create Fulfillments'), onClick: () => undefined }]}
+          actions={[{ label: translate('Create Fulfillments'), requires: CREATE_FULFILLMENTS, onClick: () => undefined }]}
           onClear={() => undefined}
         />
       )}
@@ -508,11 +528,12 @@ export function ObligationsListScreen() {
         sampleKey="obligations"
         isLoading={isLoading}
         emptyMessage={translate('No obligations found.')}
-        selectable
+        selectable={permittedBulkActions.length > 0}
         isRowSelectable={isSelectable}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
         getRowHref={(obligation) => `/obligations/${obligation.id}`}
+        rowTour="obligation-row"
         sortField={sortField}
         sortOrder={sortOrder}
         onSort={handleSort}

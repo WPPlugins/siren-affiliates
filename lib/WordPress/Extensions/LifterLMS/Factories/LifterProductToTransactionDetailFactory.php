@@ -8,9 +8,7 @@ use LLMS_Access_Plan;
 use LLMS_Order;
 use LLMS_Product;
 use LLMS_Transaction;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\WordPress\Terms\Interfaces\TermProvider;
@@ -46,26 +44,6 @@ class LifterProductToTransactionDetailFactory
         }
 
         return $order;
-    }
-
-    /**
-     * Gets the collaborators for the provided product ID
-     *
-     * @param $productId
-     * @return array
-     */
-    protected function getProductCollaborators($productId): array
-    {
-        try {
-            return Arr::pluck($this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'llms_product']
-            ]), 'localId');
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-            return [];
-        }
     }
 
     /**
@@ -127,7 +105,6 @@ class LifterProductToTransactionDetailFactory
                 'quantity' => 1,
                 'units' => $currency,
                 'attributes' => [
-                    'collaborators' => $this->getProductCollaborators($product->id),
                     'categories' => $categories,
                     'sku' => $accessPlan->sku ? $accessPlan->sku : null,
                 ]

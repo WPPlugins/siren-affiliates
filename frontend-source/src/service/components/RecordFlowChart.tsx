@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Ban, Check, CirclePause, Clock, Repeat, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@service/components/ui/card'
 import { LoadingSpinner } from '@service/components/ui/loading-spinner'
@@ -221,7 +221,7 @@ function shortName(email: string): string {
 
 function conversionStatus(conversion: RecordChainConversion, translate: Translate): StatusLine {
   const by = conversion.decidedBy
-  const who = by?.kind === 'member' ? by.name : null
+  const who = by?.kind === 'member' ? by.name : by?.kind === 'organization' ? translate('the organization') : null
 
   if (conversion.ending && conversion.ending !== 'rejected') {
     return { icon: X, text: endingStatus(conversion.ending, conversion.orderEnd, translate) }
@@ -229,12 +229,12 @@ function conversionStatus(conversion: RecordChainConversion, translate: Translat
 
   if (conversion.status === 'rejected') {
     if (by?.kind === 'system') return { icon: X, text: translate('Rejected automatically') }
-    return who ? { icon: X, text: fill(translate('Rejected by {who}'), { who: shortName(who) }), title: who } : { icon: X, text: translate('Rejected') }
+    return who ? { icon: X, text: fill(translate('Rejected by {who}'), { who: (by?.kind === 'member' ? shortName(who) : who) }), title: who } : { icon: X, text: translate('Rejected') }
   }
 
   if (conversion.status === 'approved' || conversion.status === 'complete') {
     if (by?.kind === 'system') return { icon: Check, text: translate('Approved automatically') }
-    return who ? { icon: Check, text: fill(translate('Approved by {who}'), { who: shortName(who) }), title: who } : { icon: Check, text: statusWord(conversion.status) }
+    return who ? { icon: Check, text: fill(translate('Approved by {who}'), { who: (by?.kind === 'member' ? shortName(who) : who) }), title: who } : { icon: Check, text: statusWord(conversion.status) }
   }
 
   return { icon: conversion.status === 'pending' ? Clock : Check, text: translate(statusWord(conversion.status)) }
@@ -323,8 +323,30 @@ function Status({ line }: { line: StatusLine }) {
   )
 }
 
+/** A record the portal page can open: the chart's own records, by type. */
+type PortalTarget = { type: 'engagement' | 'conversion' | 'obligation' | 'transaction' | 'payout'; id: number }
+
+/**
+ * Set when a collaborator's own portal draws the chart. Its records are the
+ * collaborator's own, so a name is never a link to a manager screen. A record
+ * links where `link` says, or is plain text when it answers null.
+ */
+export interface RecordFlowPortal {
+  link: (type: PortalTarget['type'], id: number) => string | null
+}
+
+const PortalContext = createContext<RecordFlowPortal | null>(null)
+
 /** The type and number, underlined at the foot of the card. It's the only link to the record. */
-function RecordLink({ to, label }: { to: string; label: string }) {
+function RecordLink({ to, label, target }: { to: string; label: string; target: PortalTarget }) {
+  const portal = useContext(PortalContext)
+
+  if (portal) {
+    const href = portal.link(target.type, target.id)
+    if (href === null) return <span className="mt-1 flex justify-end whitespace-nowrap text-[11.5px] text-muted-foreground">{label}</span>
+    to = href
+  }
+
   return (
     <span className="mt-1 flex justify-end">
       <Link
@@ -338,9 +360,10 @@ function RecordLink({ to, label }: { to: string; label: string }) {
 }
 
 function PersonLink({ name, to, kind, translate }: { name: string | null; to: string; kind: 'collaborator' | 'distributor'; translate: Translate }) {
+  const portal = useContext(PortalContext)
   const label = kind === 'collaborator' ? linkedRecordName(name, 'collaborator', translate) : (name ?? '')
 
-  if (!name || name.trim() === '') return <span>{label}</span>
+  if (!name || name.trim() === '' || portal) return <span>{label}</span>
 
   return (
     <Link
@@ -386,18 +409,23 @@ function NoteLink({ reason, record, text = reason.text, className = '' }: { reas
   )
 }
 
-function fullName(data: RecordNodeData, translate: Translate): string {
+/**
+ * A record's name and number. In a collaborator's portal the record has the
+ * name the portal gives it elsewhere: an obligation is a reward, a transaction
+ * is a sale, and an opportunity is the visitor it tracks.
+ */
+function fullName(data: RecordNodeData, translate: Translate, own = false): string {
   switch (data.type) {
     case 'engagement':
       return fill(translate('Engagement #{id}'), { id: data.engagement.id })
     case 'opportunity':
-      return fill(translate('Opportunity #{id}'), { id: data.opportunity.id })
+      return fill(translate(own ? 'Visitor #{id}' : 'Opportunity #{id}'), { id: data.opportunity.id })
     case 'transaction':
-      return fill(translate('Transaction #{id}'), { id: data.transaction.id })
+      return fill(translate(own ? 'Sale #{id}' : 'Transaction #{id}'), { id: data.transaction.id })
     case 'conversion':
       return fill(translate('Conversion #{id}'), { id: data.conversion.id })
     case 'obligation':
-      return fill(translate('Obligation #{id}'), { id: data.obligation.id })
+      return fill(translate(own ? 'Reward #{id}' : 'Obligation #{id}'), { id: data.obligation.id })
     case 'payout':
       return fill(translate('Payout #{id}'), { id: data.payout.id })
     case 'refund':
@@ -419,6 +447,7 @@ interface RecordCardProps {
  * thing, and the record link comes last.
  */
 function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
+  const portal = useContext(PortalContext)
   const { data } = node
   const amountClass = node.counted || node.current ? 'block text-[13px] font-semibold tracking-tight text-foreground' : 'block font-medium'
   const mainClass = node.counted || node.current ? 'block font-medium text-foreground [overflow-wrap:anywhere]' : 'block [overflow-wrap:anywhere]'
@@ -446,12 +475,13 @@ function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
               </>
             )}
           </span>
-          <span className="block text-muted-foreground [overflow-wrap:anywhere]">{linkedRecordName(engagement.program.name, 'program', translate)}</span>
+          {/* A collaborator's page never names a program (A164), and the server stops sending it. */}
+          {portal === null && engagement.program && <span className="block text-muted-foreground [overflow-wrap:anywhere]">{linkedRecordName(engagement.program.name, 'program', translate)}</span>}
           <span className="block text-muted-foreground [overflow-wrap:anywhere]">
-            {engagement.couponCode ? fill(translate('Code {code}'), { code: engagement.couponCode }) : fill(translate('Opportunity #{id}'), { id: opportunityId })}
+            {engagement.couponCode ? fill(translate('Code {code}'), { code: engagement.couponCode }) : fill(translate(portal ? 'Visitor #{id}' : 'Opportunity #{id}'), { id: opportunityId })}
           </span>
           {ended && <Status line={{ icon: Ban, text: translate('Ended') }} />}
-          <RecordLink to={ROUTES.engagement(engagement.id)} label={fullName(data, translate)} />
+          <RecordLink target={{ type: 'engagement', id: engagement.id }} to={ROUTES.engagement(engagement.id)} label={fullName(data, translate, portal !== null)} />
         </>
       )
     }
@@ -465,7 +495,7 @@ function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
           {opportunity.dateCreated && <span className="block text-muted-foreground">{fill(translate('First seen {date}'), { date: formatDate(opportunity.dateCreated) })}</span>}
           {inactive && <Status line={{ icon: Ban, text: translate(statusWord(opportunity.status)) }} />}
           {/* An opportunity has no screen of its own, so its name has nowhere to go. */}
-          <span className="mt-1 flex justify-end whitespace-nowrap text-[11.5px] text-muted-foreground">{fullName(data, translate)}</span>
+          <span className="mt-1 flex justify-end whitespace-nowrap text-[11.5px] text-muted-foreground">{fullName(data, translate, portal !== null)}</span>
         </>
       )
     }
@@ -486,7 +516,7 @@ function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
           {transaction.refunded === 'part' && <Status line={{ icon: Undo2, text: translate('Partly refunded') }} />}
           {transaction.renewalOf != null && !transaction.refunded && <Status line={{ icon: Repeat, text: translate('Renewal') }} />}
           {transaction.status !== 'complete' && !transaction.refunded && <Status line={{ icon: Clock, text: translate(statusWord(transaction.status)) }} />}
-          <RecordLink to={ROUTES.transaction(transaction.id)} label={fullName(data, translate)} />
+          <RecordLink target={{ type: 'transaction', id: transaction.id }} to={ROUTES.transaction(transaction.id)} label={fullName(data, translate, portal !== null)} />
         </>
       )
     }
@@ -510,18 +540,18 @@ function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
           </span>
           <Status line={conversionStatus(data.conversion, translate)} />
           {data.conversion.manualReason && <NoteLink reason={data.conversion.manualReason} record={record} className={TWO_LINES} />}
-          <RecordLink to={ROUTES.conversion(data.conversion.id)} label={fullName(data, translate)} />
+          <RecordLink target={{ type: 'conversion', id: data.conversion.id }} to={ROUTES.conversion(data.conversion.id)} label={fullName(data, translate, portal !== null)} />
         </>
       )
     case 'obligation':
       return (
         <>
           {here}
-          {data.replaces !== null && <span className="block text-[11px] text-muted-foreground">{fill(translate('Replaces obligation #{id}'), { id: data.replaces })}</span>}
+          {data.replaces !== null && <span className="block text-[11px] text-muted-foreground">{fill(translate(portal ? 'Replaces reward #{id}' : 'Replaces obligation #{id}'), { id: data.replaces })}</span>}
           {data.obligation.value !== undefined && <span className={amountClass}>{formatMoney(data.obligation.value, data.obligation.currency)}</span>}
           <Status line={obligationStatus(data.obligation.status, data.paid, translate)} />
           {data.note && <NoteLink reason={data.note} record={record} />}
-          <RecordLink to={ROUTES.obligation(data.obligation.id)} label={fullName(data, translate)} />
+          <RecordLink target={{ type: 'obligation', id: data.obligation.id }} to={ROUTES.obligation(data.obligation.id)} label={fullName(data, translate, portal !== null)} />
         </>
       )
     case 'payout': {
@@ -532,7 +562,7 @@ function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
           {here}
           <span className={amountClass}>{formatMoney(payout.value, payout.currency)}</span>
           <Status line={payoutStatus(payout.status, Boolean(payout.waitingReason), translate)} />
-          {payout.status === 'failed' &&
+          {payout.status === 'failed' && portal === null &&
             (payout.failureNote ? (
               <NoteLink reason={payout.failureNote} record={record} text={failureWords(payout.failureReason) || payout.failureNote.text} className={TWO_LINES} />
             ) : (
@@ -540,11 +570,11 @@ function RecordCard({ node, record, formatMoney, translate }: RecordCardProps) {
             ))}
           {payout.waitingReason && (
             <span className="mt-0.5 block text-foreground [overflow-wrap:anywhere]">
-              {waitingSentence(data.collaborator, payout.waitingReason, translate)}
+              {waitingSentence(data.collaborator, payout.waitingReason, translate, portal !== null)}
             </span>
           )}
           {data.holdsMore && <span className="mt-0.5 block text-muted-foreground">{translate('Also holds other rewards')}</span>}
-          <RecordLink to={`/fulfillments/${payout.fulfillmentId}`} label={fullName(data, translate)} />
+          <RecordLink target={{ type: 'payout', id: payout.id }} to={`/fulfillments/${payout.fulfillmentId}`} label={fullName(data, translate, portal !== null)} />
         </>
       )
     }
@@ -606,18 +636,20 @@ function sentence(text: string): string {
   return /[.!?]$/.test(text.trim()) ? text : `${text}.`
 }
 
-function waitingSentence(collaborator: string | null, reason: string, translate: Translate): string {
+function waitingSentence(collaborator: string | null, reason: string, translate: Translate, own = false): string {
   return translate('Waiting for %1$s to set up %2$s')
-    .replace('%1$s', linkedRecordName(collaborator, 'collaborator', translate))
+    .replace('%1$s', own ? translate('you') : linkedRecordName(collaborator, 'collaborator', translate))
     .replace('%2$s', waitingMethodName(reason))
 }
 
 /** The caption's sentence about one place a route stops. */
 function StopWords({ node, translate }: { node: FlowViewEntry<RecordNodeData>; translate: Translate }) {
+  const portal = useContext(PortalContext)
+
   if (node.fold) return <b className="font-semibold text-foreground">{foldLabel(node, translate)}</b>
 
   const { data } = node
-  const title = <b className="font-semibold text-foreground">{fullName(data, translate)}</b>
+  const title = <b className="font-semibold text-foreground">{fullName(data, translate, portal !== null)}</b>
 
   switch (data.type) {
     case 'stop':
@@ -652,10 +684,11 @@ function StopWords({ node, translate }: { node: FlowViewEntry<RecordNodeData>; t
 }
 
 function Caption({ caption, translate }: { caption: FlowGraphCaption<RecordNodeData>; translate: Translate }) {
+  const portal = useContext(PortalContext)
   const nameOf = (id: string): string => {
     const node = caption.node(id)
     if (!node) return ''
-    return (node.fold ? foldLabel(node, translate) : fullName(node.data, translate)).toLowerCase()
+    return (node.fold ? foldLabel(node, translate) : fullName(node.data, translate, portal !== null)).toLowerCase()
   }
   const starts = [...new Set(caption.paths.map((path) => nameOf(path.ids[0])))]
   const leaves = [...new Set(caption.paths.map((path) => path.ids[path.ids.length - 1]))]
@@ -700,6 +733,8 @@ interface RecordFlowChartViewProps {
   replaced?: { id: number; replacedBy: number } | null
   /** Set when the sale on the screen has no path, so the chart says why. */
   emptySale?: RecordChainEmptySale | null
+  /** Set when a collaborator's own portal draws the chart. */
+  portal?: RecordFlowPortal
 }
 
 /**
@@ -713,6 +748,7 @@ export function RecordFlowChartView({
   moreOpportunities = false,
   replaced = null,
   emptySale = null,
+  portal,
 }: RecordFlowChartViewProps) {
   const { translate } = useTranslation()
   const { formatMoney } = useMoneyFormatter()
@@ -729,6 +765,7 @@ export function RecordFlowChartView({
   const looseReasons = stopNotes ? graph.looseReasons.filter((reason) => !SAYS_WHAT_A_STOP_SAYS.test(reason.key)) : graph.looseReasons
 
   return (
+    <PortalContext.Provider value={portal ?? null}>
     <div>
       <FlowGraph
         model={graph.model}
@@ -738,7 +775,7 @@ export function RecordFlowChartView({
         nodeLabel={(node) =>
           node.fold
             ? fill(translate('Show {label}'), { label: foldLabel(node, translate) })
-            : fill(translate('Trace the path through {record}'), { record: fullName(node.data, translate).toLowerCase() })
+            : fill(translate('Trace the path through {record}'), { record: fullName(node.data, translate, Boolean(portal)).toLowerCase() })
         }
         // The stop card already says all there is to say about a sale nothing came of.
         renderCaption={(caption) => (emptySale ? null : <Caption caption={caption} translate={translate} />)}
@@ -770,6 +807,7 @@ export function RecordFlowChartView({
       ))}
       {moreOpportunities && <p className="mt-1.5 text-xs text-muted-foreground">{translate('This record sits on more opportunities than the chart shows.')}</p>}
     </div>
+    </PortalContext.Provider>
   )
 }
 

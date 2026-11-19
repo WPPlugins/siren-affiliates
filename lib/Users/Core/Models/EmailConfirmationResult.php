@@ -20,13 +20,42 @@ class EmailConfirmationResult
      *        changed, as a Unix timestamp, when the authority said.
      * @param string|null $passwordlessAddress The address a code just
      *        confirmed, when its account holds no password.
+     * @param bool $spentCode Whether this call's code is what confirmed the
+     *        address.
+     * @param string|null $address The account's address, when the call read
+     *        the account by its id.
      */
     public function __construct(
         protected string $outcome,
         protected ?string $reason = null,
         protected ?int $passwordChangedAt = null,
-        protected ?string $passwordlessAddress = null
+        protected ?string $passwordlessAddress = null,
+        protected bool $spentCode = false,
+        protected ?string $address = null
     ) {
+    }
+
+    /**
+     * The account's address, or null when the authority did not give one.
+     * Only {@see \Siren\Users\Core\Interfaces\IdentityProvisioner::accountState()}
+     * reports it.
+     */
+    public function getAddress(): ?string
+    {
+        return $this->address;
+    }
+
+    /**
+     * Whether the code this call carried is what confirmed the address. False
+     * for an address that was already confirmed, which the authority answers
+     * as Confirmed whatever the code, and for every other outcome. Only
+     * {@see \Siren\Users\Core\Interfaces\IdentityProvisioner::confirmEmail()}
+     * and {@see \Siren\Users\Core\Interfaces\IdentityProvisioner::confirmEmailForAccount()}
+     * report it.
+     */
+    public function spentCode(): bool
+    {
+        return $this->spentCode;
     }
 
     /**
@@ -44,7 +73,8 @@ class EmailConfirmationResult
     /**
      * When the account's password last changed, as a Unix timestamp, or null
      * when the authority did not say. Only {@see \Siren\Users\Core\Interfaces\IdentityProvisioner::emailConfirmation()}
-     * reports it.
+     * and {@see \Siren\Users\Core\Interfaces\IdentityProvisioner::accountState()}
+     * report it.
      */
     public function getPasswordChangedAt(): ?int
     {

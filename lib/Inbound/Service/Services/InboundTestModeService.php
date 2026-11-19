@@ -171,7 +171,7 @@ class InboundTestModeService
 
             return [
                 $recordedOutcome,
-                // The preview's own reason to ignore it no longer holds.
+                // A recorded transaction takes the recorded note. The preview's note applies only while the outcome is the preview's.
                 $recorded['note'] ?? ($outcome === $recordedOutcome ? $note : null),
                 $transactionId,
             ];

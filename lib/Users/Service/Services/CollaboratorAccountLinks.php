@@ -276,16 +276,13 @@ class CollaboratorAccountLinks
             throw new RecordNotFoundException('Your account has no collaborator in that organization.');
         }
 
-        $memberships = $this->activeMemberships($userId);
-        $here = array_values(array_filter($memberships, fn (Membership $m): bool => $m->getOrgId() === $orgId));
-        $endsMembership = $here !== [] && $here[0]->getRole() === Roles::Collaborator;
+        $refusal = $this->unlinkRefusal($userId, $orgId);
 
-        if ($endsMembership && count($memberships) <= 1) {
-            throw new CollaboratorLinkRefusedException(
-                \esc_html('This is the only organization on your account, and an account with no organization can\'t sign in. '
-                . 'Ask ' . $this->orgName($orgId) . ' to remove you instead.'
-            ));
+        if ($refusal !== null) {
+            throw new CollaboratorLinkRefusedException(\esc_html($refusal));
         }
+
+        $endsMembership = $this->endsMembership($userId, $orgId);
 
         if (!$this->accounts->unlink($userId, $orgId)) {
             throw new RecordNotFoundException('Your account has no collaborator in that organization.');
@@ -301,6 +298,50 @@ class CollaboratorAccountLinks
         // Every invite sent before the unlink stays dead. Only a new one can
         // link the collaborator again.
         $this->inviteFloors->raise($orgId, (int) $collaborator->getId());
+    }
+
+    /**
+     * Whether {@see unlink()} would take the account's collaborator in the org
+     * off the account. False when the account holds none there, or when it is
+     * the account's only organization. My organizations reads this for "Leave",
+     * so the button and the route share one rule.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function canUnlink(int $userId, int $orgId): bool
+    {
+        return $this->accounts->linkedCollaborator($userId, $orgId) !== null && $this->unlinkRefusal($userId, $orgId) === null;
+    }
+
+    /**
+     * The sentence that refuses an unlink, or null when nothing does.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function unlinkRefusal(int $userId, int $orgId): ?string
+    {
+        if (!$this->endsMembership($userId, $orgId) || count($this->activeMemberships($userId)) > 1) {
+            return null;
+        }
+
+        return 'This is the only organization on your account, and an account with no organization can\'t sign in. '
+            . 'Ask ' . $this->orgName($orgId) . ' to remove you instead.';
+    }
+
+    /**
+     * Whether unlinking ends the account's collaborator membership in the org.
+     * A seat held under another role stays.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function endsMembership(int $userId, int $orgId): bool
+    {
+        $here = array_values(array_filter(
+            $this->activeMemberships($userId),
+            fn (Membership $m): bool => $m->getOrgId() === $orgId
+        ));
+
+        return $here !== [] && $here[0]->getRole() === Roles::Collaborator;
     }
 
     /**

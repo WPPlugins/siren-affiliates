@@ -4,7 +4,7 @@ import { Link } from '@service/components/Link'
 import { useConversionsStore } from '@service/stores/conversions'
 import type { Conversion, ConversionStatus, ConversionType } from '@core/types/conversion'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
-import type { ColumnDef } from '@service/components/data-table'
+import type { BulkAction, ColumnDef } from '@service/components/data-table'
 import {
   Button,
   Select,
@@ -21,6 +21,7 @@ import { useTranslation } from '@service/i18n'
 import { useListRequest } from '@service/hooks/useListRequest'
 import { useAnalyticsListFilter } from '@service/hooks/useAnalyticsListFilter'
 import { useRecordName } from '@service/hooks/useRecordName'
+import { Permitted, type Permission } from '@service/components/permissions'
 
 type SortField = 'dateCreated' | 'status' | 'type'
 type SortOrder = 'asc' | 'desc'
@@ -41,6 +42,9 @@ const typeLabels: Record<ConversionType, string> = {
   renewal: 'Renewal',
 }
 
+
+const DELETE: Permission = { action: 'delete', target: 'conversion' }
+const UPDATE: Permission = { action: 'update', target: 'conversion' }
 export function ConversionsListScreen() {
   const { translate } = useTranslation()
 
@@ -295,20 +299,24 @@ export function ConversionsListScreen() {
             header: translate('Actions'),
             cell: (conversion: Conversion) => (
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => bulkRestore([conversion.id])}
-                >
-                  {translate('Restore')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => bulkPermanentDelete([conversion.id])}
-                >
-                  {translate('Delete Permanently')}
-                </Button>
+                <Permitted requires={UPDATE}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => bulkRestore([conversion.id])}
+                  >
+                    {translate('Restore')}
+                  </Button>
+                </Permitted>
+                <Permitted requires={DELETE}>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => bulkPermanentDelete([conversion.id])}
+                  >
+                    {translate('Delete Permanently')}
+                  </Button>
+                </Permitted>
               </div>
             ),
           },
@@ -316,14 +324,16 @@ export function ConversionsListScreen() {
       : []),
   ]
 
-  const bulkActions = isDeletedView
+  const bulkActions: BulkAction[] = isDeletedView
     ? [
         {
           label: translate('Restore (Pending)'),
+          requires: UPDATE,
           onClick: handleBulkRestore,
         },
         {
           label: translate('Delete Permanently'),
+          requires: DELETE,
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: `Permanently delete ${selectedIds.size} conversion(s)? This action cannot be undone.`,
@@ -333,18 +343,22 @@ export function ConversionsListScreen() {
     : [
         {
           label: translate('Approve'),
+          requires: UPDATE,
           onClick: handleBulkApprove,
         },
         {
           label: translate('Reject'),
+          requires: UPDATE,
           onClick: handleBulkReject,
         },
         {
           label: translate('Mark as Pending'),
+          requires: UPDATE,
           onClick: handleBulkMarkPending,
         },
         {
           label: translate('Delete'),
+          requires: DELETE,
           onClick: handleBulkDelete,
           variant: 'destructive' as const,
           confirmMessage: `Delete ${selectedIds.size} conversion(s)? You can undo from Trash.`,
@@ -474,16 +488,18 @@ export function ConversionsListScreen() {
           <div className="text-amber-900">
             <span className="font-medium">{translate('Conversions deleted.')}</span> You can undo this action.
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              await bulkRestore(lastDeletedIds)
-              setLastDeletedIds(null)
-            }}
-          >
-            {translate('Undo')}
-          </Button>
+          <Permitted requires={UPDATE}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                await bulkRestore(lastDeletedIds)
+                setLastDeletedIds(null)
+              }}
+            >
+              {translate('Undo')}
+            </Button>
+          </Permitted>
         </div>
       )}
 
@@ -493,6 +509,7 @@ export function ConversionsListScreen() {
         sampleKey="conversions"
         isLoading={isLoading}
         emptyMessage={translate('No conversions found.')}
+        recordTarget="conversion"
         selectable
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}

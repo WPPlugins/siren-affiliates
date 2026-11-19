@@ -72,7 +72,7 @@ class InboundPropertyResolver
         }
 
         if (count($with) > 1) {
-            throw new PropertyRequiredException(\esc_html($with));
+            /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured data returned as JSON, never echoed as HTML. */ throw new PropertyRequiredException($with);
         }
 
         $all = $this->visible($this->propertyIds());
@@ -112,7 +112,7 @@ class InboundPropertyResolver
         $all = $this->propertyIds();
 
         if ($all !== []) {
-            throw new PropertyRequiredException(\esc_html($this->visible($all)));
+            /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured data returned as JSON, never echoed as HTML. */ throw new PropertyRequiredException($this->visible($all));
         }
 
         return null;

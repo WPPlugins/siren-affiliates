@@ -37,17 +37,20 @@ class ConnectedStoreProductCatalog
         'llms' => 'LifterLMS',
         'ld' => 'LearnDash',
         'gf' => 'Gravity Forms',
+        'medusa' => 'Medusa',
     ];
 
     /**
      * The shape of a connected platform's product ids, for each platform
      * that does not number its products. Gravity Forms sells through a
      * form's product fields, so its products are named by form and field
-     * (`3__5`). Every other platform numbers its products
-     * ({@see self::PRODUCT_ID_FORMAT}).
+     * (`3__5`). Medusa names its products with text, such as
+     * `prod_01JC3ZQ8H5V9W2X7Y4Z6A1B3C5`. Every other platform numbers its
+     * products ({@see self::PRODUCT_ID_FORMAT}).
      */
     public const PRODUCT_ID_FORMATS = [
         'gf' => ProductIdFormat::FormField,
+        'medusa' => ProductIdFormat::Text,
     ];
 
     /** The shape of a connected platform's product ids unless {@see self::PRODUCT_ID_FORMATS} names another. */

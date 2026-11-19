@@ -1,4 +1,4 @@
-export { CsvImport } from './CsvImport'
+export { CsvImport, csvImportStepTitles } from './CsvImport'
 export type { CsvImportProps, ImportHostProps, ImportScreen, ImportScreenAction, ImportStepKey } from './CsvImport'
 export { IMPORT_TYPES, findImportType, registerImportType, scoreImportType, suggestImportTypes } from './importTypes'
 export type { RegisteredImportType } from './importTypes'

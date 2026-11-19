@@ -28,6 +28,10 @@ use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
  * the binding — on a build where no strategy is registered (Lite/Essentials), the registry is
  * empty so nothing persists, matching the runtime dispatcher's skip-unregistered contract.
  *
+ * It acts only when ProgramActionEvent::isSingleSave() is true: a Create or
+ * an Update that ProgramBulkAction did not raise. A read, a delete or a bulk
+ * action carrying `postConversionActions` writes nothing. Today it checks no action, so a GET or a DELETE carrying `postConversionActions` rewrites the program's actions, a bug on `main` as well.
+ *
  * @implements CanHandle<ProgramActionEvent>
  */
 class SaveProgramPostConversionActions implements CanHandle
@@ -44,6 +48,10 @@ class SaveProgramPostConversionActions implements CanHandle
     public function handle(Event $event): void
     {
         if (!$event instanceof ProgramActionEvent) {
+            return;
+        }
+
+        if (!$event->isSingleSave()) {
             return;
         }
 

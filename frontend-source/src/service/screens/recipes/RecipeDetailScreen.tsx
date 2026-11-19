@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -59,7 +59,6 @@ import {
 } from './catalog-taxonomy'
 import { RecipeConstructs } from './RecipeConstructs'
 import { CapabilityHint } from './CapabilityHint'
-import { UseRecipeModal } from './UseRecipeModal'
 
 const proseClass = 'max-w-[68ch] text-sm leading-relaxed text-foreground/80'
 
@@ -348,9 +347,9 @@ function SimilarRecipes({
 
 /**
  * Hook that resolves a recipe by slug from the loaded catalog, loading the
- * catalog first if needed.
+ * catalog first if needed. The Import screen uses it for `?catalog=<slug>`.
  */
-function useRecipeBySlug(slug: string | null | undefined) {
+export function useRecipeBySlug(slug: string | null | undefined) {
   const { status, recipes, load, error } = useRecipeCatalogStore()
   const { isWordPress, capabilities } = usePlatform()
   const canBrowseRecipes = capabilities.recipeExport === true
@@ -378,7 +377,6 @@ function useRecipeBySlug(slug: string | null | undefined) {
 function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
   const { translate } = useTranslation()
   const navigate = useNavigate()
-  const [modalOpen, setModalOpen] = useState(false)
 
   const cluster = clusterMeta(recipe.type)
   const ClusterIcon = cluster.icon
@@ -600,7 +598,7 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
                 </a>
               </Button>
             ) : (
-              <Button className="w-full" disabled={!recipe.fits} onClick={() => setModalOpen(true)}>
+              <Button className="w-full" disabled={!recipe.fits} onClick={() => navigate(`/import?catalog=${encodeURIComponent(recipe.slug)}`)}>
                 {translate('Use this recipe')}
               </Button>
             )}
@@ -628,8 +626,6 @@ function RecipeDetailBody({ recipe }: { recipe: CatalogRecipe }) {
           </div>
         </div>
       </div>
-
-      <UseRecipeModal recipe={recipe} open={modalOpen} onOpenChange={setModalOpen} />
     </div>
   )
 }

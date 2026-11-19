@@ -16,10 +16,52 @@ import {
 import { BulkPickerModal } from '@service/components/bulk-picker-modal'
 import { HelpTooltip, type HelpTopic } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
+import { allowsAll, usePermits, type Permission } from '@service/components/permissions'
 import { cn } from '@service/components/lib/utils'
 import type { UseStagedMembershipApi } from './useStagedMembership'
 
-export interface StagedMembershipManagerProps<TCurrent extends { id: number }, TCandidate extends { id: number }> {
+/** What the manager keeps for a person's staged changes while it edits directly: none. */
+const NO_STAGED_CHANGES = {
+  pendingAdditions: [],
+  pendingRemovalIds: new Set<number>(),
+  isDirty: false,
+  pendingCount: 0,
+  stageAdd: () => {},
+  stageRemove: () => {},
+  unstageAdd: () => {},
+  unstageRemove: () => {},
+  reset: () => {},
+}
+
+/**
+ * How the manager changes the memberships.
+ *
+ * - `staged`, the default, is for an edit screen. A pick or a removal waits
+ *   in `staged` until the form's Update flushes it, and the card shows the
+ *   pending additions, an undo and a line that says to click Update.
+ * - `direct` is for a walkthrough, which has no Update. A pick goes to
+ *   `onDirectAdd` and a removal to `onDirectRemove` as it happens, the parent
+ *   changes the list it passes as `currentItems`, and the card shows nothing
+ *   pending.
+ */
+export type StagedMembershipManagerMode<TCandidate> =
+  | {
+      mode?: 'staged'
+      /** The staged adds and removals, from `useStagedMembership`. */
+      staged: UseStagedMembershipApi<TCandidate>
+      onDirectAdd?: undefined
+      onDirectRemove?: undefined
+    }
+  | {
+      mode: 'direct'
+      staged?: undefined
+      /** Called with the candidates the person picked. */
+      onDirectAdd: (items: TCandidate[]) => void
+      /** Called with the staging ids of the rows the person removed. */
+      onDirectRemove: (ids: number[]) => void
+    }
+
+interface StagedMembershipManagerBaseProps<TCurrent extends { id: number }, TCandidate extends { id: number }> {
   /** Card title — e.g. "Members", "Programs". */
   title: string
   /** Subtitle under the title. */
@@ -47,9 +89,6 @@ export interface StagedMembershipManagerProps<TCurrent extends { id: number }, T
     onChange: (page: number) => void
   }
 
-  // ─── Staged state (from useStagedMembership) ───
-  staged: UseStagedMembershipApi<TCandidate>
-
   // ─── Pending-addition rendering ───
   /** Columns used to render rows in the "Pending additions" section. */
   pendingAdditionColumns: ColumnDef<TCandidate>[]
@@ -75,13 +114,38 @@ export interface StagedMembershipManagerProps<TCurrent extends { id: number }, T
 
   /** Label for the "open picker" button (defaults to "Add"). */
   addButtonLabel?: string
+
+  /**
+   * What the person's role needs to change these memberships, such as
+   * `update` on `collaborator_group`. A role without it sees the current
+   * items with no way to add or remove one. An empty list allows nobody, so
+   * a caller that names no permission shows the card read only.
+   */
+  requires: Permission | Permission[]
+
+  /**
+   * Let the parent open and close the picker, for a parent that opens it
+   * from a button of its own. Without these the manager keeps its own state.
+   */
+  pickerOpen?: boolean
+  onPickerOpenChange?: (open: boolean) => void
+  /**
+   * Draw only the picker, with no card. For a parent that shows its own
+   * button while nothing is added and brings the card in once something is.
+   */
+  hideCard?: boolean
 }
+
+export type StagedMembershipManagerProps<TCurrent extends { id: number }, TCandidate extends { id: number }> =
+  StagedMembershipManagerBaseProps<TCurrent, TCandidate> & StagedMembershipManagerMode<TCandidate>
 
 /**
  * Renders a paginated DataTable of current memberships alongside a staged
- * additions preview, an Add modal, and bulk-remove. All mutations stage
- * locally via the supplied hook; persistence is the parent's job (the form's
- * Update button flushes the staged sets).
+ * additions preview, an Add modal, and bulk-remove. By default all mutations
+ * stage locally via the supplied hook; persistence is the parent's job (the
+ * form's Update button flushes the staged sets). With `mode="direct"` they go
+ * to the parent as they happen and nothing is staged. See
+ * {@link StagedMembershipManagerMode}.
  */
 export function StagedMembershipManager<
   TCurrent extends { id: number },
@@ -96,7 +160,6 @@ export function StagedMembershipManager<
   emptyCurrentMessage,
   getCurrentStagingId,
   currentPagination,
-  staged,
   pendingAdditionColumns,
   getCandidateStagingId,
   pickerTitle,
@@ -108,9 +171,25 @@ export function StagedMembershipManager<
   onPickerParamsChange,
   onOpenPicker,
   addButtonLabel,
+  requires,
+  pickerOpen: controlledOpen,
+  onPickerOpenChange,
+  hideCard = false,
+  ...changes
 }: StagedMembershipManagerProps<TCurrent, TCandidate>) {
   const { translate } = useTranslation()
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const direct = changes.mode === 'direct'
+  const staged: UseStagedMembershipApi<TCandidate> = changes.mode === 'direct' ? (NO_STAGED_CHANGES as UseStagedMembershipApi<TCandidate>) : changes.staged
+  const permits = usePermits()
+  const required = Array.isArray(requires) ? requires : [requires]
+  // Deny by default: a card that names no permission changes nothing.
+  const canChange = required.length > 0 && allowsAll(permits, required)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const pickerOpen = controlledOpen ?? ownOpen
+  const setPickerOpen = (open: boolean) => {
+    setOwnOpen(open)
+    onPickerOpenChange?.(open)
+  }
   const [selectedRowIds, setSelectedRowIds] = useState<Set<number>>(new Set())
 
   const handleOpenPicker = () => {
@@ -122,18 +201,24 @@ export function StagedMembershipManager<
     const picked = pickerCandidates.filter((c) =>
       candidateRowIds.includes(c.id)
     )
-    staged.stageAdd(picked)
+    if (changes.mode === 'direct') changes.onDirectAdd(picked)
+    else changes.staged.stageAdd(picked)
+  }
+
+  const removeIds = (ids: number[]) => {
+    if (changes.mode === 'direct') changes.onDirectRemove(ids)
+    else changes.staged.stageRemove(ids)
   }
 
   const handleRowRemove = (item: TCurrent) => {
-    staged.stageRemove([getCurrentStagingId(item)])
+    removeIds([getCurrentStagingId(item)])
   }
 
   const handleBulkRemove = () => {
     const ids = currentItems
       .filter((item) => selectedRowIds.has(item.id))
       .map(getCurrentStagingId)
-    staged.stageRemove(ids)
+    removeIds(ids)
     setSelectedRowIds(new Set())
   }
 
@@ -201,12 +286,38 @@ export function StagedMembershipManager<
   const bulkActions = [
     {
       label: translate('Remove selected'),
+      requires: required,
       onClick: handleBulkRemove,
       variant: 'destructive' as const,
     },
   ]
 
+  const picker = (
+    <BulkPickerModal
+      open={pickerOpen}
+      onOpenChange={setPickerOpen}
+      title={pickerTitle}
+      description={pickerDescription}
+      excludedIds={excludedFromPicker}
+      items={pickerCandidates}
+      isLoading={pickerIsLoading}
+      total={pickerPagination.total}
+      page={pickerPagination.page}
+      perPage={pickerPagination.perPage}
+      totalPages={pickerPagination.totalPages}
+      onParamsChange={onPickerParamsChange}
+      columns={pickerColumns}
+      onAdd={handlePickerAdd}
+      addButtonLabel={direct ? translate('Add') : translate('Stage')}
+    />
+  )
+
+  // The picker is a sibling of the card, so it stays mounted while the card
+  // comes and goes.
+  if (hideCard) return picker
+
   return (
+    <>
     <Card>
       <CardHeader className="flex flex-row items-start justify-between">
         <div className="space-y-1.5">
@@ -223,16 +334,18 @@ export function StagedMembershipManager<
             </p>
           )}
         </div>
-        <Button type="button" size="sm" onClick={handleOpenPicker}>
-          <Plus className="h-4 w-4 mr-1" />
-          {addButtonLabel ?? translate('Add')}
-        </Button>
+        {canChange && (
+          <Button type="button" size="sm" onClick={handleOpenPicker}>
+            <Plus className="h-4 w-4 mr-1" />
+            {addButtonLabel ?? translate('Add')}
+          </Button>
+        )}
       </CardHeader>
 
       <CardContent className="space-y-4">
         {staged.pendingAdditions.length > 0 && (
-          <div className="rounded-md border border-green-300 bg-green-50/50 p-3">
-            <p className="text-xs font-medium text-green-700 mb-2">
+          <div className="rounded-md border border-green-300 bg-green-50/50 p-3 dark:border-green-800 dark:bg-green-950/30">
+            <p className="text-xs font-medium text-green-700 mb-2 dark:text-green-400">
               {staged.pendingAdditions.length === 1
                 ? translate('Pending addition')
                 : `${staged.pendingAdditions.length} ${translate('pending additions')}`}
@@ -277,10 +390,10 @@ export function StagedMembershipManager<
           data={currentItems}
           isLoading={isLoadingCurrent}
           emptyMessage={emptyCurrentMessage ?? translate('No items.')}
-          selectable
+          selectable={canChange}
           selectedIds={selectedRowIds}
           onSelectionChange={setSelectedRowIds}
-          onDelete={handleRowRemove}
+          onDelete={canChange ? handleRowRemove : undefined}
         />
 
         {currentPagination && currentPagination.totalPages > 1 && (
@@ -317,24 +430,8 @@ export function StagedMembershipManager<
           </div>
         )}
       </CardContent>
-
-      <BulkPickerModal
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        title={pickerTitle}
-        description={pickerDescription}
-        excludedIds={excludedFromPicker}
-        items={pickerCandidates}
-        isLoading={pickerIsLoading}
-        total={pickerPagination.total}
-        page={pickerPagination.page}
-        perPage={pickerPagination.perPage}
-        totalPages={pickerPagination.totalPages}
-        onParamsChange={onPickerParamsChange}
-        columns={pickerColumns}
-        onAdd={handlePickerAdd}
-        addButtonLabel={translate('Stage')}
-      />
     </Card>
+    {picker}
+    </>
   )
 }

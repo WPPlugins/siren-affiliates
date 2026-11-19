@@ -2,10 +2,12 @@
 export interface FormRequirement {
   /** Stable key, also used in tests. */
   key: string
-  /** What to do, as a full sentence: "Enter a name." */
+  /** What to do, as a short prompt: "Enter a name". A card without a chart step wears it in its header. */
   message: string
-  /** The id of the field or section that fixes it. Pressing the item goes there. */
+  /** The id of the section card that holds the field that fixes it, such as `sec-basics`. */
   targetId?: string
+  /** The flowchart step the requirement shows on, such as `engagements`. The step draws its own prompt. */
+  step?: string
 }
 
 /**

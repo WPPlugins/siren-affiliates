@@ -24,6 +24,8 @@ use Siren\Users\Core\Interfaces\PasswordHasher as PasswordHasherInterface;
 use Siren\Users\Service\Datastores\RevokedSession\RevokedSessionDatabaseDatastoreHandler;
 use Siren\Users\Service\Datastores\User\UserDatabaseDatastoreHandler;
 use Siren\Users\Core\Interfaces\EntitlementTokenProvider;
+use Siren\Users\Core\Interfaces\OrganizationPlanReader;
+use Siren\Users\Service\Providers\EntitlementTokenOrganizationPlanReader;
 use Siren\Users\Core\Interfaces\PlanGate;
 use Siren\Users\Service\Services\PlanGateService;
 use Siren\Users\Core\Interfaces\CollaboratorAddressLinkSender;
@@ -80,6 +82,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             NullEntitlementProvider::class => EntitlementProvider::class,
             NullEmailConfirmationWindows::class => EmailConfirmationWindows::class,
             SessionEntitlementTokenProvider::class => EntitlementTokenProvider::class,
+            // The org's plan, for wherever a platform binds none of its own.
+            EntitlementTokenOrganizationPlanReader::class => OrganizationPlanReader::class,
             PlanGateService::class => PlanGate::class,
             UnavailableCollaboratorAddressLinkSender::class => CollaboratorAddressLinkSender::class,
         ];
@@ -121,7 +125,6 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
             // an invite or a single-use link to another address, and unlinks them.
             CollaboratorLinks\DescribeCollaboratorInvite::class,
             CollaboratorLinks\ClaimCollaboratorInvite::class,
-            CollaboratorLinks\ListCollaboratorLinks::class,
             CollaboratorLinks\RequestCollaboratorEmailLink::class,
             CollaboratorLinks\ConfirmCollaboratorEmailLink::class,
             CollaboratorLinks\UnlinkCollaborator::class,

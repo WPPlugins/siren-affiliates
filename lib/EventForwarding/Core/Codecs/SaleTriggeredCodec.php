@@ -10,6 +10,7 @@ use Siren\EventForwarding\Core\Interfaces\EventCodec;
 use Siren\EventForwarding\Core\Interfaces\TrackingTokenResolver;
 use Siren\EventForwarding\Core\Services\TransactionDetailsWireFormat;
 use Siren\EventForwarding\Core\Services\ForwardedBinding;
+use Siren\EventForwarding\Core\Services\SiteCustomerTypes;
 use Siren\EventForwarding\Core\Services\WirePayloadReader;
 use Siren\Mappings\Core\Models\Mapping;
 
@@ -43,8 +44,11 @@ use Siren\Mappings\Core\Models\Mapping;
  * customer's (see
  * {@see \Siren\EventForwarding\Core\Services\ForwardedCustomerOpportunity}). It too only
  * helps attribution, so a value of the wrong shape counts as no customer.
- * `type` is always {@see CUSTOMER_TYPE}. `id` is text or a whole number of 1
- * to {@see Mapping::EXTERNAL_ID_MAX_LENGTH} characters.
+ * `type` is {@see CUSTOMER_TYPE}, or `{integration}_customer` for an
+ * integration the sending site reported with customers, such as
+ * `medusa_customer` from a Medusa store (see {@see readCustomer()}). `id` is
+ * text or a whole number of 1 to {@see Mapping::EXTERNAL_ID_MAX_LENGTH}
+ * characters, with no space at either end for an `{integration}_customer`.
  *
  * A connected site sends `trackingToken` in place of `opportunityId`, see
  * {@see WithTrackingFields}. bindingId and bindingType name
@@ -63,7 +67,7 @@ class SaleTriggeredCodec implements EventCodec
     /** The longest coupon code accepted. */
     public const CODE_MAX_LENGTH = 255;
 
-    /** The only customer type a sale may name: a WordPress user on the sending site. */
+    /** The customer type every site may name: a WordPress user on the sending site. */
     public const CUSTOMER_TYPE = ForwardedBinding::SITE_USER_TYPE;
 
     public function __construct(protected TransactionDetailsWireFormat $details, protected TrackingTokenResolver $tokens)
@@ -140,10 +144,23 @@ class SaleTriggeredCodec implements EventCodec
      * The customer the sale names, or null when it names none or the value
      * has the wrong shape.
      *
+     * The type is {@see CUSTOMER_TYPE}, or `{integration}_customer` for one of
+     * the given integrations, such as `medusa_customer` when `medusa` is
+     * given. The caller says which integrations the sending site may name
+     * customers of ({@see \Siren\EventForwarding\Core\Services\SiteCustomerTypes::integrationsFor()}).
+     * With none given, only {@see CUSTOMER_TYPE} is read. A
+     * {@see CUSTOMER_TYPE} id is text or a whole number of 1 to
+     * {@see Mapping::EXTERNAL_ID_MAX_LENGTH} characters. An
+     * `{integration}_customer` id, once a whole number is read as text, must
+     * pass {@see \Siren\EventForwarding\Core\Services\SiteCustomerTypes::isCustomerId()},
+     * the rule the customer data routes use, so every link a sale writes is
+     * one the site can export and erase.
+     *
      * @param array<string, mixed> $data
+     * @param list<string> $integrations The integrations whose `{integration}_customer` type the sale may name.
      * @return array{type: string, id: string}|null
      */
-    public function readCustomer(array $data): ?array
+    public function readCustomer(array $data, array $integrations = []): ?array
     {
         $customer = $data['customer'] ?? null;
 
@@ -154,16 +171,24 @@ class SaleTriggeredCodec implements EventCodec
         $type = $customer['type'];
         $id = is_int($customer['id']) && $customer['id'] > 0 ? (string) $customer['id'] : $customer['id'];
 
+        if ($type === self::CUSTOMER_TYPE) {
+            if (!is_string($id) || $id === '' || mb_strlen($id) > Mapping::EXTERNAL_ID_MAX_LENGTH) {
+                return null;
+            }
+
+            return ['type' => self::CUSTOMER_TYPE, 'id' => $id];
+        }
+
         if (
-            $type !== self::CUSTOMER_TYPE
+            !is_string($type)
+            || !in_array($type, array_map(SiteCustomerTypes::forIntegration(...), $integrations), true)
             || !is_string($id)
-            || $id === ''
-            || mb_strlen($id) > Mapping::EXTERNAL_ID_MAX_LENGTH
+            || !SiteCustomerTypes::isCustomerId($id)
         ) {
             return null;
         }
 
-        return ['type' => self::CUSTOMER_TYPE, 'id' => $id];
+        return ['type' => $type, 'id' => $id];
     }
 
     /**

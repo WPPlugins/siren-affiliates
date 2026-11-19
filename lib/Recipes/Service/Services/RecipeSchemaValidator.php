@@ -7,6 +7,9 @@ use Siren\Vendor\PHPNomad\JsonSchema\Interfaces\JsonSchemaValidatorStrategy;
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Recipes\Service\Events\RecipeValidationRequested;
+use Siren\Recipes\Core\Models\RecipePayload;
+use Siren\Recipes\Core\Models\RecipeVariables;
+use Siren\Engagements\Core\Interfaces\HasConfiguredTriggers;
 use Siren\Engagements\Core\Interfaces\EngagementCalculationStrategyProviderService;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
 use Siren\Incentives\Core\Interfaces\IncentiveResolverStorageService;
@@ -91,6 +94,10 @@ class RecipeSchemaValidator
     private const KIND_SORTER = 'sorter';
     private const KIND_POST_CONVERSION_ACTION = 'postConversionAction';
     public const KIND_POST_ALLOCATION_ACTION = 'postAllocationAction';
+    /** A key a distributor's program limit names in the recipe's programs or programGroups stanza. */
+    public const KIND_PROGRAM_LIMIT_KEY = 'programLimitKey';
+    /** The kind of record a recipe variable stands for, its `type`. */
+    public const KIND_VARIABLE_TYPE = 'variableType';
     private const KIND_PLAN = 'plan';
 
     /**
@@ -140,6 +147,7 @@ class RecipeSchemaValidator
      */
     public const CLOUD_STANZAS = [
         'notifications' => 'notifications',
+        'customEvents' => 'events of your own',
     ];
 
     /**
@@ -224,6 +232,8 @@ class RecipeSchemaValidator
         self::KIND_SORTER => 'program group sorter',
         self::KIND_POST_CONVERSION_ACTION => 'post-conversion action',
         self::KIND_POST_ALLOCATION_ACTION => 'post-allocation action',
+        self::KIND_PROGRAM_LIMIT_KEY => 'program or program group key',
+        self::KIND_VARIABLE_TYPE => 'record kind',
     ];
 
     /**
@@ -265,6 +275,7 @@ class RecipeSchemaValidator
         }
 
         $this->validatePlanCapabilities($recipe, $errors);
+        $this->validateCustomEventReferences($recipe, $errors);
         $this->validateProgramRegistries($recipe, $errors);
         $this->validateProgramGroupRegistries($recipe, $errors);
 
@@ -440,7 +451,7 @@ class RecipeSchemaValidator
 
             foreach ($program['engagementTypes'] as $i => $engagement) {
                 $type = is_array($engagement) ? ($engagement['type'] ?? null) : null;
-                if (!is_string($type) || $type === '') {
+                if (!is_string($type) || $type === '' || str_starts_with($type, RecipePayload::CUSTOM_EVENT_PREFIX)) {
                     continue;
                 }
 
@@ -576,6 +587,17 @@ class RecipeSchemaValidator
     }
 
     /**
+     * The capability a plan needs to cover `$stanza`, from
+     * {@see STANZA_CAPABILITIES}, or null when every plan covers it. A recipe
+     * variable's type needs what the stanza it stands for needs
+     * ({@see \Siren\Recipes\Service\Listeners\ValidateRecipeVariables}).
+     */
+    public static function capabilityForStanza(string $stanza): ?string
+    {
+        return self::STANZA_CAPABILITIES[$stanza] ?? null;
+    }
+
+    /**
      * One PLAN_UPGRADE_REQUIRED error naming the plan that covers the capability.
      *
      * @return array{path: string, message: string, code: string, humanMessage: string, kind: string, capability: string, plan: string|null}
@@ -603,6 +625,66 @@ class RecipeSchemaValidator
     }
 
     /**
+     * The engagement trigger ids a recipe may name. A strategy that stands
+     * for an org's own events is left out: its own id names no event, and an
+     * event's id belongs to one org. A recipe names those as
+     * `customEvent:<key>` instead.
+     *
+     * @return list<string>
+     */
+    protected function recipeTriggerKeys(): array
+    {
+        return array_values(array_filter(
+            array_map('strval', $this->engagementTriggerProvider->getKeys()),
+            fn (string $id): bool => !$this->engagementTriggerProvider->get($id) instanceof HasConfiguredTriggers
+        ));
+    }
+
+    /**
+     * Every `customEvent:<key>` a program or distributor names must be an
+     * event in the recipe's customEvents stanza.
+     *
+     * @param array<mixed> $recipe
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string}> $errors
+     */
+    protected function validateCustomEventReferences(array $recipe, array &$errors): void
+    {
+        $defined = array_map('strval', array_keys($this->entriesOf($recipe, 'customEvents')));
+
+        foreach (['programs', 'distributors'] as $stanza) {
+            foreach ($this->entriesOf($recipe, $stanza) as $key => $entity) {
+                if (!isset($entity['engagementTypes']) || !is_array($entity['engagementTypes'])) {
+                    continue;
+                }
+
+                foreach ($entity['engagementTypes'] as $i => $engagement) {
+                    $type = is_array($engagement) ? ($engagement['type'] ?? null) : null;
+
+                    if (!is_string($type) || !str_starts_with($type, RecipePayload::CUSTOM_EVENT_PREFIX)) {
+                        continue;
+                    }
+
+                    $eventKey = substr($type, strlen(RecipePayload::CUSTOM_EVENT_PREFIX));
+
+                    if (in_array($eventKey, $defined, true)) {
+                        continue;
+                    }
+
+                    $errors[] = [
+                        'path' => "{$stanza}.{$key}.engagementTypes.{$i}.type",
+                        'message' => "'{$type}' names no event in the recipe's customEvents.",
+                        'humanMessage' => sprintf(
+                            'This recipe uses an event called "%s" that it doesn\'t define. Add it to the recipe\'s events, or remove it from "%s".',
+                            $eventKey,
+                            is_string($entity['name'] ?? null) ? $entity['name'] : (string) $key
+                        ),
+                    ];
+                }
+            }
+        }
+    }
+
+    /**
      * Registry-membership checks for programs. Skips fields that are missing,
      * null, or the wrong basic type — JSON Schema reports those.
      *
@@ -618,7 +700,7 @@ class RecipeSchemaValidator
         $validIncentiveTypes = $this->incentiveStorage->getKeys();
         $validResolverTypes = $this->incentiveResolverStorage->getKeys();
         $validUnits = $this->validUnits($recipe);
-        $validEngagementTypes = $this->engagementTriggerProvider->getKeys();
+        $validEngagementTypes = $this->recipeTriggerKeys();
 
         foreach ($recipe['programs'] as $key => $program) {
             if (!is_array($program)) {
@@ -637,6 +719,10 @@ class RecipeSchemaValidator
                         continue;
                     }
                     if (!isset($engagement['type']) || !is_string($engagement['type'])) {
+                        continue;
+                    }
+                    // validateCustomEventReferences() checks the recipe's own events.
+                    if (str_starts_with($engagement['type'], RecipePayload::CUSTOM_EVENT_PREFIX)) {
                         continue;
                     }
                     if (!in_array($engagement['type'], $validEngagementTypes, true)) {
@@ -695,9 +781,7 @@ class RecipeSchemaValidator
             return;
         }
 
-        $definedProgramKeys = (isset($recipe['programs']) && is_array($recipe['programs']))
-            ? array_keys($recipe['programs'])
-            : [];
+        $definedProgramKeys = RecipeVariables::keysFor($recipe, 'programs');
 
         foreach ($recipe['programGroups'] as $key => $group) {
             if (!is_array($group)) {

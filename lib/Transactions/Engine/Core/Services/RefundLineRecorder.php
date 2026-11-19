@@ -34,8 +34,12 @@ use Siren\Transactions\Core\Models\TransactionDetailAttribute;
  *
  * A refund is written once. The platform's refund id is mapped to the
  * refund lines it wrote, in the mapping table, under the transaction's own
- * order type with `_refund` in place of `_order`. A refund whose id is
- * already mapped is a redelivery, and nothing is written. A refund with no id
+ * order type with `_refund` in place of `_order` and the transaction's id
+ * after a `#`, such as `wc_refund#385` ({@see self::mappedTypeOf()}). A
+ * refund whose id is already mapped on this transaction is a redelivery, and
+ * nothing is written. The same id
+ * on another order is another refund, since a store that numbers refunds
+ * per order can send it again for a different order. A refund with no id
  * cannot be told from a second refund of the same amount, so it is written
  * again, except that a running total (Stripe) only ever adds what is new,
  * and nothing is ever given back beyond what the order has left.
@@ -171,7 +175,7 @@ class RefundLineRecorder
         // The platform's refund id is mapped to the refund lines it wrote, in
         // the same table that maps the platform's orders. That mapping is how
         // a redelivered refund is known on every integration.
-        $refundType = $reference === null ? null : $this->refundTypeOf($transaction, $refund->getSource());
+        $refundType = $reference === null ? null : self::mappedTypeOf($this->refundTypeOf($transaction, $refund->getSource()), $transaction->getId());
         $mapped = $refundType !== null && $this->isMapped((string) $reference, $refundType);
 
         if (!$whole && $reference !== null && ($mapped || isset($references[$reference]))) {
@@ -405,6 +409,25 @@ class RefundLineRecorder
     public static function mappedId(string $reference): string
     {
         return strlen($reference) <= Mapping::EXTERNAL_ID_MAX_LENGTH ? $reference : md5($reference);
+    }
+
+    /**
+     * The mapping type a refund id is held under: the platform's refund type
+     * and the transaction's id after a `#`, such as `wc_refund#385` or
+     * `shopify_refund@property:7#385`. A refund id names one refund of one
+     * order, and a store may number its refunds per order, so the same id on
+     * another order is another refund. A type longer than the column gives up
+     * the end of the platform's type, never the transaction.
+     *
+     * Refunds mapped before the transaction was part of the type are held
+     * under the bare refund type. A redelivery of one is still known, by the
+     * refund id kept on its own refund lines.
+     */
+    public static function mappedTypeOf(string $refundType, int $transactionId): string
+    {
+        $suffix = '#' . $transactionId;
+
+        return mb_substr($refundType, 0, Mapping::EXTERNAL_TYPE_MAX_LENGTH - strlen($suffix)) . $suffix;
     }
 
     /**

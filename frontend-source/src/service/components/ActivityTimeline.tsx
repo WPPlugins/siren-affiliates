@@ -6,12 +6,37 @@ import { Button } from '@service/components/ui/button'
 import { Input } from '@service/components/ui/input'
 import { Link } from '@service/components/Link'
 import { notesApi } from '@service/api/notes'
-import { NoteFormDialog } from '@service/components/NoteFormDialog'
+import { NOTE_SHARE_COPY } from '@service/components/NoteFormDialog'
+import { ShareableNoteDialog } from '@service/components/ShareableNoteDialog'
 import { NoteHistoryDialog } from '@service/components/NoteHistoryDialog'
 import { ConfirmDialog } from '@service/components/confirm-dialog'
 import { HANDWRITTEN_NOTE_TYPES, REJECT_REASON_MAX_LENGTH, type Note, type NoteLink, type NoteSourceType } from '@core/types/note'
 import { splitNoteBody } from '@core/utils/handwrittenNote'
 import { reasonsOfRejections } from '@core/utils/rejectionReasons'
+import { usePermits } from '@service/components/permissions'
+
+/** One line a reader hands the timeline. `date` is UTC, as the server writes it (`Y-m-d H:i:s`) or ISO. */
+export interface ActivityReaderItem {
+  id: number
+  text: string
+  date: string
+  /** Who wrote it, when it is words someone wrote ("the organization"). Null for a line Siren wrote. */
+  author?: string | null
+  /** The page of the record the line is about, when it has one. */
+  href?: string | null
+}
+
+/**
+ * Where a timeline reads its lines from, in place of the manager's notes
+ * route. It reads one page: `cursor` is the previous answer's `nextCursor`,
+ * or null for the first page. A timeline with a reader is read-only (no note
+ * box, no edit, delete or share) and has no search or date filters, since a
+ * reader takes none.
+ */
+export type ActivityReader = (
+  cursor: string | null,
+  limit: number,
+) => Promise<{ items: ActivityReaderItem[]; nextCursor: string | null }>
 
 interface ActivityTimelineProps {
   sourceType: NoteSourceType
@@ -39,6 +64,11 @@ interface ActivityTimelineProps {
    * record would never be erased with it, so the server refuses one too.
    */
   notesLocked?: boolean
+  /**
+   * Read the lines from here instead of the manager's notes route. Keep it
+   * stable between renders (memoize it), since a new one reads again.
+   */
+  reader?: ActivityReader
 }
 
 const SOURCE_TYPE_NOUN: Record<string, string> = {
@@ -259,8 +289,15 @@ export function ActivityTimeline({
   pageSize = DEFAULT_PAGE_SIZE,
   embedded = false,
   notesLocked = false,
+  reader,
 }: ActivityTimelineProps) {
   const isZoomedOut = sourceId === null || sourceId === undefined
+  // Writing notes is a grant of its own. A viewer reads notes and writes none.
+  // The server still decides which notes are the person's to edit or delete.
+  const permits = usePermits()
+  const mayAddNotes = permits('create', 'note')
+  const mayEditNotes = permits('update', 'note')
+  const mayDeleteNotes = permits('delete', 'note')
   const subjectLabel =
     contextLabel ??
     (isZoomedOut
@@ -271,6 +308,10 @@ export function ActivityTimeline({
   const description = isZoomedOut ? 'What happened, newest first' : 'Events that touched this record'
   const [notes, setNotes] = useState<Note[]>([])
   const [total, setTotal] = useState(0)
+  // A reader pages by cursor. Null means there is no further page.
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  // What a reader line carries beyond a note's own fields.
+  const readerExtras = useRef<Map<number, { author: string | null; href: string | null }>>(new Map())
   const [isLoading, setIsLoading] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -291,7 +332,12 @@ export function ActivityTimeline({
   const [editing, setEditing] = useState<{ note: Note; isReason: boolean } | null>(null)
   const editingId = editing?.note.id ?? null
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  // Set when a note's text saved but sharing it didn't.
+  const [shareFailed, setShareFailed] = useState(false)
   const [deleting, setDeleting] = useState<{ note: Note; isReason: boolean } | null>(null)
+  useEffect(() => {
+    if (addingNote || editing) setShareFailed(false)
+  }, [addingNote, editing])
   // The note whose earlier versions are open, or the line a deleted one left.
   const [historyNote, setHistoryNote] = useState<Note | null>(null)
   const historyOpenedFrom = useRef<HTMLElement | null>(null)
@@ -308,11 +354,12 @@ export function ActivityTimeline({
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const fetchingRef = useRef(false)
+  const nextCursorRef = useRef<string | null>(null)
   const cancelledRef = useRef(false)
   const entryRefs = useRef<Map<number, HTMLDivElement | null>>(new Map())
   const pendingJumpRef = useRef<number | null>(null)
 
-  const hasMore = notes.length < total
+  const hasMore = reader ? nextCursor !== null : notes.length < total
 
   const fetchPage = useCallback(
     async (offset: number, opts?: { search?: string; from?: string; to?: string }) => {
@@ -324,6 +371,29 @@ export function ActivityTimeline({
       setError(null)
 
       try {
+        if (reader) {
+          const page = await reader(append ? nextCursorRef.current : null, pageSize)
+
+          if (cancelledRef.current) return
+
+          const lines = page.items.map((item): Note => {
+            readerExtras.current.set(item.id, { author: item.author ?? null, href: item.href ?? null })
+
+            return {
+              id: item.id,
+              renderedContent: item.text,
+              content: item.text,
+              creationSource: sourceType,
+              dateCreated: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(item.date) ? `${item.date.replace(' ', 'T')}Z` : item.date,
+            }
+          })
+          nextCursorRef.current = page.nextCursor
+          setNextCursor(page.nextCursor)
+          setNotes((prev) => (append ? [...prev, ...lines] : lines))
+
+          return
+        }
+
         const response = await notesApi.listForSource(sourceType, sourceId, {
           number: pageSize,
           offset,
@@ -350,7 +420,7 @@ export function ActivityTimeline({
         }
       }
     },
-    [sourceType, sourceId, pageSize],
+    [sourceType, sourceId, pageSize, reader],
   )
 
   // Initial load + refetch whenever source or any filter changes.
@@ -358,6 +428,8 @@ export function ActivityTimeline({
     cancelledRef.current = false
     setNotes([])
     setTotal(0)
+    setNextCursor(null)
+    nextCursorRef.current = null
     setError(null)
     fetchPage(0, {
       search: debouncedSearch.trim() || undefined,
@@ -482,7 +554,7 @@ export function ActivityTimeline({
 
   // A note is written on one record, so a feed of every record of a type has
   // nowhere to put it. Only the types the server takes can be written on.
-  const canWrite = !notesLocked && !isZoomedOut && (HANDWRITTEN_NOTE_TYPES as readonly string[]).includes(sourceType)
+  const canWrite = !reader && mayAddNotes && !notesLocked && !isZoomedOut && (HANDWRITTEN_NOTE_TYPES as readonly string[]).includes(sourceType)
 
   const addNote = canWrite ? (
     <Button
@@ -516,10 +588,12 @@ export function ActivityTimeline({
   )
 
   // The Edit and Delete buttons of a handwritten note, while it is not being edited.
-  const noteControls = (note: Note) =>
-    editingId !== note.id && (note.canEdit || note.canDelete) ? (
+  const noteControls = (note: Note) => {
+    const canEdit = !!note.canEdit && mayEditNotes
+    const canDelete = !!note.canDelete && mayDeleteNotes
+    return editingId !== note.id && (canEdit || canDelete) ? (
       <span className="ml-2 text-xs">
-        {note.canEdit && (
+        {canEdit && (
           <button
             type="button"
             ref={(el) => {
@@ -534,8 +608,8 @@ export function ActivityTimeline({
             Edit
           </button>
         )}
-        {note.canEdit && note.canDelete && <span className="text-muted-foreground"> · </span>}
-        {note.canDelete && (
+        {canEdit && canDelete && <span className="text-muted-foreground"> · </span>}
+        {canDelete && (
           <button
             type="button"
             aria-label={`Delete note from ${formatTimelineDate(note.dateCreated)}`}
@@ -551,6 +625,7 @@ export function ActivityTimeline({
         )}
       </span>
     ) : null
+  }
 
   // The reasons members gave for rejecting conversions show with the
   // rejection, not as entries of their own.
@@ -592,7 +667,7 @@ export function ActivityTimeline({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {isFiltered && (
+          {isFiltered && !reader && (
             <Button variant="link" size="sm" onClick={clearFilters} className="h-auto p-0 text-xs whitespace-nowrap">
               Clear filters
             </Button>
@@ -603,6 +678,7 @@ export function ActivityTimeline({
       {/* Stacked layout — search always gets the full row, dates share the
           row below. Three-across consistently truncated the search input in
           the drawer and the narrower card views. */}
+      {!reader && (
       <div className={`flex flex-col gap-2 ${embedded ? '' : 'mt-3'}`}>
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Search</span>
@@ -638,6 +714,7 @@ export function ActivityTimeline({
           </label>
         </div>
       </div>
+      )}
     </div>
   )
 
@@ -673,6 +750,7 @@ export function ActivityTimeline({
             const sources = (note.sources ?? []) as NoteSource[]
             const isHighlighted = highlightedNoteId === note.id
             const anchorHref = `#note-${note.id}`
+            const extras = reader ? readerExtras.current.get(note.id) : undefined
             return (
               <div
                 key={note.id}
@@ -691,9 +769,15 @@ export function ActivityTimeline({
                 </div>
                 <div className="flex-1 pb-3">
                   <p>
-                    {template
-                      ? renderTemplate(template, data, sources)
-                      : note.renderedContent}
+                    {reader && extras?.href ? (
+                      <Link to={extras.href} className="text-primary hover:underline">
+                        {note.renderedContent}
+                      </Link>
+                    ) : template ? (
+                      renderTemplate(template, data, sources)
+                    ) : (
+                      note.renderedContent
+                    )}
                   </p>
                   {typeof note.body === 'string' && (
                     <p className="mt-1 whitespace-pre-wrap break-words">
@@ -739,6 +823,7 @@ export function ActivityTimeline({
                   >
                     {formatTimelineDate(note.dateCreated)}
                   </a>
+                  {extras?.author && <span className="text-xs text-muted-foreground">{` · ${extras.author}`}</span>}
                   {note.editedDate && (
                     <span className="text-xs text-muted-foreground">
                       {' · '}
@@ -775,7 +860,7 @@ export function ActivityTimeline({
         </div>
       )}
 
-      {!isLoading && !error && total > 0 && (
+      {!reader && !isLoading && !error && total > 0 && (
         <p className="text-xs text-muted-foreground mt-2 shrink-0">
           {notes.length === total
             ? `${total} ${total === 1 ? 'entry' : 'entries'}`
@@ -786,14 +871,19 @@ export function ActivityTimeline({
   )
 
   const noteDialog = addingNote ? (
-    <NoteFormDialog
+    <ShareableNoteDialog
+      scope={{ kind: 'new', sourceType, sourceId: sourceId as number }}
       title="Add note"
       label="Note"
       submitLabel="Add note"
       renderPreview={renderNotePreview}
       returnFocusTo={addNoteButton.current}
-      onSubmit={async (text) => {
-        await notesApi.create(sourceType, sourceId as number, text)
+      saveText={async (text) => {
+        const created = await notesApi.create(sourceType, sourceId as number, text)
+        return typeof created?.id === 'number' ? created.id : null
+      }}
+      onShareFailed={() => setShareFailed(true)}
+      onSaved={() => {
         setAddingNote(false)
         // A filter could hide the new note. Clearing one reads the feed again.
         if (isFiltered) clearFilters()
@@ -802,7 +892,9 @@ export function ActivityTimeline({
       onClose={() => setAddingNote(false)}
     />
   ) : editing ? (
-    <NoteFormDialog
+    <ShareableNoteDialog
+      scope={{ kind: 'saved', noteId: editing.note.id }}
+      offerShare={!editing.isReason}
       title={editing.isReason ? 'Edit reason' : 'Edit note'}
       label={editing.isReason ? 'Edit reason' : 'Edit note'}
       submitLabel="Save"
@@ -810,8 +902,12 @@ export function ActivityTimeline({
       links={editing.note.links}
       maxLength={editing.isReason ? REJECT_REASON_MAX_LENGTH : undefined}
       renderPreview={renderNotePreview}
-      onSubmit={async (text) => {
+      saveText={async (text) => {
         await notesApi.update(editing.note.id, text, editing.note.revision)
+        return editing.note.id
+      }}
+      onShareFailed={() => setShareFailed(true)}
+      onSaved={() => {
         closeEditor(editing.note.id)
         setReloadKey((k) => k + 1)
       }}
@@ -840,6 +936,12 @@ export function ActivityTimeline({
     </ConfirmDialog>
   )
 
+  const shareNotice = shareFailed ? (
+    <p role="alert" className="text-sm text-destructive">
+      {NOTE_SHARE_COPY.saveFailed}
+    </p>
+  ) : null
+
   const historyDialog = historyNote ? (
     <NoteHistoryDialog
       noteId={historyNote.id}
@@ -857,6 +959,7 @@ export function ActivityTimeline({
         {header}
         {body}
         {noteDialog}
+        {shareNotice}
         {historyDialog}
         {deleteDialog}
       </div>
@@ -869,6 +972,7 @@ export function ActivityTimeline({
       <CardContent>
         {body}
         {noteDialog}
+        {shareNotice}
         {historyDialog}
         {deleteDialog}
       </CardContent>

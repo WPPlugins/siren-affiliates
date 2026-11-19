@@ -209,6 +209,20 @@ function sideLine(edge: FlowViewEdge, rects: Map<string, FlowRect>): FlowRoute |
   return { key: edgeKey(edge.from, edge.to), edge, side: true, d: `M${x},${from.top + from.height} L${x},${to.top}` }
 }
 
+/** A short line from the foot of a label to the head of the card under it, in the same column. It is a step, so it wears the arrowhead. */
+function stubLine(edge: FlowViewEdge, rects: Map<string, FlowRect>): FlowRoute | null {
+  const from = rects.get(edge.from)
+  const to = rects.get(edge.to)
+  if (!from || !to) return null
+
+  const x = from.left + from.width / 2
+
+  return { key: edgeKey(edge.from, edge.to), edge, side: false, d: `M${x},${from.top + from.height} L${x},${to.top}` }
+}
+
+/** The card a stub joins to the label above it, by the card's id. The two stay together as one block. */
+const stubParents = (edges: FlowViewEdge[]) => new Map(edges.filter((edge) => edge.stub).map((edge) => [edge.to, edge.from]))
+
 /**
  * Lays a chart out wide. dagre ranks the cards and keeps a box's cards together.
  * It has no room for a box's head and leaves avoidable crossings, so each column
@@ -231,7 +245,7 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
     if (!graph.hasNode(box)) graph.setNode(box, {})
     graph.setParent(node.id, box)
   })
-  steps.forEach((edge) => graph.setEdge(edge.from, edge.to, { minlen: Math.max(1, (byId.get(edge.to)?.phase ?? 0) - (byId.get(edge.from)?.phase ?? 0)) }))
+  steps.filter((edge) => !edge.stub).forEach((edge) => graph.setEdge(edge.from, edge.to, { minlen: Math.max(1, (byId.get(edge.to)?.phase ?? 0) - (byId.get(edge.from)?.phase ?? 0)) }))
   dagre.layout(graph)
 
   const hasBox = view.nodes.some((node) => boxOf(node))
@@ -239,8 +253,9 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
   const columnsOrder = [...new Set(view.nodes.map((node) => node.phase))].sort((a, b) => a - b)
   const xOf = (phase: number) => margin + columnsOrder.indexOf(phase) * (width + rankSep)
   const keyOf = (node: BlockPlacedNode) => node.block?.order ?? graph.node(node.id).y
-  const refInto = new Set(view.edges.filter((edge) => edge.ref).map((edge) => edge.to))
+  const refInto = new Set(view.edges.filter((edge) => edge.ref || edge.stub).map((edge) => edge.to))
   const gapBefore = (id: string) => (refInto.has(id) ? REF_GAP : BOX_GAP)
+  const stubParent = stubParents(view.edges)
 
   const blocksIn = (phase: number): Block[] => {
     const blocks = new Map<string, Block>()
@@ -249,7 +264,7 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
       .filter((node) => node.phase === phase)
       .forEach((node) => {
         const box = boxOf(node)
-        const id = box ?? node.id
+        const id = box ?? stubParent.get(node.id) ?? node.id
         const block = blocks.get(id) ?? { id, box, cards: [], key: 0, height: 0 }
         block.cards.push(node)
         blocks.set(id, block)
@@ -306,7 +321,13 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
       block.want = ids.length > 0 ? ids.reduce((sum, id) => sum + middleOf(id), 0) / ids.length : null
     })
 
-    const placed = list.filter((block) => block.want !== null).sort((a, b) => (a.want as number) - (b.want as number) || a.key - b.key)
+    // A lead block, such as the chart's own record, goes first in its column whatever its lines want, and the rest follow it.
+    const leads = (block: Block) => block.cards.some((card) => card.block?.lead)
+    const placed = list.filter((block) => block.want !== null).sort((a, b) => Number(leads(b)) - Number(leads(a)) || (a.want as number) - (b.want as number) || a.key - b.key)
+    if (placed.some(leads)) {
+      const firstWant = Math.min(...placed.map((block) => block.want as number))
+      placed.filter(leads).forEach((block) => (block.want = firstWant))
+    }
     const rest = list.filter((block) => block.want === null)
     let floor = -Infinity
     const tops: Array<[Block, number]> = []
@@ -344,16 +365,71 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
    * branches cross nothing.
    */
   const trunkX = new Map<string, number>()
+  // A card that collects many lines takes its rail a little further left, so it never shares the end card's rail.
+  const railOf = (id: string) => (rects.get(id) as FlowRect).left - 14 - (byId.get(id)?.block?.railOffset ?? 0)
+  const skipsAColumn = (edge: FlowViewEdge) => {
+    const from = columnsOrder.indexOf(byId.get(edge.from)?.phase ?? NaN)
+    const to = columnsOrder.indexOf(byId.get(edge.to)?.phase ?? NaN)
+    return from >= 0 && to - from > 1
+  }
 
   columnsOrder.slice(0, -1).forEach((phase, index) => {
     const out = steps.filter((edge) => byId.get(edge.from)?.phase === phase && byId.get(edge.to)?.phase === columnsOrder[index + 1])
-    const sources = [...new Set(out.map((edge) => edge.from))]
-    if (!sources.some((id) => out.filter((edge) => edge.from === id).length >= FAN_AT)) return
+    // Only a source whose own fan is wide takes a trunk. The rest keep their curves.
+    const trunked = [...new Set(out.map((edge) => edge.from))].filter((id) => out.filter((edge) => edge.from === id).length >= FAN_AT)
+    if (trunked.length === 0) return
 
-    sources.sort((a, b) => (rects.get(a)?.top ?? 0) - (rects.get(b)?.top ?? 0))
+    trunked.sort((a, b) => (rects.get(a)?.top ?? 0) - (rects.get(b)?.top ?? 0))
     const last = xOf(columnsOrder[index + 1]) - (hasBox ? BOX_X : 0) - 14
-    sources.forEach((id, position) => trunkX.set(id, last - (sources.length - 1 - position) * TRUNK_GAP))
+    // However many trunks share the gap, none lands left of the column's cards or boxes.
+    const first = xOf(phase) + width + (hasBox ? BOX_X : 0) + 8
+    const step = Math.max(0, Math.min(TRUNK_GAP, (last - first) / Math.max(1, trunked.length - 1)))
+    trunked.forEach((id, position) => trunkX.set(id, last - (trunked.length - 1 - position) * step))
   })
+
+  /*
+   * A line to a card two or more columns on crosses the columns between through a
+   * gap, never over a card or a box: out to its own rail, along the gap nearest the
+   * card, then down the rail in front of the card.
+   */
+  const crossRoute = (edge: FlowViewEdge, x: number, railX: number): FlowRoute => {
+    const from = rects.get(edge.from) as FlowRect
+    const to = rects.get(edge.to) as FlowRect
+    const startX = from.left + from.width
+    const startY = from.top + from.height / 2
+    const endY = to.top + to.height / 2
+    const between = (rect: FlowRect) => rect.left < railX && rect.left + rect.width > x
+    const taken = [...rects.entries()]
+      .filter(([id, rect]) => id !== edge.from && id !== edge.to && between(rect))
+      .map(([, rect]) => rect)
+      .concat([...boxes.values()].filter(between))
+      .map((rect) => [rect.top, rect.top + rect.height] as [number, number])
+      .sort((a, b) => a[0] - b[0])
+    const merged: Array<[number, number]> = []
+    taken.forEach(([top, bottom]) => {
+      const last = merged[merged.length - 1]
+      if (last && top <= last[1]) last[1] = Math.max(last[1], bottom)
+      else merged.push([top, bottom])
+    })
+    const gaps = merged.slice(1).flatMap(([top], index) => (top - merged[index][1] >= 6 ? [(merged[index][1] + top) / 2] : []))
+    if (merged.length > 0) gaps.push(merged[0][0] - BLOCK_GAP / 2, merged[merged.length - 1][1] + BLOCK_GAP / 2)
+    else gaps.push(endY)
+    const crossY = gaps.reduce((best, y) => (Math.abs(y - endY) < Math.abs(best - endY) ? y : best))
+
+    const line = pen(startX, startY)
+    const turn = (atX: number, fromY: number, toY: number, nextX: number) => {
+      const gap = Math.abs(toY - fromY)
+      if (gap < 1) return line.h(nextX)
+      const direction = toY > fromY ? 1 : -1
+      const bend = Math.min(BEND, gap / 2)
+      return line.h(atX - bend).q(atX, fromY, atX, fromY + direction * bend).v(toY - direction * bend).q(atX, toY, atX + bend, toY).h(nextX)
+    }
+    turn(x, startY, crossY, railX)
+    turn(railX, crossY, endY, to.left - 8)
+    line.end(to.left, endY)
+
+    return { key: edgeKey(edge.from, edge.to), edge, side: false, parts: line.parts, d: partsToPath(startX, startY, line.parts) }
+  }
 
   const trunkRoute = (edge: FlowViewEdge, x: number): FlowRoute => {
     const from = rects.get(edge.from) as FlowRect
@@ -387,7 +463,7 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
     const startX = from.left + from.width
     const startY = from.top + from.height / 2
     const endY = to.top + to.height / 2
-    const railX = to.left - 14
+    const railX = railOf(edge.to)
     const line = pen(startX, startY)
     const exitY = boxExitY(view, rects, edge, byId)
 
@@ -412,7 +488,13 @@ export function layoutBlocks(view: BlockPlacement, sizing: BlockSizing, heights:
   }
 
   const routes: FlowRoute[] = view.edges.flatMap((edge) => {
+    if (edge.stub) return stubLine(edge, rects) ?? []
     if (edge.ref) return sideLine(edge, rects) ?? []
+    if (skipsAColumn(edge)) {
+      const from = rects.get(edge.from) as FlowRect
+      const rail = byId.get(edge.to)?.block?.collects ? railOf(edge.to) : (rects.get(edge.to) as FlowRect).left - (hasBox ? BOX_X : 0) - 14
+      return crossRoute(edge, trunkX.get(edge.from) ?? from.left + from.width + (hasBox ? BOX_X : 0) + 8, rail)
+    }
     if (byId.get(edge.to)?.block?.collects) return collectRoute(edge)
     const trunk = trunkX.get(edge.from)
     if (trunk !== undefined) return trunkRoute(edge, trunk)
@@ -434,12 +516,14 @@ interface RailRow {
 function railRows(view: BlockPlacement): Array<Pick<RailRow, 'phase' | 'ids' | 'stacked'>> {
   const byId = new Map(view.nodes.map((node) => [node.id, node]))
   const rows = new Map<number, string[]>()
+  // A label and its card sit one above the other, never side by side.
+  const stubbed = stubParents(view.edges)
 
   ;[...view.nodes].sort((a, b) => orderOf(a) - orderOf(b)).forEach((node) => rows.set(node.phase, [...(rows.get(node.phase) ?? []), node.id]))
 
   return [...rows.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([phase, ids]) => ({ phase, ids, stacked: ids.length > 2 || ids.some((id) => boxOf(byId.get(id))) }))
+    .map(([phase, ids]) => ({ phase, ids, stacked: ids.length > 2 || ids.some((id) => boxOf(byId.get(id)) || stubbed.has(id)) }))
 }
 
 /** Each card's width on a phone: the whole chart less its rails, or half of that for two cards in a row. */
@@ -467,7 +551,7 @@ export function layoutRails(view: BlockPlacement, available: number, heights: Bl
   const heightOf = (id: string) => heights.cards.get(id) ?? 0
   const boxes = new Map<string, FlowRect>()
   const rects = new Map<string, FlowRect>()
-  const refInto = new Set(view.edges.filter((edge) => edge.ref).map((edge) => edge.to))
+  const refInto = new Set(view.edges.filter((edge) => edge.ref || edge.stub).map((edge) => edge.to))
 
   // Stacks one row's cards from a top edge, leaving room for each box's head and foot.
   const stackRow = (ids: string[], top: number, keep: boolean): number => {
@@ -556,6 +640,7 @@ export function layoutRails(view: BlockPlacement, available: number, heights: Bl
   }
 
   const routes: FlowRoute[] = view.edges.flatMap((edge) => {
+    if (edge.stub) return stubLine(edge, rects) ?? []
     if (edge.ref) return sideLine(edge, rects) ?? []
 
     const from = rects.get(edge.from)

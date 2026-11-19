@@ -49,6 +49,7 @@ final class Initializer implements HasClassDefinitions, HasListeners
             NoteDatastore::class => NoteDatastoreInterface::class,
             NoteSourceDatastore::class => NoteSourceDatastoreInterface::class,
             NoteVersionDatastore::class => NoteVersionDatastoreInterface::class,
+            \Siren\Notes\Service\Services\NoSharedNotes::class => \Siren\Notes\Core\Interfaces\SharedNotes::class,
             \Siren\Notes\Service\Support\ServedNoteRecords::class => \Siren\Notes\Core\Interfaces\NoteRecordsAvailability::class,
         ];
     }

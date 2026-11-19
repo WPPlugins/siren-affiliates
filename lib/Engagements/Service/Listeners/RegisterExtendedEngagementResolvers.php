@@ -2,6 +2,7 @@
 
 namespace Siren\Engagements\Service\Listeners;
 
+use Siren\Programs\Core\Interfaces\ProgramNameAudience;
 use Siren\Programs\Core\Models\Program;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Programs\Core\Services\ProgramLabelService;
@@ -25,7 +26,8 @@ class RegisterExtendedEngagementResolvers implements CanHandle
         CollaboratorDatastore $collaboratorDatastore,
         ProgramDatastore $programDatastore,
         CollaboratorLabelService $collaboratorLabels,
-        ProgramLabelService $programLabels
+        ProgramLabelService $programLabels,
+        protected ?ProgramNameAudience $audience = null
     ) {
         $this->collaboratorLabels = $collaboratorLabels;
         $this->programLabels = $programLabels;
@@ -51,6 +53,11 @@ class RegisterExtendedEngagementResolvers implements CanHandle
 
             return $this->collaboratorLabels->label($collaborator instanceof Collaborator ? $collaborator : null, $id);
         });
+
+        // Program names are for the people who manage programs (A164, A175).
+        if ($this->audience !== null && !$this->audience->readsProgramNames()) {
+            return;
+        }
 
         $event->addResolver('programName', function (Engagement $e) use (&$programCache) {
             $id = $e->getProgramId();

@@ -2,7 +2,9 @@
 
 namespace Siren\Inbound\Service\Services;
 
+use Siren\EventForwarding\Core\Services\PlainProductOwnersFallback;
 use Siren\Products\Core\Services\ProductOwnerLookup;
+use Siren\Products\Core\Services\SaleLineOwners;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -14,7 +16,6 @@ use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Mappings\Core\Models\Mapping;
 use Siren\Mappings\Core\Services\ProductOwnerService;
 use Siren\Opportunities\Core\Services\OpportunityCreateOrUpdateService;
-use Siren\Transactions\Database\Service\Datastores\TransactionDetailAttribute\TransactionDetailAttributesTable;
 
 /**
  * Who owns the products an inbound order sold, as WordPress records it.
@@ -30,14 +31,15 @@ use Siren\Transactions\Database\Service\Datastores\TransactionDetailAttribute\Tr
  * - The "Collaborator Product Sold" engagement trigger looks the sale's
  *   product ids up under `{source}_product` and engages each owner on the
  *   sale's opportunity.
- * - The order adapter stamps each product line with a `collaborators`
- *   attribute, the owners' ids, which the line items compiler reads when a
- *   program counts only lines the earning collaborator owns.
+ * - Each product line carries a `collaborators` attribute, the owners'
+ *   ids, which the line items compiler reads when a program counts only
+ *   lines the earning collaborator owns. Siren writes it for every sale as
+ *   it records it ({@see SaleLineOwners}).
  *
  * Products sold through Stripe or Shopify have no product screen in Siren, so
  * Cloud keeps the same mappings under `stripe_product` and `shopify_product`,
- * keyed by the platform's product id, and this service does the adapter's
- * part for inbound orders: it stamps the owners on each product line.
+ * keyed by the platform's product id. An inbound order's lines take their
+ * owners by the same rule before Siren decides whether the order pays one.
  *
  * It also lets an order nobody referred pay its owners. On WordPress every
  * shopper has an opportunity from their first page view, so a royalty pays
@@ -46,7 +48,7 @@ use Siren\Transactions\Database\Service\Datastores\TransactionDetailAttribute\Tr
  * active program that rewards product sales, a fresh opportunity is opened
  * for it. Only the owners are engaged on it, so no referral program pays.
  *
- * @see \Siren\WordPress\Extensions\WooCommerce\Adapters\OrderToTransactionDetailsAdapter::getProductCollaborators()
+ * @see \Siren\Products\Core\Services\SaleLineOwners
  * @see \Siren\Essentials\Core\Engagements\TriggerStrategies\CollaboratorProductSold
  * @see \Siren\Incentives\Service\TransactionDetailFilters\IncludeLineItems
  */
@@ -55,8 +57,8 @@ class ProductOwnershipService
     /** The mapping's local type for an owner, as on WordPress. */
     public const OWNER_LOCAL_TYPE = ProductOwnerService::OWNER_LOCAL_TYPE;
 
-    /** The line attribute that names a product line's owners, as on WordPress. */
-    public const OWNERS_ATTRIBUTE = 'collaborators';
+    /** The line attribute that names a product line's owners. */
+    public const OWNERS_ATTRIBUTE = SaleLineOwners::ATTRIBUTE;
 
     /** The only collaborator status that earns. */
     protected const ACTIVE = 'active';
@@ -71,12 +73,17 @@ class ProductOwnershipService
         protected OpportunityCreateOrUpdateService $opportunities,
         protected LoggerStrategy $logger,
         protected ?InboundConnectionService $connections = null,
-        ?ProductOwnerLookup $productOwners = null
+        ?ProductOwnerLookup $productOwners = null,
+        ?SaleLineOwners $lineOwners = null
     ) {
         $this->productOwners = $productOwners ?? new ProductOwnerLookup($this->mappings, $this->logger);
+        $this->lineOwners = $lineOwners ?? new SaleLineOwners($this->productOwners, new PlainProductOwnersFallback());
     }
 
     protected ProductOwnerLookup $productOwners;
+
+    /** Names each sale line's owners, as every recorded sale's lines are named. */
+    protected SaleLineOwners $lineOwners;
 
     /**
      * The mapping type a source's products are owned under, such as
@@ -167,48 +174,18 @@ class ProductOwnershipService
     }
 
     /**
-     * Stamps each product line with its product's owners.
+     * Names each line's owners, by the rule every recorded sale's lines are
+     * named by ({@see SaleLineOwners}), so an order nobody referred can be
+     * checked for an owner a program would pay before it is recorded.
      *
-     * Every product line that names a product gets the attribute, empty when
-     * the product has no owner, as the WooCommerce adapter writes it. Lines
-     * that name no product, such as shipping or "Other items", are left as
-     * they are.
-     *
-     * @param string $sourceSlug The inbound source.
+     * @param string $sourceSlug The inbound source, or one Property's own, such as `shopify@property:7`.
      * @param array<int, array<string, mixed>> $lines The order's lines.
      * @return array<int, array<string, mixed>>
      */
     public function withOwners(string $sourceSlug, array $lines): array
     {
-        $productIds = [];
-
-        foreach ($lines as $line) {
-            $productId = $this->productIdOf($line);
-
-            if ($productId !== null) {
-                $productIds[] = $productId;
-            }
-        }
-
-        if ($productIds === []) {
-            return $lines;
-        }
-
-        $owners = $this->ownersByProduct($sourceSlug, $productIds);
-
-        foreach ($lines as $index => $line) {
-            $productId = $this->productIdOf($line);
-
-            if ($productId === null) {
-                continue;
-            }
-
-            $attributes = is_array($line['attributes'] ?? null) ? $line['attributes'] : [];
-            $attributes[self::OWNERS_ATTRIBUTE] = $this->storable($owners[$productId] ?? []);
-            $lines[$index]['attributes'] = $attributes;
-        }
-
-        return $lines;
+        /** @var array<int, array<string, mixed>> */
+        return $this->lineOwners->stamp(ForwardedBinding::unqualify($sourceSlug), ForwardedBinding::propertyOf($sourceSlug), $lines);
     }
 
     /**
@@ -290,22 +267,5 @@ class ProductOwnershipService
         }
 
         return is_string($productId) && $productId !== '' ? $productId : null;
-    }
-
-    /**
-     * The owner ids as many as fit in the attribute column once stored as
-     * JSON. Every write caps a product at {@see ProductOwnerService::MAX_OWNERS}, so
-     * this only trims mappings written some other way.
-     *
-     * @param list<int> $owners
-     * @return list<int>
-     */
-    protected function storable(array $owners): array
-    {
-        while ($owners !== [] && strlen((string) json_encode($owners)) > TransactionDetailAttributesTable::VALUE_LENGTH) {
-            array_pop($owners);
-        }
-
-        return $owners;
     }
 }

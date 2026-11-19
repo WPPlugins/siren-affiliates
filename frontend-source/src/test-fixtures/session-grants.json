@@ -1,0 +1,2014 @@
+{
+    "admin": [
+        {
+            "action": "create",
+            "target": "route"
+        },
+        {
+            "action": "read",
+            "target": "route"
+        },
+        {
+            "action": "update",
+            "target": "route"
+        },
+        {
+            "action": "delete",
+            "target": "route"
+        },
+        {
+            "action": "create",
+            "target": "alias"
+        },
+        {
+            "action": "read",
+            "target": "alias"
+        },
+        {
+            "action": "update",
+            "target": "alias"
+        },
+        {
+            "action": "delete",
+            "target": "alias"
+        },
+        {
+            "action": "create",
+            "target": "api_key"
+        },
+        {
+            "action": "read",
+            "target": "api_key"
+        },
+        {
+            "action": "update",
+            "target": "api_key"
+        },
+        {
+            "action": "delete",
+            "target": "api_key"
+        },
+        {
+            "action": "create",
+            "target": "any_handwritten_note"
+        },
+        {
+            "action": "read",
+            "target": "any_handwritten_note"
+        },
+        {
+            "action": "update",
+            "target": "any_handwritten_note"
+        },
+        {
+            "action": "delete",
+            "target": "any_handwritten_note"
+        },
+        {
+            "action": "create",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "read",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "update",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "delete",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "create",
+            "target": "collaborator"
+        },
+        {
+            "action": "read",
+            "target": "collaborator"
+        },
+        {
+            "action": "update",
+            "target": "collaborator"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "create",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "update",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "delete",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "create",
+            "target": "conversion"
+        },
+        {
+            "action": "read",
+            "target": "conversion"
+        },
+        {
+            "action": "update",
+            "target": "conversion"
+        },
+        {
+            "action": "delete",
+            "target": "conversion"
+        },
+        {
+            "action": "create",
+            "target": "credit_entry"
+        },
+        {
+            "action": "read",
+            "target": "credit_entry"
+        },
+        {
+            "action": "update",
+            "target": "credit_entry"
+        },
+        {
+            "action": "delete",
+            "target": "credit_entry"
+        },
+        {
+            "action": "create",
+            "target": "credit_hold"
+        },
+        {
+            "action": "read",
+            "target": "credit_hold"
+        },
+        {
+            "action": "update",
+            "target": "credit_hold"
+        },
+        {
+            "action": "delete",
+            "target": "credit_hold"
+        },
+        {
+            "action": "create",
+            "target": "currency"
+        },
+        {
+            "action": "read",
+            "target": "currency"
+        },
+        {
+            "action": "update",
+            "target": "currency"
+        },
+        {
+            "action": "delete",
+            "target": "currency"
+        },
+        {
+            "action": "create",
+            "target": "custom_currency"
+        },
+        {
+            "action": "read",
+            "target": "custom_currency"
+        },
+        {
+            "action": "update",
+            "target": "custom_currency"
+        },
+        {
+            "action": "delete",
+            "target": "custom_currency"
+        },
+        {
+            "action": "create",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "read",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "update",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "delete",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "create",
+            "target": "customer_data_access"
+        },
+        {
+            "action": "read",
+            "target": "customer_data_access"
+        },
+        {
+            "action": "update",
+            "target": "customer_data_access"
+        },
+        {
+            "action": "delete",
+            "target": "customer_data_access"
+        },
+        {
+            "action": "create",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "read",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "update",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "delete",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "create",
+            "target": "distribution"
+        },
+        {
+            "action": "read",
+            "target": "distribution"
+        },
+        {
+            "action": "update",
+            "target": "distribution"
+        },
+        {
+            "action": "delete",
+            "target": "distribution"
+        },
+        {
+            "action": "create",
+            "target": "distributor"
+        },
+        {
+            "action": "read",
+            "target": "distributor"
+        },
+        {
+            "action": "update",
+            "target": "distributor"
+        },
+        {
+            "action": "delete",
+            "target": "distributor"
+        },
+        {
+            "action": "create",
+            "target": "engagement"
+        },
+        {
+            "action": "read",
+            "target": "engagement"
+        },
+        {
+            "action": "update",
+            "target": "engagement"
+        },
+        {
+            "action": "delete",
+            "target": "engagement"
+        },
+        {
+            "action": "create",
+            "target": "fulfillment"
+        },
+        {
+            "action": "read",
+            "target": "fulfillment"
+        },
+        {
+            "action": "update",
+            "target": "fulfillment"
+        },
+        {
+            "action": "delete",
+            "target": "fulfillment"
+        },
+        {
+            "action": "create",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "read",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "update",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "delete",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "create",
+            "target": "local_data_access"
+        },
+        {
+            "action": "read",
+            "target": "local_data_access"
+        },
+        {
+            "action": "update",
+            "target": "local_data_access"
+        },
+        {
+            "action": "delete",
+            "target": "local_data_access"
+        },
+        {
+            "action": "create",
+            "target": "mapping"
+        },
+        {
+            "action": "read",
+            "target": "mapping"
+        },
+        {
+            "action": "update",
+            "target": "mapping"
+        },
+        {
+            "action": "delete",
+            "target": "mapping"
+        },
+        {
+            "action": "create",
+            "target": "metric"
+        },
+        {
+            "action": "read",
+            "target": "metric"
+        },
+        {
+            "action": "update",
+            "target": "metric"
+        },
+        {
+            "action": "delete",
+            "target": "metric"
+        },
+        {
+            "action": "create",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "note"
+        },
+        {
+            "action": "update",
+            "target": "note"
+        },
+        {
+            "action": "delete",
+            "target": "note"
+        },
+        {
+            "action": "create",
+            "target": "obligation"
+        },
+        {
+            "action": "read",
+            "target": "obligation"
+        },
+        {
+            "action": "update",
+            "target": "obligation"
+        },
+        {
+            "action": "delete",
+            "target": "obligation"
+        },
+        {
+            "action": "create",
+            "target": "opportunity"
+        },
+        {
+            "action": "read",
+            "target": "opportunity"
+        },
+        {
+            "action": "update",
+            "target": "opportunity"
+        },
+        {
+            "action": "delete",
+            "target": "opportunity"
+        },
+        {
+            "action": "create",
+            "target": "org"
+        },
+        {
+            "action": "read",
+            "target": "org"
+        },
+        {
+            "action": "update",
+            "target": "org"
+        },
+        {
+            "action": "delete",
+            "target": "org"
+        },
+        {
+            "action": "create",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "read",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "update",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "delete",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "create",
+            "target": "payout"
+        },
+        {
+            "action": "read",
+            "target": "payout"
+        },
+        {
+            "action": "update",
+            "target": "payout"
+        },
+        {
+            "action": "delete",
+            "target": "payout"
+        },
+        {
+            "action": "create",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "read",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "update",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "delete",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "create",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "read",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "update",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "delete",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "create",
+            "target": "product"
+        },
+        {
+            "action": "read",
+            "target": "product"
+        },
+        {
+            "action": "update",
+            "target": "product"
+        },
+        {
+            "action": "delete",
+            "target": "product"
+        },
+        {
+            "action": "create",
+            "target": "program"
+        },
+        {
+            "action": "read",
+            "target": "program"
+        },
+        {
+            "action": "update",
+            "target": "program"
+        },
+        {
+            "action": "delete",
+            "target": "program"
+        },
+        {
+            "action": "create",
+            "target": "program_group"
+        },
+        {
+            "action": "read",
+            "target": "program_group"
+        },
+        {
+            "action": "update",
+            "target": "program_group"
+        },
+        {
+            "action": "delete",
+            "target": "program_group"
+        },
+        {
+            "action": "create",
+            "target": "recipe_access"
+        },
+        {
+            "action": "read",
+            "target": "recipe_access"
+        },
+        {
+            "action": "update",
+            "target": "recipe_access"
+        },
+        {
+            "action": "delete",
+            "target": "recipe_access"
+        },
+        {
+            "action": "create",
+            "target": "saas_connection"
+        },
+        {
+            "action": "read",
+            "target": "saas_connection"
+        },
+        {
+            "action": "update",
+            "target": "saas_connection"
+        },
+        {
+            "action": "delete",
+            "target": "saas_connection"
+        },
+        {
+            "action": "create",
+            "target": "transaction"
+        },
+        {
+            "action": "read",
+            "target": "transaction"
+        },
+        {
+            "action": "update",
+            "target": "transaction"
+        },
+        {
+            "action": "delete",
+            "target": "transaction"
+        },
+        {
+            "action": "create",
+            "target": "utilities_access"
+        },
+        {
+            "action": "read",
+            "target": "utilities_access"
+        },
+        {
+            "action": "update",
+            "target": "utilities_access"
+        },
+        {
+            "action": "delete",
+            "target": "utilities_access"
+        },
+        {
+            "action": "create",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "read",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "update",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "delete",
+            "target": "webhook_subscription"
+        }
+    ],
+    "platform_manager": [
+        {
+            "action": "create",
+            "target": "collaborator"
+        },
+        {
+            "action": "read",
+            "target": "collaborator"
+        },
+        {
+            "action": "update",
+            "target": "collaborator"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "create",
+            "target": "program"
+        },
+        {
+            "action": "read",
+            "target": "program"
+        },
+        {
+            "action": "update",
+            "target": "program"
+        },
+        {
+            "action": "delete",
+            "target": "program"
+        },
+        {
+            "action": "create",
+            "target": "program_group"
+        },
+        {
+            "action": "read",
+            "target": "program_group"
+        },
+        {
+            "action": "update",
+            "target": "program_group"
+        },
+        {
+            "action": "delete",
+            "target": "program_group"
+        },
+        {
+            "action": "create",
+            "target": "conversion"
+        },
+        {
+            "action": "read",
+            "target": "conversion"
+        },
+        {
+            "action": "update",
+            "target": "conversion"
+        },
+        {
+            "action": "delete",
+            "target": "conversion"
+        },
+        {
+            "action": "create",
+            "target": "obligation"
+        },
+        {
+            "action": "read",
+            "target": "obligation"
+        },
+        {
+            "action": "update",
+            "target": "obligation"
+        },
+        {
+            "action": "delete",
+            "target": "obligation"
+        },
+        {
+            "action": "create",
+            "target": "fulfillment"
+        },
+        {
+            "action": "read",
+            "target": "fulfillment"
+        },
+        {
+            "action": "update",
+            "target": "fulfillment"
+        },
+        {
+            "action": "delete",
+            "target": "fulfillment"
+        },
+        {
+            "action": "create",
+            "target": "payout"
+        },
+        {
+            "action": "read",
+            "target": "payout"
+        },
+        {
+            "action": "update",
+            "target": "payout"
+        },
+        {
+            "action": "delete",
+            "target": "payout"
+        },
+        {
+            "action": "create",
+            "target": "transaction"
+        },
+        {
+            "action": "read",
+            "target": "transaction"
+        },
+        {
+            "action": "update",
+            "target": "transaction"
+        },
+        {
+            "action": "delete",
+            "target": "transaction"
+        },
+        {
+            "action": "create",
+            "target": "engagement"
+        },
+        {
+            "action": "read",
+            "target": "engagement"
+        },
+        {
+            "action": "update",
+            "target": "engagement"
+        },
+        {
+            "action": "delete",
+            "target": "engagement"
+        },
+        {
+            "action": "create",
+            "target": "distribution"
+        },
+        {
+            "action": "read",
+            "target": "distribution"
+        },
+        {
+            "action": "update",
+            "target": "distribution"
+        },
+        {
+            "action": "delete",
+            "target": "distribution"
+        },
+        {
+            "action": "create",
+            "target": "distributor"
+        },
+        {
+            "action": "read",
+            "target": "distributor"
+        },
+        {
+            "action": "update",
+            "target": "distributor"
+        },
+        {
+            "action": "delete",
+            "target": "distributor"
+        },
+        {
+            "action": "create",
+            "target": "metric"
+        },
+        {
+            "action": "read",
+            "target": "metric"
+        },
+        {
+            "action": "update",
+            "target": "metric"
+        },
+        {
+            "action": "delete",
+            "target": "metric"
+        },
+        {
+            "action": "create",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "note"
+        },
+        {
+            "action": "update",
+            "target": "note"
+        },
+        {
+            "action": "delete",
+            "target": "note"
+        },
+        {
+            "action": "create",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "read",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "update",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "delete",
+            "target": "deleted_note_text"
+        },
+        {
+            "action": "create",
+            "target": "currency"
+        },
+        {
+            "action": "read",
+            "target": "currency"
+        },
+        {
+            "action": "update",
+            "target": "currency"
+        },
+        {
+            "action": "delete",
+            "target": "currency"
+        },
+        {
+            "action": "create",
+            "target": "custom_currency"
+        },
+        {
+            "action": "read",
+            "target": "custom_currency"
+        },
+        {
+            "action": "update",
+            "target": "custom_currency"
+        },
+        {
+            "action": "delete",
+            "target": "custom_currency"
+        },
+        {
+            "action": "create",
+            "target": "credit_entry"
+        },
+        {
+            "action": "read",
+            "target": "credit_entry"
+        },
+        {
+            "action": "update",
+            "target": "credit_entry"
+        },
+        {
+            "action": "delete",
+            "target": "credit_entry"
+        },
+        {
+            "action": "create",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "read",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "update",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "delete",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "create",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "read",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "update",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "delete",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "create",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "read",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "update",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "delete",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "create",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "read",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "update",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "delete",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "create",
+            "target": "opportunity"
+        },
+        {
+            "action": "read",
+            "target": "opportunity"
+        },
+        {
+            "action": "update",
+            "target": "opportunity"
+        },
+        {
+            "action": "delete",
+            "target": "opportunity"
+        },
+        {
+            "action": "create",
+            "target": "alias"
+        },
+        {
+            "action": "read",
+            "target": "alias"
+        },
+        {
+            "action": "update",
+            "target": "alias"
+        },
+        {
+            "action": "delete",
+            "target": "alias"
+        },
+        {
+            "action": "create",
+            "target": "product"
+        },
+        {
+            "action": "read",
+            "target": "product"
+        },
+        {
+            "action": "update",
+            "target": "product"
+        },
+        {
+            "action": "delete",
+            "target": "product"
+        },
+        {
+            "action": "create",
+            "target": "utilities_access"
+        },
+        {
+            "action": "read",
+            "target": "utilities_access"
+        },
+        {
+            "action": "update",
+            "target": "utilities_access"
+        },
+        {
+            "action": "delete",
+            "target": "utilities_access"
+        },
+        {
+            "action": "create",
+            "target": "recipe_access"
+        },
+        {
+            "action": "read",
+            "target": "recipe_access"
+        },
+        {
+            "action": "update",
+            "target": "recipe_access"
+        },
+        {
+            "action": "delete",
+            "target": "recipe_access"
+        },
+        {
+            "action": "create",
+            "target": "saas_connection"
+        },
+        {
+            "action": "read",
+            "target": "saas_connection"
+        },
+        {
+            "action": "update",
+            "target": "saas_connection"
+        },
+        {
+            "action": "delete",
+            "target": "saas_connection"
+        },
+        {
+            "action": "create",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "read",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "update",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "delete",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "create",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "read",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "update",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "delete",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "create",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "update",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "delete",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "create",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "read",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "update",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "delete",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "read",
+            "target": "org"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "read",
+            "target": "route"
+        },
+        {
+            "action": "update",
+            "target": "route"
+        }
+    ],
+    "program_manager": [
+        {
+            "action": "create",
+            "target": "program"
+        },
+        {
+            "action": "read",
+            "target": "program"
+        },
+        {
+            "action": "update",
+            "target": "program"
+        },
+        {
+            "action": "delete",
+            "target": "program"
+        },
+        {
+            "action": "create",
+            "target": "program_group"
+        },
+        {
+            "action": "read",
+            "target": "program_group"
+        },
+        {
+            "action": "update",
+            "target": "program_group"
+        },
+        {
+            "action": "delete",
+            "target": "program_group"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "create",
+            "target": "distributor"
+        },
+        {
+            "action": "read",
+            "target": "distributor"
+        },
+        {
+            "action": "update",
+            "target": "distributor"
+        },
+        {
+            "action": "delete",
+            "target": "distributor"
+        },
+        {
+            "action": "create",
+            "target": "distribution"
+        },
+        {
+            "action": "read",
+            "target": "distribution"
+        },
+        {
+            "action": "update",
+            "target": "distribution"
+        },
+        {
+            "action": "delete",
+            "target": "distribution"
+        },
+        {
+            "action": "create",
+            "target": "metric"
+        },
+        {
+            "action": "read",
+            "target": "metric"
+        },
+        {
+            "action": "update",
+            "target": "metric"
+        },
+        {
+            "action": "delete",
+            "target": "metric"
+        },
+        {
+            "action": "create",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "read",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "update",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "delete",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "create",
+            "target": "currency"
+        },
+        {
+            "action": "read",
+            "target": "currency"
+        },
+        {
+            "action": "update",
+            "target": "currency"
+        },
+        {
+            "action": "delete",
+            "target": "currency"
+        },
+        {
+            "action": "create",
+            "target": "custom_currency"
+        },
+        {
+            "action": "read",
+            "target": "custom_currency"
+        },
+        {
+            "action": "update",
+            "target": "custom_currency"
+        },
+        {
+            "action": "delete",
+            "target": "custom_currency"
+        },
+        {
+            "action": "create",
+            "target": "collaborator"
+        },
+        {
+            "action": "read",
+            "target": "collaborator"
+        },
+        {
+            "action": "update",
+            "target": "collaborator"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "create",
+            "target": "alias"
+        },
+        {
+            "action": "read",
+            "target": "alias"
+        },
+        {
+            "action": "update",
+            "target": "alias"
+        },
+        {
+            "action": "delete",
+            "target": "alias"
+        },
+        {
+            "action": "create",
+            "target": "conversion"
+        },
+        {
+            "action": "read",
+            "target": "conversion"
+        },
+        {
+            "action": "update",
+            "target": "conversion"
+        },
+        {
+            "action": "delete",
+            "target": "conversion"
+        },
+        {
+            "action": "create",
+            "target": "obligation"
+        },
+        {
+            "action": "read",
+            "target": "obligation"
+        },
+        {
+            "action": "update",
+            "target": "obligation"
+        },
+        {
+            "action": "delete",
+            "target": "obligation"
+        },
+        {
+            "action": "create",
+            "target": "transaction"
+        },
+        {
+            "action": "read",
+            "target": "transaction"
+        },
+        {
+            "action": "update",
+            "target": "transaction"
+        },
+        {
+            "action": "delete",
+            "target": "transaction"
+        },
+        {
+            "action": "create",
+            "target": "engagement"
+        },
+        {
+            "action": "read",
+            "target": "engagement"
+        },
+        {
+            "action": "update",
+            "target": "engagement"
+        },
+        {
+            "action": "delete",
+            "target": "engagement"
+        },
+        {
+            "action": "create",
+            "target": "opportunity"
+        },
+        {
+            "action": "read",
+            "target": "opportunity"
+        },
+        {
+            "action": "update",
+            "target": "opportunity"
+        },
+        {
+            "action": "delete",
+            "target": "opportunity"
+        },
+        {
+            "action": "create",
+            "target": "product"
+        },
+        {
+            "action": "read",
+            "target": "product"
+        },
+        {
+            "action": "update",
+            "target": "product"
+        },
+        {
+            "action": "delete",
+            "target": "product"
+        },
+        {
+            "action": "create",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "read",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "update",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "delete",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "create",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "read",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "update",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "delete",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "create",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "update",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "delete",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "read",
+            "target": "fulfillment"
+        },
+        {
+            "action": "read",
+            "target": "payout"
+        },
+        {
+            "action": "read",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "read",
+            "target": "credit_entry"
+        },
+        {
+            "action": "read",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "create",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "note"
+        },
+        {
+            "action": "update",
+            "target": "note"
+        },
+        {
+            "action": "delete",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "org"
+        },
+        {
+            "action": "read",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "read",
+            "target": "route"
+        }
+    ],
+    "payout_manager": [
+        {
+            "action": "read",
+            "target": "program"
+        },
+        {
+            "action": "read",
+            "target": "program_group"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "read",
+            "target": "distributor"
+        },
+        {
+            "action": "read",
+            "target": "distribution"
+        },
+        {
+            "action": "read",
+            "target": "metric"
+        },
+        {
+            "action": "read",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "read",
+            "target": "currency"
+        },
+        {
+            "action": "read",
+            "target": "custom_currency"
+        },
+        {
+            "action": "read",
+            "target": "collaborator"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "read",
+            "target": "alias"
+        },
+        {
+            "action": "read",
+            "target": "conversion"
+        },
+        {
+            "action": "read",
+            "target": "obligation"
+        },
+        {
+            "action": "read",
+            "target": "transaction"
+        },
+        {
+            "action": "read",
+            "target": "engagement"
+        },
+        {
+            "action": "read",
+            "target": "opportunity"
+        },
+        {
+            "action": "read",
+            "target": "product"
+        },
+        {
+            "action": "read",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "read",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "create",
+            "target": "fulfillment"
+        },
+        {
+            "action": "read",
+            "target": "fulfillment"
+        },
+        {
+            "action": "update",
+            "target": "fulfillment"
+        },
+        {
+            "action": "delete",
+            "target": "fulfillment"
+        },
+        {
+            "action": "create",
+            "target": "payout"
+        },
+        {
+            "action": "read",
+            "target": "payout"
+        },
+        {
+            "action": "update",
+            "target": "payout"
+        },
+        {
+            "action": "delete",
+            "target": "payout"
+        },
+        {
+            "action": "create",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "read",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "update",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "delete",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "create",
+            "target": "credit_entry"
+        },
+        {
+            "action": "read",
+            "target": "credit_entry"
+        },
+        {
+            "action": "update",
+            "target": "credit_entry"
+        },
+        {
+            "action": "delete",
+            "target": "credit_entry"
+        },
+        {
+            "action": "create",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "update",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "delete",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "create",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "read",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "update",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "delete",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "create",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "read",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "update",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "delete",
+            "target": "payout_credentials"
+        },
+        {
+            "action": "create",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "note"
+        },
+        {
+            "action": "update",
+            "target": "note"
+        },
+        {
+            "action": "delete",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "org"
+        },
+        {
+            "action": "read",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "read",
+            "target": "route"
+        }
+    ],
+    "viewer": [
+        {
+            "action": "read",
+            "target": "program"
+        },
+        {
+            "action": "read",
+            "target": "program_group"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_group"
+        },
+        {
+            "action": "read",
+            "target": "distributor"
+        },
+        {
+            "action": "read",
+            "target": "distribution"
+        },
+        {
+            "action": "read",
+            "target": "metric"
+        },
+        {
+            "action": "read",
+            "target": "custom_event_type"
+        },
+        {
+            "action": "read",
+            "target": "currency"
+        },
+        {
+            "action": "read",
+            "target": "custom_currency"
+        },
+        {
+            "action": "read",
+            "target": "collaborator"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_program"
+        },
+        {
+            "action": "read",
+            "target": "alias"
+        },
+        {
+            "action": "read",
+            "target": "conversion"
+        },
+        {
+            "action": "read",
+            "target": "obligation"
+        },
+        {
+            "action": "read",
+            "target": "transaction"
+        },
+        {
+            "action": "read",
+            "target": "engagement"
+        },
+        {
+            "action": "read",
+            "target": "opportunity"
+        },
+        {
+            "action": "read",
+            "target": "product"
+        },
+        {
+            "action": "read",
+            "target": "inbound_connection"
+        },
+        {
+            "action": "read",
+            "target": "webhook_subscription"
+        },
+        {
+            "action": "read",
+            "target": "collaborator_application"
+        },
+        {
+            "action": "read",
+            "target": "fulfillment"
+        },
+        {
+            "action": "read",
+            "target": "payout"
+        },
+        {
+            "action": "read",
+            "target": "autofulfiller"
+        },
+        {
+            "action": "read",
+            "target": "credit_entry"
+        },
+        {
+            "action": "read",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "read",
+            "target": "note"
+        },
+        {
+            "action": "read",
+            "target": "org"
+        },
+        {
+            "action": "read",
+            "target": "org_wide_records"
+        },
+        {
+            "action": "read",
+            "target": "route"
+        }
+    ],
+    "collaborator": [
+        {
+            "action": "read",
+            "target": "collaborator"
+        },
+        {
+            "action": "update",
+            "target": "collaborator"
+        },
+        {
+            "action": "read",
+            "target": "obligation"
+        },
+        {
+            "action": "read",
+            "target": "engagement"
+        },
+        {
+            "action": "read",
+            "target": "payout"
+        },
+        {
+            "action": "read",
+            "target": "currency"
+        },
+        {
+            "action": "create",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "stripe_connect_onboarding"
+        },
+        {
+            "action": "read",
+            "target": "paypal_receiver"
+        },
+        {
+            "action": "update",
+            "target": "paypal_receiver"
+        }
+    ]
+}

@@ -28,6 +28,7 @@ import { previewLabel } from '@service/hooks/useIntegrationPreview'
 import { Link } from '@service/components/Link'
 import { useTranslation } from '@service/i18n'
 import { usePlatform } from '@service/contexts/platform'
+import { useCan } from '@service/components/permissions'
 import { useRecordCapability } from '@service/hooks/useRecordCapability'
 import {
   dismissCouponSuggestion,
@@ -104,6 +105,10 @@ export function CouponCodesScreen({
   const { isWordPress } = usePlatform()
   const capability = useRecordCapability('coupon')
   const singleStore = isWordPress
+  // Linking, merging and dismissing a match change a coupon code. A role that only reads them sees the list alone.
+  const mayCreate = useCan('create', 'alias')
+  const mayUpdate = useCan('update', 'alias')
+  const mayDelete = useCan('delete', 'alias')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const propertyFilter = propertyId ?? numberFrom(searchParams.get('property'))
@@ -255,7 +260,7 @@ export function CouponCodesScreen({
           <div className="text-xs text-muted-foreground sm:hidden">
             {coupon.identities.map((identity) => storeLabel(identity, names, translate, singleStore)).join(', ')}
           </div>
-          {!credit
+          {!credit && mayUpdate
             ? coupon.suggestions.slice(0, 1).map((suggestion) => {
                 const where = suggestion.stores.map((store) => storeLabel(store, names, translate, singleStore)).join(', ')
 
@@ -354,19 +359,19 @@ export function CouponCodesScreen({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {!credit && coupon.holderId === null ? (
+            {!credit && mayUpdate && coupon.holderId === null ? (
               <DropdownMenuItem onSelect={() => setOpen({ kind: 'link', coupon })}>{translate('Link to collaborator')}</DropdownMenuItem>
             ) : null}
-            {!credit && coupon.holderId !== null ? (
+            {!credit && mayUpdate && coupon.holderId !== null ? (
               <>
                 <DropdownMenuItem onSelect={() => setOpen({ kind: 'link', coupon })}>{translate('Change collaborator')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setOpen({ kind: 'unlink', coupon })}>{translate('Unlink')}</DropdownMenuItem>
               </>
             ) : null}
-            {!credit ? <DropdownMenuItem onSelect={() => setOpen({ kind: 'merge', coupons: [coupon] })}>{translate('Merge with…')}</DropdownMenuItem> : null}
+            {!credit && mayUpdate ? <DropdownMenuItem onSelect={() => setOpen({ kind: 'merge', coupons: [coupon] })}>{translate('Merge with…')}</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => setOpen({ kind: 'stores', coupon })}>{translate('Stores')}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setOpen({ kind: 'activity', coupon })}>{translate('Activity')}</DropdownMenuItem>
-            {isRemovableCoupon(coupon) ? (
+            {mayDelete && isRemovableCoupon(coupon) ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setOpen({ kind: 'remove', coupon })} className="text-destructive">
@@ -416,7 +421,7 @@ export function CouponCodesScreen({
   const filteredStore = propertyFilter !== undefined ? stores.find((store) => store.id === propertyFilter) : undefined
   const shopifyOnly =
     filteredStore !== undefined && filteredStore.integrations.length > 0 && filteredStore.integrations.every((integration) => integration.slug === 'shopify')
-  const canAdd = !credit && stores.some((store) => store.integrations.length > 0)
+  const canAdd = !credit && mayCreate && stores.some((store) => store.integrations.length > 0)
 
   return (
     <div className="space-y-4">
@@ -546,6 +551,7 @@ export function CouponCodesScreen({
           actions={[
             {
               label: translate('Merge'),
+              requires: { action: 'update', target: 'alias' },
               onClick: () => {
                 if (selectedCoupons.length < 2) {
                   toast.error(translate('Select at least two coupon codes to merge.'))
@@ -569,6 +575,7 @@ export function CouponCodesScreen({
         sampleKey="couponCodes"
           isLoading={loading}
           selectable={!credit}
+          recordTarget="alias"
           selectedIds={selected}
           onSelectionChange={setSelected}
           emptyMessage={

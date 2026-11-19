@@ -13,7 +13,9 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Core\Services\DeletionGuardService;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Programs\Core\Events\ProgramDeleted;
+use Siren\Programs\Core\Interfaces\ProgramNotYetLiveMark;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastoreHandler;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore as BaseProgramDatastore;
@@ -33,6 +35,7 @@ class ProgramDatastore implements BaseProgramDatastore
     protected CollaboratorsProgramsDatastore $collaboratorsPrograms;
     protected EventStrategy $events;
     protected DeletionGuardService $deletionGuard;
+    protected ?ProgramNotYetLiveMark $notYetLiveMark;
 
     public function __construct(
         ProgramDatastoreHandler        $datastoreHandler,
@@ -40,9 +43,11 @@ class ProgramDatastore implements BaseProgramDatastore
         ProgramJunctionContextProvider $contextProvider,
         CollaboratorsProgramsDatastore $collaboratorsPrograms,
         EventStrategy $events,
-        DeletionGuardService $deletionGuard
+        DeletionGuardService $deletionGuard,
+        ?ProgramNotYetLiveMark $notYetLiveMark = null
     )
     {
+        $this->notYetLiveMark = $notYetLiveMark;
         $this->events = $events;
         $this->deletionGuard = $deletionGuard;
         $this->datastoreHandler = $datastoreHandler;
@@ -56,6 +61,12 @@ class ProgramDatastore implements BaseProgramDatastore
      *
      * Removes collaborator-program associations before deleting the program
      * to satisfy foreign key constraints on the junction table.
+     *
+     * Before the row goes, it reads whether the program ever went live from
+     * ProgramNotYetLiveMark, taken as a constructor dependency, and passes it
+     * to ProgramDeleted as `wentLive`: false when the program holds the mark.
+     * A mark it can't read is logged with the program id, and the event says
+     * true, so integrations still hear of the deletion.
      *
      * @param int $id The program ID to delete.
      * @return void
@@ -75,11 +86,14 @@ class ProgramDatastore implements BaseProgramDatastore
         // The name goes with the row, and the deletion note needs it.
         $name = $this->nameOf($id);
 
+        // So does the mark, and it must be read before the row goes.
+        $wentLive = $this->wentLive((int) $id);
+
         $this->datastoreHandler->delete($id);
 
         // Broadcast post-delete so the domains that keep rows keyed by this
         // program can remove them without this datastore knowing about them.
-        $this->events->broadcast(new ProgramDeleted((int) $id, $name));
+        $this->events->broadcast(new ProgramDeleted((int) $id, $name, $wentLive));
     }
 
     /**
@@ -113,6 +127,26 @@ class ProgramDatastore implements BaseProgramDatastore
             return trim((string) $record->getName());
         } catch (\Throwable $e) {
             return '';
+        }
+    }
+
+    /**
+     * Whether the program ever went live. A program holding the `notYetLive`
+     * mark never did. When the mark can't be read, or no reader is wired, the
+     * answer is true, so integrations still hear of the deletion. The reader
+     * logs a failed read with the program id.
+     */
+    private function wentLive(int $id): bool
+    {
+        if ($this->notYetLiveMark === null) {
+            return true;
+        }
+
+        try {
+            return !$this->notYetLiveMark->isMarkedNotYetLive($id);
+        } catch (DatastoreErrorException $e) {
+            // The reader (ProgramGoLiveRecord) has already logged this failed read with the program id.
+            return true;
         }
     }
 }

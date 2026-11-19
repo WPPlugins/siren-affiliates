@@ -103,6 +103,13 @@ const DEFAULT_LIST_FIELDS = [
   'engagementsCount',
 ]
 
+/**
+ * The list's fields plus what a draft's row needs to count its finished
+ * steps: `sectionsDone` reads the saved steps, the engagement types and the
+ * incentive amount.
+ */
+export const LIST_FIELDS_WITH_DRAFT_STATE = [...DEFAULT_LIST_FIELDS, 'setupProgress', 'engagementTypes', 'incentiveCalculation']
+
 export interface ListProgramsParams {
   // Offset-based pagination (preferred)
   offset?: number
@@ -184,6 +191,7 @@ export const programsApi = {
       'modifiedDate',
       'collaboratorCount',
       'engagementsCount',
+      'setupProgress',
     ].join(','),
   }).then(normalizeProgram)
     .then(response => programResponse.parse(response) as Program),
@@ -216,5 +224,19 @@ export const programsApi = {
    * Perform bulk action on multiple programs.
    */
   bulk: (action: 'activate' | 'deactivate' | 'restore' | 'delete' | 'permanent_delete', ids: number[]) =>
-    api.post<{ success: boolean; affected: number }>('/programs/bulk', { action, ids }),
+    api.post<ProgramBulkResult>('/programs/bulk', { action, ids }),
+}
+
+/**
+ * What the bulk route answers, as ProgramBulkAction.php returns it. `notReady`
+ * and `busy` hold program ids. `skipped` holds the programs the move was not
+ * allowed for or could not be read for, each with a reason code. Each list is
+ * empty when none.
+ */
+export interface ProgramBulkResult {
+  success: boolean
+  affected: number
+  notReady: number[]
+  busy: number[]
+  skipped: Array<{ id: number; reason: string }>
 }

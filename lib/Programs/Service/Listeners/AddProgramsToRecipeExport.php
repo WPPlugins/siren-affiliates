@@ -39,6 +39,15 @@ use Siren\Recipes\Core\Events\RecipeExportRequested;
  * Sidecar fields are emitted only when the program actually has them, so
  * an empty program still produces a minimal stanza.
  *
+ * A draft stays out of the stanza, because the recipe schema has no draft
+ * status, and is named with
+ * `RecipeExportRequested::addSkipped('programs', $id, $name, 'draft')`. It
+ * still reads every program with `where([])` and tells a draft by its
+ * status, so a stanza holding only drafts is left out like an empty one. A
+ * sizes-only request counts what the export would hold, so it counts with
+ * `countAndWhere([['column' => 'status', 'operator' => '!=', 'value' =>
+ * 'draft']])`.
+ *
  * @implements CanHandle<RecipeExportRequested>
  */
 class AddProgramsToRecipeExport implements CanHandle
@@ -89,7 +98,9 @@ class AddProgramsToRecipeExport implements CanHandle
 
         try {
             if ($event->sizesOnly) {
-                $event->setSize('programs', (int) $this->programs->countAndWhere([]));
+                $event->setSize('programs', (int) $this->programs->countAndWhere([
+                    ['column' => 'status', 'operator' => '!=', 'value' => 'draft'],
+                ]));
                 return;
             }
 
@@ -97,6 +108,10 @@ class AddProgramsToRecipeExport implements CanHandle
             $records = $this->programs->where([]);
             $out = [];
             foreach ($records as $program) {
+                if ($program->getStatus() === 'draft') {
+                    $event->addSkipped('programs', $program->getId(), $program->getName(), 'draft');
+                    continue;
+                }
                 $out['program_' . $program->getId()] = $this->buildEntry($program);
             }
             // Schema requires the stanza to be a JSON object when present.

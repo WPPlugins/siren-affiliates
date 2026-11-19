@@ -22,6 +22,9 @@ use Siren\Programs\Core\Models\Program;
  *
  * One event from {@see GetTriggers}, with how to trigger it on each edition.
  * An event that can't be made to work on any setup answers 404.
+ *
+ * An org's own event has an id such as `custom:12`. The id may hold a colon,
+ * sent as is or encoded as `%3A`, so the route takes both and decodes it.
  */
 class GetTrigger implements Controller, HasMiddleware
 {
@@ -42,7 +45,7 @@ class GetTrigger implements Controller, HasMiddleware
     public function getResponse(Request $request): Response
     {
         try {
-            $event = $this->events->find((string) $request->getParam('id'));
+            $event = $this->events->find(rawurldecode((string) $request->getParam('id')));
 
             if ($event === null) {
                 $this->response->setError('No event found with that ID.', 404);
@@ -64,7 +67,7 @@ class GetTrigger implements Controller, HasMiddleware
 
     public function getEndpoint(): string
     {
-        return $this->config->getEndpointBase() . '/events/{id}';
+        return $this->config->getEndpointBase() . '/events/(?P<id>[\w:%-]+)';
     }
 
     /** @inheritDoc */

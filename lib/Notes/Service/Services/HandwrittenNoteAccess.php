@@ -58,6 +58,14 @@ class HandwrittenNoteAccess
         return $this->mayEditWrittenBy($this->notes->authorOf($note)) ? null : self::REFUSED_NOT_AUTHOR;
     }
 
+    /**
+     * The id of the member who wrote a note, or null when no member is linked.
+     */
+    public function authorOf(Note $note): ?int
+    {
+        return $this->notes->authorOf($note);
+    }
+
     public function mayDelete(Note $note, Request $request): bool
     {
         return $this->mayDeleteWrittenBy($this->notes->authorOf($note), $request->getUser());

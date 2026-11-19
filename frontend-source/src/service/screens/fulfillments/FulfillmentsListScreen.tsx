@@ -23,6 +23,8 @@ import { useTranslation } from '@service/i18n'
 import { AutofulfillersModal } from './AutofulfillersModal'
 import { AutofulfillResultNotice } from './AutofulfillResultNotice'
 import { FulfillmentsAutoRefresh } from './FulfillmentsAutoRefresh'
+import { useCan } from '@service/components/permissions'
+import { useManagesAutofulfillers } from './useManagesAutofulfillers'
 
 type SortField = 'dateCreated'
 type SortOrder = 'asc' | 'desc'
@@ -41,6 +43,10 @@ function filterParams(filter: StatusFilter): { status?: string; payoutStatus?: s
 }
 
 export function FulfillmentsListScreen() {
+  // Sending payouts is the one thing selecting fulfillments here is for, so
+  // a role that can't send them gets no checkboxes.
+  const canSendPayouts = useCan('update', 'payout')
+  const managesAutofulfillers = useManagesAutofulfillers()
   const { translate } = useTranslation()
   const linked = useAnalyticsListFilter()
   const AnalyticsButton = usePlatform().extensions?.analyticsButton
@@ -224,7 +230,7 @@ export function FulfillmentsListScreen() {
         {import.meta.env.FEATURE_AUTOFULFILLERS ? (
           <Button variant="outline" onClick={() => setShowAutofulfillers(true)} data-tour="autofulfillers">
             <Settings2 className="h-4 w-4 mr-2" />
-            {translate('Manage Autofulfillers')}
+            {managesAutofulfillers ? translate('Manage Autofulfillers') : translate('View Autofulfillers')}
           </Button>
         ) : (
           <Button variant="ghost" disabled className="opacity-60" data-tour="autofulfillers">
@@ -278,6 +284,7 @@ export function FulfillmentsListScreen() {
           actions={[
             {
               label: translate('Send automatically'),
+              requires: { action: 'update', target: 'payout' },
               onClick: handleAutofulfill,
               confirmItems: Array.from(selectedIds).map((id) => `${translate('Fulfillment')} #${id}`),
               confirmMessage: translate(
@@ -295,7 +302,7 @@ export function FulfillmentsListScreen() {
         data={items}
         sampleKey="fulfillments"
         isLoading={isLoading}
-        selectable={import.meta.env.FEATURE_AUTOFULFILLERS}
+        selectable={import.meta.env.FEATURE_AUTOFULFILLERS && canSendPayouts}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
         emptyMessage={

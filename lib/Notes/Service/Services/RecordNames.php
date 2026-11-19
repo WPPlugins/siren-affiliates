@@ -50,7 +50,7 @@ class RecordNames
      * as `pi_123`. A Shopify order is kept under its admin id, not the number
      * on its receipt, which Siren does not store.
      */
-    protected const TYPE_PREFIXES_WITHOUT_ORDER_NUMBERS = ['stripe_', 'shopify_'];
+    protected const TYPE_PREFIXES_WITHOUT_ORDER_NUMBERS = ['stripe_', 'shopify_', 'medusa_'];
 
     /** A sale remembered under its subscription, and a test call to the API, whose id Siren made up. */
     protected const TYPE_SUFFIXES_WITHOUT_ORDER_NUMBERS = ['_subscription', '_api_test'];

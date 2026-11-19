@@ -215,6 +215,10 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             \Siren\WordPress\Integration\Services\WordPressUniqueIndexSyncStrategy::class => \Siren\Core\Interfaces\UniqueIndexSyncStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressAtomicIncrementStrategy::class => \Siren\Core\Interfaces\AtomicIncrementStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressSetIfNullStrategy::class => \Siren\Core\Interfaces\SetIfNullStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressSetIfEqualsStrategy::class => \Siren\Core\Interfaces\SetIfEqualsStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressSetColumnsIfEqualsStrategy::class => \Siren\Core\Interfaces\SetColumnsIfEqualsStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressMetricRecordStatementStrategy::class => \Siren\Core\Interfaces\MetricRecordStatementStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressDeleteWhereInStrategy::class => \Siren\Core\Interfaces\DeleteWhereInStrategy::class,
             // WordPress owns the database connection and its transactions, so
             // a unit of work runs its writes directly here, as they always ran.
             \Siren\Core\Services\PassthroughUnitOfWork::class => \Siren\Core\Interfaces\UnitOfWork::class,

@@ -22,11 +22,14 @@ import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { useTranslation } from '@service/i18n'
 import { useTourSample } from '@service/contexts/tour-sample'
 import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
-import { programsApi } from '@service/api/programs'
+import { programsApi, LIST_FIELDS_WITH_DRAFT_STATE } from '@service/api/programs'
 import { supports } from '@core/constants/features'
 import { CustomCurrenciesModal } from './CustomCurrenciesModal'
 import { ProgramStatusBadge } from './ProgramStatusBadge'
+import { draftSetupProgress } from './editor/draftSetup'
+import { fill } from '@service/i18n/text'
 import { CreateProgramChooser, CreateProgramSplash } from '@service/screens/recipes'
+import { Permitted, useCan } from '@service/components/permissions'
 
 // The columns GET /programs can order by. Keep in step with GetPrograms::SORTABLE_COLUMNS.
 type SortField = 'name' | 'status'
@@ -36,6 +39,7 @@ export function ProgramsListScreen() {
   const supportsProgramGroups = import.meta.env.FEATURE_PROGRAM_GROUPS as boolean
   const { translate } = useTranslation()
   const { extensions } = usePlatform()
+  const canCreate = useCan('create', 'program')
   const ProgramsListLinks = extensions.programsListLinks
   // Siren Cloud has a Currencies screen. WordPress keeps the dialog.
   const currenciesPath = extensions.currenciesPath
@@ -86,6 +90,7 @@ export function ProgramsListScreen() {
   } = useProgramsStore()
 
   const [programGroups, setProgramGroups] = useState<ProgramGroup[]>([])
+  const [groupsFailed, setGroupsFailed] = useState(false)
 
   // Create a map of group IDs to names for quick lookup
   const groupNamesMap = new Map(programGroups.map((g) => [g.id, g.name]))
@@ -154,6 +159,7 @@ export function ProgramsListScreen() {
       orderBy: sortField,
       order: sortOrder,
       status: statusFilter === 'all' ? 'active,inactive,draft' : statusFilter,
+      fields: LIST_FIELDS_WITH_DRAFT_STATE,
       incentiveType: incentiveTypeFilter !== 'all' ? incentiveTypeFilter : undefined,
       resolverType: resolverTypeFilter !== 'all' ? resolverTypeFilter : undefined,
       programGroupId: programGroupIdFilter ? parseInt(programGroupIdFilter) : undefined,
@@ -177,10 +183,11 @@ export function ProgramsListScreen() {
           setProgramGroups(response.items)
         }
       })
-      .catch(() => {
-        if (!cancelled) {
-          setProgramGroups([])
-        }
+      .catch((error: unknown) => {
+        if (cancelled) return
+        console.error('[Siren] Program groups could not be loaded.', error)
+        setProgramGroups([])
+        setGroupsFailed(true)
       })
 
     return () => {
@@ -326,7 +333,7 @@ export function ProgramsListScreen() {
     .map((program) => program.name)
 
   const handleEdit = (program: Program) => {
-    navigate(`/programs/${program.id}`)
+    navigate(program.status === 'draft' ? `/programs/${program.id}/setup` : `/programs/${program.id}`)
   }
 
   const handleBulkActivate = async () => {
@@ -443,9 +450,23 @@ export function ProgramsListScreen() {
       header: translate('Status'),
       sortable: true,
       cell: (program) => (
-        <FilterLink filterKey="status" filterValue={program.status}>
-          <ProgramStatusBadge status={program.status} />
-        </FilterLink>
+        <div className="flex flex-col items-start gap-1">
+          <FilterLink filterKey="status" filterValue={program.status}>
+            <ProgramStatusBadge status={program.status} />
+          </FilterLink>
+          {program.status === 'draft' && (
+            <>
+              <span className="text-xs text-muted-foreground">
+                {fill(translate("Setup isn't finished, {done} of {total} steps done"), draftSetupProgress(program))}
+              </span>
+              <Permitted requires={{ action: 'update', target: 'program' }}>
+                <Link to={`/programs/${program.id}/setup`} className="text-xs font-medium underline">
+                  {translate('Continue setup')}
+                </Link>
+              </Permitted>
+            </>
+          )}
+        </div>
       ),
     },
     ...(isDeletedView
@@ -455,20 +476,24 @@ export function ProgramsListScreen() {
             header: translate('Actions'),
             cell: (program: Program) => (
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleRestore(program, 'inactive')}
-                >
-                  {translate('Restore')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setDeleteTarget(program)}
-                >
-                  {translate('Delete Permanently')}
-                </Button>
+                <Permitted requires={{ action: 'update', target: 'program' }}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleRestore(program, 'inactive')}
+                  >
+                    {translate('Restore')}
+                  </Button>
+                </Permitted>
+                <Permitted requires={{ action: 'delete', target: 'program' }}>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setDeleteTarget(program)}
+                  >
+                    {translate('Delete Permanently')}
+                  </Button>
+                </Permitted>
               </div>
             ),
           },
@@ -480,10 +505,12 @@ export function ProgramsListScreen() {
     ? [
         {
           label: translate('Restore (Inactive)'),
+          requires: { action: 'update' as const, target: 'program' },
           onClick: handleBulkRestore,
         },
         {
           label: translate('Delete Permanently'),
+          requires: { action: 'delete' as const, target: 'program' },
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: translate('Permanently delete selected programs? This action cannot be undone.'),
@@ -493,14 +520,17 @@ export function ProgramsListScreen() {
     : [
         {
           label: translate('Activate'),
+          requires: { action: 'update' as const, target: 'program' },
           onClick: handleBulkActivate,
         },
         {
           label: translate('Deactivate'),
+          requires: { action: 'update' as const, target: 'program' },
           onClick: handleBulkDeactivate,
         },
         {
           label: translate('Delete'),
+          requires: { action: 'delete' as const, target: 'program' },
           onClick: handleBulkDelete,
           variant: 'destructive' as const,
           confirmMessage: translate('Delete selected programs? You can undo from Trash.'),
@@ -609,10 +639,12 @@ export function ProgramsListScreen() {
           {ProgramsListLinks && <ProgramsListLinks />}
           {/* A platform with its own Currencies screen lists it in its menu, so the list needs no button. */}
           {currenciesPath ? null : supports.customCurrencies ? (
-            <Button variant="outline" onClick={() => setShowCurrencies(true)}>
-              <Coins className="h-4 w-4 mr-2" />
-              {translate('Manage Currencies')}
-            </Button>
+            <Permitted requires={{ action: 'update', target: 'custom_currency' }}>
+              <Button variant="outline" onClick={() => setShowCurrencies(true)}>
+                <Coins className="h-4 w-4 mr-2" />
+                {translate('Manage Currencies')}
+              </Button>
+            </Permitted>
           ) : (
             <Button variant="ghost" disabled className="opacity-60">
               <Sparkles className="h-4 w-4 mr-2" />
@@ -622,10 +654,12 @@ export function ProgramsListScreen() {
               </span>
             </Button>
           )}
-          <Button onClick={() => setShowSplash(true)} data-tour="add-program">
-            <Plus className="h-4 w-4" />
-            {translate('Add Program')}
-          </Button>
+          {canCreate && (
+            <Button onClick={() => setShowSplash(true)} data-tour="add-program">
+              <Plus className="h-4 w-4" />
+              {translate('Add Program')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -638,6 +672,8 @@ export function ProgramsListScreen() {
       />
 
       {showsColdStart ? (
+        // The chooser sits behind the open splash. Dropping it keeps one "Start from scratch" on the page.
+        !showSplash && (
         <div className="animate-in fade-in duration-300">
           <div className="mb-1.5 flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -645,16 +681,24 @@ export function ProgramsListScreen() {
             </span>
             <h2 className="text-lg font-medium">{translate('No programs yet')}</h2>
           </div>
-          <p className="mb-6 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            {translate(
-              'The fastest way to launch your first incentive program is to start from a recipe. A recipe is a ready-made setup. You apply it in one step, then fine-tune it.',
-            )}
-          </p>
-          <CreateProgramChooser
-            kind="programs"
-            onBlank={() => navigate('/programs/new')}
-            onBrowse={() => navigate('/recipes/browse')}
-          />
+          {canCreate ? (
+            <>
+              <p className="mb-6 max-w-xl text-sm leading-relaxed text-muted-foreground">
+                {translate(
+                  'The fastest way to launch your first incentive program is to start from a recipe. A recipe is a ready-made setup. You apply it in one step, then fine-tune it.',
+                )}
+              </p>
+              <CreateProgramChooser
+                kind="programs"
+                onBlank={() => navigate('/programs/new')}
+                onBrowse={() => navigate('/recipes/browse')}
+              />
+            </>
+          ) : (
+            <p className="mb-6 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              {translate('Programs show here once someone on your team adds one.')}
+            </p>
+          )}
           {hasTrashed && (
             <p className="mt-6 text-sm text-muted-foreground" data-testid="programs-trash-link">
               {translate('Looking for programs you deleted?')}{' '}
@@ -664,6 +708,7 @@ export function ProgramsListScreen() {
             </p>
           )}
         </div>
+        )
       ) : (
       <>
       <FilterContextBanner filters={filterItems} onClearAll={handleClearAllFilters} />
@@ -671,6 +716,12 @@ export function ProgramsListScreen() {
       {error && (
         <div className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
           {error}
+        </div>
+      )}
+
+      {groupsFailed && (
+        <div role="alert" className="mb-4 p-4 bg-destructive/10 text-destructive rounded-md">
+          {translate("Program groups couldn't be loaded, so the Group column and filter are empty. Reload the page to try again.")}
         </div>
       )}
 
@@ -744,6 +795,7 @@ export function ProgramsListScreen() {
         selectable
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
+        recordTarget="program"
         getRowHref={(program) => `/programs/${program.id}/view`}
         onEdit={isDeletedView ? undefined : handleEdit}
         onDelete={isDeletedView ? undefined : (program) => setDeleteTarget(program)}

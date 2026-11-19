@@ -94,6 +94,8 @@ final class CloudCommerceExtension implements Extension, HasTransactionSources
             // A Stripe test-mode purchase, recorded as a test sale.
             \Siren\Transactions\Core\Services\TestSaleContext::testIntegration(StripeSourceDefinition::SLUG) . '_order' => 'Stripe test mode',
             ShopifySourceDefinition::SLUG . '_order' => 'Shopify',
+            // A Medusa store's order, sent by its plugin.
+            'medusa_order' => 'Medusa',
             // A sale an admin sent from Siren to try it out.
             \Siren\Inbound\Service\Services\TestSaleService::BINDING_TYPE => 'Test sale',
         ];

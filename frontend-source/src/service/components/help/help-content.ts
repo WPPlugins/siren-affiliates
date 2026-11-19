@@ -113,6 +113,8 @@ export type HelpTopic =
   | 'distributor-metrics-product-sold'
   | 'distributor-metrics-form-submitted'
   | 'distributor-metrics-coupon-used'
+  | 'distributor-metrics-awarded-sale'
+  | 'distributor-metrics-program-cascade'
   | 'distributor-schedule'
   | 'distributor-schedule-frequency'
   | 'distributor-amount'
@@ -818,6 +820,20 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
     learnMoreTopic: 'distributor-detail',
   },
 
+  'distributor-metrics-awarded-sale': {
+    title: 'Awarded Sale',
+    summary:
+      'Credits collaborators once for each sale a program pays them for. Score it with points, or with a percent of the sale\'s value. You can count every program or only the ones you choose.',
+    learnMoreTopic: 'distributor-detail',
+  },
+
+  'distributor-metrics-program-cascade': {
+    title: 'Program Cascade',
+    summary:
+      'Credits collaborators for another person\'s sale when a program passes a share of it up to them, such as a team lead. You can count every program or only the ones you choose.',
+    learnMoreTopic: 'distributor-detail',
+  },
+
   // Distribution Schedule
   'distributor-schedule': {
     title: 'Distribution Schedule',
@@ -829,7 +845,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'distributor-schedule-frequency': {
     title: 'Distribution Frequency',
     summary:
-      'How often distributions occur. Weekly for fast-paced programs, monthly for standard payouts, yearly for annual bonuses or profit sharing.',
+      'How often distributions occur. Weekly for fast-paced programs, monthly for most programs, quarterly for a bonus on each three months, yearly for annual bonuses or profit sharing. A quarterly period ends on the chosen day of the month three months after the month it opens in.',
     learnMoreTopic: 'distributor-detail',
   },
 

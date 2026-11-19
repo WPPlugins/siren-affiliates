@@ -22,8 +22,9 @@ import {
 import { CodeBlock } from '@service/components/ui/code-block'
 import { usePlatform } from '@service/contexts/platform'
 import { useTranslation } from '@service/i18n'
+import { fill, namesList } from '@service/i18n/text'
 import { EventActivity } from './EventActivity'
-import { editionName, fill, namesList, needSentence, needsWords, statusColors, statusLabels } from './labels'
+import { editionName, needSentence, needsWords, statusColors, statusLabels } from './labels'
 import { cloudSamples, proSample } from './triggerSamples'
 
 type Translate = (text: string) => string
@@ -222,7 +223,8 @@ function RouteCode({ route, isWordPress }: { route: TriggerEventRoute; isWordPre
 /** How to trigger the event. Only what's real, each labeled with where it works. */
 function HowToTriggerCard({ event }: { event: TriggerEventDetail }) {
   const { translate } = useTranslation()
-  const { isWordPress } = usePlatform()
+  const { isWordPress, extensions } = usePlatform()
+  const RouteNote = extensions.eventRouteNote
   const here = event.routes.filter((route) => route.availableHere)
   const elsewhere = event.routes.filter((route) => !route.availableHere)
 
@@ -245,6 +247,7 @@ function HowToTriggerCard({ event }: { event: TriggerEventDetail }) {
             <p className="text-xs text-muted-foreground">{worksOn(route)}</p>
             <p className="text-sm text-muted-foreground">{route.summary}</p>
             <RouteCode route={route} isWordPress={isWordPress} />
+            {RouteNote && route.kind === 'ingest' && <RouteNote route={route} />}
           </div>
         ))}
 
@@ -287,6 +290,23 @@ function WhatWouldMakeItWork({ event }: { event: TriggerEventDetail }) {
   )
 }
 
+/** In place of the chart for one of the org's own events that was archived. */
+function ArchivedNotice() {
+  const { translate } = useTranslation()
+
+  return (
+    <Card data-testid="event-archived">
+      <CardHeader>
+        <CardTitle className="text-base">{translate('This event is archived')}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <p className="text-sm">{translate('Siren refuses new sends to its address, so it credits nobody now. Programs and distributors that use it keep it, and keep what it credited before.')}</p>
+        <p className="text-sm text-muted-foreground">{translate('Programs and distributors can’t pick it any more.')}</p>
+      </CardContent>
+    </Card>
+  )
+}
+
 /**
  * One event: its facts, then the chart or what it would take to have one, what
  * uses it, what produces it, and how to trigger it.
@@ -295,11 +315,14 @@ export function EventDetailScreen() {
   const { translate } = useTranslation()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { isWordPress, planAllows } = usePlatform()
+  const { isWordPress, planAllows, extensions } = usePlatform()
+  const CustomActions = extensions.customEventActions
+  const CustomSends = extensions.customEventSends
   const [event, setEvent] = useState<TriggerEventDetail | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
+  const [reloads, setReloads] = useState(0)
 
   useEffect(() => {
     if (!id) return
@@ -330,7 +353,7 @@ export function EventDetailScreen() {
     return () => {
       cancelled = true
     }
-  }, [id, translate])
+  }, [id, translate, reloads])
 
   const back = !isWordPress && (
     <Button variant="outline" onClick={() => navigate('/events')}>
@@ -367,7 +390,9 @@ export function EventDetailScreen() {
 
   const labels = statusLabels(translate)
   const available = event.status === 'available'
+  const archived = event.status === 'archived'
   const someStores = event.stores.length > 1
+  const custom = event.custom ?? null
 
   return (
     <div>
@@ -379,6 +404,11 @@ export function EventDetailScreen() {
         )}
         <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{event.name}</h1>
         <span className={statusColors[event.status]}>{labels[event.status]}</span>
+        {custom && CustomActions && (
+          <div className="ml-auto">
+            <CustomActions event={event} onChanged={() => setReloads((count) => count + 1)} />
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 min-w-0">
@@ -393,7 +423,8 @@ export function EventDetailScreen() {
                 <dt className="text-sm text-muted-foreground">{translate('Status')}</dt>
                 <dd className="font-medium">{labels[event.status]}</dd>
               </div>
-              {!event.fromPlugin && (
+              {/* An event the org made itself has no plan of its own to show. */}
+              {!event.fromPlugin && !custom && (
                 <div>
                   <dt className="text-sm text-muted-foreground">{translate('Plan')}</dt>
                   <dd className="font-medium">
@@ -407,6 +438,14 @@ export function EventDetailScreen() {
                 <dt className="text-sm text-muted-foreground">{translate('What it needs')}</dt>
                 <dd className="font-medium">{needsWords(event, translate)}</dd>
               </div>
+              {custom && (
+                <div className="sm:col-span-3 min-w-0" data-testid="event-address">
+                  <dt className="text-sm text-muted-foreground">{translate('Address')}</dt>
+                  <dd className="font-medium">
+                    <code className="text-sm [overflow-wrap:anywhere]">POST {custom.address}</code>
+                  </dd>
+                </div>
+              )}
               {someStores && (
                 <div className="sm:col-span-3">
                   <dt className="text-sm text-muted-foreground">{translate('Stores')}</dt>
@@ -429,7 +468,13 @@ export function EventDetailScreen() {
         </Card>
 
         {/* The chart: second after the core facts. An event this setup can't trigger has none. */}
-        {available ? <EventChart subject={{ kind: 'event', type: event.id }} className="min-w-0" /> : <WhatWouldMakeItWork event={event} />}
+        {available ? (
+          <EventChart subject={{ kind: 'event', type: event.id }} className="min-w-0" />
+        ) : archived ? (
+          <ArchivedNotice />
+        ) : (
+          <WhatWouldMakeItWork event={event} />
+        )}
 
         <CardColumns>
           <Card data-testid="event-programs">
@@ -454,13 +499,15 @@ export function EventDetailScreen() {
               </Card>
             )}
 
-            <EventIntegrationsCard event={event} />
+            {!custom && <EventIntegrationsCard event={event} />}
           </div>
         </CardColumns>
 
-        <HowToTriggerCard event={event} />
+        {!archived && <HowToTriggerCard event={event} />}
 
-        {available && <EventActivity activityType={event.activityType} />}
+        {(available || archived) && <EventActivity activityType={event.activityType} />}
+
+        {custom && CustomSends && <CustomSends key={reloads} event={event} />}
       </div>
 
     </div>

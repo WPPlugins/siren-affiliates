@@ -1,5 +1,6 @@
 import { Button } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
+import { Permitted } from '@service/components/permissions'
 import type { Collaborator } from '@core/types/collaborator'
 
 /**
@@ -26,6 +27,7 @@ export function InvitedStatus({
   return (
     <div className="mt-1 flex flex-col gap-1" data-testid={`invitation-${collaborator.id}`}>
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
+      <Permitted requires={{ action: 'update', target: 'collaborator' }}>
       <div className="flex gap-2">
         <Button
           type="button"
@@ -48,6 +50,7 @@ export function InvitedStatus({
           {translate('Cancel invitation')}
         </Button>
       </div>
+      </Permitted>
     </div>
   )
 }

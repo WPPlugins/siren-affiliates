@@ -7,7 +7,6 @@ import {
   CreditCard,
   Moon,
   Sun,
-  ChevronsUpDown,
   LogOut,
   Code,
   ArrowLeftRight,
@@ -23,21 +22,17 @@ import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Tooltip,
-  TooltipContent,
   TooltipProvider,
-  TooltipTrigger,
 } from '@service/components/ui'
+import { OrgMark } from '@service/components/OrgMark'
+import { AccountMenu, RailTooltip, ThemeToggleItem, useTheme } from '@service/components/account-menu'
 import { BrandLink } from './BrandLink'
 import { SIDEBAR_ID } from './constants'
 import { visibleGroups } from './groups'
-import { GroupNav, type NavBadges } from './GroupNav'
+import { CountPill, GroupNav, type NavBadges } from './GroupNav'
 import sirenLogoDark from '@/assets/siren-logo.svg'
 import sirenLogoLight from '@/assets/siren-logo-light-mode.svg'
 
@@ -104,6 +99,8 @@ export interface OrgMembership {
   orgName: string
   orgSlug: string
   role: string
+  /** The org's logo, from its central row. Null or absent and the switcher shows its initials. */
+  orgLogoUrl?: string | null
 }
 
 export interface SidebarProps {
@@ -111,6 +108,12 @@ export interface SidebarProps {
   currentOrgId?: number
   userEmail?: string
   memberships?: OrgMembership[]
+  /**
+   * A count beside each other org in the switcher, keyed by org id: what that
+   * org's own sidebar counts would show this person there. An org with no
+   * entry, or zero, shows nothing.
+   */
+  orgBadges?: Record<number, number>
   onSwitchOrg?: (orgId: number) => void
   onSignOut?: () => void
   /**
@@ -209,44 +212,6 @@ export interface SidebarProps {
   onStartTour?: () => void
 }
 
-function useTheme() {
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.localStorage.getItem('theme')
-        if (stored) return stored === 'dark'
-      } catch {
-        // Fall back to the system's choice.
-      }
-      return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
-    }
-    return false
-  })
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark)
-    try {
-      window.localStorage.setItem('theme', isDark ? 'dark' : 'light')
-    } catch {
-      // Kept for this page only.
-    }
-  }, [isDark])
-
-  return { isDark, setIsDark }
-}
-
-/** A label for a control on the collapsed rail, where its text is hidden. */
-function RailTooltip({ label, show, children }: { label: string; show: boolean; children: React.ReactElement }) {
-  if (!show) return children
-
-  return (
-    <Tooltip delayDuration={200}>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
 /** The theme switch, for an app with no account menu to hold it. */
 function ThemeToggle({ isCollapsed, isDark, setIsDark }: { isCollapsed: boolean; isDark: boolean; setIsDark: (value: boolean) => void }) {
   const { translate } = useTranslation()
@@ -275,6 +240,7 @@ function OrgSwitcher({
   currentOrgId,
   userEmail,
   memberships,
+  orgBadges,
   onSwitchOrg,
   onSignOut,
   canManageMembers,
@@ -299,6 +265,7 @@ function OrgSwitcher({
   currentOrgId?: number
   userEmail?: string
   memberships?: OrgMembership[]
+  orgBadges?: Record<number, number>
   onSwitchOrg?: (orgId: number) => void
   onSignOut?: () => void
   canManageMembers?: boolean
@@ -319,11 +286,11 @@ function OrgSwitcher({
   menuTop?: React.ReactNode
 }) {
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
   const { translate } = useTranslation()
   // Developer holds API keys, Webhooks and Logs. It shows while the person may open one of them.
   const showDeveloper = canManageApiKeys || canManageWebhooks || canUseSiteTools
   const otherOrgs = (memberships ?? []).filter((m) => m.orgId !== currentOrgId)
+  const currentOrgLogoUrl = (memberships ?? []).find((m) => m.orgId === currentOrgId)?.orgLogoUrl
   const accountName = currentOrgName ?? translate('Account')
   // Properties and Currencies are settings, so they sit here with the rest.
   const allowed = (to: string) => (navItemFilter ? navItemFilter(to) : true)
@@ -331,46 +298,16 @@ function OrgSwitcher({
   const showCurrenciesLink = showCurrencies === true && allowed('/currencies')
 
   return (
-    // The product tour holds the menu open while it shows the pages in it. It
-    // is not modal then, so the tour's own popover keeps the keyboard.
-    <DropdownMenu open={forceOpen || open} onOpenChange={(next) => !forceOpen && setOpen(next)} modal={!forceOpen}>
-      <RailTooltip label={accountName} show={isCollapsed}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={isCollapsed ? accountName : undefined}
-            data-tour="account-menu"
-            className={cn('h-9 w-full', isCollapsed ? 'justify-center px-0' : 'justify-between px-2.5')}
-          >
-            <span className={cn('flex items-center gap-2 truncate', isCollapsed && 'justify-center')}>
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-primary/10 text-[10px] font-bold text-primary flex-shrink-0">
-                {(currentOrgName ?? 'S')[0].toUpperCase()}
-              </span>
-              {!isCollapsed && (
-                <span className="truncate text-[13px]">{accountName}</span>
-              )}
-            </span>
-            {!isCollapsed && <ChevronsUpDown className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />}
-          </Button>
-        </DropdownMenuTrigger>
-      </RailTooltip>
-      {/* Extra content makes a tall menu, so it scrolls before it leaves a short screen. */}
-      <DropdownMenuContent
-        side={isCollapsed ? 'right' : 'top'}
-        align={isCollapsed ? 'end' : 'start'}
-        className={cn('w-56', menuTop && 'max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto')}
-      >
-        {menuTop}
-        <DropdownMenuLabel className="font-normal">
-          <div className="flex flex-col space-y-1">
-            <p className="text-sm font-medium leading-none">{currentOrgName ?? 'Siren'}</p>
-            {userEmail && (
-              <p className="text-xs leading-none text-muted-foreground">{userEmail}</p>
-            )}
-          </div>
-        </DropdownMenuLabel>
-
+    <AccountMenu
+      isCollapsed={isCollapsed}
+      name={accountName}
+      initial={(currentOrgName ?? 'S')[0]}
+      logoUrl={currentOrgLogoUrl}
+      title={currentOrgName ?? 'Siren'}
+      subtitle={userEmail}
+      forceOpen={forceOpen}
+      menuTop={menuTop}
+    >
         {otherOrgs.length > 0 && (
           <>
             <DropdownMenuSeparator />
@@ -383,10 +320,9 @@ function OrgSwitcher({
                 onClick={() => onSwitchOrg?.(m.orgId)}
                 className="cursor-pointer"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded bg-muted text-[10px] font-bold flex-shrink-0">
-                  {m.orgName[0].toUpperCase()}
-                </span>
+                <OrgMark orgName={m.orgName} logoUrl={m.orgLogoUrl} size="switcher" />
                 <span className="ml-2 truncate">{m.orgName}</span>
+                {(orgBadges?.[m.orgId] ?? 0) > 0 && <CountPill count={orgBadges![m.orgId]} label="need attention" />}
               </DropdownMenuItem>
             ))}
           </>
@@ -398,18 +334,18 @@ function OrgSwitcher({
         </DropdownMenuLabel>
         {choosePlanUrl ? (
           <>
-            <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer" data-tour-account="/settings/integrations">
+            <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer" data-tour-account="/settings/integrations" data-tour="account-link-settings-integrations">
               <Plug className="h-4 w-4" />
               <span className="ml-2">{translate('Integrations')}</span>
             </DropdownMenuItem>
             {showProperties && (
-              <DropdownMenuItem onClick={() => navigate('/properties')} className="cursor-pointer" data-tour-account="/properties">
+              <DropdownMenuItem onClick={() => navigate('/properties')} className="cursor-pointer" data-tour-account="/properties" data-tour="account-link-properties">
                 <Globe className="h-4 w-4" />
                 <span className="ml-2">{translate('Properties')}</span>
               </DropdownMenuItem>
             )}
             {canManageBilling && (
-              <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer" data-tour-account="/settings/billing">
+              <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer" data-tour-account="/settings/billing" data-tour="account-link-settings-billing">
                 <CreditCard className="h-4 w-4" />
                 <span className="ml-2">{translate('Billing & Usage')}</span>
               </DropdownMenuItem>
@@ -423,56 +359,58 @@ function OrgSwitcher({
           </>
         ) : (
           <>
-        <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer" data-tour-account="/settings/integrations">
+        <DropdownMenuItem onClick={() => navigate('/settings/integrations')} className="cursor-pointer" data-tour-account="/settings/integrations" data-tour="account-link-settings-integrations">
           <Plug className="h-4 w-4" />
           <span className="ml-2">{translate('Integrations')}</span>
         </DropdownMenuItem>
         {showPropertiesLink && (
-          <DropdownMenuItem onClick={() => navigate('/properties')} className="cursor-pointer" data-tour-account="/properties">
+          <DropdownMenuItem onClick={() => navigate('/properties')} className="cursor-pointer" data-tour-account="/properties" data-tour="account-link-properties">
             <Globe className="h-4 w-4" />
             <span className="ml-2">{translate('Properties')}</span>
           </DropdownMenuItem>
         )}
         {showCurrenciesLink && (
-          <DropdownMenuItem onClick={() => navigate('/currencies')} className="cursor-pointer" data-tour-account="/currencies">
+          <DropdownMenuItem onClick={() => navigate('/currencies')} className="cursor-pointer" data-tour-account="/currencies" data-tour="account-link-currencies">
             <Coins className="h-4 w-4" />
             <span className="ml-2">{translate('Currencies')}</span>
           </DropdownMenuItem>
         )}
         {canManageOrganization && (
-          <DropdownMenuItem onClick={() => navigate('/settings/organization')} className="cursor-pointer" data-tour-account="/settings/organization">
+          <DropdownMenuItem onClick={() => navigate('/settings/organization')} className="cursor-pointer" data-tour-account="/settings/organization" data-tour="account-link-settings-organization">
             <Building2 className="h-4 w-4" />
             <span className="ml-2">{translate('Organization')}</span>
           </DropdownMenuItem>
         )}
         {canManageMembers && (
-          <DropdownMenuItem onClick={() => navigate('/settings/members')} className="cursor-pointer" data-tour-account="/settings/members">
+          <DropdownMenuItem onClick={() => navigate('/settings/members')} className="cursor-pointer" data-tour-account="/settings/members" data-tour="account-link-settings-members">
             <UsersRound className="h-4 w-4" />
             <span className="ml-2">{translate('Members')}</span>
           </DropdownMenuItem>
         )}
         {canManageNotifications && (
-          <DropdownMenuItem onClick={() => navigate('/settings/notifications')} className="cursor-pointer" data-tour-account="/settings/notifications">
+          <DropdownMenuItem onClick={() => navigate('/settings/notifications')} className="cursor-pointer" data-tour-account="/settings/notifications" data-tour="account-link-settings-notifications">
             <Bell className="h-4 w-4" />
             <span className="ml-2">{translate('Notifications')}</span>
           </DropdownMenuItem>
         )}
         {canManageBilling && (
-          <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer" data-tour-account="/settings/billing">
+          <DropdownMenuItem onClick={() => navigate('/settings/billing')} className="cursor-pointer" data-tour-account="/settings/billing" data-tour="account-link-settings-billing">
             <CreditCard className="h-4 w-4" />
             <span className="ml-2">{translate('Billing & Usage')}</span>
           </DropdownMenuItem>
         )}
         {showDeveloper && (
-          <DropdownMenuItem onClick={() => navigate('/settings/developer')} className="cursor-pointer" data-tour-account="/settings/developer">
+          <DropdownMenuItem onClick={() => navigate('/settings/developer')} className="cursor-pointer" data-tour-account="/settings/developer" data-tour="account-link-settings-developer">
             <Code className="h-4 w-4" />
             <span className="ml-2">{translate('Developer')}</span>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onClick={() => navigate('/import')} className="cursor-pointer" data-tour-account="/import">
-          <ArrowLeftRight className="h-4 w-4" />
-          <span className="ml-2">{translate('Import & Export')}</span>
-        </DropdownMenuItem>
+        {allowed('/import') && (
+          <DropdownMenuItem onClick={() => navigate('/import')} className="cursor-pointer" data-tour-account="/import" data-tour="account-link-import">
+            <ArrowLeftRight className="h-4 w-4" />
+            <span className="ml-2">{translate('Import & Export')}</span>
+          </DropdownMenuItem>
+        )}
           </>
         )}
         {onStartTour && (
@@ -485,17 +423,12 @@ function OrgSwitcher({
           </>
         )}
         <DropdownMenuSeparator />
-        {/* The menu stays open, so the switch can be tried both ways. */}
-        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setIsDark(!isDark) }} className="cursor-pointer">
-          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          <span className="ml-2">{isDark ? translate('Light mode') : translate('Dark mode')}</span>
-        </DropdownMenuItem>
+        <ThemeToggleItem isDark={isDark} setIsDark={setIsDark} />
         <DropdownMenuItem onClick={() => onSignOut?.()} className="cursor-pointer text-destructive focus:text-destructive">
           <LogOut className="h-4 w-4" />
           <span className="ml-2">{translate('Sign out')}</span>
         </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    </AccountMenu>
   )
 }
 
@@ -504,6 +437,7 @@ export function Sidebar({
   currentOrgId,
   userEmail,
   memberships,
+  orgBadges,
   onSwitchOrg,
   onSignOut,
   navBadges,
@@ -532,7 +466,7 @@ export function Sidebar({
   onStartTour,
 }: SidebarProps) {
   const [collapsedPreference, setIsCollapsed] = useCollapsedPreference()
-  const { isDark, setIsDark } = useTheme()
+  const { isDark, setIsDark } = useTheme({ syncOnMount: true })
   const { translate } = useTranslation()
   const location = useLocation()
 
@@ -655,7 +589,7 @@ export function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto pt-2 pb-2">
+      <nav aria-label={translate('Main')} className="flex-1 overflow-y-auto pt-2 pb-2">
         {choosePlanUrl ? (
           <ul className="space-y-px px-2" data-testid="limited-nav">
             {[
@@ -723,6 +657,7 @@ export function Sidebar({
             currentOrgId={currentOrgId}
             userEmail={userEmail}
             memberships={memberships}
+            orgBadges={orgBadges}
             onSwitchOrg={onSwitchOrg}
             onSignOut={onSignOut}
             canManageMembers={canManageMembers}

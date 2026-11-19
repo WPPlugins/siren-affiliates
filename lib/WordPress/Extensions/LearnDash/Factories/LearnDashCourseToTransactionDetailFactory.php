@@ -3,12 +3,9 @@
 namespace Siren\WordPress\Extensions\LearnDash\Factories;
 
 use Siren\Commerce\Interfaces\CurrencyProviderService;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
-use Siren\Mappings\Core\Services\ProductOwnerService;
 use Siren\WordPress\Terms\Interfaces\TermProvider;
 
 
@@ -36,27 +33,6 @@ class LearnDashCourseToTransactionDetailFactory
         $this->currencies = $currencies;
     }
 
-
-    /**
-     * The owners of the course or group, kept under `ld_product` as every
-     * platform's product owners are ({@see ProductOwnerService}).
-     *
-     * @param int $courseId
-     * @return array
-     */
-    protected function getCourseCollaborators(int $courseId): array
-    {
-        try {
-            return Arr::pluck($this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $courseId],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => ProductOwnerService::typeFor('ld')],
-            ]), 'localId');
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-            return [];
-        }
-    }
 
     /**
      * Gets the currency associated with the transaction, falling back to USD.
@@ -148,7 +124,6 @@ class LearnDashCourseToTransactionDetailFactory
                 'quantity' => 1,
                 'units' => $this->getCurrency($transactionId),
                 'attributes' => [
-                    'collaborators' => $this->getCourseCollaborators($courseId),
                     'categories' => $categories,
                     'sku' => null,
                 ],

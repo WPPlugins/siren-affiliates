@@ -33,7 +33,7 @@ use Siren\Organizations\Service\Services\OrgRenamer;
  *
  * Renames the caller's own organization. Org admins only: the grant check
  * refuses anyone who can't update an Org (`Org` is in
- * `AuthUser::ADMIN_ONLY_TARGETS`), and {@see AdminAuthMiddleware} refuses any
+ * `RoleGrants::ADMIN_ONLY_TARGETS`), and {@see AdminAuthMiddleware} refuses any
  * caller that isn't an admin's own session, an API key among them.
  *
  * The name is trimmed and must be 1 to 100 characters on one line

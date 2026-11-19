@@ -14,6 +14,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Tasks\Interfaces\TaskStrategy;
+use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Jobs\Core\Interfaces\JobContext;
 use Siren\Jobs\Core\Tasks\JobTask;
@@ -23,6 +24,7 @@ use Siren\Recipes\Core\Models\RecipeAccess;
 use Siren\Recipes\Service\Adapters\RecipePayloadAdapter;
 use Siren\Recipes\Service\Executors\RecipeImportJobExecutor;
 use Siren\Recipes\Service\Middleware\RecipeValidationMiddleware;
+use Siren\Recipes\Service\Middleware\RecipeVariableAnswersMiddleware;
 use Siren\Recipes\Service\Projections\RecipeImportJobProjection;
 use Siren\Recipes\Service\Providers\RecipesServiceConfigurationProvider;
 use Siren\Recipes\Service\Services\RecipeImportRequestReader;
@@ -79,7 +81,9 @@ class ApplyRecipe implements Controller, HasMiddleware, HasInterceptors
         CurrentContextResolverStrategy                  $currentContextResolverStrategy,
         protected ResponseNormalizerInterceptor         $responseNormalizerInterceptor,
         protected OpportunityIdResponseInterceptor      $opportunityIdResponseInterceptor,
-        protected RecipeImportRequestReader             $reader
+        protected RecipeImportRequestReader             $reader,
+        protected RecipeVariableAnswersMiddleware       $variableAnswers,
+        protected ?CurrentMemberId                      $member = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->currentContextResolver = $currentContextResolverStrategy;
@@ -126,10 +130,23 @@ class ApplyRecipe implements Controller, HasMiddleware, HasInterceptors
                 }
             }
 
-            // Where the recipe came from rides on the result, which every
-            // later phase keeps, so the imports list can show it.
+            // Where the recipe came from, and the member who applied it, ride
+            // on the result, which every later phase keeps. The imports list
+            // shows the source, and the import's notes name the member.
+            $kept = [];
+
             if ($options->source !== null) {
-                $job = $this->jobs->saveResult($job, ['source' => $options->source] + $job->getResult());
+                $kept['source'] = $options->source;
+            }
+
+            $memberId = $this->member?->get();
+
+            if ($memberId !== null) {
+                $kept[RecipeImportJobExecutor::ACTOR_RESULT_KEY] = $memberId;
+            }
+
+            if ($kept !== []) {
+                $job = $this->jobs->saveResult($job, $kept + $job->getResult());
             }
 
             $this->tasks->dispatch(new JobTask($job->getJobId()));
@@ -183,6 +200,7 @@ class ApplyRecipe implements Controller, HasMiddleware, HasInterceptors
         return [
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Create, RecipeAccess::class),
             new RecipeValidationMiddleware($this->validator, $this->reader),
+            $this->variableAnswers,
         ];
     }
 

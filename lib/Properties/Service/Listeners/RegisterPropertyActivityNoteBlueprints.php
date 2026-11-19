@@ -5,12 +5,14 @@ namespace Siren\Properties\Service\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
+use Siren\Notes\Core\Support\NoteWording;
 
 /**
  * Registers the activity-feed templates for changes to a Property.
  *
- * `{propertyName}`, `{programName}`, `{collaboratorName}` and `{memberEmail}`
- * come from the records each note links to
+ * `{propertyName}`, `{programName}`, `{collaboratorName}`, `{memberEmail}`
+ * (the member who acted) and `{affectedMemberEmail}` (the member whose access
+ * changed) come from the records each note links to
  * ({@see RegisterPropertyNoteSourceDataResolvers} and the default resolvers).
  * `{integration}`, `{couponCode}` and `{productName}` are stored with the note
  * ({@see \Siren\Notes\Core\Support\NoteDetails}), as is `{propertyName}` for a
@@ -49,6 +51,26 @@ class RegisterPropertyActivityNoteBlueprints implements CanHandle
 
     public const MEMBER_ACCESS_GRANTED = 'member_property_access_granted';
     public const MEMBER_ACCESS_REMOVED = 'member_property_access_removed';
+    public const MEMBER_ACCESS_GRANTED_BY = 'member_property_access_granted_by_member';
+    public const MEMBER_ACCESS_REMOVED_BY = 'member_property_access_removed_by_member';
+
+    /**
+     * The notes that name who made the change once they keep it. A note
+     * written before reads as it did, because it keeps no `{memberEmail}`.
+     */
+    public const NAMES_WHO_ACTED = [
+        self::PROPERTY_CREATED,
+        self::PROPERTY_UPDATED,
+        self::PROPERTY_DELETED,
+        self::PROGRAM_ADDED,
+        self::PROGRAM_REMOVED,
+        self::INTEGRATION_CONNECTED,
+        self::INTEGRATION_TEST_CONNECTED,
+        self::INTEGRATION_SECRET_REPLACED,
+        self::INTEGRATION_TEST_SECRET_REPLACED,
+        self::INTEGRATION_DISCONNECTED,
+        self::INTEGRATION_TEST_DISCONNECTED,
+    ];
 
     /**
      * Every template, by blueprint key.
@@ -87,6 +109,8 @@ class RegisterPropertyActivityNoteBlueprints implements CanHandle
 
             self::MEMBER_ACCESS_GRANTED => '{memberEmail} was given access to {propertyName}.',
             self::MEMBER_ACCESS_REMOVED => '{memberEmail} no longer has access to {propertyName}.',
+            self::MEMBER_ACCESS_GRANTED_BY => '{affectedMemberEmail} was given access to {propertyName} by {memberEmail}.',
+            self::MEMBER_ACCESS_REMOVED_BY => '{affectedMemberEmail} no longer has access to {propertyName}. Removed by {memberEmail}.',
         ];
     }
 
@@ -96,7 +120,24 @@ class RegisterPropertyActivityNoteBlueprints implements CanHandle
     public function handle(Event $event): void
     {
         foreach (self::templates() as $key => $template) {
-            $event->addNote($key, fn(array $data) => $template);
+            $event->addNote($key, fn(array $data) => self::wording($key, $template, $data));
         }
+    }
+
+    /**
+     * A note's text: its template, with " by {memberEmail}" before the full
+     * stop when the note names who made the change.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function wording(string $key, string $template, array $data): string
+    {
+        if (!in_array($key, self::NAMES_WHO_ACTED, true)) {
+            return $template;
+        }
+
+        $by = (new NoteWording($data))->by();
+
+        return $by === '' ? $template : substr($template, 0, -1) . $by . '.';
     }
 }

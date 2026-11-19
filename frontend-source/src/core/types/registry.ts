@@ -6,6 +6,15 @@ export interface RegistryOption {
   name: string
   description?: string
   supportedIncentives?: string[]
+  /** True for an archived option, such as one of the org's own events. Editors offer it only where it's already in use. */
+  archived?: boolean
+  /**
+   * On a distributor metric type: true when its trigger fires on a sale
+   * (`SaleMetricTrigger`), so it can score a sale's value and take a program
+   * limit. A registry that sends the key on no option has not said, and the
+   * editor then offers what it offered before.
+   */
+  firesOnSale?: boolean
 }
 
 /**

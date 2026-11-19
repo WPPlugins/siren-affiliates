@@ -1,4 +1,4 @@
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
 import type { ProgramGroupSorter } from '@core/types/program-group'
 import { EditorFlow, foldCards, type EditorFlowSection } from './editor-flow'
 import { EditorFlowChart, EditorFlowSummary } from './EditorFlowChart'
@@ -50,7 +50,7 @@ export function ProgramGroupFlowDiagram({
   const programs =
     programNames.length === programCount
       ? programNames.map((name, index) => ({ id: `program-${index}`, value: name, section: programsSection }))
-      : [{ id: 'program-count', value: translatePlural('%d program', '%d programs', programCount).replace('%d', String(programCount)), section: programsSection }]
+      : [{ id: 'program-count', value: fill(translatePlural('{count} program', '{count} programs', programCount), { count: programCount }), section: programsSection }]
 
   const flow = new EditorFlow()
 
@@ -60,7 +60,7 @@ export function ProgramGroupFlowDiagram({
       translate('Customer engages with'),
       foldCards(programs, MAX_PROGRAMS, (count) => ({
         id: 'program-more',
-        value: translate('and %d more').replace('%d', String(count)),
+        value: fill(translate('and {count} more'), { count }),
         section: programsSection,
       })),
     )

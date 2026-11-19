@@ -32,22 +32,24 @@ class CollaboratorChangesApprovedEmail extends ApplicationDecisionEmail
         $this->sameOrgClaims($data);
         $collaborator = $this->collaborator($data);
 
-        $programIds = Arr::cast((array) ($data['programIds'] ?? []), 'integer');
-        /** @var Program[] $programs */
-        $programs = $programIds === [] ? [] : $this->programs->findMultiple($programIds);
-        $memberships = $this->memberships($this->events, $data);
-
-        return $this->render(
+        return $this->renderDecision(
             SignupEmailTemplates::CHANGES_APPROVED,
             'Your Request Was Approved',
             $collaborator,
-            [
+            function () use ($data, $collaborator): array {
+                $programIds = Arr::cast((array) ($data['programIds'] ?? []), 'integer');
+                /** @var Program[] $programs */
+                $programs = $programIds === [] ? [] : $this->programs->findMultiple($programIds);
+                $memberships = $this->memberships($this->events, $data);
+
+                return [
                 'collaborator' => $collaborator,
                 'programs' => $this->programNames($programs),
                 'distributors' => $memberships['distributors'],
                 'groups' => $memberships['groups'],
                 'signInUrl' => $this->links->signInUrl(),
-            ]
+                ];
+            }
         );
     }
 }

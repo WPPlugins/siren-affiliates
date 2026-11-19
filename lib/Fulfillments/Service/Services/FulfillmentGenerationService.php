@@ -100,7 +100,7 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
             /** @var Fulfillment $fulfillment */
             $fulfillment = $this->fulfillments->create([]);
             $fulfillments[] = $fulfillment;
-            $this->event->broadcast(new FulfillmentCreated($fulfillment));
+            $this->event->broadcast(new FulfillmentCreated($fulfillment, $actor));
 
             /** @var Obligation[][] $obligationsGroupedByCollaborator */
             $obligationsGroupedByCollaborator = Arr::group($obligationGroup, 'collaboratorId');
@@ -114,7 +114,7 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
                     'status' => 'unpaid',
                     'value' => array_sum(Arr::pluck($obligationsGroupedByCollaboratorItem, 'value')),
                 ]);
-                $this->event->broadcast(new PayoutCreated($payout));
+                $this->event->broadcast(new PayoutCreated($payout, $actor));
 
                 foreach ($obligationsGroupedByCollaboratorItem as $obligation) {
                     $this->obligations->update($obligation->getId(), [

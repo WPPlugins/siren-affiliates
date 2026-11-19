@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import {
   Button,
@@ -9,12 +9,14 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  RadioGroup,
+  RadioGroupItem,
 } from '@service/components/ui'
 import {
   DataTable,
   type ColumnDef,
 } from '@service/components/data-table'
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
 
 export interface BulkPickerModalProps<T extends { id: number }> {
   open: boolean
@@ -40,6 +42,26 @@ export interface BulkPickerModalProps<T extends { id: number }> {
    * still has room for. Over it, Add is off and the modal says so.
    */
   maxSelected?: number
+  /**
+   * 'many' (the default) keeps today's checkbox table. 'one' draws the rows
+   * as a radio group named by `title`: a click replaces the pick, the "You
+   * can add N more." line is hidden, and `onAdd` receives one id. Packet F3
+   * builds it for the recipe import's records step. Every caller today
+   * leaves it out and keeps its behavior.
+   */
+  selection?: 'many' | 'one'
+  /** Rows picked when the modal opens, such as the current answer. Selection still resets on close. */
+  initialSelectedIds?: number[]
+  /** The search box's label and placeholder, such as "Search programs". Defaults to "Search...". */
+  searchLabel?: string
+  /** What the table shows when the search finds nothing. Defaults to "No matches.". */
+  emptyMessage?: string
+  /**
+   * The name of the record picked now, for a single pick reopened on an
+   * answer, such as "Creator Program". A line under the search reads
+   * "Chosen now: Creator Program", whatever page the list is on.
+   */
+  currentLabel?: string
 }
 
 /**
@@ -69,10 +91,20 @@ export function BulkPickerModal<T extends { id: number }>({
   addButtonLabel,
   isSubmitting,
   maxSelected,
+  selection = 'many',
+  initialSelectedIds,
+  searchLabel,
+  emptyMessage,
+  currentLabel,
 }: BulkPickerModalProps<T>) {
   const { translate } = useTranslation()
+  const single = selection === 'one'
   const [search, setSearch] = useState('')
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set(open ? (initialSelectedIds ?? []) : []))
+
+  // The rows picked when the modal opens, read once per open cycle.
+  const initialSelectedIdsRef = useRef(initialSelectedIds)
+  initialSelectedIdsRef.current = initialSelectedIds
 
   // Capture latest onParamsChange in a ref so the debounce effect doesn't
   // re-fire every time the parent passes a fresh closure.
@@ -94,6 +126,7 @@ export function BulkPickerModal<T extends { id: number }>({
 
     if (isInitialOpen.current) {
       isInitialOpen.current = false
+      if (initialSelectedIdsRef.current) setSelectedIds(new Set(initialSelectedIdsRef.current))
       return
     }
 
@@ -106,7 +139,8 @@ export function BulkPickerModal<T extends { id: number }>({
     return () => clearTimeout(timer)
   }, [open, search, perPage])
 
-  const overLimit = maxSelected !== undefined && selectedIds.size > maxSelected
+  // One pick can't go over a limit, and the "You can add" line would read as a quota.
+  const overLimit = !single && maxSelected !== undefined && selectedIds.size > maxSelected
 
   const handleAdd = async () => {
     if (selectedIds.size === 0 || overLimit) return
@@ -132,7 +166,8 @@ export function BulkPickerModal<T extends { id: number }>({
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder={translate('Search...')}
+            placeholder={searchLabel ?? translate('Search...')}
+            aria-label={searchLabel}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -140,22 +175,39 @@ export function BulkPickerModal<T extends { id: number }>({
           />
         </div>
 
-        <div className="max-h-96 overflow-auto">
-          <DataTable
-            columns={columns}
-            data={visibleItems}
-            isLoading={isLoading}
-            emptyMessage={translate('No matches.')}
-            selectable
-            selectedIds={selectedIds}
-            onSelectionChange={setSelectedIds}
-          />
+        {currentLabel ? <p className="text-sm text-muted-foreground">{fill(translate('Chosen now: {name}'), { name: currentLabel })}</p> : null}
+
+        {/* A single pick shows its page whole, so paging is the one way through the list. */}
+        <div className={single ? undefined : 'max-h-96 overflow-auto'}>
+          {single ? (
+            <SinglePickRows
+              label={title}
+              columns={columns}
+              items={visibleItems}
+              isLoading={isLoading}
+              emptyMessage={emptyMessage ?? translate('No matches.')}
+              selectedId={selectedIds.values().next().value}
+              onSelect={(id) => setSelectedIds(new Set([id]))}
+            />
+          ) : (
+            <DataTable
+              columns={columns}
+              data={visibleItems}
+              isLoading={isLoading}
+              emptyMessage={emptyMessage ?? translate('No matches.')}
+              selectable
+              selectedIds={selectedIds}
+              onSelectionChange={setSelectedIds}
+            />
+          )}
         </div>
 
         {totalPages > 1 && (
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted-foreground">
-              {translate('Page')} {page} {translate('of')} {totalPages} ({total} {translate('results')})
+              {single
+                ? fill(translate('Page {page} of {pages}'), { page, pages: totalPages })
+                : <>{translate('Page')} {page} {translate('of')} {totalPages} ({total} {translate('results')})</>}
             </span>
             <div className="flex gap-2">
               <Button
@@ -178,7 +230,7 @@ export function BulkPickerModal<T extends { id: number }>({
           </div>
         )}
 
-        {maxSelected !== undefined && (
+        {!single && maxSelected !== undefined && (
           <p className={overLimit ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'} role={overLimit ? 'alert' : undefined}>
             {maxSelected === 1
               ? translate('You can add 1 more.')
@@ -202,5 +254,80 @@ export function BulkPickerModal<T extends { id: number }>({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+interface SinglePickRowsProps<T extends { id: number }> {
+  /** The group's accessible name, the modal's title. */
+  label: string
+  columns: ColumnDef<T>[]
+  items: T[]
+  isLoading?: boolean
+  emptyMessage: string
+  selectedId: number | undefined
+  onSelect: (id: number) => void
+}
+
+/**
+ * The rows of a single-pick modal as a radio group, since DataTable has no
+ * radio mode. Each row is one radio named by its cells, and the whole row is
+ * the click target. Arrow keys move between rows, as in any radio group.
+ */
+function SinglePickRows<T extends { id: number }>({
+  label,
+  columns,
+  items,
+  isLoading,
+  emptyMessage,
+  selectedId,
+  onSelect,
+}: SinglePickRowsProps<T>): ReactNode {
+  const { translate } = useTranslation()
+  const idPrefix = useId()
+
+  if (items.length === 0) {
+    return (
+      <div className="rounded-lg border px-4 py-8 text-center text-sm text-muted-foreground">
+        {isLoading ? translate('Loading...') : emptyMessage}
+      </div>
+    )
+  }
+
+  return (
+    <RadioGroup
+      aria-label={label}
+      value={selectedId === undefined ? '' : String(selectedId)}
+      onValueChange={(value) => onSelect(Number(value))}
+      className="gap-0 overflow-hidden rounded-lg border"
+    >
+      {items.map((item) => {
+        const radioId = `${idPrefix}-row-${item.id}`
+        const labelId = `${radioId}-label`
+        const checked = selectedId === item.id
+
+        return (
+          <div
+            key={item.id}
+            className={
+              'flex cursor-pointer items-center gap-3 border-b px-3 py-2.5 text-sm last:border-b-0 hover:bg-accent/40' +
+              (checked ? ' bg-accent/60' : '')
+            }
+            onClick={(event) => {
+              if ((event.target as HTMLElement).closest('[role="radio"]')) return
+              onSelect(item.id)
+            }}
+          >
+            <RadioGroupItem id={radioId} value={String(item.id)} aria-labelledby={labelId} className="shrink-0" />
+            <span id={labelId} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              {columns.map((column, index) => (
+                <span key={column.id} className={index === 0 ? 'min-w-0 flex-1 break-words font-medium' : 'shrink-0'}>
+                  {column.cell(item)}
+                </span>
+              ))}
+            </span>
+          </div>
+        )
+      })}
+    </RadioGroup>
   )
 }

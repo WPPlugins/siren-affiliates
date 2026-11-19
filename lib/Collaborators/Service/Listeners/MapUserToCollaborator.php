@@ -14,6 +14,17 @@ use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Service\Services\CollaboratorMappingService;
 
 /**
+ * Maps a new WordPress user to the collaborator under their address in the
+ * site, as WordPress's `user_register` hands it over.
+ *
+ * WordPress only. A Siren Cloud account is a {@see \Siren\Users\Core\Models\User},
+ * which is not a {@see User}, so this never runs for one, and it must not:
+ * the account row carries nothing about whether its address was proved, and
+ * with no identity authority bound every address reads as confirmed. Siren
+ * Cloud maps a new account through
+ * {@see \Siren\Collaborators\Service\Listeners\LinkCollaboratorsOfConfirmedAccount},
+ * from the registration call's own proof.
+ *
  * @extends CanHandle<RecordCreated>
  */
 class MapUserToCollaborator implements CanHandle

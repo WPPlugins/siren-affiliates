@@ -15,6 +15,7 @@ use Siren\Notes\Database\Service\Listeners\RegisterNotesExpectedTables;
 use Siren\Notes\Database\Service\UpgradeRoutines\AddHandwrittenNoteColumns;
 use Siren\Notes\Database\Service\UpgradeRoutines\AddNoteSourceIdColumn;
 use Siren\Notes\Database\Service\UpgradeRoutines\InstallNoteService;
+use Siren\Notes\Database\Service\UpgradeRoutines\RemoveStoredMemberAddresses;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 
 /**
@@ -50,6 +51,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             InstallNoteService::class,
             AddNoteSourceIdColumn::class,
             AddHandwrittenNoteColumns::class,
+            RemoveStoredMemberAddresses::class,
         ];
     }
 }

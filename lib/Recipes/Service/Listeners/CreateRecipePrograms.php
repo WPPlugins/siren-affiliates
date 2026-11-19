@@ -18,9 +18,15 @@ use Siren\Incentives\Core\Interfaces\TransactionDetailProductCategoryDatastore;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
 use Siren\Programs\Core\Datastores\ProgramPostConversionActions\Interfaces\ProgramPostConversionActionDatastore;
+use Siren\Programs\Core\Exceptions\ProgramNotReadyException;
 use Siren\Programs\Core\Models\Builder\ProgramBuilder;
+use Siren\Programs\Core\Services\ProgramStatusTransitions;
 use Siren\Programs\Service\Services\ProgramSetupService;
+use Siren\Programs\Service\Services\ProgramStatusGuard;
+use Siren\Programs\Service\Services\ProgramStatusWriter;
+use Siren\Core\Support\LoggableThrowable;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
+use Siren\Recipes\Core\Models\RecipePayload;
 
 /**
  * Handler that creates programs from a recipe payload.
@@ -31,6 +37,30 @@ use Siren\Recipes\Core\Events\RecipeApplyRequested;
  * transaction compilers, the scalar incentive amount, line-item filters,
  * post-conversion actions, the auto-approve flag, and the engagement-expiration
  * window.
+ *
+ * Each program's status goes through the same rules as the create route.
+ * Inside the program's unit of work it asks ProgramStatusGuard about the
+ * status the recipe gives. A program the recipe asks to be live that isn't
+ * ready is created as `draft` instead, and recorded on the event as
+ * `drafted` with the missing keys (RecipeApplyRequested::recordProgramResult()).
+ * It calls ProgramStatusWriter::created() with the status it wrote, in the
+ * same unit, ordered as the create route orders it. For `draft`, whether the
+ * recipe sent it or the readiness check chose it, that writes the `notYetLive`
+ * mark right after the insert, so the program comes back from the trash as a
+ * draft. For `active` or `inactive` it runs last, after every setting is
+ * written, and announces the program once the unit is saved. On WordPress
+ * that means `program.created` goes out only once the whole program is
+ * written. When a write fails after the insert and no transaction undoes it,
+ * the listener deletes the program, marking a live one as never live first.
+ * When the mark can't be
+ * written, the whole program is undone and reported as not created, like
+ * any other failed write. On Siren Cloud its unit of work undoes the insert.
+ * On WordPress, where UnitOfWork::isActive() is false, the listener deletes
+ * the program it inserted before reporting it, and logs the program id when
+ * that delete fails too.
+ *
+ * It takes no ProgramSaveLock. Every program it writes is one it is creating,
+ * and no other save can name a program before the import reports its id.
  *
  * @implements CanHandle<RecipeApplyRequested>
  * @see \Siren\Recipes\Core\Events\RecipeApplyRequested
@@ -65,6 +95,8 @@ class CreateRecipePrograms implements CanHandle
         protected TransactionDetailProductCategoryDatastore $categoryDatastore,
         protected LoggerStrategy $logger,
         protected UnitOfWork $unitOfWork,
+        protected ProgramStatusGuard $guard,
+        protected ProgramStatusWriter $statusWriter,
     ) {
     }
 
@@ -87,45 +119,71 @@ class CreateRecipePrograms implements CanHandle
         $payload = $event->getPayload();
 
         foreach ($payload->getPrograms() as $key => $programData) {
+            // A trigger the recipe brings, one of its own events, becomes
+            // the id that event got in this org.
+            $programData = RecipePayload::withResolvedTriggers($programData, $event->triggerFor(...));
+
             try {
                 // One program and everything written with it is one unit
                 // of work. If a write fails part way, the whole record is
                 // undone and reported as not created, so a recipe never
                 // leaves half a program behind.
-                $program = $this->unitOfWork->run(function () use ($programData) {
+                $program = $this->unitOfWork->run(function () use ($key, $programData, $event) {
                     $incentiveType = Arr::get($programData, 'incentiveType', '');
+                    $status = $this->statusFor($key, $programData, $event);
 
                     $builder = new ProgramBuilder();
                     $builder->setName(Arr::get($programData, 'name', ''))
                         ->setDescription(Arr::get($programData, 'description', ''))
                         ->setIncentiveType($incentiveType)
                         ->setIncentiveResolverType(Arr::get($programData, 'incentiveResolverType', ''))
-                        ->setStatus(Arr::get($programData, 'status', 'active'))
+                        ->setStatus($status)
                         ->setUnits(Arr::get($programData, 'units', 'currency'));
 
                     $program = $this->programDatastore->create($builder->build());
-
-                    $transactionCompilers = Arr::get($programData, 'transactionCompilers', null);
-                    $incentiveAmount = $this->extractIncentiveAmount($incentiveType, $programData);
-
-                    if ($incentiveAmount !== null) {
-                        $this->programSetupService->setupIncentiveConfig($program, $incentiveAmount);
-                    }
-
-                    if ($transactionCompilers !== null) {
-                        $this->programSetupService->setupTransactionCompilers($program, $transactionCompilers);
-                    }
-
-                    $this->applyEngagementTypes($program->getId(), $programData);
-
                     $programId = $program->getId();
-                    $this->applyPostConversionActions($programId, $programData);
-                    $this->applyEngagementFilters($programId, $programData);
-                    $this->applyLineItemFilters($programId, $programData);
-                    $this->applyAutoApprove($programId, $programData);
-                    $this->applyExpirationDays($programId, $programData);
-                    $this->applyActiveConversionTypes($programId, $programData);
-                    $this->applyLeadRequalificationDays($programId, $incentiveType, $programData);
+                    $unfinishedId = $programId;
+
+                    try {
+                        if ($status === ProgramStatusTransitions::DRAFT) {
+                            // The mark first, so a draft deleted after a later failure is never announced.
+                            // When the mark fails, recordStatus() deletes the draft itself.
+                            $unfinishedId = null;
+                            $this->recordStatus($programId, $status);
+                            $unfinishedId = $programId;
+                        }
+
+                        $transactionCompilers = Arr::get($programData, 'transactionCompilers', null);
+                        $incentiveAmount = $this->extractIncentiveAmount($incentiveType, $programData);
+
+                        if ($incentiveAmount !== null) {
+                            $this->programSetupService->setupIncentiveConfig($program, $incentiveAmount);
+                        }
+
+                        if ($transactionCompilers !== null) {
+                            $this->programSetupService->setupTransactionCompilers($program, $transactionCompilers);
+                        }
+
+                        $this->applyEngagementTypes($programId, $programData);
+
+                        $this->applyPostConversionActions($programId, $programData);
+                        $this->applyEngagementFilters($programId, $programData);
+                        $this->applyLineItemFilters($programId, $programData);
+                        $this->applyAutoApprove($programId, $programData);
+                        $this->applyExpirationDays($programId, $programData);
+                        $this->applyActiveConversionTypes($programId, $programData);
+                        $this->applyLeadRequalificationDays($programId, $incentiveType, $programData);
+
+                        // Last, so a live program is announced only once every setting is written.
+                        if ($status !== ProgramStatusTransitions::DRAFT) {
+                            $unfinishedId = null;
+                            $this->recordStatus($programId, $status);
+                        }
+                    } catch (\Throwable $e) {
+                        $this->abandon($unfinishedId, $status);
+
+                        throw $e;
+                    }
 
                     return $program;
                 });
@@ -133,9 +191,113 @@ class CreateRecipePrograms implements CanHandle
                 // Report the record only once its unit of work has been saved.
                 $event->addCreatedProgram($key, $program);
                 $event->reportProgress('programs', 1);
-            } catch (\Exception $e) {
-                $this->logger->logException($e);
+            } catch (\Throwable $e) {
+                // This program is not created, and the import goes on with the next one. Name it, so the log says which.
+                $this->logger->logException(
+                    LoggableThrowable::exception($e),
+                    sprintf('Could not create recipe program %s, so the import goes on without it: %s', (string) $key, $e->getMessage()),
+                    LoggableThrowable::context($e, ['recipeKey' => (string) $key])
+                );
             }
+        }
+    }
+
+    /**
+     * The status this recipe program is created with. The one the recipe
+     * names, unless it asks for a live program that isn't ready, which is
+     * created as a draft and recorded on the event with what it still needs.
+     * A status the rules don't allow throws, so the program isn't created.
+     *
+     * @param array<mixed> $programData
+     * @throws \RuntimeException When the rules refuse the status.
+     * @throws DatastoreErrorException When what the check reads can't be read.
+     */
+    protected function statusFor(string|int $key, array $programData, RecipeApplyRequested $event): string
+    {
+        $status = (string) ($programData['status'] ?? 'active');
+
+        try {
+            $this->guard->assertCanSave(null, $this->guardParams($programData, $status));
+        } catch (ProgramNotReadyException $e) {
+            $event->recordProgramResult((string) $key, 'drafted', null, $e->getMissing());
+
+            return ProgramStatusTransitions::DRAFT;
+        }
+
+        return $status;
+    }
+
+    /**
+     * The recipe program in the shape the guard reads, which is a create request's.
+     *
+     * @param array<mixed> $programData
+     * @return array<string, mixed>
+     */
+    protected function guardParams(array $programData, string $status): array
+    {
+        $engagementTypes = [];
+
+        foreach ((array) ($programData['engagementTypes'] ?? []) as $entry) {
+            if (is_array($entry) && isset($entry['type']) && is_string($entry['type']) && $entry['type'] !== '') {
+                $engagementTypes[$entry['type']] = ['calculationType' => is_string($entry['calculationType'] ?? null) ? $entry['calculationType'] : 'fixed'];
+            }
+        }
+
+        return [
+            'name' => $programData['name'] ?? '',
+            'units' => $programData['units'] ?? 'currency',
+            'status' => $status,
+            'incentiveType' => $programData['incentiveType'] ?? '',
+            'incentiveResolverType' => $programData['incentiveResolverType'] ?? '',
+            'engagementTypes' => $engagementTypes,
+            'incentiveTypeArgs' => is_array($programData['incentiveArgs'] ?? null) ? $programData['incentiveArgs'] : [],
+        ];
+    }
+
+    /**
+     * Undoes a program whose settings failed to write, where no transaction
+     * will. A program inserted and not yet announced is deleted, and a live
+     * one is marked as never live first, so its deletion sends no
+     * `program.deleted`. Nothing happens on Siren Cloud, where the unit undoes
+     * the insert.
+     */
+    protected function abandon(?int $unfinishedId, string $status): void
+    {
+        if ($unfinishedId === null || $this->unitOfWork->isActive()) {
+            return;
+        }
+
+        if ($status !== ProgramStatusTransitions::DRAFT) {
+            $this->statusWriter->markUnannounced($unfinishedId);
+        }
+
+        try {
+            $this->programDatastore->delete($unfinishedId);
+        } catch (DatastoreErrorException $e) {
+            $this->logger->logException($e, sprintf('Could not delete program %d after its settings failed to write. It stays behind.', $unfinishedId), ['programId' => $unfinishedId]);
+        }
+    }
+
+    /**
+     * Records the status of the program just inserted, in the same unit. Where
+     * no transaction undoes the insert, deletes the program when that fails.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function recordStatus(int $programId, string $status): void
+    {
+        try {
+            $this->statusWriter->created($programId, $status);
+        } catch (DatastoreErrorException $e) {
+            if (!$this->unitOfWork->isActive()) {
+                try {
+                    $this->programDatastore->delete($programId);
+                } catch (DatastoreErrorException $deleteFailed) {
+                    $this->logger->logException($deleteFailed, sprintf('Could not delete program %d after its status failed to record. It stays behind.', $programId), ['programId' => $programId]);
+                }
+            }
+
+            throw $e;
         }
     }
 

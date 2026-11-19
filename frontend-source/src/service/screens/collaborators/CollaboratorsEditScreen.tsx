@@ -19,6 +19,12 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Label,
   Select,
   SelectContent,
@@ -31,9 +37,13 @@ import { FormField } from '@service/components/form-field'
 import type { ColumnDef } from '@service/components/data-table'
 import { ProgramStatusBadge } from '@service/screens/programs/ProgramStatusBadge'
 import {
+  AddToRow,
   StagedMembershipManager,
   useStagedMembership,
+  type AddToSection,
 } from '@service/components/staged-membership'
+import { allowsAll, usePermits } from '@service/components/permissions'
+import { BulkPickerModal } from '@service/components/bulk-picker-modal'
 import {
   validate,
   required,
@@ -46,6 +56,7 @@ import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
 
 export function CollaboratorsEditScreen() {
+  const permits = usePermits()
   const supportsDistributors = import.meta.env.FEATURE_DISTRIBUTORS as boolean
   const { translate } = useTranslation()
 
@@ -100,6 +111,8 @@ export function CollaboratorsEditScreen() {
   } = useCollaboratorGroupsStore()
 
   const [distributors, setDistributors] = useState<Distributor[]>([])
+  // On a new collaborator the pickers open from the Add to row.
+  const [picker, setPicker] = useState<'programs' | 'groups' | 'distributors' | null>(null)
   // Programs the collaborator is in that the picker's first page doesn't hold.
   const [loadedPrograms, setLoadedPrograms] = useState<Map<number, Program>>(new Map())
   const requestedPrograms = useRef(new Set<number>())
@@ -387,6 +400,84 @@ export function CollaboratorsEditScreen() {
     },
   ]
 
+  const distributorChecklist =
+    distributors.length > 0 ? (
+      <div className="max-h-72 space-y-3 overflow-y-auto">
+        {distributors.map((distributor) => (
+          <div key={distributor.id} className="flex items-center space-x-2">
+            <Checkbox
+              id={`distributor-${distributor.id}`}
+              checked={formData.distributorIds?.includes(distributor.id) || false}
+              onCheckedChange={() => toggleDistributor(distributor.id)}
+            />
+            <Label htmlFor={`distributor-${distributor.id}`} className="text-sm font-normal cursor-pointer">
+              {distributor.name}
+            </Label>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <p className="text-sm text-muted-foreground">{translate('No distributors available')}</p>
+    )
+
+  const chosenDistributors = distributors.filter((d) => formData.distributorIds?.includes(d.id))
+  // Same grants the cards ask for, so a role that can't add sees no button.
+  const canAddPrograms = allowsAll(permits, [
+    { action: 'create', target: 'collaborator_program' },
+    { action: 'delete', target: 'collaborator_program' },
+  ])
+  const canAddGroups = allowsAll(permits, { action: 'update', target: 'collaborator_group' })
+  const addToSections: AddToSection[] = [
+    ...(canAddPrograms
+      ? [
+    {
+      id: 'programs',
+      label: translate('Programs'),
+      added: programsStaged.pendingAdditions.map((p) => ({
+        id: p.id,
+        name: p.name,
+        onRemove: () => programsStaged.unstageAdd(p.id),
+      })),
+      onOpen: () => {
+        fetchPrograms({ page: 1, perPage: 10, status: 'active,inactive,pending,draft' })
+        setPicker('programs')
+      },
+    },
+        ]
+      : []),
+    ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS && canAddGroups
+      ? [
+          {
+            id: 'groups',
+            label: translate('Groups'),
+            added: groupsStaged.pendingAdditions.map((g) => ({
+              id: g.id,
+              name: g.name,
+              onRemove: () => groupsStaged.unstageAdd(g.id),
+            })),
+            onOpen: () => {
+              fetchGroups({ page: 1, perPage: 10 })
+              setPicker('groups')
+            },
+          },
+        ]
+      : []),
+    ...(supportsDistributors
+      ? [
+          {
+            id: 'distributors',
+            label: translate('Distributors'),
+            added: chosenDistributors.map((d) => ({
+              id: d.id,
+              name: d.name,
+              onRemove: () => toggleDistributor(d.id),
+            })),
+            onOpen: () => setPicker('distributors'),
+          },
+        ]
+      : []),
+  ]
+
   if (isLoading && !isNew) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -527,8 +618,75 @@ export function CollaboratorsEditScreen() {
           </CardContent>
         </Card>
 
+        {isNew ? (
+          <>
+            <AddToRow sections={addToSections} />
+
+            <BulkPickerModal
+              open={picker === 'programs'}
+              onOpenChange={(open) => !open && setPicker(null)}
+              title={translate('Add Programs')}
+              description={translate('Select programs to enroll this collaborator in.')}
+              excludedIds={new Set(programsStaged.pendingAdditions.map((p) => p.id))}
+              items={programs}
+              isLoading={programsLoading}
+              total={programsTotal}
+              page={programsPage}
+              perPage={programsPerPage}
+              totalPages={programsTotalPages}
+              onParamsChange={({ search, page, perPage }) =>
+                fetchPrograms({ page, perPage, search, status: 'active,inactive,pending,draft' })
+              }
+              columns={programPickerColumns}
+              onAdd={(ids) => programsStaged.stageAdd(programs.filter((p) => ids.includes(p.id)))}
+              addButtonLabel={translate('Stage')}
+            />
+
+            {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
+              <BulkPickerModal
+                open={picker === 'groups'}
+                onOpenChange={(open) => !open && setPicker(null)}
+                title={translate('Add Collaborator Groups')}
+                description={translate('Select groups this collaborator should belong to.')}
+                excludedIds={new Set(groupsStaged.pendingAdditions.map((g) => g.id))}
+                items={groups}
+                isLoading={groupsLoading}
+                total={groupsTotal}
+                page={groupsPage}
+                perPage={groupsPerPage}
+                totalPages={groupsTotalPages}
+                onParamsChange={({ search, page, perPage }) => fetchGroups({ page, perPage, search })}
+                columns={groupPickerColumns}
+                onAdd={(ids) => groupsStaged.stageAdd(groups.filter((g) => ids.includes(g.id)))}
+                addButtonLabel={translate('Stage')}
+              />
+            )}
+
+            {supportsDistributors && (
+              <Dialog open={picker === 'distributors'} onOpenChange={(open) => !open && setPicker(null)}>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle className="inline-flex items-center">
+                      {translate('Distributors')}
+                      <HelpTooltip topic="what-is-distributor" side="right" />
+                    </DialogTitle>
+                    <DialogDescription>{translate('Select distributors this collaborator is associated with')}</DialogDescription>
+                  </DialogHeader>
+                  {distributorChecklist}
+                  <DialogFooter>
+                    <Button type="button" onClick={() => setPicker(null)}>
+                      {translate('Done')}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          </>
+        ) : (
+          <>
         {/* Programs */}
         <StagedMembershipManager<Program, Program>
+          requires={[{ action: 'create', target: 'collaborator_program' }, { action: 'delete', target: 'collaborator_program' }]}
           title={translate('Programs')}
           description={translate('Programs this collaborator is enrolled in')}
           helpTopic="what-is-program"
@@ -567,6 +725,7 @@ export function CollaboratorsEditScreen() {
         {/* Collaborator Groups, which ship with Plus and up */}
         {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
         <StagedMembershipManager<CollaboratorGroup, CollaboratorGroup>
+          requires={{ action: 'update', target: 'collaborator_group' }}
           title={translate('Collaborator Groups')}
           description={translate('Groups this collaborator belongs to')}
           helpTopic="what-is-collaborator-group"
@@ -630,6 +789,9 @@ export function CollaboratorsEditScreen() {
               )}
             </CardContent>
           </Card>
+        )}
+
+          </>
         )}
 
         <div className="flex gap-2">

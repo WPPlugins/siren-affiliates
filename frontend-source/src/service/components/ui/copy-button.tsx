@@ -10,7 +10,7 @@ type CopyState = 'idle' | 'copied' | 'failed'
  * Copies a value to the clipboard and confirms it for two seconds. Works on
  * plain http too, and says so when the browser blocks the copy.
  */
-export function CopyButton({ value, label, ariaLabel }: { value: string; label?: string; ariaLabel?: string }) {
+export function CopyButton({ value, label, ariaLabel, disabled }: { value: string; label?: string; ariaLabel?: string; disabled?: boolean }) {
   const { translate } = useTranslation()
   const [state, setState] = useState<CopyState>('idle')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -53,6 +53,7 @@ export function CopyButton({ value, label, ariaLabel }: { value: string; label?:
         variant="outline"
         size="sm"
         onClick={handleCopy}
+        disabled={disabled}
         aria-label={state === 'failed' ? failedText : (ariaLabel ?? label ?? translate('Copy'))}
         title={state === 'failed' ? failedText : undefined}
       >

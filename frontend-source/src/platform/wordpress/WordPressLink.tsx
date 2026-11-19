@@ -22,6 +22,9 @@ const ROUTE_TO_PAGE_MAP: Record<string, string> = {
   '/programs': 'siren_programs',
   '/coupon-codes': 'siren_coupon_codes',
   '/transactions': 'siren_transactions',
+  // The Programs and Distributors pages host the import screen and one import's
+  // progress, but only the main menu page lists every import.
+  '/import/imports': 'siren_main_menu',
   // Pages only the editions that ship these domains register.
   ...(import.meta.env.FEATURE_DISTRIBUTORS ? { '/distributors': 'siren_distributors' } : {}),
   ...(import.meta.env.FEATURE_PROGRAM_GROUPS ? { '/program-groups': 'siren_program_groups' } : {}),

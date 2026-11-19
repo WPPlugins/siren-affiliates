@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Rest\Service;
 
+use Siren\Core\Core\Exceptions\BulkDeleteInterruptedException;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -165,7 +166,12 @@ class CollaboratorBulkAction implements Controller, HasMiddleware, HasValidation
             return $this->response;
         } catch (CollaboratorDeletionRefusedException $e) {
             // A permanent delete named a collaborator who is still owed a
-            // payout. Nothing in the list was deleted.
+            // payout, and was refused before any collaborator was deleted.
+            return ApiErrorCode::respond($this->response, $e->getMessage(), 422, ApiErrorCode::COLLABORATOR_DELETION_REFUSED);
+        } catch (BulkDeleteInterruptedException $e) {
+            // The guard refused a collaborator after earlier ones were deleted.
+            // The message names who was deleted, who was refused and who was
+            // not tried.
             return ApiErrorCode::respond($this->response, $e->getMessage(), 422, ApiErrorCode::COLLABORATOR_DELETION_REFUSED);
         } catch (InvalidArgumentException $e) {
             $this->response->setError($e->getMessage(), 400);

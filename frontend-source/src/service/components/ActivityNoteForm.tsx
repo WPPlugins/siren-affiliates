@@ -26,6 +26,8 @@ interface ActivityNoteFormProps {
   renderPreview?: (body: string, links: NoteLink[]) => ReactNode
   /** Places the counter, buttons and error, as a dialog keeps them in view. */
   footerClassName?: string
+  /** Something drawn between the preview and the buttons, such as a dialog's share choice. */
+  extra?: ReactNode
   /** Hears the text as it is typed. */
   onBodyChange?: (body: string) => void
   /** Saves the note. Throw to show the error under the box. */
@@ -50,6 +52,7 @@ export function ActivityNoteForm({
   optional = false,
   renderPreview,
   footerClassName,
+  extra,
   onBodyChange,
   onSubmit,
   onCancel,
@@ -113,6 +116,7 @@ export function ActivityNoteForm({
           </p>
         </div>
       )}
+      {extra}
       <div className={cn('space-y-2', footerClassName)}>
         <div className="flex items-center justify-between gap-2">
           <span id={`${id}-count`} className={tooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>

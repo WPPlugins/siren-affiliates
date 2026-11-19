@@ -4,7 +4,6 @@ namespace Siren\WordPress\Extensions\EDD\Adapters;
 
 use Siren\Commerce\Interfaces\CurrencyProviderService;
 use EDD\Orders\Order_Adjustment;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
@@ -165,7 +164,6 @@ class OrderToTransactionDetailsAdapter
               'quantity'    => $itemQuantity,
               'units'       => $currency,
               'attributes'  => [
-                'collaborators' => $this->getProductCollaborators($itemId),
                 'categories'    => $this->termProvider->getSlugs($itemId, 'download_category'),
                 'sku'           => get_post_meta($itemId, '_edd_sku', true) ? : null,
               ],
@@ -224,27 +222,5 @@ class OrderToTransactionDetailsAdapter
         }
 
         return [$shippingTotal, $signupFee];
-    }
-
-    /**
-     * Gets the collaborators for the provided product ID
-     *
-     * @param $productId
-     *
-     * @return array
-     */
-    protected function getProductCollaborators($productId) : array
-    {
-        try {
-            return Arr::pluck($this->mappings->andWhere([
-              ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
-              ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-              ['column' => 'externalType', 'operator' => '=', 'value' => 'edd_product'],
-            ]), 'localId');
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-
-            return [];
-        }
     }
 }

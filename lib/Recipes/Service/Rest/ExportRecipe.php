@@ -57,11 +57,13 @@ class ExportRecipe implements Controller, HasMiddleware, HasInterceptors
         }
 
         $include = $this->parseInclude($request->getParam('include'));
-        $recipe = $this->builder->build($include);
+        $built = $this->builder->buildWithSkipped($include);
 
         return $this->response->setJson([
             'success' => true,
-            'recipe' => $recipe,
+            'recipe' => $built['recipe'],
+            // An empty list would serialize as a JSON array, so answer an object.
+            'skipped' => $built['skipped'] === [] ? new \stdClass() : $built['skipped'],
         ])->setStatus(200);
     }
 

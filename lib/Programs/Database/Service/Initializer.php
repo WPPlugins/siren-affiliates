@@ -36,7 +36,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
     {
         return [
             // Programs
-            ProgramDatabaseDatastoreHandler::class => ProgramDatastoreHandler::class,
+            // The handler also moves a status only while it holds the one read, for ProgramStatusWriter.
+            ProgramDatabaseDatastoreHandler::class => [ProgramDatastoreHandler::class, \Siren\Programs\Core\Interfaces\ProgramStatusSwap::class],
             ProgramDatabaseJunctionContextProvider::class => ProgramJunctionContextProvider::class,
             // Program Engagement Types
             ProgramEngagementTypeDatastoreHandler::class => ProgramEngagementTypeDatastoreHandlerInterface::class,

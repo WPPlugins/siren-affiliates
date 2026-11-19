@@ -9,9 +9,13 @@ use Siren\Jobs\Core\Models\Job;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
 use Siren\Recipes\Core\Interfaces\RecipeImportBatchLimitProvider;
 use Siren\Recipes\Core\Models\RecipeApplyContext;
+use Siren\Recipes\Core\Models\RecipeImportOptions;
 use Siren\Recipes\Core\Models\RecipePayload;
+use Siren\Recipes\Core\Models\RecipeVariableAnswers;
 use Siren\Recipes\Service\Adapters\RecipePayloadAdapter;
 use Siren\Recipes\Service\Adapters\RecipeResultAdapter;
+use Siren\Recipes\Service\Exceptions\RecipeVariableAnswersRefused;
+use Siren\Recipes\Service\Services\RecipeVariableAnswerResolver;
 
 /**
  * Drives a recipe import across multiple JobTask invocations using the
@@ -59,11 +63,31 @@ class RecipeImportJobExecutor implements JobExecutor
     public const PHASE_MAPPINGS = 'mappings';
     public const PHASE_FINALIZE = 'finalize';
 
+    /** Where the job's result keeps the id of the member who applied the recipe. */
+    public const ACTOR_RESULT_KEY = 'actorId';
+
+    /**
+     * Where a failed job's result says why setup refused it, read by
+     * {@see \Siren\Recipes\Service\Projections\RecipeImportJobProjection::toDetail()}.
+     */
+    public const FAILURE_KIND_RESULT_KEY = 'failureKind';
+
+    /** The failure kind of an import whose variable answers setup refused. */
+    public const FAILURE_KIND_VARIABLE_ANSWERS = 'variableAnswers';
+
+    /**
+     * Where the job's result keeps the existing records the import was
+     * linked to, for the result screen's "Linked to" list
+     * ({@see RecipeVariableAnswerResolver::linkedRecords()}).
+     */
+    public const LINKED_RECORDS_RESULT_KEY = 'linkedRecords';
+
     public function __construct(
         private readonly EventStrategy $events,
         private readonly RecipePayloadAdapter $payloadAdapter,
         private readonly RecipeResultAdapter $resultAdapter,
-        private readonly RecipeImportBatchLimitProvider $batchLimits
+        private readonly RecipeImportBatchLimitProvider $batchLimits,
+        private readonly RecipeVariableAnswerResolver $variableAnswers
     ) {
     }
 
@@ -90,7 +114,9 @@ class RecipeImportJobExecutor implements JobExecutor
 
         switch ($phase) {
             case self::PHASE_SETUP:
-                $this->runSetup($job, $context, $recipePayload, $recipe, $totals);
+                $options = is_array($payload['options'] ?? null) ? $payload['options'] : [];
+                $answers = RecipeImportOptions::variableAnswersFrom($options[RecipeImportOptions::VARIABLE_ANSWERS_PARAM] ?? null);
+                $this->runSetup($job, $context, $recipePayload, $recipe, $totals, $answers);
                 return;
             case self::PHASE_COLLABORATORS:
                 $this->runCollaborators($job, $context, $recipePayload, $recipe, $totals, $offset);
@@ -115,20 +141,45 @@ class RecipeImportJobExecutor implements JobExecutor
      * commerce settings, plus the first collaborator batch. Small
      * recipes complete entirely within this phase.
      *
+     * Before anything is created, the answers to the recipe's variables are
+     * checked again, since a record may have gone since the request was
+     * checked and some callers enqueue the job without that check. A
+     * refusal fails the job with nothing created and marks the result's
+     * failure kind. The records the answers name are written to the result
+     * once, for the result screen. The answers reach every batch this phase
+     * runs. Only a
+     * distributor's program limit may name a variable, and distributors are
+     * created whole here, so later phases need none.
+     *
      * @param array<mixed> $recipe
      * @param array<string, int> $totals
+     * @param array<string, int> $answers Record id by variable identifier, from the job's options.
      */
     private function runSetup(
         Job $job,
         JobContext $context,
         RecipePayload $recipePayload,
         array $recipe,
-        array $totals
+        array $totals,
+        array $answers
     ): void {
+        try {
+            $variableAnswers = $this->variableAnswers->resolve($recipe, $answers);
+        } catch (RecipeVariableAnswersRefused $refused) {
+            $context->mergeResult([self::FAILURE_KIND_RESULT_KEY => self::FAILURE_KIND_VARIABLE_ANSWERS]);
+
+            throw $refused;
+        }
+
+        $linked = $this->variableAnswers->linkedRecords($recipe, $variableAnswers);
+        if ($linked !== []) {
+            $context->mergeResult([self::LINKED_RECORDS_RESULT_KEY => $linked]);
+        }
+
         $processed = $this->perStanzaProcessed($job);
 
-        foreach (['currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce', 'notifications'] as $stanza) {
-            $this->runBatch($job, $context, $recipePayload, $stanza, 0, PHP_INT_MAX, $processed, $totals);
+        foreach (['currencies', 'autofulfillers', 'customEvents', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'tracking', 'commerce', 'notifications'] as $stanza) {
+            $this->runBatch($job, $context, $recipePayload, $stanza, 0, PHP_INT_MAX, $processed, $totals, $variableAnswers);
         }
 
         $collaboratorTotal = count($recipePayload->getCollaborators());
@@ -141,7 +192,8 @@ class RecipeImportJobExecutor implements JobExecutor
                 0,
                 $this->collaboratorBatchLimit(),
                 $processed,
-                $totals
+                $totals,
+                $variableAnswers
             );
         }
 
@@ -246,6 +298,7 @@ class RecipeImportJobExecutor implements JobExecutor
     {
         $event = $this->newEvent($recipePayload, $context, 'finalize');
         $this->events->broadcast($event);
+        $this->mergeProgramResults($context, $event);
         // Return normally — framework marks complete after finalFlush.
     }
 
@@ -387,9 +440,10 @@ class RecipeImportJobExecutor implements JobExecutor
         int $offset,
         int $limit,
         array &$processed,
-        array $totals
+        array $totals,
+        ?RecipeVariableAnswers $variableAnswers = null
     ): void {
-        $event = $this->newEvent($recipePayload, $context, $stanza, $offset, $limit);
+        $event = $this->newEvent($recipePayload, $context, $stanza, $offset, $limit, $variableAnswers);
 
         $failed = $this->failedCount($context);
         $event->onProgress(function (string $_stanza, int $n, array $_totals) use (&$processed, $totals, $context, $failed): void {
@@ -444,10 +498,40 @@ class RecipeImportJobExecutor implements JobExecutor
             $context->mergeResult([$name => $results]);
         }
 
+        $this->mergeProgramResults($context, $event);
+
         // End-of-batch flush: push the latest cumulative counters
         // through so the polling UI reflects progress even if the
         // listener's onProgress callbacks didn't cross FLUSH_THRESHOLD.
         $context->updateProgress($this->progressSnapshot($totals, $processed, $this->failedCount($context)));
+    }
+
+    /**
+     * Keeps what happened to each recipe program that did not arrive as
+     * written, by recipe key, on the job's result, as collaborator and
+     * product results are. A program a later batch took live loses the
+     * `drafted` result an earlier batch stored for it.
+     */
+    private function mergeProgramResults(JobContext $context, RecipeApplyRequested $event): void
+    {
+        $cleared = $event->getClearedProgramKeys();
+        $recorded = $event->getProgramResults();
+
+        if ($cleared === [] && $recorded === []) {
+            return;
+        }
+
+        $results = $this->results($context, 'programResults');
+
+        foreach ($cleared as $key) {
+            unset($results[$key]);
+        }
+
+        foreach ($recorded as $result) {
+            $results[$result['key']] = $result;
+        }
+
+        $context->mergeResult(['programResults' => $results]);
     }
 
     /**
@@ -477,13 +561,15 @@ class RecipeImportJobExecutor implements JobExecutor
      * accumulated on JobContext. RecipeApplyContext carries these so
      * cross-batch bindings (e.g. Collaborators → programs) resolve even
      * though full Model objects aren't carried between PHP processes.
+     * Setup batches also carry the resolved variable answers.
      */
     private function newEvent(
         RecipePayload $recipePayload,
         JobContext $jobContext,
         ?string $batchStanza = null,
         int $batchOffset = 0,
-        int $batchLimit = PHP_INT_MAX
+        int $batchLimit = PHP_INT_MAX,
+        ?RecipeVariableAnswers $variableAnswers = null
     ): RecipeApplyRequested {
         $created = $this->createdEntities($jobContext);
         $applyContext = new RecipeApplyContext(
@@ -495,8 +581,21 @@ class RecipeImportJobExecutor implements JobExecutor
             $this->flattenIdMap($created['distributors'] ?? []),
             $this->flattenIdMap($created['collaboratorGroups'] ?? []),
             $this->flattenIdMap($created['collaborators'] ?? []),
+            $this->actorOf($jobContext),
+            $variableAnswers,
         );
         return new RecipeApplyRequested($recipePayload, $applyContext);
+    }
+
+    /**
+     * The member who applied the recipe. {@see \Siren\Recipes\Service\Rest\ApplyRecipe}
+     * keeps their id on the job's result, which every phase keeps.
+     */
+    private function actorOf(JobContext $jobContext): ?int
+    {
+        $id = $jobContext->getResult()[self::ACTOR_RESULT_KEY] ?? null;
+
+        return is_numeric($id) && (int) $id > 0 ? (int) $id : null;
     }
 
     /**

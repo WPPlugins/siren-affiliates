@@ -45,6 +45,12 @@ class RecipePayloadBuilder
     /** @var array<string, array<mixed>> */
     private array $products = [];
 
+    /** @var array<string, array<mixed>> */
+    private array $customEvents = [];
+
+    /** @var array<string, array<mixed>> */
+    private array $variables = [];
+
     /**
      * Sets the recipe name.
      *
@@ -249,6 +255,20 @@ class RecipePayloadBuilder
     }
 
     /**
+     * Adds one of the org's own trigger events under the given key.
+     *
+     * @param string $key The recipe-local event identifier.
+     * @param array<mixed> $definition The event (name, description, fieldSchema).
+     * @return $this
+     */
+    public function addCustomEvent(string $key, array $definition): self
+    {
+        $this->customEvents[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
      * Adds a product definition to the recipe under the given key.
      *
      * @param array<mixed> $definition How to find the product, and what to set on it.
@@ -257,6 +277,22 @@ class RecipePayloadBuilder
     public function addProduct(string $key, array $definition): self
     {
         $this->products[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
+     * Adds a variable, a record the site already has that the person importing
+     * the recipe chooses, under its identifier
+     * ({@see \Siren\Recipes\Core\Models\RecipeVariables}).
+     *
+     * @param string $key The variable identifier other stanzas name.
+     * @param array<mixed> $definition Its `type`, `name` and optional `help`.
+     * @return $this
+     */
+    public function addVariable(string $key, array $definition): self
+    {
+        $this->variables[$key] = $definition;
 
         return $this;
     }
@@ -289,7 +325,9 @@ class RecipePayloadBuilder
             $this->currencies,
             $this->autofulfillers,
             $this->notifications,
-            $this->products
+            $this->products,
+            $this->customEvents,
+            $this->variables
         );
     }
 

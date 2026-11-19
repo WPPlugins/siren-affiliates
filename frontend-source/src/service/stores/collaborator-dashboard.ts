@@ -57,6 +57,8 @@ interface CollaboratorDashboardState {
   balanceSummary: MoneySummary[]
   // True when the collaborator has more rows than the portal reads, so totals are partial
   moneyTruncated: boolean
+  // True when a complete reward sits in a payout that was not loaded, so it is in no total and the totals may be low
+  payoutsUnloaded: boolean
 
   // Reporting data
   activityChartData: ChartDataPoint[]
@@ -111,6 +113,7 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
 
   balanceSummary: [],
   moneyTruncated: false,
+  payoutsUnloaded: false,
 
   // Reporting initial state
   activityChartData: [],
@@ -232,11 +235,14 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
         collaboratorDashboardApi.getAllPayouts(collaboratorId),
       ])
 
+      const money = summarizeMoney(rewards.items, payouts.items)
+
       set({
         rewards: rewards.items,
         payouts: payouts.items,
-        balanceSummary: summarizeMoney(rewards.items, payouts.items),
+        balanceSummary: money.summaries,
         moneyTruncated: rewards.truncated || payouts.truncated,
+        payoutsUnloaded: money.unloadedPayoutCount > 0,
         isLoadingReporting: false,
         isLoadingRewards: false,
         isLoadingPayouts: false,
@@ -311,7 +317,10 @@ export const useCollaboratorDashboardStore = create<CollaboratorDashboardState>(
 
       // No row means no standing has been worked out for this collaborator. Reading
       // that as percentile 0 told every collaborator they were in the "Top 100%".
-      const standingPercentile = response.results.length > 0 ? extractPercentile(response) : null
+      // The store ranks each currency on its own and sends one row per currency, with
+      // no currency on it. With two rows, either one would be a guess at which
+      // currency "Top %" means, so none is shown.
+      const standingPercentile = response.results.length === 1 ? extractPercentile(response) : null
       set({ standingPercentile })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch standing data'

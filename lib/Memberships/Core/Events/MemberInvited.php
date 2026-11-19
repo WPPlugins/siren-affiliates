@@ -10,6 +10,8 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * Broadcast after the invite row exists. Carries the RAW token (not the stored
  * hash) because the only listener that needs it — the one that emails the
  * invitation — must put it in the accept link; nothing persists it again.
+ *
+ * `resent` says an admin sent a pending invitation again.
  */
 final class MemberInvited implements Event
 {
@@ -18,6 +20,7 @@ final class MemberInvited implements Event
         public readonly string $email,
         public readonly string $role,
         public readonly string $rawToken,
+        public readonly bool $resent = false,
     ) {
     }
 

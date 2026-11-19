@@ -3,15 +3,20 @@
 namespace Siren\Collaborators\Service\Emails;
 
 use Siren\Vendor\PHPNomad\Auth\Services\JwtService;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Template\Interfaces\CanRender;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Interfaces\ApplicationEmailCopy;
+use Siren\Collaborators\Core\Interfaces\RechecksApplicationEmails;
 use Siren\Collaborators\Core\Interfaces\SignupEmailEnvelope;
 use Siren\Collaborators\Core\Interfaces\SignupEmailTemplates;
 use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
+use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Services\SignupMembershipClaims;
+use Siren\Jobs\Core\Exceptions\EmailNoLongerWantedException;
+use Siren\Jobs\Core\Exceptions\RetryableJobException;
 use Siren\Jobs\Core\Models\ComposedEmail;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Models\Program;
@@ -31,6 +36,11 @@ use Siren\Programs\Core\Models\Program;
  * On Siren Cloud it is the merchant's applied email to admins, rendered
  * whole from their template ({@see ApplicationEmailCopy::approvalEmail()}),
  * with the approval link filled in for the manager it goes to.
+ *
+ * Every try asks the copy again whether the request still goes to this
+ * manager, and one who switched it off since it was queued gets nothing.
+ * When the copy cannot read the answer, the try fails and runs again later,
+ * and nothing is sent on a guess.
  *
  * @see \Siren\Collaborators\Service\Listeners\ValidateNewCollaborator Queues it.
  */
@@ -59,7 +69,16 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
 
     public function compose(string $recipient, array $data): ComposedEmail
     {
+        // The org comes first, as in every signup email, so a job under
+        // another org fails rather than reading that org's recipients.
+        $this->sameOrgClaims($data);
         $collaborator = $this->collaborator($data);
+
+        // Asked again on every try, before anything is signed or rendered.
+        // The copy cannot tell the merchant's switch from the admin's own.
+        if (!$this->stillWantedBy($collaborator, $recipient)) {
+            throw new EmailNoLongerWantedException(\esc_html(EmailNoLongerWantedException::EMAIL_SWITCHED_OFF));
+        }
 
         /** @var Program[] $programs */
         $programs = $this->programs->findMultiple(Arr::cast((array) ($data['programIds'] ?? []), 'integer'));
@@ -79,10 +98,15 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
                 ->build()
         );
 
-        $own = $this->copy->approvalEmail($collaborator, $token, $programIds, $memberships['distributorIds'], $memberships['groupIds']);
+        $own = $this->copy->approvalEmail($collaborator, $token, $programIds, $memberships['distributorIds'], $memberships['groupIds'], $recipient);
 
         if ($own !== null) {
-            return new ComposedEmail($own->subject, $own->body, $this->headers(SignupEmailTemplates::APPROVE_NEW, $collaborator), $own->text);
+            return new ComposedEmail(
+                $own->subject,
+                $own->body,
+                $this->withCopyHeaders($this->headers(SignupEmailTemplates::APPROVE_NEW, $collaborator), $own->headers),
+                $own->text
+            );
         }
 
         return $this->render(SignupEmailTemplates::APPROVE_NEW, 'Action Required: New Collaborator', $collaborator, [
@@ -92,5 +116,77 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
             'distributors' => $memberships['distributors'],
             'groups' => $memberships['groups'],
         ]);
+    }
+
+    /**
+     * The envelope's headers, then each header the copy gives whose name the
+     * envelope does not already set, such as the admin's own unsubscribe
+     * pair. Names compare in any case, so the envelope's Content-Type and
+     * Reply-To are never set twice. A copy line with no name is dropped.
+     *
+     * @param list<string> $envelope
+     * @param list<string> $copy
+     * @return list<string>
+     */
+    protected function withCopyHeaders(array $envelope, array $copy): array
+    {
+        $taken = [];
+
+        foreach ($envelope as $line) {
+            $taken[$this->headerName($line)] = true;
+        }
+
+        $headers = $envelope;
+
+        foreach ($copy as $line) {
+            $name = $this->headerName($line);
+
+            if ($name !== '' && !isset($taken[$name])) {
+                $headers[] = $line;
+            }
+        }
+
+        return $headers;
+    }
+
+    /**
+     * A header line's name in lower case, or an empty string when the line
+     * has no colon or nothing before it.
+     */
+    protected function headerName(string $line): string
+    {
+        $colon = strpos($line, ':');
+
+        return $colon === false ? '' : strtolower(trim(substr($line, 0, $colon)));
+    }
+
+    /**
+     * Whether the approval request still goes to this one manager, by the
+     * copy's own answer for them. The address is compared without regard to
+     * case or surrounding space. A copy that can recheck
+     * ({@see RechecksApplicationEmails}) answers without guessing, and a
+     * value it cannot read fails the try so the job runs again later.
+     *
+     * @throws RetryableJobException When the copy could not read the answer.
+     */
+    protected function stillWantedBy(Collaborator $collaborator, string $recipient): bool
+    {
+        $wanted = strtolower(trim($recipient));
+
+        try {
+            $addresses = $this->copy instanceof RechecksApplicationEmails
+                ? $this->copy->stillApprovalRecipients($collaborator, [$recipient])
+                : $this->copy->approvalRecipients($collaborator, [$recipient]);
+        } catch (DatastoreErrorException $e) {
+            throw new RetryableJobException(\esc_html('Could not read whether the approval request still goes to this manager, so it was not sent and will be tried again: ' . $e->getMessage()), null, $e);
+        }
+
+        foreach ($addresses as $address) {
+            if (strtolower(trim($address)) === $wanted) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

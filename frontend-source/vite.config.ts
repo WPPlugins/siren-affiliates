@@ -25,7 +25,10 @@ import fs from 'fs'
  * customer to a collaborator for life.
  *
  * eventUpgradePrompt links an event a higher edition holds to the pricing page.
- * The free plugin says which edition has the event, with no link. eventIngestion
+ * The free plugin says which edition has the event, with no link.
+ * recipeUpgradePrompt does the same for a recipe the server refuses for its
+ * plan: the free plugin names the plan in words, since its build compiles the
+ * plan upgrade notice to a stand-in. eventIngestion
  * carries the code samples for sending events, on the two editions that take them.
  *
  * moveToCloud is the Siren Cloud connector's move to Siren Cloud, which runs
@@ -56,6 +59,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFiltersPrompt: false,
     licensing: false,
     eventUpgradePrompt: false,
+    recipeUpgradePrompt: false,
     eventIngestion: false,
     moveToCloud: false,
   },
@@ -82,6 +86,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFiltersPrompt: true,
     licensing: true,
     eventUpgradePrompt: true,
+    recipeUpgradePrompt: true,
     eventIngestion: false,
     moveToCloud: false,
   },
@@ -108,6 +113,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFiltersPrompt: true,
     licensing: false,
     eventUpgradePrompt: true,
+    recipeUpgradePrompt: true,
     eventIngestion: false,
     moveToCloud: false,
   },
@@ -136,6 +142,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFiltersPrompt: true,
     licensing: true,
     eventUpgradePrompt: true,
+    recipeUpgradePrompt: true,
     eventIngestion: true,
     moveToCloud: false,
   },
@@ -164,6 +171,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFiltersPrompt: true,
     licensing: false,
     eventUpgradePrompt: false,
+    recipeUpgradePrompt: true,
     eventIngestion: false,
     moveToCloud: true,
   },
@@ -191,6 +199,7 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     customerFiltersPrompt: true,
     licensing: false,
     eventUpgradePrompt: true,
+    recipeUpgradePrompt: true,
     eventIngestion: true,
     moveToCloud: false,
   },
@@ -414,9 +423,17 @@ export default defineConfig(({ mode, command }) => {
     // Proxy API requests to PHP backend in SaaS dev mode
     ...(isSaaS ? {
       server: {
+        // Playwright writes traces and reports under frontend/ while the
+        // saas-ui specs run against this server. Watching them made Vite
+        // reload every open page mid-test and failed unrelated specs.
+        watch: {
+          ignored: ['**/test-results*/**', '**/playwright-report*/**'],
+        },
         proxy: {
           '/siren/v1': {
-            target: 'http://localhost:8090',
+            // CI points the app at the API server its SaaS job starts, on a
+            // port it picks, so the saas-ui browser specs can run there.
+            target: process.env.SAAS_API_TARGET ?? 'http://localhost:8090',
             changeOrigin: true,
           },
         },

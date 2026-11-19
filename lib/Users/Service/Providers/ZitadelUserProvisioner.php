@@ -304,6 +304,47 @@ class ZitadelUserProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
+    public function accountState(string $accountId): EmailConfirmationResult
+    {
+        // Zitadel ids are digits. Anything else never reaches the request path.
+        if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $accountId)) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount, 'malformed-account-id');
+        }
+
+        $response = $this->call('GET', '/v2/users/' . rawurlencode($accountId), null);
+
+        if ($response === null) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::Unavailable, 'state-network');
+        }
+
+        $status = $response->getStatus();
+
+        if ($status === 404) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount, 'state-http-404');
+        }
+
+        if ($status < 200 || $status >= 300) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::Unavailable, 'state-http-' . $status);
+        }
+
+        $human = $this->json($response)['user']['human'] ?? null;
+        $email = is_array($human) ? ($human['email'] ?? null) : null;
+        $address = is_array($email) ? ($email['email'] ?? null) : null;
+
+        // Zitadel leaves the flag out of the reply while it is false.
+        return new EmailConfirmationResult(
+            is_array($email) && ($email['isVerified'] ?? false) === true ? EmailConfirmationOutcome::Confirmed : EmailConfirmationOutcome::Unconfirmed,
+            null,
+            is_array($human) ? $this->timestamp($human['passwordChanged'] ?? null) : null,
+            null,
+            false,
+            is_string($address) && trim($address) !== '' ? trim($address) : null
+        );
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function changeUnconfirmedEmail(string $email, string $newEmail): EmailConfirmationResult
     {
         $account = $this->findAccount($email);
@@ -367,7 +408,7 @@ class ZitadelUserProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
-    public function deleteUnconfirmedAccountById(string $accountId): EmailConfirmationResult
+    public function deleteUnconfirmedAccountById(string $accountId, bool $evenConfirmed = false): EmailConfirmationResult
     {
         // Deleting has its own credential. The shared login account never
         // gets delete rights, so without this one nothing is attempted.
@@ -392,8 +433,9 @@ class ZitadelUserProvisioner implements IdentityProvisioner
             return new EmailConfirmationResult(EmailConfirmationOutcome::Unavailable, 'delete-read-http-' . $read->getStatus());
         }
 
-        // Other systems share this instance and trust a confirmed address.
-        if (($this->json($read)['user']['human']['email']['isVerified'] ?? false) === true) {
+        // Other systems share this instance and trust a confirmed address,
+        // unless the caller knows its own signup created this login.
+        if (!$evenConfirmed && ($this->json($read)['user']['human']['email']['isVerified'] ?? false) === true) {
             return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
         }
 
@@ -419,7 +461,7 @@ class ZitadelUserProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
-    public function sendEmailConfirmationCode(string $email): EmailConfirmationResult
+    public function sendEmailConfirmationCode(string $email, bool $reconfirm = false): EmailConfirmationResult
     {
         $account = $this->findAccount($email);
 
@@ -428,8 +470,9 @@ class ZitadelUserProvisioner implements IdentityProvisioner
         }
 
         // Zitadel would send a code to a confirmed address too. There is
-        // nothing to confirm, so nothing is sent.
-        if ($account['confirmed']) {
+        // nothing to confirm, so nothing is sent, unless the caller needs
+        // the address proven again.
+        if ($account['confirmed'] && !$reconfirm) {
             return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
         }
 
@@ -459,7 +502,7 @@ class ZitadelUserProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
-    public function confirmEmail(string $email, string $code): EmailConfirmationResult
+    public function confirmEmail(string $email, string $code, bool $reconfirm = false): EmailConfirmationResult
     {
         $account = $this->findAccount($email);
 
@@ -467,7 +510,9 @@ class ZitadelUserProvisioner implements IdentityProvisioner
             return $account;
         }
 
-        if ($account['confirmed']) {
+        // Zitadel checks a code against a confirmed address too, and the
+        // code that confirmed it is spent, so only a newly sent one passes.
+        if ($account['confirmed'] && !$reconfirm) {
             return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
         }
 
@@ -512,7 +557,7 @@ class ZitadelUserProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
-    public function unconfirmedAddress(string $accountId): ?string
+    public function unconfirmedAddress(string $accountId, bool $reconfirm = false): ?string
     {
         if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $accountId)) {
             return null;
@@ -527,8 +572,64 @@ class ZitadelUserProvisioner implements IdentityProvisioner
         $email = $this->json($response)['user']['human']['email'] ?? null;
         $address = is_array($email) ? ($email['email'] ?? null) : null;
 
+        if (!is_string($address) || $address === '') {
+            return null;
+        }
+
         // Zitadel leaves the flag out of the reply while it is false.
-        return is_string($address) && $address !== '' && ($email['isVerified'] ?? false) !== true ? trim($address) : null;
+        return $reconfirm || ($email['isVerified'] ?? false) !== true ? trim($address) : null;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function holdsPassword(string $accountId): ?bool
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $accountId)) {
+            return null;
+        }
+
+        $response = $this->call('GET', '/v2/users/' . rawurlencode($accountId), null);
+
+        if ($response === null || $response->getStatus() < 200 || $response->getStatus() >= 300) {
+            return null;
+        }
+
+        $human = $this->json($response)['user']['human'] ?? null;
+
+        if (!is_array($human)) {
+            return null;
+        }
+
+        // Zitadel leaves `passwordChanged` out of the reply for an account
+        // that never had a password, as confirmedAccount() reads it.
+        $changed = $human['passwordChanged'] ?? null;
+
+        // A time that is there but unreadable still shows a password was set.
+        return $this->timestamp($changed) !== null || $this->unreadableTime($changed);
+    }
+
+    /**
+     * Whether a Zitadel timestamp is present but cannot be read. A missing
+     * or blank one, and the zero time, are not.
+     */
+    protected function unreadableTime(mixed $value): bool
+    {
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            return false;
+        }
+
+        if (!is_string($value)) {
+            return true;
+        }
+
+        try {
+            new \DateTimeImmutable($value);
+        } catch (\Exception $e) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -552,7 +653,7 @@ class ZitadelUserProvisioner implements IdentityProvisioner
             return $confirmed;
         }
 
-        return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed, null, null, trim($address));
+        return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed, null, null, trim($address), true);
     }
 
     /**
@@ -581,7 +682,7 @@ class ZitadelUserProvisioner implements IdentityProvisioner
         $status = $response->getStatus();
 
         if ($status >= 200 && $status < 300) {
-            return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
+            return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed, null, null, null, true);
         }
 
         if ($status === 404) {
@@ -665,6 +766,38 @@ class ZitadelUserProvisioner implements IdentityProvisioner
         }
 
         return $this->changeState($account['id'], 'deactivate', EmailConfirmationOutcome::Deactivated);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function deactivateAccountById(string $accountId): EmailConfirmationResult
+    {
+        // Zitadel ids are digits. Anything else never reaches the request path.
+        if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $accountId)) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount, 'malformed-account-id');
+        }
+
+        $read = $this->call('GET', '/v2/users/' . rawurlencode($accountId), null);
+
+        if ($read === null) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::Unavailable, 'deactivate-network');
+        }
+
+        if ($read->getStatus() === 404) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount, 'deactivate-read-http-404');
+        }
+
+        if ($read->getStatus() < 200 || $read->getStatus() >= 300) {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::Unavailable, 'deactivate-read-http-' . $read->getStatus());
+        }
+
+        // Zitadel refuses to deactivate an account that is inactive already.
+        if (($this->json($read)['user']['state'] ?? '') === 'USER_STATE_INACTIVE') {
+            return new EmailConfirmationResult(EmailConfirmationOutcome::Deactivated);
+        }
+
+        return $this->changeState($accountId, 'deactivate', EmailConfirmationOutcome::Deactivated);
     }
 
     /**

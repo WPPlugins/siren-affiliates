@@ -118,14 +118,38 @@ export function useFlowTrace<TData>({ view, layout, current, narrow, reduced, ov
       const card = (nodeId: string) =>
         outlinePaths(layout.rects.get(nodeId) ?? { left: 0, top: 0, width: 0, height: 0 }, topToBottom ? topToBottom(nodeId) : narrow).map((d) => strokePath(d, `flow-trace-box${quiet(liveNodes.has(nodeId))}`))
       const stroke = (key: string) => strokePath(lineOf.get(key) ?? '', `flow-trace-line${quiet(liveLines.has(key))}`)
+      /*
+       * A drawn `points` line turns dashed. Where two share a stretch, their dashes fall out of step and the
+       * stretch reads solid, so it's redrawn as the resting stretches, each drawn once.
+       */
+      const dashed = new Set<string>()
+      const dash = (path: SVGPathElement, key: string) => {
+        if (!pointsLines.has(key) || path.parentNode !== svg) return
+
+        const pieces = layout.pieces?.filter((piece) => piece.keys.includes(key)) ?? []
+        if (pieces.length === 0) {
+          path.style.strokeDasharray = POINTS_DASH
+          return
+        }
+
+        pieces
+          .filter((piece) => !dashed.has(piece.d))
+          .forEach((piece) => {
+            dashed.add(piece.d)
+            const stretch = strokePath(piece.d, path.getAttribute('class') ?? '')
+            stretch.style.strokeDasharray = POINTS_DASH
+            svg.insertBefore(stretch, path)
+          })
+        path.remove()
+      }
 
       if (reduced) {
         steps.forEach((step) => {
           step.nodes.forEach((nodeId) => card(nodeId).forEach((path) => svg.appendChild(path)))
           step.edges.filter((key) => lineOf.has(key)).forEach((key) => {
             const path = stroke(key)
-            if (pointsLines.has(key)) path.style.strokeDasharray = POINTS_DASH
             svg.appendChild(path)
+            dash(path, key)
           })
         })
         setState({ tracedId: id, paths, nodes: new Set(steps.flatMap((step) => step.nodes)), edges: new Set(steps.flatMap((step) => step.edges)) })
@@ -161,7 +185,7 @@ export function useFlowTrace<TData>({ view, layout, current, narrow, reduced, ov
               const path = stroke(key)
               svg.appendChild(path)
               return drawOnce(path, TRACE_LINE_MS).then(() => {
-                if (pointsLines.has(key)) path.style.strokeDasharray = POINTS_DASH
+                if (mine === run.current) dash(path, key)
               })
             }),
         )

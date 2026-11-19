@@ -22,7 +22,8 @@ class OAuthClientsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '1';
+        // 2: softwareId, the RFC 7591 software_id a client registers with.
+        return '2';
     }
 
     public function getColumns(): array
@@ -39,6 +40,7 @@ class OAuthClientsTable extends Table
             new Column('status', 'VARCHAR', [20], 'NOT NULL', "DEFAULT 'active'"),
             new Column('trusted', 'TINYINT', [1], 'NOT NULL', 'DEFAULT 0'),
             new Column('dateUpdated', 'DATETIME'),
+            new Column('softwareId', 'VARCHAR', [64]),
             (new DateCreatedFactory())->toColumn(),
         ];
     }

@@ -3,9 +3,7 @@
 namespace Siren\WordPress\Extensions\WooCommerce\Adapters;
 
 use Siren\Commerce\Interfaces\CurrencyProviderService;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
-use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\WordPress\Terms\Interfaces\TermProvider;
@@ -118,11 +116,9 @@ class OrderToTransactionDetailsAdapter
                     'value' => $total / $item->get_quantity(),
                     'quantity' => $item->get_quantity(),
                     'units' => $currency,
+                    // Siren names the line's owners from its own product
+                    // records when it records the sale (SaleLineOwners).
                     'attributes' => [
-                        // A variation may override its parent's owners. Most
-                        // stores keep owners on the parent, so an unowned
-                        // variation inherits them.
-                        'collaborators' => $this->getProductCollaborators($lineProductId, $parentId),
                         'categories' => $categories,
                         'sku' => $product->get_sku() ? $product->get_sku() : null,
                         // A variation's parent product, which its owners
@@ -183,9 +179,11 @@ class OrderToTransactionDetailsAdapter
                                 'quantity' => 1,
                                 'units' => $currency,
                                 'attributes' => [
-                                    'collaborators' => $this->getProductCollaborators($item->get_product_id()),
                                     'categories' => $categories,
-                                    'sku' => $product->get_sku() ? $product->get_sku() : null
+                                    'sku' => $product->get_sku() ? $product->get_sku() : null,
+                                    // The product the fee is charged for, whose
+                                    // owners Siren pays on it.
+                                    'parentProductId' => (string) $item->get_product_id(),
                                 ]
                             ];
                         }
@@ -195,36 +193,6 @@ class OrderToTransactionDetailsAdapter
         }
 
         return $result;
-    }
-
-    /**
-     * Gets the collaborators for the provided product ID
-     *
-     * @param $productId
-     * @return array
-     */
-    protected function getProductCollaborators(int|string $productId, int|string $parentProductId = 0): array
-    {
-        try {
-            $owners = Arr::pluck($this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'wc_product']
-            ]), 'localId');
-
-            if ($owners !== [] || !$parentProductId || (string) $parentProductId === (string) $productId) {
-                return $owners;
-            }
-
-            return Arr::pluck($this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $parentProductId],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'wc_product']
-            ]), 'localId');
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-            return [];
-        }
     }
 
     /**

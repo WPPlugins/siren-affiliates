@@ -1,4 +1,5 @@
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
+import { programSections } from '@service/components/editor/programSectionList'
 import { EditorFlow, foldCards, type EditorFlowCard, type EditorFlowSection } from './editor-flow'
 import { EditorFlowChart, EditorFlowSummary } from './EditorFlowChart'
 
@@ -58,6 +59,10 @@ interface ProgramFlowDiagramProps {
   onStepClick?: (stepId: string) => void
   /** Currently active/visible section in the form (for scroll sync) */
   activeSection?: string | null
+  /** Draws steps that need an answer in amber, with their prompt. The editors turn it on. */
+  showNeeds?: boolean
+  /** Lets every card be selected, though the page draws no section for it. A wizard's Review sets it. */
+  anySectionSelectable?: boolean
   /** Optional className */
   className?: string
 }
@@ -221,17 +226,22 @@ export function ProgramFlowDiagram({
   engagementFilterLabels = {},
   onStepClick,
   activeSection,
+  showNeeds,
+  anySectionSelectable,
   className,
 }: ProgramFlowDiagramProps) {
-  const { translate } = useTranslation()
+  const { translate, translatePlural } = useTranslation()
   const resolverTypeId = resolverType
 
-  const section = (id: string, name: string): EditorFlowSection => ({ id, name: translate(name) })
-  const engagementSection = section('engagement-tracking', 'Engagement Tracking Events')
-  const calculationSection = section('commission-calculation', 'Commission Calculation')
-  const incentiveSection = section('incentive-structure', 'Incentive Structure')
-  const attributionSection = section('attribution-model', 'Attribution Model')
-  const collaboratorsSection = section('program-collaborators', 'Collaborators')
+  // Each step names the editor's section card that sets it, `sec-{key}`, titled as the card is.
+  const titles = Object.fromEntries(programSections({ translate, translatePlural }).map((entry) => [entry.key, entry.title]))
+  const section = (key: string): EditorFlowSection => ({ id: `sec-${key}`, name: titles[key] })
+  const linksSection = section('links')
+  const rulesSection = section('rules')
+  const creditSection = section('credit')
+  const saleSection = section('sale')
+  const earnSection = section('earn')
+  const whoSection = section('who')
 
   const hasEngagements = engagementTypes.length > 0
   const hasCompilers = transactionCompilers.length > 0
@@ -319,10 +329,10 @@ export function ProgramFlowDiagram({
     flow.fan(
       'engagements',
       translate('When someone'),
-      engagementTypes.map((type) => ({ id: `engagement-${type}`, value: engagementLabels[type] || engagementTypeNames[type] || type, section: engagementSection })),
+      engagementTypes.map((type) => ({ id: `engagement-${type}`, value: engagementLabels[type] || engagementTypeNames[type] || type, section: linksSection })),
     )
   } else {
-    flow.step({ id: 'engagements', eyebrow: translate('When someone'), value: translate('Select engagement type'), unanswered: true, section: engagementSection })
+    flow.step({ id: 'engagements', eyebrow: translate('When someone'), value: translate('Select engagement type'), unanswered: true, section: linksSection })
   }
 
   // A customer filter vetoes an engagement before it's created, so it qualifies the
@@ -332,17 +342,17 @@ export function ProgramFlowDiagram({
       id: 'customer-filters',
       eyebrow: translate('and only if the customer'),
       value: listed(engagementFilters.map((f) => engagementFilterConditionLabels[f] || engagementFilterLabels[f] || f)),
-      section: section('customer-filters', 'Customer Filters'),
+      section: rulesSection,
     })
   }
 
-  flow.step({ id: 'conversion', eyebrow: translate('And then'), value: conversionActionLabel, section: incentiveSection })
+  flow.step({ id: 'conversion', eyebrow: translate('And then'), value: conversionActionLabel, section: earnSection })
 
   if (conversionTypesList.length > 1) {
     flow.fan(
       'conversion-types',
       translate('Credit conversions for'),
-      conversionTypesList.map((type) => ({ id: `conversion-${type}`, value: conversionTypeLabels[type] || type, section: incentiveSection })),
+      conversionTypesList.map((type) => ({ id: `conversion-${type}`, value: conversionTypeLabels[type] || type, section: earnSection })),
     )
   }
 
@@ -351,7 +361,7 @@ export function ProgramFlowDiagram({
     eyebrow: translate('Credit goes to'),
     value: resolverLabels[resolverTypeId] ? translate(resolverLabels[resolverTypeId]) : resolverTypeId,
     note: collaboratorGroupName ? `${translate('in')} ${collaboratorGroupName}` : undefined,
-    section: attributionSection,
+    section: creditSection,
   }
 
   // One collaborator takes the credit, unless the program can only ever pay one.
@@ -382,9 +392,9 @@ export function ProgramFlowDiagram({
     flow.step({
       id: 'compilers',
       eyebrow: translate('Commission calculated on'),
-      value: hasCompilers ? (paysForNoProducts ? translate('No products') : lineItemFilterText.join(', ') || translate('Select commission inputs')) : translate('Select commission inputs'),
+      value: hasCompilers ? (paysForNoProducts ? translate('No products') : lineItemFilterText.join(', ') || translate('Choose which parts of a sale count')) : translate('Choose which parts of a sale count'),
       unanswered: true,
-      section: calculationSection,
+      section: saleSection,
     })
   } else if (readsParts) {
     // The parts of a sale add up to one amount, so they share a card. No sale takes one route or another.
@@ -393,7 +403,7 @@ export function ProgramFlowDiagram({
       eyebrow: translate('Commission calculated on'),
       value: lineItemsCard ? (lineItemFilterText.length > 0 ? lineItemFilterText.join(', ') : translate('transaction components')) : modifiers.join(', '),
       note: lineItemsCard && modifiers.length > 0 ? `+ ${modifiers.join(', ')}` : undefined,
-      section: calculationSection,
+      section: saleSection,
     })
   }
 
@@ -401,23 +411,23 @@ export function ProgramFlowDiagram({
     id: 'commission',
     eyebrow: isAllGetPaid ? translate('Each gets full commission') : isSplit ? translate('Commission split') : translate('Gets commission'),
     value: !hasCreditedConversions
-      ? translate('None')
+      ? translate('Select a conversion type')
       : !commissionConfigValid
-        ? translate('Not set')
+        ? translate('Add a reward')
         : getCommissionText(incentiveType, commissionConfig, formatAmount, conversionTypes),
     note: resolverType === 'performanceSharedPool' ? `(${translate('based on score')})` : resolverType === 'evenlySharedPool' ? `(${translate('split evenly')})` : undefined,
     unanswered: commissionWarning,
-    section: incentiveSection,
+    section: earnSection,
   })
 
   // A commission for several goes to whoever among these has an engagement.
   if (isSplit || isAllGetPaid) {
     const payees: EditorFlowCard[] = collaboratorGroupName
-      ? [{ id: 'payee-group', value: translate('Everyone in %s').replace('%s', collaboratorGroupName), section: collaboratorsSection }]
+      ? [{ id: 'payee-group', value: fill(translate('Everyone in {group}'), { group: collaboratorGroupName }), section: whoSection }]
       : foldCards(
-          collaboratorNames.map((name, index) => ({ id: `payee-${index}`, value: name, section: collaboratorsSection })),
+          collaboratorNames.map((name, index) => ({ id: `payee-${index}`, value: name, section: whoSection })),
           MAX_COLLABORATORS,
-          (count) => ({ id: 'payee-more', value: translate('and %d more').replace('%d', String(count)), section: collaboratorsSection }),
+          (count) => ({ id: 'payee-more', value: fill(translate('and {count} more'), { count }), section: whoSection }),
         )
 
     if (payees.length > 0) {
@@ -431,7 +441,7 @@ export function ProgramFlowDiagram({
       id: 'post-conversion',
       eyebrow: translate('After approval'),
       value: listed(postConversionActions.map((a) => postConversionActionLabels[a] || a)),
-      section: section('post-conversion-actions', 'Post-Conversion Actions'),
+      section: rulesSection,
     })
   }
 
@@ -456,6 +466,9 @@ export function ProgramFlowDiagram({
       flow={flow}
       onStepClick={onStepClick}
       activeSection={activeSection}
+      showNeeds={showNeeds}
+      anySectionSelectable={anySectionSelectable}
+      sideways
       className={className}
       footer={missing && <EditorFlowSummary>{missing}</EditorFlowSummary>}
     />

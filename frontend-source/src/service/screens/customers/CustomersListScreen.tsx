@@ -21,6 +21,7 @@ import { Link } from '@service/components/Link'
 import { RecordsEmptyState } from '@service/components/RecordsEmptyState'
 import { useRecordCapability } from '@service/hooks/useRecordCapability'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 import { customersApi, customerTitle, type Customer, type CustomerList, type SuggestionPair } from '@service/api/customers'
 import { identityDescription, integrationName, knownIntegrations, useCollaboratorNames, usePropertyNames } from './helpers'
 import { CustomersBanner } from './CustomersBanner'
@@ -54,6 +55,9 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
   const { translate } = useTranslation()
   const navigate = useNavigate()
   const capability = useRecordCapability('customer')
+  // Merging customers and dismissing a match change the lifetime links, which
+  // need update on opportunity. A role that only reads them sees the list alone.
+  const mayChange = useCan('update', 'opportunity')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const property = wholeNumber(searchParams.get('property'))
@@ -204,24 +208,28 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
           <span className="text-sm text-muted-foreground">{formatDate(customer.lastSeenAt)}</span>
         ),
       },
-      {
-        id: 'actions',
-        header: () => <span className="sr-only">{translate('Actions')}</span>,
-        cell: (customer) => (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation()
-              setMergeWith(customer)
-            }}
-          >
-            {translate('Merge with…')}
-          </Button>
-        ),
-      },
+      ...(mayChange
+        ? [
+            {
+              id: 'actions',
+              header: () => <span className="sr-only">{translate('Actions')}</span>,
+              cell: (customer: Customer) => (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMergeWith(customer)
+                  }}
+                >
+                  {translate('Merge with…')}
+                </Button>
+              ),
+            },
+          ]
+        : []),
     ],
-    [nameOf, properties, translate]
+    [mayChange, nameOf, properties, translate]
   )
 
   const filterItems = [
@@ -271,7 +279,7 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
       <IntegrationPreviewNotice className="mb-4" />
       {canConfirmCrossStore && <CrossStoreMatchingCard />}
 
-      {suggestions.length > 0 && (
+      {mayChange && suggestions.length > 0 && (
         <section className="mb-4 rounded-md border p-3" aria-labelledby="customer-suggestions">
           <h2 id="customer-suggestions" className="mb-2 flex items-center text-sm font-semibold">
             {translate('Possible matches')}
@@ -365,7 +373,13 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
         onClear={() => setSelected(new Set())}
         actions={
           selected.size >= 2
-            ? [{ label: translate('Merge'), onClick: () => setMerging({ customers: selectedCustomers }) }]
+            ? [
+                {
+                  label: translate('Merge'),
+                  requires: { action: 'update' as const, target: 'opportunity' },
+                  onClick: () => setMerging({ customers: selectedCustomers }),
+                },
+              ]
             : []
         }
       />
@@ -381,6 +395,7 @@ export function CustomersListScreen({ canConfirmCrossStore = false }: { canConfi
         sampleKey="customers"
           isLoading={loading}
           selectable
+          recordTarget="opportunity"
           selectedIds={selected}
           onSelectionChange={setSelected}
           emptyMessage={

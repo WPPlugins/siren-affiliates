@@ -5,6 +5,7 @@ namespace Siren\Notes\Core\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
+use Siren\Notes\Core\Support\NoteWording;
 
 /**
  * Registers the activity-feed templates for setting up programs and
@@ -31,6 +32,16 @@ class RegisterSetupNoteBlueprints implements CanHandle
     public const COLLABORATOR_INVITED = 'collaborator_invited';
 
     /**
+     * A recipe's notes once they name who applied the recipe. `%s` is
+     * " by {memberEmail}".
+     */
+    private const FROM_RECIPE_BY = [
+        self::PROGRAM_CREATED_FROM_RECIPE => 'The program {programName} was created%s from the recipe {recipeName}.',
+        self::DISTRIBUTOR_CREATED_FROM_RECIPE => 'The distributor {distributorName} was created%s from the recipe {recipeName}.',
+        self::RECIPE_IMPORTED => 'The recipe {recipeName} was imported%s. It created {createdSummary}.',
+    ];
+
+    /**
      * Every template, by blueprint key.
      *
      * @return array<string, string>
@@ -53,9 +64,28 @@ class RegisterSetupNoteBlueprints implements CanHandle
     public function handle(Event $event): void
     {
         foreach (self::templates() as $key => $template) {
-            $event->addNote($key, fn(array $data) => $key === self::COLLABORATOR_INVITED && isset($data['invitedEmail']) && $data['invitedEmail'] !== ''
-                ? '{memberEmail} invited {invitedEmail} to join as a collaborator.'
-                : $template);
+            $event->addNote($key, fn(array $data) => self::wording($key, $template, $data));
         }
+    }
+
+    /**
+     * A note's text. A recipe's notes name who applied it once the note
+     * keeps that, and read as they did before for a note that does not.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function wording(string $key, string $template, array $data): string
+    {
+        if ($key === self::COLLABORATOR_INVITED && isset($data['invitedEmail']) && $data['invitedEmail'] !== '') {
+            return '{memberEmail} invited {invitedEmail} to join as a collaborator.';
+        }
+
+        if (!isset(self::FROM_RECIPE_BY[$key])) {
+            return $template;
+        }
+
+        $by = (new NoteWording($data))->by();
+
+        return $by === '' ? $template : sprintf(self::FROM_RECIPE_BY[$key], $by);
     }
 }

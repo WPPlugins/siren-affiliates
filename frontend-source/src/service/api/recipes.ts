@@ -46,10 +46,22 @@ export interface DistributorDefinition {
   status?: string
   units?: string
   schedule?: unknown
-  engagementTypes?: Array<{ type: string; value: number }>
+  /**
+   * A metric with no `calculationType` is `fixed`, and pays its `value`, in
+   * minor units. Any other calculation reads `args`. A sale metric's
+   * `triggerArgs` name the recipe's own program and program group keys.
+   */
+  engagementTypes?: Array<{
+    type: string
+    value?: number
+    calculationType?: string
+    args?: Record<string, unknown>
+    triggerArgs?: { programScope?: 'any' | 'listed'; programs?: string[]; programGroups?: string[] }
+  }>
   transactionCompilers?: string[]
   poolResolverArgs?: Record<string, unknown>
   lineItemFilters?: LineItemFilters
+  conditions?: Array<{ type: string; args?: Record<string, unknown> }>
 }
 
 /** A link from a collaborator to a program, distributor or collaborator group. */
@@ -156,6 +168,42 @@ export interface NotificationDefinition {
   customAddress?: string
 }
 
+/** One of the org's own trigger events, which its site sends with an API key. Siren Cloud only. */
+export interface CustomEventDefinition {
+  name: string
+  description?: string
+  fieldSchema?: { fields: Record<string, { type: string; required?: boolean }> }
+}
+
+/**
+ * The kind of record a recipe variable stands for. `program` and
+ * `programGroup` ship at launch. The server keeps the list open, so a later
+ * domain can add a kind without a change here.
+ */
+export type RecipeVariableType = 'program' | 'programGroup' | (string & {})
+
+/**
+ * A question the recipe asks at import: "which of your records is this?".
+ * The identifier is the variable's key in `variables`, and the recipe uses it
+ * wherever it would use a key of the same kind, such as a distributor's
+ * `triggerArgs.programs`.
+ */
+export interface RecipeVariableDefinition {
+  type: RecipeVariableType
+  /** What the importer is asked about, such as "Dealer program". */
+  name: string
+  /** One more sentence of help shown under the name. */
+  help?: string
+}
+
+/** One variable as the preview reports it, in recipe order. */
+export interface RecipeVariablePreview {
+  key: string
+  type: RecipeVariableType
+  name: string
+  help: string | null
+}
+
 export interface RecipeData {
   version: number
   name: string
@@ -172,6 +220,10 @@ export interface RecipeData {
   tracking?: RecipeTrackingSettings
   commerce?: RecipeCommerceSettings
   notifications?: Record<string, NotificationDefinition>
+  /** Programs and distributors name one as `customEvent:<key>`. */
+  customEvents?: Record<string, CustomEventDefinition>
+  /** Records the recipe asks the importer to choose, by identifier. */
+  variables?: Record<string, RecipeVariableDefinition>
 }
 
 export type PreviewSectionType =
@@ -186,6 +238,7 @@ export type PreviewSectionType =
   | 'tracking'
   | 'commerce'
   | 'notifications'
+  | 'customEvents'
 
 export type PreviewSectionCategory = 'ready' | 'requires-feature' | 'will-skip' | 'unknown'
 
@@ -245,6 +298,8 @@ export interface PreviewResult {
     version: number
     sections: PreviewSection[]
     invitations?: PreviewInvitations
+    /** The recipe's variables. Empty or absent when it asks nothing. */
+    variables?: RecipeVariablePreview[]
   }
   invitations?: PreviewInvitations
 }
@@ -326,6 +381,19 @@ export interface ProductImportSummary {
   failed: number
 }
 
+/**
+ * One existing record an import was linked to through a recipe variable, as
+ * the job detail's `linkedRecords` lists it. `name` is the variable's name and
+ * `recordName` the record's name at the time of import.
+ */
+export interface ImportLinkedRecord {
+  key: string
+  name: string
+  type: 'program' | 'programGroup'
+  id: number
+  recordName: string
+}
+
 export interface ImportJobSnapshot {
   success: boolean
   jobId: string
@@ -337,6 +405,18 @@ export interface ImportJobSnapshot {
   perStanzaProcessed: Partial<Record<ImportStanzaType, number>>
   created: CreatedEntities
   errorMessage: string | null
+  /**
+   * Why a failed import failed, when the server knows a kind the screen can
+   * act on. 'variableAnswers' means a chosen record was gone by the time the
+   * import ran, so nothing was created and the person can import again and
+   * choose another.
+   */
+  failureKind?: 'variableAnswers' | null
+  /**
+   * The existing records the recipe's answers linked it to, in recipe order.
+   * Empty for an import without variables. An older server leaves it out.
+   */
+  linkedRecords?: ImportLinkedRecord[]
   dateCreated: string | null
   collaboratorResults?: CollaboratorImportResult[]
   collaboratorSummary?: CollaboratorImportSummary
@@ -377,6 +457,7 @@ export const STANZA_LABELS: Record<ImportStanzaType, string> = {
   tracking: 'Tracking settings',
   commerce: 'Commerce settings',
   notifications: 'Notifications',
+  customEvents: 'Events',
 }
 
 /** @deprecated Use ImportJobSnapshot['created']. Retained for older tests. */
@@ -396,6 +477,7 @@ export type ValidationErrorKind =
   | 'units'
   | 'sorter'
   | 'plan'
+  | 'variableType'
 
 export interface ValidationError {
   path: string
@@ -426,12 +508,18 @@ export interface ValidationError {
  *   earlier job. An apply with no key runs every time.
  * - `source` says where the recipe came from, such as a CSV file and its
  *   column mapping. The job keeps it, so the next CSV import can reuse it.
+ * - `variableAnswers` answers the recipe's variables, each identifier to the
+ *   id of an existing record of the variable's type. The recipe itself is sent
+ *   unchanged. The apply refuses with 422 and a field error at
+ *   `variableAnswers.<identifier>` when one is missing or names a record this
+ *   organization can't use.
  */
 export interface RecipeImportOptions {
   configurationOnly?: boolean
   paused?: boolean
   importKey?: string
   source?: RecipeImportSource
+  variableAnswers?: Record<string, number>
 }
 
 /** The error type a second apply under the same import key answers with. */

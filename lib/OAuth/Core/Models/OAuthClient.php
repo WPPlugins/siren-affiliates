@@ -23,7 +23,15 @@ final class OAuthClient implements DataModel, HasSingleIntIdentity
     protected string $status;
     protected bool $trusted;
     protected ?DateTime $dateUpdated;
+    /**
+     * Null by default, so a copy the cache kept from before this property
+     * existed is restored as a client with no software id.
+     */
+    protected ?string $softwareId = null;
 
+    /**
+     * @param string|null $softwareId The RFC 7591 `software_id` the client registered with, such as `siren-medusa` ({@see \Siren\OAuth\Core\Enums\ConnectorSoftware}). Null when it sent none.
+     */
     public function __construct(
         int       $id,
         string    $clientId,
@@ -36,7 +44,8 @@ final class OAuthClient implements DataModel, HasSingleIntIdentity
         string    $status = 'active',
         bool      $trusted = false,
         ?DateTime $dateUpdated = null,
-        ?DateTime $createdDate = null
+        ?DateTime $createdDate = null,
+        ?string   $softwareId = null
     ) {
         $this->id = $id;
         $this->clientId = $clientId;
@@ -50,6 +59,7 @@ final class OAuthClient implements DataModel, HasSingleIntIdentity
         $this->trusted = $trusted;
         $this->dateUpdated = $dateUpdated;
         $this->createdDate = $createdDate ?? new DateTime();
+        $this->softwareId = $softwareId;
     }
 
     public function getIdentity(): array
@@ -128,6 +138,14 @@ final class OAuthClient implements DataModel, HasSingleIntIdentity
     public function getDateUpdated(): ?DateTime
     {
         return $this->dateUpdated;
+    }
+
+    /**
+     * The `software_id` the client registered with, or null when it sent none.
+     */
+    public function getSoftwareId(): ?string
+    {
+        return $this->softwareId;
     }
 
     public function isActive(): bool

@@ -2,10 +2,11 @@
 
 namespace Siren\WordPress\Integration\Listeners;
 
+use Siren\Vendor\PHPNomad\Core\Events\Ready;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
-use Siren\Vendor\PHPNomad\Core\Events\Ready;
-use Siren\Roles\Enums\Roles;
+use Siren\Opportunities\Core\Models\Opportunity;
+use Siren\Roles\Grants\WordPressCapabilities;
 use Siren\StoreRecords\Service\Services\RecordCapabilityService;
 use Siren\Translations\Core\Services\TranslationService;
 
@@ -52,7 +53,7 @@ class RegisterCustomersAdminScreen implements CanHandle
             $customers->isShown() ? 'siren_main_menu' : self::HIDDEN_PARENT_SLUG,
             $this->translator->translate('Customers'),
             $this->translator->translate('Customers'),
-            'siren_' . Roles::PlatformManager,
+            WordPressCapabilities::toRead(Opportunity::class),
             self::SLUG,
             [$this, 'render']
         );

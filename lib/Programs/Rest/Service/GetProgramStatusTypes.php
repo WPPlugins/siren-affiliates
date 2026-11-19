@@ -12,6 +12,7 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
 use Siren\Vendor\PHPNomad\Rest\Traits\WithEndpointBase;
+use Siren\Programs\Core\Interfaces\ProgramStatusProvider;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Rest\Service\Providers\ProgramsServiceConfigurationProvider;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasInterceptors;
@@ -24,12 +25,14 @@ class GetProgramStatusTypes implements Controller, HasMiddleware, HasInterceptor
     use CanCreateAuthMiddlewareFromCurrentContext;
 
     protected Response $response;
+    protected ProgramStatusProvider $statusProvider;
     protected CurrentContextResolverStrategy $currentContextResolver;
     protected ResponseNormalizerInterceptor $responseNormalizerInterceptor;
     protected OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor;
 
-    public function __construct(AuthPolicyEvaluatorService $authPolicyEvaluatorService, Response $response, ProgramsServiceConfigurationProvider $config, CurrentContextResolverStrategy $contextResolverStrategy, ResponseNormalizerInterceptor $responseNormalizerInterceptor, OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor)
+    public function __construct(AuthPolicyEvaluatorService $authPolicyEvaluatorService, Response $response, ProgramsServiceConfigurationProvider $config, CurrentContextResolverStrategy $contextResolverStrategy, ResponseNormalizerInterceptor $responseNormalizerInterceptor, OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor, ProgramStatusProvider $statusProvider)
     {
+        $this->statusProvider = $statusProvider;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->response = $response;
         $this->endpointBaseConfigProvider = $config;
@@ -49,16 +52,9 @@ class GetProgramStatusTypes implements Controller, HasMiddleware, HasInterceptor
     public function getResponse(Request $request): Response
     {
         $this->response->setStatus(200);
-        //TODO: MOVE THIS INTO A REGISTRY.
         $this->response->setJson([
-            'options' => [
-                'active' => 'Active',
-                'inactive' => 'Inactive'
-            ],
-            'tones' => [
-                'active' => 'positive',
-                'inactive' => 'negative'
-            ]
+            'options' => $this->statusProvider->getStatusOptions(),
+            'tones' => $this->statusProvider->getStatusTones(),
         ]);
 
         return $this->response;

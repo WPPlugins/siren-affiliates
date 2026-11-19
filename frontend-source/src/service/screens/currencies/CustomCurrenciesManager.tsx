@@ -31,6 +31,7 @@ import {
   SelectValue,
   LoadingSpinner,
 } from '@service/components/ui'
+import { useCan } from '@service/components/permissions'
 
 type CurrencyRow = CustomCurrency & { id: number }
 
@@ -118,6 +119,7 @@ export function CustomCurrenciesManager({ active, footer, header }: CustomCurren
   // Only Siren Cloud has more than one Property. WordPress runs one site, so
   // its form has no Property picker.
   const { isWordPress } = usePlatform()
+  const canCreate = useCan('create', 'custom_currency')
   const bindsToStores = !isWordPress
   const {
     items,
@@ -367,7 +369,8 @@ export function CustomCurrenciesManager({ active, footer, header }: CustomCurren
   ]
 
   // A screen's header holds its primary action. The dialog's sits beside Close.
-  const addButton = header ? (
+  // A role that can't add currencies gets no button.
+  const addButton = !canCreate ? null : header ? (
     <Button onClick={() => handleOpenForm()} disabled={showForm}>
       <Plus className="h-4 w-4" />
       {translate('Add Currency')}
@@ -524,7 +527,12 @@ export function CustomCurrenciesManager({ active, footer, header }: CustomCurren
             columns={columns}
             data={rows}
         sampleKey="currencies"
-            emptyMessage={translate('No custom currencies. Create one to get started.')}
+            emptyMessage={
+              canCreate
+                ? translate('No custom currencies. Create one to get started.')
+                : translate('No custom currencies yet.')
+            }
+            recordTarget="custom_currency"
             getRowLabel={(currency) => currency.name}
             onEdit={(currency) => handleOpenForm(currency)}
             onDelete={(currency) => handleInitiateDelete(currency.code)}

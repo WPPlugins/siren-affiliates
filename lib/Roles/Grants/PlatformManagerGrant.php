@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\ApiKeys\Core\Models\ApiKey;
 use Siren\Collaborators\Core\Models\Alias;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Models\CollaboratorApplications;
 use Siren\Commerce\Models\Currency;
 use Siren\Configs\Core\Models\CustomCurrency;
 use Siren\Connect\Core\Models\SaasConnection;
@@ -41,13 +42,16 @@ use Siren\Webhooks\Core\Models\WebhookSubscription;
  * What a Platform Manager may do, on every platform.
  *
  * This is the one definition both platforms read, so the WordPress role and
- * the SaaS role of the same name cannot drift apart:
+ * the SaaS role of the same name cannot drift apart. The per-role grant table
+ * ({@see RoleGrants}) builds the platform manager's row from it:
  *
- *  - WordPress turns every pair into a capability for administrators and
- *    platform managers ({@see \Siren\WordPress\Integration\Listeners\SetUserPermissions}).
+ *  - WordPress turns every pair into a capability for platform managers
+ *    ({@see \Siren\WordPress\Integration\Listeners\SetUserPermissions}).
  *  - The SaaS answers a platform manager's action checks from it
- *    ({@see \Siren\SaaS\Auth\AuthUser::canDoAction}), minus the few org-level
- *    surfaces it reserves for org admins.
+ *    ({@see \Siren\SaaS\Auth\AuthUser::canDoAction}).
+ *
+ * Both platforms take out the org-level surfaces kept for admins
+ * ({@see RoleGrants::ADMIN_ONLY_TARGETS}).
  *
  * The grant is every action type on every model in {@see self::MODELS}, plus
  * read and update on the generic 'route' target. A new record type that staff
@@ -73,6 +77,9 @@ final class PlatformManagerGrant
      */
     public const MODELS = [
         Collaborator::class,
+        // Reviewing collaborator applications and building the forms they
+        // come through.
+        CollaboratorApplications::class,
         CollaboratorGroup::class,
         Program::class,
         ProgramGroup::class,

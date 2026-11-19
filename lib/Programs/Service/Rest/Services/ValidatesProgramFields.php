@@ -52,6 +52,10 @@ trait ValidatesProgramFields
             'name' => $name,
             'description' => $description,
             'engagementTypes' => $engagementTypes,
+            // Held triggers that aren't available here are kept on save
+            // unless they are named here, so a person can drop one on purpose.
+            'removedEngagementTypes' => (new ValidationSet())
+                ->addValidation(fn() => IsListOf::ofText(255, 100)->nullable()),
             'incentiveTypeArgs' => (new ValidationSet())->addValidation(fn() => (new IsMap())->nullable()),
 
             // The numbers a program pays by. Which of them is required depends

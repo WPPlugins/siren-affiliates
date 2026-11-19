@@ -9,7 +9,7 @@ import { useDistributorsStore } from '@service/stores/distributors'
 import { supports } from '@core/constants/features'
 import type { Collaborator, CollaboratorStatus } from '@core/types/collaborator'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
-import type { ColumnDef } from '@service/components/data-table'
+import type { BulkAction, ColumnDef } from '@service/components/data-table'
 import {
   Button,
   Input,
@@ -35,6 +35,7 @@ import { useListRequest } from '@service/hooks/useListRequest'
 import { parseSetIds } from '@service/hooks/useAnalyticsListFilter'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 import { InvitedStatus } from './InvitedStatus'
+import { Permitted, useCan, type Permission } from '@service/components/permissions'
 
 // The columns GET /collaborators can order by. Keep in step with GetCollaborators::SORTABLE_COLUMNS.
 type SortField = 'fullName' | 'email' | 'status'
@@ -49,6 +50,15 @@ const statusColors: Record<CollaboratorStatus, string> = {
   invited: 'status-badge status-blue',
 }
 
+
+const READ: Permission = { action: 'read', target: 'collaborator' }
+const UPDATE: Permission = { action: 'update', target: 'collaborator' }
+const DELETE: Permission = { action: 'delete', target: 'collaborator' }
+const ENROLL: Permission = { action: 'create', target: 'collaborator_program' }
+const UNENROLL: Permission = { action: 'delete', target: 'collaborator_program' }
+const GROUP_MEMBERS: Permission = { action: 'update', target: 'collaborator_group' }
+const DISTRIBUTOR_MEMBERS: Permission = { action: 'update', target: 'distributor' }
+
 export function CollaboratorsListScreen() {
   const { translate } = useTranslation()
   const { extensions, capabilities } = usePlatform()
@@ -61,6 +71,8 @@ export function CollaboratorsListScreen() {
   const activeLabel = translate(extensions.collaboratorActiveLabel ?? 'Active')
   // The import runs as a recipe. A platform that says this person can't import hides it.
   const canImport = capabilities.recipeImport !== false
+  // Adding and importing collaborators both create them.
+  const canCreate = useCan('create', 'collaborator')
 
   const statusLabels: Record<CollaboratorStatus, string> = {
   active: activeLabel,
@@ -499,20 +511,24 @@ export function CollaboratorsListScreen() {
             header: translate('Actions'),
             cell: (collaborator: Collaborator) => (
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleRestore(collaborator, 'inactive')}
-                >
-                  {translate('Restore')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setDeleteTarget(collaborator)}
-                >
-                  {translate('Delete Permanently')}
-                </Button>
+                <Permitted requires={{ action: 'update', target: 'collaborator' }}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleRestore(collaborator, 'inactive')}
+                  >
+                    {translate('Restore')}
+                  </Button>
+                </Permitted>
+                <Permitted requires={{ action: 'delete', target: 'collaborator' }}>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setDeleteTarget(collaborator)}
+                  >
+                    {translate('Delete Permanently')}
+                  </Button>
+                </Permitted>
               </div>
             ),
           },
@@ -520,14 +536,16 @@ export function CollaboratorsListScreen() {
       : []),
   ]
 
-  const bulkActions = isDeletedView
+  const bulkActions: BulkAction[] = isDeletedView
     ? [
         {
           label: translate('Restore (Inactive)'),
+          requires: UPDATE,
           onClick: handleBulkRestore,
         },
         {
           label: translate('Delete Permanently'),
+          requires: DELETE,
           onClick: handleBulkPermanentDelete,
           variant: 'destructive' as const,
           confirmMessage: `Permanently delete ${selectedIds.size} collaborator(s)? This action cannot be undone.`,
@@ -537,35 +555,42 @@ export function CollaboratorsListScreen() {
     : [
         {
           label: translate('Activate'),
+          requires: UPDATE,
           onClick: handleBulkActivate,
         },
         {
           label: translate('Deactivate'),
+          requires: UPDATE,
           onClick: handleBulkDeactivate,
         },
         ...(ExportDialog
-          ? [{ label: translate('Export CSV'), onClick: () => setExporting(Array.from(selectedIds)) }]
+          ? [{ label: translate('Export CSV'), requires: READ, onClick: () => setExporting(Array.from(selectedIds)) }]
           : []),
         {
           label: translate('Send Signup Email'),
+          requires: UPDATE,
           onClick: handleBulkSendSignupEmail,
         },
         {
           label: translate('Add to Program'),
+          requires: ENROLL,
           onClick: () => setProgramDialogAction('add'),
         },
         {
           label: translate('Remove from Program'),
+          requires: UNENROLL,
           onClick: () => setProgramDialogAction('remove'),
         },
         ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS
           ? [
               {
                 label: translate('Add to Collaborator Group'),
+                requires: GROUP_MEMBERS,
                 onClick: () => setGroupDialogAction('add'),
               },
               {
                 label: translate('Remove from Collaborator Group'),
+                requires: GROUP_MEMBERS,
                 onClick: () => setGroupDialogAction('remove'),
               },
             ]
@@ -574,16 +599,19 @@ export function CollaboratorsListScreen() {
           ? [
               {
                 label: translate('Add to Distributor'),
+                requires: DISTRIBUTOR_MEMBERS,
                 onClick: () => setDistributorDialogAction('add'),
               },
               {
                 label: translate('Remove from Distributor'),
+                requires: DISTRIBUTOR_MEMBERS,
                 onClick: () => setDistributorDialogAction('remove'),
               },
             ]
           : []),
         {
           label: translate('Delete'),
+          requires: DELETE,
           onClick: handleBulkDelete,
           variant: 'destructive' as const,
           confirmMessage: `Delete ${selectedIds.size} collaborator(s)? You can undo from Trash.`,
@@ -653,7 +681,7 @@ export function CollaboratorsListScreen() {
             </Button>
           )}
           {CollaboratorsListLinks && <CollaboratorsListLinks />}
-          {canImport && (
+          {canImport && canCreate && (
             <Button variant="outline" asChild data-tour="import-collaborators">
               <Link to="/collaborators/import">
                 <Upload className="h-4 w-4" />
@@ -661,12 +689,14 @@ export function CollaboratorsListScreen() {
               </Link>
             </Button>
           )}
-          <Button asChild data-tour="add-collaborator">
-            <Link to="/collaborators/new">
-              <Plus className="h-4 w-4" />
-              {translate('Add Collaborator')}
-            </Link>
-          </Button>
+          {canCreate && (
+            <Button asChild data-tour="add-collaborator">
+              <Link to="/collaborators/new">
+                <Plus className="h-4 w-4" />
+                {translate('Add Collaborator')}
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -736,6 +766,8 @@ export function CollaboratorsListScreen() {
         sampleKey="collaborators"
         isLoading={isLoading}
         emptyMessage={translate('No collaborators found.')}
+        recordTarget="collaborator"
+        selectionReads={ExportDialog !== undefined && !isDeletedView}
         selectable
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}

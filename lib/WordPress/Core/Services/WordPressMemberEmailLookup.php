@@ -47,4 +47,26 @@ class WordPressMemberEmailLookup implements MemberEmailLookup
 
         return $found;
     }
+
+    /** @inheritDoc */
+    public function idsOfEmails(array $emails): array
+    {
+        $found = [];
+
+        foreach ($emails as $email) {
+            $email = trim((string) $email);
+
+            if ($email === '' || isset($found[strtolower($email)])) {
+                continue;
+            }
+
+            $user = get_user_by('email', $email);
+
+            if ($user) {
+                $found[strtolower($email)] = (int) $user->ID;
+            }
+        }
+
+        return $found;
+    }
 }

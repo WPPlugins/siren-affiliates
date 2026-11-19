@@ -20,8 +20,10 @@ use Siren\WordPress\Core\Providers\DispatchedRestRouteProvider;
  * commissions and a refund reverses them, and the others feed the same
  * engine. The caller must be signed in to WordPress and hold the grant
  * POST /siren/v1/transactions asks for, create on {@see Transaction}.
- * WordPress gives that grant to administrators and Siren Platform Managers
- * (see `SetUserPermissions`), and never to collaborators. Headless
+ * WordPress gives that grant to administrators, Siren Platform Managers and
+ * Siren Program Managers (see `SetUserPermissions`), and never to payout
+ * managers, viewers or collaborators. Siren Cloud asks the same of a
+ * dashboard session ({@see \Siren\SaaS\Auth\ApiKeyAuthMiddleware}). Headless
  * frontends send an application password over HTTP Basic auth from their
  * server.
  *

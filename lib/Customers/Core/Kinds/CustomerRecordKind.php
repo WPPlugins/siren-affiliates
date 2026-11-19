@@ -305,7 +305,7 @@ class CustomerRecordKind extends AbstractStoreRecordKind
             $keep = array_values(array_map('intval', is_array($answer) ? $answer : [$answer]));
 
             if (array_diff($keep, $linked) !== []) {
-                throw new MergeConflictException(\esc_html([new MergeConflict(self::CONFLICT_COLLABORATORS, $linked, true)]));
+                /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured data returned as JSON, never echoed as HTML. */ throw new MergeConflictException([new MergeConflict(self::CONFLICT_COLLABORATORS, $linked, true)]);
             }
         }
 

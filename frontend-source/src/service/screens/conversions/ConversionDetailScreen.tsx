@@ -29,6 +29,7 @@ import { CardColumns } from '@service/components/CardColumns'
 import { RecordFlowChart } from '@service/components/RecordFlowChart'
 import { RejectConversionsDialog } from '@service/components/RejectConversionsDialog'
 import { isOrderSource } from '../transactions/order-link'
+import { useCan } from '@service/components/permissions'
 
 const statusColors: Record<ConversionStatus, string> = {
   pending: 'status-badge status-yellow',
@@ -79,6 +80,8 @@ export function ConversionDetailScreen() {
 
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // Approving and rejecting change the conversion.
+  const canDecide = useCan('update', 'conversion')
   const { isWordPress } = usePlatform()
 
   const {
@@ -246,13 +249,13 @@ export function ConversionDetailScreen() {
           <span className={statusColors[current.status]} data-tour="conversion-status">
             {statusLabels[current.status]}
           </span>
-          {current.status === 'pending' && (
+          {current.status === 'pending' && canDecide && (
             <>
               <Button size="sm" onClick={approve} disabled={deciding !== null} data-tour="conversion-approve">
                 <Check className="h-4 w-4 mr-1" />
                 {deciding === 'approve' ? translate('Approving...') : translate('Approve')}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setRejecting(true)} disabled={deciding !== null}>
+              <Button variant="outline" size="sm" onClick={() => setRejecting(true)} disabled={deciding !== null} data-tour="conversion-reject">
                 <X className="h-4 w-4 mr-1" />
                 {deciding === 'reject' ? translate('Rejecting...') : translate('Reject')}
               </Button>
@@ -299,7 +302,7 @@ export function ConversionDetailScreen() {
             </CardContent>
           </Card>
 
-          <div className="xl:col-span-full xl:row-start-2">
+          <div className="xl:col-span-full xl:row-start-2" data-tour="conversion-flow-chart">
             <RecordFlowChart recordType="conversion" recordId={current.id} />
           </div>
 

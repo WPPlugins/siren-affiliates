@@ -1,4 +1,6 @@
 import type { CurrencyOption, RegistryResponse } from '@core/types/registry'
+import type { DistributorConditionOption } from '@core/types/distributor'
+import type { CalculationStrategyOption } from '@core/types/calculation-strategy'
 import { api } from './client'
 import { unshipped } from './unshipped'
 
@@ -20,6 +22,11 @@ export const registriesApi = {
   metricTypes: import.meta.env.FEATURE_DISTRIBUTORS
     ? () => api.get<RegistryResponse>('/distributors/metric-types')
     : notShipped('Distributors'),
+
+  /** Fetch the calculations a distributor metric can score with. Each says whether it scores money. */
+  metricCalculations: import.meta.env.FEATURE_DISTRIBUTORS
+    ? () => api.get<{ options: CalculationStrategyOption[] }>('/distributors/calculations')
+    : (unshipped<{ get: () => Promise<{ options: CalculationStrategyOption[] }> }>('Distributors').get),
 
   /** Fetch available incentive types */
   incentiveTypes: () => api.get<RegistryResponse>('/incentives/types'),
@@ -51,6 +58,11 @@ export const registriesApi = {
   postAllocationActionTypes: import.meta.env.FEATURE_DISTRIBUTORS
     ? () => api.get<RegistryResponse>('/distributors/post-allocation-action-types')
     : notShipped('Distributors'),
+
+  /** Fetch the condition types a distributor can hold, each with its args. */
+  distributorConditions: import.meta.env.FEATURE_DISTRIBUTORS
+    ? () => api.get<{ options: DistributorConditionOption[] }>('/distributors/conditions')
+    : (unshipped<{ get: () => Promise<{ options: DistributorConditionOption[] }> }>('Distributors').get),
 
   /** Fetch available transaction sources */
   transactionSources: () => api.get<RegistryResponse>('/transactions/sources'),

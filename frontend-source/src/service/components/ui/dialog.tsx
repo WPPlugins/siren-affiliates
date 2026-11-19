@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 
 import { cn } from '@service/components/lib/utils'
+import { PhoneFrame, PhoneHistory, PhoneTitle, useInPhoneBar, usePhoneOverlay } from './phoneOverlay'
 
 const Dialog = DialogPrimitive.Root
 
@@ -58,12 +59,22 @@ function useVisibleSlice() {
   return slice
 }
 
+const PHONE_DIALOG =
+  'fixed inset-0 z-[999999] flex min-w-0 h-dvh w-full max-w-none flex-col overflow-hidden border-0 bg-background p-0 shadow-none duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right'
+
+type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  /** On a phone inside the portal, push a history entry so back closes the dialog. Default true. */
+  phoneHistory?: boolean
+}
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, style, ...props }, ref) => {
+  DialogContentProps
+>(({ className, children, style, phoneHistory = true, ...props }, ref) => {
   const slice = useVisibleSlice()
-  const keepOnScreen = slice
+  const phone = usePhoneOverlay()
+  const backRef = React.useRef<HTMLButtonElement>(null)
+  const keepOnScreen = slice && !phone
     ? { left: slice.left + slice.width / 2, width: slice.width - 32, maxWidth: slice.width - 32 }
     : undefined
   return (
@@ -72,17 +83,25 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       style={{ ...keepOnScreen, ...style }}
-      className={cn(
-        'fixed left-[50%] top-[50%] z-[999999] grid min-w-0 w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-4 shadow-lg duration-200 sm:w-full sm:p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg',
-        className
-      )}
+      className={phone ? PHONE_DIALOG : cn('fixed left-[50%] top-[50%] z-[999999] grid min-w-0 w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-4 shadow-lg duration-200 sm:w-full sm:p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg', className)}
       {...props}
     >
-      {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </DialogPrimitive.Close>
+      {phone ? (
+        <>
+          {phoneHistory && <PhoneHistory closeRef={backRef} />}
+          <PhoneFrame backRef={backRef} className={cn('grid content-start', className)}>
+            {children}
+          </PhoneFrame>
+        </>
+      ) : (
+        <>
+          {children}
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        </>
+      )}
     </DialogPrimitive.Content>
   </DialogPortal>
   )
@@ -120,16 +139,22 @@ DialogFooter.displayName = 'DialogFooter'
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    className={cn(
-      'text-lg font-semibold leading-none tracking-tight',
-      className
-    )}
-    {...props}
-  />
-))
+>(({ className, ...props }, ref) => {
+  const inBar = useInPhoneBar()
+  return (
+    <PhoneTitle>
+      <DialogPrimitive.Title
+        ref={ref}
+        className={cn(
+          'text-lg font-semibold leading-none tracking-tight',
+          className,
+          inBar && 'truncate'
+        )}
+        {...props}
+      />
+    </PhoneTitle>
+  )
+})
 DialogTitle.displayName = DialogPrimitive.Title.displayName
 
 const DialogDescription = React.forwardRef<

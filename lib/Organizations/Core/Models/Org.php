@@ -31,6 +31,20 @@ final class Org implements DataModel, HasSingleIntIdentity
     protected string $apiKey;
     protected string $apiSecret;
 
+    /*
+     * These carry defaults on the property itself, not only in the constructor.
+     * Cloud keeps orgs in its Redis cache as serialized objects for an hour, and
+     * PHP restores a cached object without calling the constructor. An org
+     * cached before a field was added comes back with only the property's own
+     * default. Without one, reading the field throws "must not be accessed
+     * before initialization", which is what the logo fields did on production
+     * for the hour after they shipped. Give any field added later a default
+     * here too.
+     */
+    protected string $timeZone = self::DEFAULT_TIME_ZONE;
+    protected ?string $logoKey = null;
+    protected ?string $logoUrl = null;
+
     public function __construct(
         int       $id,
         string    $name,
@@ -40,8 +54,13 @@ final class Org implements DataModel, HasSingleIntIdentity
         string    $apiSecret,
         ?DateTime $createdDate = null,
         ?DateTime $modifiedDate = null,
-        protected string $timeZone = self::DEFAULT_TIME_ZONE
+        string $timeZone = self::DEFAULT_TIME_ZONE,
+        ?string $logoKey = null,
+        ?string $logoUrl = null,
     ) {
+        $this->timeZone = $timeZone;
+        $this->logoKey = $logoKey;
+        $this->logoUrl = $logoUrl;
         $this->id = $id;
         $this->name = $name;
         $this->slug = $slug;
@@ -69,6 +88,25 @@ final class Org implements DataModel, HasSingleIntIdentity
     public function getTimeZone(): string
     {
         return $this->timeZone;
+    }
+
+    /**
+     * The stored logo's name in Cloud's org image store, or null when the org
+     * has none. Only the logo setter reads it, to delete the old image.
+     */
+    public function getLogoKey(): ?string
+    {
+        return $this->logoKey;
+    }
+
+    /**
+     * Where a browser loads the org's logo: an https address, or a path on
+     * Siren's own host. Null when the org has none, and every mark shows the
+     * org's initials. A public display attribute, like the name.
+     */
+    public function getLogoUrl(): ?string
+    {
+        return $this->logoUrl;
     }
 
     public function getStatus(): string

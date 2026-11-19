@@ -2,7 +2,6 @@
 
 namespace Siren\Collaborators\Core\Datastores\CollaboratorsPrograms;
 
-use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\JunctionContextProvider;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\JunctionHandler;
 use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastoreCountDecorator;
@@ -19,7 +18,7 @@ class CollaboratorsProgramsDatastore implements BaseCollaboratorsProgramsDatasto
     use WithDatastoreWhereDecorator;
     use WithDatastoreCountDecorator;
 
-    protected Datastore $datastoreHandler;
+    protected CollaboratorsProgramsDatastoreHandler $datastoreHandler;
     protected JunctionHandler $junctionHandler;
     protected JunctionContextProvider $contextProvider;
 
@@ -47,5 +46,15 @@ class CollaboratorsProgramsDatastore implements BaseCollaboratorsProgramsDatasto
     public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void
     {
         $this->datastoreHandler->bindManyCollaboratorIds($programId, ...$collaboratorIds);
+    }
+
+    public function unbindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void
+    {
+        $this->datastoreHandler->unbindManyCollaboratorIds($programId, ...$collaboratorIds);
+    }
+
+    public function collaboratorIdsOfProgram(int $programId): array
+    {
+        return $this->datastoreHandler->collaboratorIdsOfProgram($programId);
     }
 }

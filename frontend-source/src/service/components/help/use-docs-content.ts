@@ -89,6 +89,8 @@ export const docsSlugMap: Record<string, string> = {
   'distributor-metrics-product-sold': 'general/what-are-distributors',
   'distributor-metrics-form-submitted': 'general/what-are-distributors',
   'distributor-metrics-coupon-used': 'general/what-are-distributors',
+  'distributor-metrics-awarded-sale': 'general/what-are-distributors',
+  'distributor-metrics-program-cascade': 'general/what-are-distributors',
   'distributor-schedule': 'general/what-are-distributors',
   'distributor-schedule-frequency': 'general/what-are-distributors',
   'distributor-amount': 'general/what-are-distributors',

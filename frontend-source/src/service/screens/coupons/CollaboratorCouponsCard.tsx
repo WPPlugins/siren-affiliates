@@ -19,6 +19,7 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 import { usePlatform } from '@service/contexts/platform'
 import { useRecordCapability } from '@service/hooks/useRecordCapability'
 import { linkCoupon, listCouponStores, listCoupons, type Coupon, type CouponStore } from '@service/api/coupons'
@@ -33,6 +34,8 @@ import { storeLabel, storeNamesOf, type StoreNames } from './storeLabels'
  */
 export function CollaboratorCouponsCard({ collaboratorId, name }: { collaboratorId: number; name: string }) {
   const { translate } = useTranslation()
+  // Linking and unlinking a code changes the coupon, so a role that only reads coupons sees the list alone.
+  const mayLink = useCan('update', 'alias')
   const { isWordPress } = usePlatform()
   const capability = useRecordCapability('coupon')
   const [coupons, setCoupons] = useState<Coupon[] | null>(null)
@@ -107,7 +110,7 @@ export function CollaboratorCouponsCard({ collaboratorId, name }: { collaborator
           </CardTitle>
           <CardDescription>{translate('Codes that credit this collaborator')}</CardDescription>
         </div>
-        {capability.available ? (
+        {capability.available && mayLink ? (
           <Button size="sm" variant="outline" onClick={() => setLinking(true)}>
             {translate('Link a coupon')}
           </Button>
@@ -124,7 +127,10 @@ export function CollaboratorCouponsCard({ collaboratorId, name }: { collaborator
           </p>
         ) : coupons.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {translate('{name} has no coupon codes. Link a coupon to credit {name} for sales that use it.').replace(/\{name\}/g, name)}
+            {(mayLink
+              ? translate('{name} has no coupon codes. Link a coupon to credit {name} for sales that use it.')
+              : translate('{name} has no coupon codes.')
+            ).replace(/\{name\}/g, name)}
           </p>
         ) : (
           <ul className="divide-y" aria-label={translate('Coupon codes')}>
@@ -135,7 +141,7 @@ export function CollaboratorCouponsCard({ collaboratorId, name }: { collaborator
                   <StoreBadges identities={coupon.identities} names={names} singleStore={isWordPress} />
                   <div className="text-xs text-muted-foreground">{translate('{count} uses').replace('{count}', String(coupon.uses.count))}</div>
                 </div>
-                {coupon.currency === null ? (
+                {coupon.currency === null && mayLink ? (
                   <Button size="sm" variant="outline" onClick={() => setUnlinking(coupon)}>
                     {translate('Unlink')}
                   </Button>

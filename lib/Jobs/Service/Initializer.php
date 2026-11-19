@@ -12,9 +12,7 @@ use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Jobs\Core\Datastores\Job\Interfaces\JobDatastore;
 use Siren\Jobs\Core\Tasks\JobTask;
-use Siren\Jobs\Core\Tasks\PruneJobs;
 use Siren\Jobs\Service\Datastores\Job\JobDatabaseDatastoreHandler;
-use Siren\Jobs\Service\Handlers\HandlePruneJobs;
 use Siren\Jobs\Service\Handlers\JobTaskHandler;
 use Siren\Jobs\Core\Events\JobExecutorRegistryInitiated;
 use Siren\Jobs\Service\Listeners\RegisterJobsExpectedTables;
@@ -71,9 +69,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             JobTask::class => JobTaskHandler::class,
-            // The daily sweep of old finished jobs. Siren Cloud's schedule
-            // dispatches it. WordPress runs the sweep from its own cron.
-            PruneJobs::class => HandlePruneJobs::class,
+            // The daily sweep of old finished jobs runs from WordPress's own
+            // cron. Siren Cloud's schedule dispatches it as a task, whose
+            // handler only Cloud registers in its own initializers.
         ];
     }
 

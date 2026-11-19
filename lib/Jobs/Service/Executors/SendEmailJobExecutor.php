@@ -11,6 +11,8 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Core\Interfaces\SendsPlainText;
 use Siren\Jobs\Core\Events\EmailJobSent;
+use Siren\Jobs\Core\Events\EmailJobSkipped;
+use Siren\Jobs\Core\Exceptions\EmailNoLongerWantedException;
 use Siren\Jobs\Core\Exceptions\RetryableJobException;
 use Siren\Jobs\Core\Interfaces\EmailComposer;
 use Siren\Jobs\Core\Interfaces\JobContext;
@@ -39,6 +41,20 @@ use Siren\Utilities\Core\Models\UtilitiesAccess;
  * fails the job at once: no recipient, no composer for the kind, a record
  * that was deleted, or anything else the composer throws, such as a missing
  * template.
+ *
+ * A composer that finds the email is no longer wanted, because the recipient
+ * switched it off after it was queued, throws
+ * {@see \Siren\Jobs\Core\Exceptions\EmailNoLongerWantedException}. The job
+ * then sends nothing, writes `skippedAt` and `skipReason` to its result,
+ * raises {@see \Siren\Jobs\Core\Events\EmailJobSkipped}, and ends. It is
+ * not a failure and is never tried again. A run of a job that already
+ * skipped returns without composing. The sent mark is read first, so a job
+ * that already sent is never composed again or marked skipped. Each skip
+ * logs one info line with the job id and the reason, never the address, and
+ * a listener that fails after the skip is logged as an error and does not
+ * fail the job. A skip mark that cannot be saved is logged as an error too,
+ * and the job still ends as skipped. It is not failed or tried again,
+ * because the email was rightly not sent.
  *
  * Idempotent in two places. The send is written to the job's result as soon
  * as the transport takes it, and a run of a job that already sent returns
@@ -88,7 +104,11 @@ class SendEmailJobExecutor implements JobExecutor, RetriesFailedJobs
 
     public function execute(Job $job, JobContext $context): void
     {
-        if (isset($job->getResult()['sentAt'])) {
+        $result = $job->getResult();
+
+        // The sent mark is read first, so a job that sent is never composed
+        // again or marked skipped. A job that skipped is never composed again.
+        if (isset($result['sentAt']) || isset($result['skippedAt'])) {
             return;
         }
 
@@ -109,6 +129,10 @@ class SendEmailJobExecutor implements JobExecutor, RetriesFailedJobs
 
         try {
             $email = $composer->compose($recipient, $data);
+        } catch (EmailNoLongerWantedException $e) {
+            $this->skip($job, $context, $e->reason);
+
+            return;
         } catch (RecordNotFoundException $e) {
             throw $e;
         } catch (DatastoreErrorException $e) {
@@ -116,7 +140,7 @@ class SendEmailJobExecutor implements JobExecutor, RetriesFailedJobs
         }
 
         $headers = $email->headers;
-        $headers[] = self::IDEMPOTENCY_HEADER . ': ' . hash('sha256', self::TYPE . ':' . ($job->getIdempotencyKey() ?? $job->getJobId()));
+        $headers[] = self::IDEMPOTENCY_HEADER . ': ' . self::deliveryKey($job);
 
         try {
             if ($email->text !== null && $this->email instanceof SendsPlainText) {
@@ -139,5 +163,69 @@ class SendEmailJobExecutor implements JobExecutor, RetriesFailedJobs
         } catch (\Throwable $e) {
             $this->logger->error('An email was sent, but what listens for sent emails failed: ' . $e->getMessage(), ['exception' => $e]);
         }
+    }
+
+    /**
+     * Ends a job whose email is no longer wanted: writes `skippedAt` and
+     * `skipReason` to its result straight away, logs the job and the reason
+     * (never the address), and announces the skip. A listener that fails is
+     * logged and does not fail the job, since nothing is left to retry.
+     *
+     * A skip mark that cannot be saved is logged and the job still ends as
+     * skipped, since the email was rightly not sent. The mark stays in the
+     * job's context, which the job's last write at the end of the pass
+     * saves again.
+     */
+    protected function skip(Job $job, JobContext $context, string $reason): void
+    {
+        $context->mergeResult([
+            'skippedAt' => (new \DateTimeImmutable())->format(DateTimeInterface::ATOM),
+            'skipReason' => $reason,
+        ]);
+
+        try {
+            $this->jobs->saveResult($job, $context->getResult());
+        } catch (DatastoreErrorException $e) {
+            $this->logger->error('An email job ended without sending, but its skip mark could not be saved. It still ends as skipped and is not tried again: ' . $e->getMessage(), $this->logContext($job, $e) + ['reason' => $reason]);
+        }
+
+        $this->logger->info('An email job ended without sending, because the email is no longer wanted.', [
+            'jobId' => $job->getJobId(),
+            'reason' => $reason,
+        ]);
+
+        try {
+            $this->events->broadcast(new EmailJobSkipped($job, $reason));
+        } catch (\Throwable $e) {
+            $this->logger->error('An email job was skipped, but what listens for skipped emails failed: ' . $e->getMessage(), $this->logContext($job, $e) + ['reason' => $reason]);
+        }
+    }
+
+    /**
+     * The key the transport receives in {@see IDEMPOTENCY_HEADER}: a hash of
+     * the job's key, since that key can hold the recipient's address. Logs
+     * about an email job name it this way, so they match the transport's.
+     */
+    public static function deliveryKey(Job $job): string
+    {
+        return hash('sha256', self::TYPE . ':' . ($job->getIdempotencyKey() ?? $job->getJobId()));
+    }
+
+    /**
+     * What an error about a job logs, so an operator can find it: its org,
+     * its id, its delivery key as the transport logs it, and the
+     * exception's class. Never the recipient's address.
+     *
+     * @return array<string, mixed>
+     */
+    protected function logContext(Job $job, \Throwable $e): array
+    {
+        return [
+            'orgId' => $job->getOrgId(),
+            'jobId' => $job->getJobId(),
+            'idempotencyKey' => self::deliveryKey($job),
+            'exceptionClass' => $e::class,
+            'exception' => $e,
+        ];
     }
 }

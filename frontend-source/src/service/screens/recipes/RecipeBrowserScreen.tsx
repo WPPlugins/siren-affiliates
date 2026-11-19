@@ -39,16 +39,20 @@ import type { TierId } from '@service/api/catalog'
  * Another flow can host the same browser: with `onPick`, a card hands its
  * recipe back instead of opening the detail page, and `embedded` leaves out
  * the page heading and the link back to Programs. The onboarding wizard uses
- * both.
+ * both. With `leaveOut`, the browser hides the recipes it matches, and its
+ * filters count only the rest.
  */
 export function RecipeBrowserScreen({
   onPick,
   embedded = false,
+  leaveOut,
 }: {
   /** Called with the recipe a card was clicked for, instead of opening its detail page. */
   onPick?: (recipe: CatalogRecipe) => void
   /** Leaves out the page heading and the link back to Programs, for use inside another screen. */
   embedded?: boolean
+  /** Recipes this host can't use, which the browser does not show or count. */
+  leaveOut?: (recipe: CatalogRecipe) => boolean
 } = {}) {
   const { translate } = useTranslation()
   const navigate = useNavigate()
@@ -90,9 +94,10 @@ export function RecipeBrowserScreen({
     }
   }, [installTier, setPlanOrder])
 
+  const shown = useMemo(() => (leaveOut ? recipes.filter((recipe) => !leaveOut(recipe)) : recipes), [recipes, leaveOut])
   const view = useMemo(
-    () => selectCatalogView(recipes, facets, currentPlanOrder),
-    [recipes, facets, currentPlanOrder],
+    () => selectCatalogView(shown, facets, currentPlanOrder),
+    [shown, facets, currentPlanOrder],
   )
 
   const onQuickToggle = (key: QuickFilterView['key']) =>

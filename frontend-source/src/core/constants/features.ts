@@ -53,6 +53,9 @@ export const supports = {
   /** A link to the pricing page on an event a higher edition holds. The free plugin has none. */
   eventUpgradePrompt: import.meta.env.FEATURE_EVENT_UPGRADE_PROMPT as boolean,
 
+  /** The plan upgrade notice on a recipe refused for its plan. The free plugin names the plan in words. */
+  recipeUpgradePrompt: import.meta.env.FEATURE_RECIPE_UPGRADE_PROMPT as boolean,
+
   /** The Siren Cloud connector's move to Siren Cloud, run as one job (connector only) */
   moveToCloud: import.meta.env.FEATURE_MOVE_TO_CLOUD as boolean,
 } as const

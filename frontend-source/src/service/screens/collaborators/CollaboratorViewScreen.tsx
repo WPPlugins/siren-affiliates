@@ -50,6 +50,7 @@ import { CollaboratorCouponsCard } from '@service/screens/coupons/CollaboratorCo
 import { CollaboratorProductsCard } from '@service/screens/products/CollaboratorProductsCard'
 import { LifetimeAttributionCard } from './LifetimeAttributionCard'
 import { CustomFieldsCard } from './CustomFieldsCard'
+import { Permitted, useCan } from '@service/components/permissions'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 
 const statusColors: Record<CollaboratorStatus, string> = {
@@ -91,6 +92,8 @@ export function CollaboratorViewScreen() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { isWordPress, extensions, planAllows } = usePlatform()
+  // Removing a lifetime link changes the customer's opportunity.
+  const canChangeCustomerLinks = useCan('update', 'opportunity')
   const AnalyticsButton = extensions?.analyticsButton
   const Applications = extensions.collaboratorApplications
   const { current, isLoading, error, fetchOne, clearCurrent } = useCollaboratorsStore()
@@ -326,12 +329,14 @@ export function CollaboratorViewScreen() {
         <div className="flex items-center gap-2">
           <ActivityDrawer sourceType="collaborator" sourceId={current.id} contextLabel={collaboratorDisplayName(current)} notesLocked={current.email?.endsWith('@erased.invalid') ?? false} />
           {AnalyticsButton && <AnalyticsButton to={`/collaborators/${current.id}/analytics`} />}
-          <Button asChild>
-            <Link to={`/collaborators/${current.id}/edit`}>
-              <Pencil className="h-4 w-4 mr-2" />
-              {translate('Edit Collaborator')}
-            </Link>
-          </Button>
+          <Permitted requires={{ action: 'update', target: 'collaborator' }}>
+            <Button asChild>
+              <Link to={`/collaborators/${current.id}/edit`}>
+                <Pencil className="h-4 w-4 mr-2" />
+                {translate('Edit Collaborator')}
+              </Link>
+            </Button>
+          </Permitted>
         </div>
       </div>
 
@@ -439,10 +444,12 @@ export function CollaboratorViewScreen() {
                   </CardTitle>
                   <CardDescription>{translate('Internal currency balances')}</CardDescription>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => setAdjustOpen(true)}>
-                  <PlusCircle className="h-3.5 w-3.5 mr-1" />
-                  {translate('Adjust')}
-                </Button>
+                <Permitted requires={{ action: 'create', target: 'credit_entry' }}>
+                  <Button variant="outline" size="sm" onClick={() => setAdjustOpen(true)}>
+                    <PlusCircle className="h-3.5 w-3.5 mr-1" />
+                    {translate('Adjust')}
+                  </Button>
+                </Permitted>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -611,7 +618,7 @@ export function CollaboratorViewScreen() {
             collaboratorId={current.id}
             customers={ownedByCollaborator}
             isLoading={ownedCustomersLoading}
-            canRemove={planAllows('customer-linking')}
+            canRemove={planAllows('customer-linking') && canChangeCustomerLinks}
             onRemove={removeOwner}
           />
         )}

@@ -104,9 +104,12 @@ class TrackingCodeService
 
         // The current code is the newest one, so the new row must be dated
         // after the row it replaces even when both are written in one second.
+        // The column keeps whole seconds, so compare whole seconds. A stored
+        // date is always earlier than "now" by its dropped fraction, and a
+        // comparison that keeps the fraction lets both rows land on one second.
         $issued = new DateTime();
 
-        if ($current !== null && $current->getIssuedDate() >= $issued) {
+        if ($current !== null && $current->getIssuedDate()->getTimestamp() >= $issued->getTimestamp()) {
             $issued = (clone $current->getIssuedDate())->modify('+1 second');
         }
 
@@ -129,6 +132,17 @@ class TrackingCodeService
 
             throw $e;
         }
+    }
+
+    /**
+     * The collaborator's current tracking code, the newest one they hold, or
+     * null when they hold none.
+     *
+     * @throws DatastoreErrorException
+     */
+    public function currentCodeOf(int $collaboratorId): ?string
+    {
+        return $this->currentAlias($collaboratorId)?->getCode();
     }
 
     /**

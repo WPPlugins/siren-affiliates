@@ -77,14 +77,16 @@ class OAuthService
      * @param string[] $redirectUris
      * @param string[] $grantTypes
      * @param string[] $scopes
-     * @return array{client_id: string, client_name: string, redirect_uris: string[], grant_types: string[], token_endpoint_auth_method: string, scope: string}
+     * @param string|null $softwareId The RFC 7591 `software_id` to store on the client, such as `siren-medusa`, already checked against {@see \Siren\OAuth\Core\Enums\ConnectorSoftware}. Null stores none, as every WordPress connector registers. A stored value is echoed back as `software_id`, and a client with none gets no such key.
+     * @return array{client_id: string, client_name: string, redirect_uris: string[], grant_types: string[], token_endpoint_auth_method: string, scope: string, software_id?: string}
      */
     public function registerClient(
         string  $name,
         array   $redirectUris = [],
         array   $grantTypes = ['authorization_code', 'refresh_token'],
         string  $authMethod = 'none',
-        array   $scopes = []
+        array   $scopes = [],
+        ?string $softwareId = null
     ): array {
         $clientId = $this->generateUuid();
 
@@ -103,9 +105,10 @@ class OAuthService
             'tokenEndpointAuthMethod' => $authMethod,
             'scopes' => json_encode($scopes),
             'status' => 'active',
+            'softwareId' => $softwareId,
         ]);
 
-        return [
+        $registered = [
             'client_id' => $clientId,
             'client_name' => $name,
             'redirect_uris' => $redirectUris,
@@ -113,6 +116,12 @@ class OAuthService
             'token_endpoint_auth_method' => $authMethod,
             'scope' => implode(' ', $scopes),
         ];
+
+        if ($softwareId !== null) {
+            $registered['software_id'] = $softwareId;
+        }
+
+        return $registered;
     }
 
     /**

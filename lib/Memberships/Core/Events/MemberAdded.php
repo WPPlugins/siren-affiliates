@@ -11,6 +11,9 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
  * listeners observe a fact, not an intention. Carries the member's email —
  * the identity systems downstream key on email, and making every listener
  * re-fetch the user invites read-after-write races.
+ *
+ * `acceptedInvite` says the person joined by accepting an invitation, so
+ * they added themselves, and no admin did.
  */
 final class MemberAdded implements Event
 {
@@ -19,6 +22,7 @@ final class MemberAdded implements Event
         public readonly int $userId,
         public readonly string $email,
         public readonly string $role,
+        public readonly bool $acceptedInvite = false,
     ) {
     }
 

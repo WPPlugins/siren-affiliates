@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
+import type { Editor } from '@tiptap/core'
+import { exitSuggestion, type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion'
+import type { PluginKey } from '@tiptap/pm/state'
 import { Popover, PopoverAnchor, PopoverContent } from '@service/components/ui'
 import { cn } from '@service/components/lib/utils'
 
@@ -80,6 +82,25 @@ export function useTokenPicker<T extends TokenPickerItem>() {
   )
 
   return { render, state: { picker, active, close: () => setPicker(null) } }
+}
+
+/**
+ * The picker's popover hears Escape before the editor does, and keeps the
+ * editor from seeing it. So closing the popover ends the suggestion in the
+ * editor too, whatever state it is in. Otherwise the next letter typed would
+ * open the picker again, and a search in flight would go on.
+ */
+export function useEditorBoundPicker<S extends { close: () => void }>(state: S, editor: Editor | null, pluginKey: PluginKey): S {
+  return useMemo(
+    () => ({
+      ...state,
+      close: () => {
+        if (editor && !editor.isDestroyed && pluginKey.getState(editor.state)?.active) exitSuggestion(editor.view, pluginKey)
+        else state.close()
+      },
+    }),
+    [state, editor, pluginKey],
+  )
 }
 
 interface TokenPickerProps<T extends TokenPickerItem> {

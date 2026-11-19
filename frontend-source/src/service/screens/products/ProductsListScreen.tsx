@@ -20,6 +20,7 @@ import { IntegrationPreviewNotice } from '@service/components/IntegrationPreview
 import { RecordsEmptyState } from '@service/components/RecordsEmptyState'
 import { usePlatform } from '@service/contexts/platform'
 import { useTranslation } from '@service/i18n'
+import { useCan } from '@service/components/permissions'
 import { Link } from '@service/components/Link'
 import { MAX_MERGE_PRODUCTS, productsApi, liveListings, type Product, type ProductList } from '@service/api/products'
 import { integrationName, knownIntegrations } from './integrationLabels'
@@ -68,7 +69,9 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
   const showsOwners = planAllows(PRODUCT_OWNERSHIP)
   const [searchParams, setSearchParams] = useSearchParams()
   // The import runs as a recipe. A platform that says this person can't import hides it.
-  const canImport = usePlatform().capabilities.recipeImport !== false
+  // Adding, importing and merging products change them, so a role that only reads products sees the list alone.
+  const mayCreate = useCan('create', 'product')
+  const canImport = usePlatform().capabilities.recipeImport !== false && mayCreate
 
   const property = propertyId ?? wholeNumber(searchParams.get('property'))
   const integration = searchParams.get('integration') ?? ''
@@ -264,10 +267,12 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
               </Link>
             </Button>
           )}
-          <Button onClick={() => setAdding(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {translate('Add product')}
-          </Button>
+          {mayCreate && (
+            <Button onClick={() => setAdding(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {translate('Add product')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -350,6 +355,7 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
           actions={[
             {
               label: translate('Merge'),
+              requires: { action: 'update', target: 'product' },
               onClick: () => {
                 if (selected.size < 2) {
                   toast.error(translate('Select at least two products to merge.'))
@@ -369,6 +375,7 @@ export function ProductsListScreen({ propertyId, embedded = false }: { propertyI
           data={displayedProducts}
         sampleKey="products"
           selectable
+          recordTarget="product"
           selectedIds={selected}
           onSelectionChange={setSelected}
           isLoading={loading}

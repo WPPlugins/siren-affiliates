@@ -37,6 +37,12 @@ use Throwable;
  */
 class ProgramSettingsSnapshot
 {
+    /**
+     * The reward settings that set what a program pays. {@see ProgramTermsReader}
+     * words exactly these for collaborators, so the two lists can't drift.
+     */
+    public const RATE_KEYS = ['transactionPercent', 'payoutPerTransaction', 'payoutPerProduct', 'payoutPerLead'];
+
     /** The reward settings a note names, with their plain label and how to show the value. */
     private const INCENTIVE_LABELS = [
         'transactionPercent' => ['commission rate', 'percent'],

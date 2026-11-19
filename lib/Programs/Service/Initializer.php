@@ -45,6 +45,17 @@ use Siren\Programs\Service\Listeners\AddLeadConversionsNotice;
 use Siren\Programs\Service\Listeners\AddExpiryGraceNotice;
 use Siren\Utilities\Core\Events\AdminNoticesRequested;
 use Siren\Core\Support\ShippedCode;
+use Siren\Programs\Service\Providers\ProgramStatusProvider;
+use Siren\Programs\Core\Interfaces\ProgramStatusProvider as ProgramStatusProviderInterface;
+use Siren\Programs\Service\Services\ProgramGoLiveRecord;
+use Siren\Programs\Core\Interfaces\ProgramNotYetLiveMark;
+use Siren\Programs\Service\Services\LockedProgramSaves;
+use Siren\Programs\Core\Interfaces\ProgramSaveLock;
+use Siren\Programs\Service\Services\LockedCollaboratorGroupSaves;
+use Siren\Programs\Core\Interfaces\CollaboratorGroupSaveLock;
+use Siren\Programs\Core\Events\ProgramReadinessCheckRegistryInitiated;
+use Siren\Programs\Service\Listeners\RegisterCoreProgramReadinessCheck;
+use Siren\Programs\Service\Handlers\Interceptors\SaveProgramSetupProgress;
 
 final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners
 {
@@ -58,6 +69,13 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             ProgramTransactionCompilerDatastore::class => ProgramTransactionCompilerDatastoreInterface::class,
             ProgramPostConversionActionDatastore::class => ProgramPostConversionActionDatastoreInterface::class,
             PostConversionActionStrategyProvider::class => PostConversionActionStrategyProviderInterface::class,
+            ProgramStatusProvider::class => ProgramStatusProviderInterface::class,
+            // ProgramDatastore reads the mark before a permanent delete.
+            ProgramGoLiveRecord::class => ProgramNotYetLiveMark::class,
+            // One save of a program at a time, from the readiness read to the last write.
+            LockedProgramSaves::class => ProgramSaveLock::class,
+            // One change of a collaborator group at a time, against the program saves that bind it.
+            LockedCollaboratorGroupSaves::class => CollaboratorGroupSaveLock::class,
         ];
     }
 
@@ -65,6 +83,10 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
     {
         return [
             ProgramResolverRegistryInitiated::class => RegisterExtendedProgramResolvers::class,
+            // A recipe variable may stand for an existing program.
+            \Siren\Recipes\Core\Events\RecipeVariableTypeRegistryInitiated::class => \Siren\Programs\Service\Listeners\RegisterProgramRecipeVariableType::class,
+            // The readiness rules every edition shares.
+            ProgramReadinessCheckRegistryInitiated::class => RegisterCoreProgramReadinessCheck::class,
             ProgramDeleted::class => [
                 RemoveDeletedProgramSettings::class,
                 CreateNotesForProgramEdits::class,
@@ -77,6 +99,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             // registered (read side: RegisterCoreProgramResolvers).
             ProgramActionEvent::class => [
                 SaveProgramPostConversionActions::class,
+                // The create wizard's progress on a draft.
+                SaveProgramSetupProgress::class,
             ],
             TokenActionSubmitted::class => [
                 SubmitCollaboratorProgramChangeRequest::class,

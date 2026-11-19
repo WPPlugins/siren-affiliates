@@ -1,6 +1,15 @@
+import type { AwardedSaleProgramScope, DistributorCondition, PayoutKind } from '@core/types/distributor'
+import type { BonusPeriod, EarnMetric, TriggerNoun } from '@service/utils/distributor-bonus-words'
+import { awardedSaleFeeds } from './awarded-sale-links'
 import { edgeKey, type FlowEdge, type FlowEdgeKind, type FlowGraphModel, type FlowLane, type FlowNode, type FlowPath } from '@service/components/flow-graph'
 
 /** A trigger event on the chart. A type this build doesn't know still has a name, worked out from its id. */
+
+/** How many lines into one distributor make it gather them on a rail of its own. */
+const GATHER_AT = 5
+/** How far left of the end card's rail a gathering distributor's rail runs. */
+const GATHER_RAIL_OFFSET = 12
+
 export interface EventChartEvent {
   type: string
   name: string
@@ -24,6 +33,8 @@ export interface EventChartProgram {
   /** The trigger events it uses. */
   events: string[]
   reward?: EventChartReward | null
+  /** An unsaved program drawn as if live. The chart marks it "Preview" and gives it no record link. */
+  preview?: boolean
 }
 
 export interface EventChartDistributor {
@@ -31,8 +42,38 @@ export interface EventChartDistributor {
   name: string
   status: string
   collaboratorCount?: number | null
-  /** The events that add points to it. */
+  /**
+   * The events that add points to it straight from an event card. A metric
+   * that scores the sales programs award is no event, so it stays out of this
+   * list and comes in through `fedBy`.
+   */
   events: string[]
+  /**
+   * For an `awardedSale` metric, which programs' sales it counts, as stored:
+   * the scope and the two lists. Absent when it has no such metric. The
+   * chart draws an edge from each program that feeds it.
+   */
+  fedBy?: { programScope: AwardedSaleProgramScope; programIds: number[]; programGroupIds: number[] } | null
+  /** Where its pool comes from: a revenue id or `scoreTotal`. Shown on the node. */
+  poolSource?: string | null
+  /** Whether its scores are money, so the node formats them as currency. Unknown leaves amounts out. */
+  scoresMoney?: boolean
+  /** The currency a money score is in. */
+  units?: string | null
+  /** Who it pays. Each distributor is its own node, and its conditions sit on a label on the line into it. */
+  conditions?: DistributorCondition[]
+  /** Whether it pays each person their own score's part (`personal`) or shares a pool (`shared`), as `PayoutKind::of()` decides it. */
+  kind?: PayoutKind
+  /** The stored split rule (`distributionResolver`). */
+  split?: string | null
+  /** The stored pool percentage (`revenuePercentage`), of revenue or of the scores. */
+  poolPercent?: number | null
+  /** The period its counts reset with, from its schedule. */
+  period?: BonusPeriod | null
+  /** What a trigger count counts, from its metric types. */
+  triggerNoun?: TriggerNoun | null
+  /** Its metrics, for the words on what it earns. Null when the read gave none. */
+  metrics?: EarnMetric[] | null
 }
 
 export interface EventChartGroup {
@@ -64,6 +105,8 @@ export type EventNodeData =
   | { type: 'event'; event: EventChartEvent }
   | { type: 'program'; program: EventChartProgram; why: CantPayReason | null; own: boolean; inFocusGroup: boolean }
   | { type: 'distributor'; distributor: EventChartDistributor; own: boolean }
+  /** Who a distributor pays, as a label on the line into its card. */
+  | { type: 'conditions'; distributor: EventChartDistributor }
   | { type: 'cantPay'; programs: Array<{ program: EventChartProgram; why: CantPayReason }> }
   | { type: 'end'; hasGroups: boolean }
 
@@ -87,6 +130,8 @@ export interface EventGraph {
   focusPrograms: string[]
   /** Why there is no chart, when there isn't one. */
   empty: EventGraphEmpty | null
+  /** Whether a program on the chart sends the sales it awards to a distributor. */
+  feeds: boolean
 }
 
 export const END_NODE = 'can-pay'
@@ -94,6 +139,12 @@ export const CANT_PAY_NODE = 'cant-pay'
 const eventId = (type: string) => `event:${type}`
 const programId = (id: number) => `program:${id}`
 const distributorId = (id: number) => `distributor:${id}`
+const conditionsId = (id: number) => `conditions:${id}`
+
+/** Whether a distributor holds a condition the chart can read. A recipe hands its payload over unchecked, so an entry may be no condition at all. */
+function hasConditions(distributor: EventChartDistributor): boolean {
+  return (distributor.conditions ?? []).some((condition) => condition !== null && typeof condition === 'object' && typeof condition.type === 'string')
+}
 const boxId = (id: number) => `group:${id}`
 
 /**
@@ -124,8 +175,10 @@ class Builder {
   edges = new Map<string, FlowEdge>()
   lanes = new Map<string, FlowLane>()
 
-  node(id: string, phase: number, data: EventNodeData, options: { countsWhenLast?: boolean; dashed?: boolean } = {}) {
-    if (!this.nodes.has(id)) this.nodes.set(id, { id, phase, lanes: [], data, countsWhenLast: options.countsWhenLast ?? false, dashed: options.dashed })
+  node(id: string, phase: number, data: EventNodeData, options: { countsWhenLast?: boolean; dashed?: boolean; plain?: boolean } = {}) {
+    if (!this.nodes.has(id)) {
+      this.nodes.set(id, { id, phase, lanes: [], data, countsWhenLast: options.countsWhenLast ?? false, dashed: options.dashed, ...(options.plain ? { plain: true } : {}) })
+    }
   }
 
   /** One way through the graph, from an event. */
@@ -140,7 +193,7 @@ class Builder {
   }
 }
 
-const NO_GRAPH = (empty: EventGraphEmpty): EventGraph => ({ model: { lanes: [], nodes: [], edges: [] }, boxes: [], current: null, focusPrograms: [], empty })
+const NO_GRAPH = (empty: EventGraphEmpty): EventGraph => ({ model: { lanes: [], nodes: [], edges: [] }, boxes: [], current: null, focusPrograms: [], empty, feeds: false })
 
 /** Every card a card reaches along a line, whichever way the line runs. */
 function reachable(model: EventFlowModel, start: string): Set<string> {
@@ -189,8 +242,19 @@ export function endLines(model: EventFlowModel): string[] {
  * event, and everything that can pay joins at one end card. A group's programs that
  * can't pay send it no line, so when one would otherwise sit on an island, a dotted
  * line joins it to the card above it in the box.
+ *
+ * A distributor whose awarded sale metric counts a program's sales (see
+ * `awardedSaleFeeds`) gets a line from each program on the chart that can pay
+ * and feeds it, and sits a column after them, beside the end card. Only the
+ * programs whose sales count on the chart draw that line: the record on a
+ * program's chart, the group's programs on a group's chart, and the record's
+ * feeders on a distributor's chart, whose own card keeps every feeder. An
+ * event's chart counts every program. Each distributor is its own card, so
+ * each level of a sliding scale shows apart. A distributor with conditions
+ * takes its lines through a label directly above its card, in the same
+ * column, that says who it pays, and a short stub joins the two.
  */
-export function buildEventGraph({ events, programs, distributors, groups, focus }: EventGraphInput): EventGraph {
+export function buildEventGraph({ events: given, programs, distributors, groups, focus }: EventGraphInput): EventGraph {
   const groupOf = new Map<number, EventChartGroup>()
   // A program sits in one group, which the table's key guarantees.
   ;[...groups].sort((a, b) => a.id - b.id).forEach((group) => group.programIds.forEach((id) => {
@@ -201,21 +265,46 @@ export function buildEventGraph({ events, programs, distributors, groups, focus 
   const members = focusGroup ? programs.filter((program) => focusGroup.programIds.includes(program.id)) : []
 
   if (focusGroup && focusGroup.programIds.length === 0) return NO_GRAPH('group_no_programs')
-  if (events.length === 0) return NO_GRAPH('no_events')
+  if (given.length === 0) return NO_GRAPH('no_events')
 
+  const canPay = (program: EventChartProgram) => cantPayReason(program) === null
+  const givenTypes = new Set(given.map((event) => event.type))
+  const ownDistributor = focus.kind === 'distributor' ? distributors.find((distributor) => distributor.id === focus.id) : undefined
+  // A distributor's chart holds its own events and those of the programs that can pay and feed it. Any other event would sit on an island.
+  const reach = ownDistributor
+    ? new Set([
+        ...ownDistributor.events,
+        ...programs.filter((program) => canPay(program) && awardedSaleFeeds(ownDistributor, program, groups)).flatMap((program) => program.events),
+      ])
+    : givenTypes
+  const events = given.filter((event) => reach.has(event.type))
   const onChart = new Set(events.map((event) => event.type))
   const heardBy = (item: { events: string[] }) => item.events.filter((type) => onChart.has(type))
   const isOwn = (program: EventChartProgram) => focus.kind === 'program' && focus.id === program.id
   const inFocusGroup = (program: EventChartProgram) => members.includes(program)
 
   const uses = programs.filter((program) => heardBy(program).length > 0 || isOwn(program) || inFocusGroup(program))
-  const canPay = (program: EventChartProgram) => cantPayReason(program) === null
   const drawn = uses.filter((program) => canPay(program) || isOwn(program) || inFocusGroup(program))
   const folded = uses.filter((program) => !drawn.includes(program))
+  // A program that can't pay awards no sale, so it feeds nothing.
+  const feedersOf = (distributor: EventChartDistributor) => drawn.filter((program) => canPay(program) && heardBy(program).length > 0 && awardedSaleFeeds(distributor, program, groups))
+  /*
+   * The programs whose sales count on this chart. A program's chart counts its
+   * own, a group's its members', and a distributor's the programs that feed it,
+   * so a bonus two steps from the record stays off. An event's chart counts
+   * every program on it.
+   */
+  const counting: EventChartProgram[] | null =
+    focus.kind === 'program' ? drawn.filter(isOwn) : focusGroup ? drawn.filter(inFocusGroup) : ownDistributor ? feedersOf(ownDistributor) : null
+  // The record's own distributor keeps every feeder. Any other only those that count here.
+  const shownFeedersOf = (distributor: EventChartDistributor) =>
+    distributor === ownDistributor || counting === null ? feedersOf(distributor) : feedersOf(distributor).filter((program) => counting.includes(program))
   const shownDistributors = distributors.filter((distributor) => {
     const own = focus.kind === 'distributor' && focus.id === distributor.id
-    return own || (distributor.status === 'active' && heardBy(distributor).length > 0)
+    return own || (distributor.status === 'active' && (heardBy(distributor).length > 0 || shownFeedersOf(distributor).length > 0))
   })
+  // Nothing adds to the record when no event does and no program that can pay feeds it.
+  if (ownDistributor && heardBy(ownDistributor).length === 0 && feedersOf(ownDistributor).length === 0) return NO_GRAPH('no_events')
 
   if (focus.kind === 'event' && uses.length === 0 && shownDistributors.length === 0) return NO_GRAPH('nothing_uses_event')
 
@@ -263,20 +352,33 @@ export function buildEventGraph({ events, programs, distributors, groups, focus 
     const anchorPrograms = focusGroup ? drawn.filter((program) => inFocusGroup(program) && canPay(program)) : ordered.filter((program) => isOwn(program) && canPay(program))
     const anchors = (anchorPrograms.length > 0 ? anchorPrograms : [firstPaying]).map((program) => programId(program.id))
     builder.node(END_NODE, 2, { type: 'end', hasGroups: drawn.some((program) => groupOf.has(program.id)) }, { countsWhenLast: true })
-    ;(builder.nodes.get(END_NODE) as FlowNode<EventNodeData>).block = { order: 0, collects: true, anchors }
+    // On a distributor's chart the end card leads its column, so the record sits right under it.
+    ;(builder.nodes.get(END_NODE) as FlowNode<EventNodeData>).block = { order: 0, collects: true, anchors, ...(focus.kind === 'distributor' ? { lead: true } : {}) }
   }
 
   let order = 1
   const distributorOwn = (distributor: EventChartDistributor) => focus.kind === 'distributor' && focus.id === distributor.id
   const ownDistributors = shownDistributors.filter(distributorOwn)
   const otherDistributors = shownDistributors.filter((distributor) => !distributorOwn(distributor)).sort(byName)
+  // A distributor's lines end at its card, through the label saying who it pays when it has conditions.
+  const distributorTail = (distributor: EventChartDistributor) => [...(hasConditions(distributor) ? [conditionsId(distributor.id)] : []), distributorId(distributor.id)]
   const placeDistributor = (distributor: EventChartDistributor) => {
     const id = distributorId(distributor.id)
     const own = distributorOwn(distributor)
     const counts = distributor.status === 'active'
-    builder.node(id, 1, { type: 'distributor', distributor, own }, { countsWhenLast: counts, dashed: own && !counts })
-    ;(builder.nodes.get(id) as FlowNode<EventNodeData>).block = { order: order++ }
-    heardBy(distributor).forEach((type) => builder.route([eventId(type), id], 'points'))
+    const phase = shownFeedersOf(distributor).length > 0 ? 2 : 1
+    // Five or more lines in gather on a rail of their own, left of the end card's, in place of a fan of curves.
+    const gathers = shownFeedersOf(distributor).length + heardBy(distributor).length >= GATHER_AT ? { collects: true, railOffset: GATHER_RAIL_OFFSET } : {}
+    // The record leads its column, under the end card.
+    const lead = own ? { lead: true } : {}
+    // The label sits directly above its card, in the same column, and takes the lines in.
+    if (hasConditions(distributor)) {
+      builder.node(conditionsId(distributor.id), phase, { type: 'conditions', distributor }, { plain: true })
+      ;(builder.nodes.get(conditionsId(distributor.id)) as FlowNode<EventNodeData>).block = { order: order++, ...lead, ...gathers }
+    }
+    builder.node(id, phase, { type: 'distributor', distributor, own }, { countsWhenLast: counts, dashed: own && !counts })
+    ;(builder.nodes.get(id) as FlowNode<EventNodeData>).block = { order: order++, ...lead, ...(hasConditions(distributor) ? {} : gathers) }
+    heardBy(distributor).forEach((type) => builder.route([eventId(type), ...distributorTail(distributor)], 'points'))
   }
 
   ownDistributors.forEach(placeDistributor)
@@ -292,6 +394,15 @@ export function buildEventGraph({ events, programs, distributors, groups, focus 
 
   otherDistributors.forEach(placeDistributor)
 
+  // Each route of a program that feeds a distributor runs on into it, once every card is placed.
+  let feeds = false
+  shownDistributors.forEach((distributor) =>
+    shownFeedersOf(distributor).forEach((program) => {
+      feeds = true
+      heardBy(program).forEach((type) => builder.route([eventId(type), programId(program.id), ...distributorTail(distributor)], 'points'))
+    }),
+  )
+
   if (folded.length > 0) {
     const entries = folded.map((program) => ({ program, why: cantPayReason(program) as CantPayReason }))
     builder.node(CANT_PAY_NODE, 1, { type: 'cantPay', programs: entries }, { dashed: true })
@@ -300,6 +411,10 @@ export function buildEventGraph({ events, programs, distributors, groups, focus 
   }
 
   const model: EventFlowModel = { lanes: [...builder.lanes.values()], nodes: [...builder.nodes.values()], edges: [...builder.edges.values()] }
+  // A label joins its card by a short line down the column.
+  model.edges.forEach((edge) => {
+    if (edge.from.startsWith('conditions:')) edge.stub = true
+  })
 
   // A group's program that can't pay can sit on an island, since it sends the end card no line. Each one joins the card above it.
   if (focusGroup && !isConnected(model)) {
@@ -320,6 +435,7 @@ export function buildEventGraph({ events, programs, distributors, groups, focus 
     current: focus.kind === 'event' ? eventId(focus.type) : focus.kind === 'group' ? boxId(focus.id) : ownNode,
     focusPrograms: members.map((member) => programId(member.id)),
     empty: null,
+    feeds,
   }
 }
 

@@ -22,6 +22,8 @@ export interface FlowNode<TData> {
   countsWhenLast: boolean
   /** Draws a dashed card, for a stop. */
   dashed?: boolean
+  /** Draws its content as a label on a line, with no card round it. */
+  plain?: boolean
   /** Where the node sits in a chart drawn by {@link BlockFlowGraph}. */
   block?: FlowNodeBlock
   data: TData
@@ -37,6 +39,10 @@ export interface FlowNodeBlock {
   anchors?: string[]
   /** Takes the lines of a box as one line, so a box sends one line however many cards it holds. */
   collects?: boolean
+  /** Goes first in its column, whatever its lines want. */
+  lead?: boolean
+  /** How much further left than usual its collecting rail runs, so two rails in one gap never overlap. */
+  railOffset?: number
 }
 
 /**
@@ -51,6 +57,8 @@ export interface FlowEdge {
   to: string
   kind: FlowEdgeKind
   ref?: boolean
+  /** A step drawn as a short line from the foot of one card to the head of the card under it, in the same column. */
+  stub?: boolean
   /**
    * Which lanes a `renew` edge joins, as pairs of the lane it leaves and the lane
    * it enters. A path takes the edge only from the lane that leads to it, so one

@@ -3,7 +3,7 @@ Contributors: alexstandiford, skagia
 Tags: affiliate, referral, affiliate marketing, commission, partner program
 Requires at least: 6.4
 Tested up to: 7.1
-Stable tag: 3.6.268
+Stable tag: 3.6.269
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -224,6 +224,59 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 22. Siren Cloud: move the commission and payout work off your store
 
 == Changelog ==
+
+= 3.6.269 =
+
+* Changed: If your own code or an outside tool sends refunds to Siren, it must now include each refund's id from your store, as refundId, or Siren won't record the refund. Stores that use Siren's built-in integrations need to do nothing, and a refund sent twice is recorded once.
+* New: A distributor can pay each collaborator a bonus on their own sales in the programs or program groups you choose, once they meet the conditions you set, such as a minimum number of sales. In Siren Cloud, collaborators follow their progress under Pools and bonuses in their portal.
+* New: Add Program and Add Distributor walk you through setup one step at a time, with a note on what each step does and a flowchart of what you have built so far. You can save a program half set up as a draft and finish it later with Continue setup. A draft earns nothing and sends no announcements.
+* New: Three more staff roles on WordPress and in Siren Cloud. A Program Manager runs programs, collaborators and applications. A Payout Manager approves and sends payouts and manages the Stripe and PayPal keys. A Viewer can look around but can't change anything.
+* New: A recipe can add a bonus to a program you already run. When you import it, Siren asks which of your programs to use, with a search to find it.
+* Improved: The flowcharts on program, program group, event and distributor screens show which bonuses each program's sales feed, what each one pays, who keeps it and its conditions, in plain words.
+* Improved: A distributor's screen opens with what it pays, to whom, when and on what condition. On program and distributor screens the flowchart sits behind a toggle, so the settings come first.
+* Improved: The collaborator portal keeps Profile, sign out and a Dark mode switch in an account menu at the bottom of the sidebar, as the admin dashboard does. In Siren Cloud, the menu also holds Email preferences and Linked emails.
+* Improved: Older activity notes no longer store the email address of the member who made the change. They read the same as before.
+* Improved: Draft programs now appear at the top of the programs list, ahead of active and inactive programs, whichever column you sort by.
+* Improved: Program and distributor screens leave out a field that doesn't apply, such as the month on a schedule that runs every week or month, and the auto-approve line on a program that rewards leads.
+* Improved: A distributor's schedule step says that on the day you choose, Siren records what each collaborator is owed, and money moves only when you run a payout. A program's fixed reward field is labelled Reward amount.
+* Improved: On program and distributor screens, each closed card shows its main setting first in large type, such as "20% of each sale", with the details in small labels. Click anywhere on a card to change it.
+* Improved: The help tips for each way of giving credit, and for each way a distributor splits its pool, show a small example chart of who gets what.
+* Improved: Saving a program with many collaborators picked or removed is much faster. The activity notes and emails for the new collaborators now follow a moment later.
+* Improved: On a store connected to Siren Cloud, the Siren log records one warning when Siren Cloud stops answering and one note when it answers again, instead of a warning for every page read in between.
+* Improved: Approval requests and the emails sent to admins now also go to Platform Managers and Program Managers. In Siren Cloud, a manager who works on some stores only gets the emails about those stores.
+* Improved: On program and distributor screens, a step you still need to fill in turns yellow on the flowchart with a short prompt, such as "Choose which parts of a sale count", in place of the "Before you can save" box. Pressing Save takes you to the first yellow step.
+* Improved: Importing a recipe now walks you through it one step at a time, and its review step says what each new distributor pays, when, and on what condition before anything is created.
+* Improved: On program and distributor screens, the Continue, Create and Update buttons stay easy to read while a step still needs an answer, screen readers no longer call them unavailable, and pressing one takes you to that step.
+* Fixed: A distributor's screen and flowchart name every collaborator you picked, even on stores with more than 200 collaborators.
+* Fixed: Saving a program or distributor keeps a reward that needs an integration that isn't connected, such as a coupon reward while your store is disconnected, along with its amount. The screen marks it "Kept as is" and lets you remove it.
+* Fixed: Removing collaborators from a program on the program screen now adds the same "removed from program" activity note that removing them from the collaborator list does.
+* Fixed: Merging customers and choosing a property for products on a WordPress site now show the questions to answer instead of ending in an error.
+* Fixed: Gravity Forms entries from visitors who are not logged in now raise a lead for the referring collaborator.
+* Fixed: On WordPress, a collaborator whose account is deactivated or waiting for approval can view their portal but not change it, as in Siren Cloud.
+* Fixed: A program that pays only on the products a collaborator owns, such as a royalty or a vendor split, now pays the owners you set in Siren on every sale, from a Medusa store or any store connected to Siren Cloud as from WooCommerce, Easy Digital Downloads, North Commerce, LifterLMS, LearnDash, Gravity Forms, Stripe and Shopify. A variation with no owner of its own pays its parent product's owners.
+* Fixed: On WordPress, when a collaborator, a Siren staff member or an administrator signs in, a referral visit tied to their own account stops counting, so their own purchases don't earn a referral reward.
+* Fixed: A store that runs the Siren Cloud Connector keeps its checkout, its Siren Cloud screen, the updates Siren Cloud sends it and WP-CLI working after it updates to this version.
+* Fixed: A distributor now pays each person's share once when two runs of the same distribution overlap, and a distribution that was interrupted finishes without repeating a share.
+* Security: Security hardening for reports.
+* New: In Siren Cloud, collaborators get a My organizations screen with what they earned and were paid in each organization, in its own currency, monthly charts, their top programs, and any payout that failed or needs their payout details. Organizations they have left stay under Past with what each still owes them.
+* New: In Siren Cloud, collaborators get an earnings statement of every reward and payout across their organizations, by month, which they can narrow to one organization or program and download as a CSV file. It stays theirs after an organization removes them.
+* New: In Siren Cloud, the collaborator portal opens on one dashboard across every organization a collaborator works with, showing visits, conversions, orders, earnings and revenue over time, with filters for dates, organizations, programs, coupon codes and links.
+* New: In Siren Cloud, collaborators choose which emails they get from each organization, down to a single email, and every email from an organization carries a one-click unsubscribe for that organization.
+* New: In Siren Cloud, Pro and Full-Service organizations can add their own events on the Events screen, such as "Posted a comment", and count them in programs and distributors like a site visit. Your site sends each event to Siren with an API key, and recipes carry these events too.
+* New: In Siren Cloud, the product tour points at the sidebar link or menu item that opens each page before it goes there, so you learn the way yourself.
+* New: In Siren Cloud, How you earn in the collaborator portal shows each team program a collaborator can earn from, such as one that pays them when someone below them on their team makes a sale, with that program's rate.
+* Improved: In Siren Cloud, the activity feed names the member behind every change in your organization, such as generating payouts or changing payout settings, members, billing or stores, and says "the system" when Siren made the change.
+* Improved: In Siren Cloud, the product tour waits a moment longer before saying a screen is loading, so a list that arrives just after the page opens shows without a loading card first.
+* Improved: In Siren Cloud, Switch organization shows a count beside each organization where something needs you, such as applications waiting for your review or payouts you can retry.
+* Improved: In Siren Cloud, picking a role for a member shows what that role does, with a help tip that lists what it can and can't do.
+* Improved: In Siren Cloud, each screen offers only the actions your role can take. A Viewer sees every screen without buttons to change anything, a Program Manager sees payouts without the buttons that send money, and a Payout Manager sees programs read only.
+* Improved: In Siren Cloud, a collaborator who has not set up a login yet, such as one who came over when a store moved to Siren Cloud, is emailed a link to set one up when they try to sign in, reset their password, or apply again.
+* Improved: In Siren Cloud, admins get an email 7 days and 1 day before a free trial ends.
+* Improved: In Siren Cloud, Platform Managers can review and approve collaborator applications.
+* Improved: In Siren Cloud, the product tour's example payouts include one waiting for its collaborator to set up PayPal, and the tour's highlight and card stay in place as the page loads, at any window size.
+* Fixed: In Siren Cloud, pressing Escape in the email editor now closes the merge tag list and keeps it closed as you keep typing.
+* Fixed: In Siren Cloud, analytics screens fill in on their own instead of staying blank.
+* Security: Security hardening for email address confirmation in Siren Cloud.
 
 = 3.6.268 =
 
@@ -586,10 +639,6 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 = 3.2.6 =
 
 * Improved: Maintenance and stability improvements.
-
-= 3.2.5 =
-
-* Fixed: An issue that could stop Siren Lite from loading or showing its admin menu.
 
 == Upgrade Notice ==
 

@@ -16,6 +16,12 @@ namespace Siren\Core\Interfaces;
  *
  * Do not mark a controller that must keep a row when it answers with an
  * error, such as a failed sign-in that records the attempt.
+ *
+ * Do not mark a controller that holds a lock from the shared lock table
+ * through its save, such as UpdateProgram. The lock row must be written
+ * outside any transaction, and released after it ends, so such a controller
+ * runs its own unit inside the lock, broadcasts its action event inside that
+ * unit, and keeps only response shaping for its interceptors.
  */
 interface RunsInUnitOfWork
 {

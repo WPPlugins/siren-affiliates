@@ -18,6 +18,12 @@ class OrgsTable extends Table
     /** An IANA name is under 64 characters. */
     public const TIME_ZONE_LENGTH = 64;
 
+    /** An OrgLogoKey is under 64 characters. */
+    public const LOGO_KEY_LENGTH = 64;
+
+    /** A logo address: the public base plus `/org-logos/` and the key. */
+    public const LOGO_URL_LENGTH = 512;
+
     public function getUnprefixedName(): string
     {
         return 'orgs';
@@ -35,7 +41,7 @@ class OrgsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '2';
+        return '3';
     }
 
     public function getColumns(): array
@@ -50,6 +56,11 @@ class OrgsTable extends Table
             // An IANA name such as America/New_York. Only reads use it, to say
             // which days a moment falls on. Analytics stores every moment in UTC.
             new Column('timeZone', 'VARCHAR', [self::TIME_ZONE_LENGTH], "NOT NULL DEFAULT 'UTC'"),
+            // The org's logo (Cloud only): the stored image's name, and the
+            // address every reader shows beside the name. Both null when the
+            // org has none. See docs/architecture/org-logo.md.
+            new Column('logoKey', 'VARCHAR', [self::LOGO_KEY_LENGTH], 'NULL DEFAULT NULL'),
+            new Column('logoUrl', 'VARCHAR', [self::LOGO_URL_LENGTH], 'NULL DEFAULT NULL'),
             (new DateCreatedFactory())->toColumn(),
             (new DateModifiedFactory())->toColumn(),
         ];

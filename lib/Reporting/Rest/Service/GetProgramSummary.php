@@ -20,6 +20,7 @@ use Siren\Fulfillments\Core\Models\Payout;
 use Siren\Inbound\Core\Models\InboundConnection;
 use Siren\Obligations\Core\Models\Obligation;
 use Siren\Organizations\Core\Models\OrgWideRecords;
+use Siren\Properties\Core\Interfaces\PropertyContextProvider;
 use Siren\Reporting\Service\Services\ProgramSummaryService;
 
 /**
@@ -40,8 +41,10 @@ use Siren\Reporting\Service\Services\ProgramSummaryService;
  *  - `connections`: inbound connections. Idle connections a check found
  *    broken ({@see \Siren\Reporting\Service\Services\ConnectionHealthService::problems()}).
  *
- * Every number is worked out in the database and kept to the organization,
- * and to the Properties the person may read. See {@see ProgramSummaryService}.
+ * Every returned number is worked out in the database and kept to the
+ * organization and the Properties the person may read. Sections whose source
+ * rows have no Property key are left out for a property-limited person. See
+ * {@see ProgramSummaryService}.
  */
 class GetProgramSummary implements Controller, HasMiddleware, HasInterceptors
 {
@@ -60,6 +63,7 @@ class GetProgramSummary implements Controller, HasMiddleware, HasInterceptors
         protected Response $response,
         protected ProgramSummaryService $summary,
         protected ResponseNormalizerInterceptor $responseNormalizerInterceptor,
+        protected PropertyContextProvider $propertyContext,
         CurrentContextResolverStrategy $currentContextResolverStrategy,
         AuthPolicyEvaluatorService $authPolicyEvaluatorService
     ) {
@@ -77,6 +81,18 @@ class GetProgramSummary implements Controller, HasMiddleware, HasInterceptors
             if ($user !== null && $user->canDoAction(new Action(ActionTypes::Read, $record))) {
                 $sections[] = $section;
             }
+        }
+
+        if ($this->propertyContext->getAccessiblePropertyIds() !== null) {
+            // Collaborators and payouts carry no Property, so their counts are
+            // organization-wide. A member limited to some Properties gets only
+            // the sections read from rows stamped with a Property. Viewing one
+            // Property is a filter, so it does not change the sections a
+            // member with every Property gets.
+            $sections = array_values(array_diff($sections, [
+                ProgramSummaryService::COLLABORATORS,
+                ProgramSummaryService::PAYOUTS,
+            ]));
         }
 
         return $this->response->setJson($this->summary->summarize($sections))->setStatus(200);

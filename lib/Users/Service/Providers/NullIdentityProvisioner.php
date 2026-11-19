@@ -62,9 +62,19 @@ class NullIdentityProvisioner implements IdentityProvisioner
     }
 
     /**
+     * With no authority there is no account to read.
+     *
      * @inheritDoc
      */
-    public function sendEmailConfirmationCode(string $email): EmailConfirmationResult
+    public function accountState(string $accountId): EmailConfirmationResult
+    {
+        return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function sendEmailConfirmationCode(string $email, bool $reconfirm = false): EmailConfirmationResult
     {
         return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
     }
@@ -72,7 +82,7 @@ class NullIdentityProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
-    public function confirmEmail(string $email, string $code): EmailConfirmationResult
+    public function confirmEmail(string $email, string $code, bool $reconfirm = false): EmailConfirmationResult
     {
         return new EmailConfirmationResult(EmailConfirmationOutcome::Confirmed);
     }
@@ -88,7 +98,15 @@ class NullIdentityProvisioner implements IdentityProvisioner
     /**
      * @inheritDoc
      */
-    public function unconfirmedAddress(string $accountId): ?string
+    public function unconfirmedAddress(string $accountId, bool $reconfirm = false): ?string
+    {
+        return null;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function holdsPassword(string $accountId): ?bool
     {
         return null;
     }
@@ -109,7 +127,7 @@ class NullIdentityProvisioner implements IdentityProvisioner
      *
      * @inheritDoc
      */
-    public function deleteUnconfirmedAccountById(string $accountId): EmailConfirmationResult
+    public function deleteUnconfirmedAccountById(string $accountId, bool $evenConfirmed = false): EmailConfirmationResult
     {
         return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
     }
@@ -120,6 +138,16 @@ class NullIdentityProvisioner implements IdentityProvisioner
      * @inheritDoc
      */
     public function deactivateUnconfirmedAccount(string $email): EmailConfirmationResult
+    {
+        return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
+    }
+
+    /**
+     * With no authority there is no login to deactivate.
+     *
+     * @inheritDoc
+     */
+    public function deactivateAccountById(string $accountId): EmailConfirmationResult
     {
         return new EmailConfirmationResult(EmailConfirmationOutcome::NoAccount);
     }

@@ -9,28 +9,66 @@ use WP_User;
 
 class SirenUserLocatorStrategy implements SirenUserStrategyInterface
 {
+    /** @inheritDoc */
+    public function getAdmins(): array
+    {
+        return $this->usersInRoles(['administrator']);
+    }
+
     /**
-     * Retrieves users who have any of the specified roles, including administrators who are automatically included in the result set.
+     * @inheritDoc
      *
-     * @param string ...$roles One or more role names to filter by. Users must have at least one of the specified roles.
+     * WordPress has no property limits, so the property changes nothing.
+     */
+    public function getProgramManagers(?int $propertyId = null): array
+    {
+        return $this->usersInRoles(['administrator', 'siren_platform_manager', 'siren_program_manager']);
+    }
+
+    /**
+     * Retrieves users who hold any of the specified Siren roles, plus every
+     * administrator.
+     *
+     * @param string ...$roles One or more Siren role names, such as `program_manager`.
      * @return array Array of User objects representing users with any of the specified roles plus administrators.
-     * @see SirenUserStrategyInterface::getUsersWithAllRoles()
      */
     public function getUsersWithAllRoles(string ...$roles): array
     {
-        $query = new \WP_User_Query([
-            'role__in' => array_merge(['administrator'], $roles)
-        ]);
-
-        return Arr::map($query->get_results(), fn(WP_User $user) => new User($user));
+        return $this->getUsersWithAnyRoles(...$roles);
     }
 
+    /** @inheritDoc */
     public function getUsersWithAnyRoles(string ...$roles): array
     {
-        $query = new \WP_User_Query([
-            'role__in' => ['administrator', $roles]
-        ]);
+        return $this->usersInRoles(['administrator', ...array_values(array_map([self::class, 'wordPressRole'], $roles))]);
+    }
 
-        return Arr::map($query->get_results(), fn(WP_User $user) => new User($user));
+    /**
+     * The WordPress role that carries a Siren role: the name with the
+     * `siren_` prefix. A name that already carries it is left alone.
+     */
+    public static function wordPressRole(string $role): string
+    {
+        return str_starts_with($role, 'siren_') || $role === 'administrator' ? $role : 'siren_' . $role;
+    }
+
+    /**
+     * @param list<string> $roles WordPress role names.
+     * @return User[]
+     */
+    protected function usersInRoles(array $roles): array
+    {
+        return Arr::map($this->findUsers(array_values(array_unique($roles))), fn(WP_User $user) => new User($user));
+    }
+
+    /**
+     * Every WordPress user who holds at least one of the roles.
+     *
+     * @param list<string> $roles WordPress role names.
+     * @return WP_User[]
+     */
+    protected function findUsers(array $roles): array
+    {
+        return (new \WP_User_Query(['role__in' => $roles]))->get_results();
     }
 }

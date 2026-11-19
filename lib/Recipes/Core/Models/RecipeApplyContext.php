@@ -38,6 +38,19 @@ final class RecipeApplyContext
     public readonly array $collaboratorIdsByKey;
 
     /**
+     * The member who applied the recipe, or null when no member did, such as
+     * a generator scenario. Only the id travels, and the notes link it.
+     */
+    public readonly ?int $actorId;
+
+    /**
+     * The existing record each of the recipe's variables ties to, as the
+     * person answered. Read by RecipeApplyRequested's id lookups after the
+     * maps of created records, and never counted as created.
+     */
+    public readonly RecipeVariableAnswers $variableAnswers;
+
+    /**
      * @param array<string, int> $programIdsByKey
      * @param array<string, int> $programGroupIdsByKey
      * @param array<string, int> $distributorIdsByKey
@@ -53,6 +66,8 @@ final class RecipeApplyContext
         array $distributorIdsByKey = [],
         array $collaboratorGroupIdsByKey = [],
         array $collaboratorIdsByKey = [],
+        ?int $actorId = null,
+        ?RecipeVariableAnswers $variableAnswers = null,
     ) {
         $this->stanza = $stanza;
         $this->offset = max(0, $offset);
@@ -62,6 +77,8 @@ final class RecipeApplyContext
         $this->distributorIdsByKey = $distributorIdsByKey;
         $this->collaboratorGroupIdsByKey = $collaboratorGroupIdsByKey;
         $this->collaboratorIdsByKey = $collaboratorIdsByKey;
+        $this->actorId = $actorId !== null && $actorId > 0 ? $actorId : null;
+        $this->variableAnswers = $variableAnswers ?? new RecipeVariableAnswers();
     }
 
     public function isInBatch(string $stanza): bool

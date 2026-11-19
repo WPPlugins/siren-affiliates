@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Link } from '@service/components/Link'
 import { ArrowUpDown, ArrowUp, ArrowDown, Pencil, Trash2 } from 'lucide-react'
 import {
@@ -15,6 +16,7 @@ import {
 import { cn } from '@service/components/lib/utils'
 import { useTourSample } from '@service/contexts/tour-sample'
 import { TourSampleBadge, TourSampleBanner } from '@service/components/tour-sample'
+import { usePermits } from '@service/components/permissions'
 
 export interface ColumnDef<T> {
   id: string
@@ -65,8 +67,36 @@ export interface DataTableProps<T extends { id: number }> {
 
   // Hover actions
   getRowHref?: (item: T) => string
+  /**
+   * With `getRowHref`, opens that address from anywhere on the row, not just
+   * its first cell, so a row has one target. A click on a link, button or
+   * field inside the row keeps its own meaning. The row takes focus and Enter
+   * opens it, so the keyboard reaches what the mouse does. Off unless a
+   * screen asks, so no other table changes. It follows the router, so it is
+   * for screens outside WordPress.
+   * Packet pkt/1075-v2-my-orgs-table.
+   */
+  wholeRowOpensHref?: boolean
+  /**
+   * The id of an element that describes the first cell's row link (its
+   * `aria-describedby`), so the link's name stays short while a description
+   * carries more. Return undefined for none.
+   */
+  getRowLinkDescribedBy?: (item: T) => string | undefined
   onEdit?: (item: T) => void
   onDelete?: (item: T) => void
+  /**
+   * The grant target the rows are, by its stable key, such as `program`.
+   * With it, the row's edit button needs `update` on it, its delete button
+   * needs `delete`, and the selection checkboxes need one of the two, so a
+   * role that can change none of the rows sees them read only.
+   */
+  recordTarget?: string
+  /**
+   * A bulk action only reads the selected rows, such as Export CSV, so a
+   * role that may read `recordTarget` keeps the selection checkboxes too.
+   */
+  selectionReads?: boolean
 
   // Sorting
   sortField?: string
@@ -86,6 +116,16 @@ export interface DataTableProps<T extends { id: number }> {
    * aria-current, so it can be found at a glance and by a screen reader.
    */
   currentRowId?: number
+
+  /**
+   * The tour spot each row is, such as `payout-row`, so a tour step can point
+   * at a row. Each row also carries its record's id in `data-tour-record`,
+   * so a step can point at one record's row.
+   */
+  rowTour?: string
+
+  /** What a screen reader calls the table, for a screen that holds more than one. */
+  ariaLabel?: string
 }
 
 export function DataTable<T extends { id: number }>({
@@ -93,14 +133,18 @@ export function DataTable<T extends { id: number }>({
   data: records,
   isLoading = false,
   emptyMessage = 'No items found.',
-  selectable = false,
+  selectable: selectableOffered = false,
   selectedIds = new Set(),
   onSelectionChange,
   isRowSelectable,
   getRowLabel = defaultRowLabel,
   getRowHref,
+  wholeRowOpensHref = false,
+  getRowLinkDescribedBy,
   onEdit: editRecord,
   onDelete: deleteRecord,
+  recordTarget,
+  selectionReads = false,
   sortField,
   sortOrder,
   onSort,
@@ -108,14 +152,21 @@ export function DataTable<T extends { id: number }>({
   sampleKey,
   sample = false,
   currentRowId,
+  rowTour,
+  ariaLabel,
 }: DataTableProps<T>) {
   // The tour's example records stand in for an empty list, and never for
   // real ones. They can't be selected, opened or changed.
   const tourRows = useTourSample<T[]>(sampleKey)
   const showsSample = sample || (tourRows !== null && !isLoading && records.length === 0)
   const data = !sample && showsSample && tourRows ? tourRows : records
-  const onEdit = showsSample ? undefined : editRecord
-  const onDelete = showsSample ? undefined : deleteRecord
+  const permits = usePermits()
+  const mayUpdate = recordTarget === undefined || permits('update', recordTarget)
+  const mayDelete = recordTarget === undefined || permits('delete', recordTarget)
+  const onEdit = showsSample || !mayUpdate ? undefined : editRecord
+  const onDelete = showsSample || !mayDelete ? undefined : deleteRecord
+  const mayRead = recordTarget === undefined || permits('read', recordTarget)
+  const selectable = selectableOffered && (mayUpdate || mayDelete || (selectionReads && mayRead))
   const hasHoverActions = !!(onEdit || onDelete)
   const selectableRows = isRowSelectable ? data.filter(isRowSelectable) : data
   const allSelected = selectableRows.length > 0 && selectableRows.every((item) => selectedIds.has(item.id))
@@ -172,7 +223,7 @@ export function DataTable<T extends { id: number }>({
     >
       {/* A screen that passes its own example rows shows its own notice. */}
       {showsSample && !sample && <TourSampleBanner className="rounded-t-lg border-b" />}
-      <Table>
+      <Table aria-label={ariaLabel}>
         <TableHeader>
           <TableRow>
             {selectable && (
@@ -255,11 +306,14 @@ export function DataTable<T extends { id: number }>({
                     onSelect={(checked) => handleSelectRow(item.id, checked)}
                     rowLabel={getRowLabel(item)}
                     getRowHref={getRowHref}
+                    wholeRowOpensHref={wholeRowOpensHref}
+                    getRowLinkDescribedBy={getRowLinkDescribedBy}
                     onEdit={onEdit}
                     onDelete={onDelete}
                     hasHoverActions={hasHoverActions}
                     isSample={showsSample}
                     isCurrent={currentRowId !== undefined && item.id === currentRowId}
+                    rowTour={rowTour}
                   />
                   {expanded !== null && expanded !== undefined && (
                     <TableRow className="hover:bg-transparent">
@@ -289,6 +343,8 @@ interface DataTableRowProps<T extends { id: number }> {
   /** The name the row's checkbox is announced with. */
   rowLabel: string
   getRowHref?: (item: T) => string
+  wholeRowOpensHref?: boolean
+  getRowLinkDescribedBy?: (item: T) => string | undefined
   onEdit?: (item: T) => void
   onDelete?: (item: T) => void
   hasHoverActions?: boolean
@@ -296,6 +352,8 @@ interface DataTableRowProps<T extends { id: number }> {
   isSample?: boolean
   /** The row for the record the screen is about. */
   isCurrent?: boolean
+  /** The tour spot the row is. */
+  rowTour?: string
 }
 
 /**
@@ -320,24 +378,31 @@ function DataTableRow<T extends { id: number }>({
   onSelect,
   rowLabel,
   getRowHref,
+  wholeRowOpensHref = false,
+  getRowLinkDescribedBy,
   onEdit,
   onDelete,
   hasHoverActions,
   isSample = false,
   isCurrent = false,
+  rowTour,
 }: DataTableRowProps<T>) {
   const [isHovered, setIsHovered] = React.useState(false)
   // An example row shows a ticked box where the tour explains selecting.
   const sampleSelected = isSample && (item as { tourSelected?: boolean }).tourSelected === true
 
-  return (
+  const renderRow = (opened: RowOpensProps = {}) => (
     <TableRow
+      {...opened}
       data-state={isSelected || sampleSelected ? 'selected' : undefined}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       aria-current={isCurrent ? 'true' : undefined}
+      data-tour={rowTour}
+      data-tour-record={rowTour ? item.id : undefined}
       className={cn(
         'group',
+        opened.className,
         isSample && 'bg-primary/5 hover:bg-primary/5',
         // The soft accent the sidebar marks the open page with, and nothing louder.
         isCurrent && 'bg-accent hover:bg-accent'
@@ -367,6 +432,10 @@ function DataTableRow<T extends { id: number }>({
           ) : index === 0 && getRowHref ? (
             <Link
               to={getRowHref(item)}
+              aria-describedby={getRowLinkDescribedBy?.(item)}
+              
+              // With the whole row opening it, the row is the one tab stop.
+              tabIndex={wholeRowOpensHref ? -1 : undefined}
               className="font-medium text-primary hover:underline"
             >
               {column.cell(item)}
@@ -413,6 +482,41 @@ function DataTableRow<T extends { id: number }>({
       )}
     </TableRow>
   )
+
+  const opensHref = wholeRowOpensHref && getRowHref && !isSample ? getRowHref(item) : null
+
+  return opensHref === null ? renderRow() : <RowOpensHref href={opensHref}>{renderRow}</RowOpensHref>
+}
+
+type RowOpensProps = Pick<React.HTMLAttributes<HTMLTableRowElement>, 'className' | 'tabIndex' | 'onClick' | 'onKeyDown'>
+
+/** What inside a row keeps its own meaning when the row opens an address. */
+const OWN_MEANING = 'a, button, input, select, textarea, label, [role="button"], [role="checkbox"], [role="menuitem"]'
+
+/**
+ * Makes one row open `href` from a click anywhere on it, or Enter on the
+ * focused row. It lives apart from the row because it reads the router, which
+ * a table that never opens rows by address does not need.
+ */
+function RowOpensHref({ href, children }: { href: string; children: (props: RowOpensProps) => React.ReactNode }) {
+  const navigate = useNavigate()
+
+  return children({
+    className: 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+    tabIndex: 0,
+    onClick: (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const target = event.target as Element
+      const inner = target.closest(OWN_MEANING)
+      if (inner !== null && event.currentTarget.contains(inner)) return
+      // Selecting text in a row is not a request to open it.
+      if (window.getSelection()?.toString()) return
+      navigate(href)
+    },
+    onKeyDown: (event) => {
+      if (event.key === 'Enter' && event.target === event.currentTarget) navigate(href)
+    },
+  }) as React.ReactElement
 }
 
 DataTable.displayName = 'DataTable'

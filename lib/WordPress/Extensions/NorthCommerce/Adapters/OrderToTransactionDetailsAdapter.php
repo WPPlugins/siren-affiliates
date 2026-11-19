@@ -8,7 +8,6 @@ use North_Commerce_Db_Entity_Access;
 use NorthCommerce\Db\Collections\ProductTypes;
 use NorthCommerce\Models\OrderModel;
 use NorthCommerce\Models\ProductModel;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Commerce\Adapters\FloatToIntPriceAdapter;
@@ -109,7 +108,6 @@ class OrderToTransactionDetailsAdapter
 
                 if ($quantity > 0) {
 
-                    $productCollaborators = $this->getProductCollaborators($productId);
                     $productCategories    = $this->getProductCategories($productId);
 
                     $result[] = [
@@ -121,7 +119,6 @@ class OrderToTransactionDetailsAdapter
                         'quantity'    => $quantity,
                         'units'       => $currency,
                         'attributes'  => [
-                            'collaborators' => $productCollaborators,
                             'categories'    => $productCategories,
                             'sku'           => $productSku,
                         ],
@@ -143,9 +140,11 @@ class OrderToTransactionDetailsAdapter
                                 'quantity'    => 1,
                                 'units'       => $currency,
                                 'attributes'  => [
-                                    'collaborators' => $productCollaborators,
-                                    'categories'    => $productCategories,
-                                    'sku'           => $productSku,
+                                    'categories'      => $productCategories,
+                                    'sku'             => $productSku,
+                                    // The product the fee is charged for, whose
+                                    // owners Siren pays on it.
+                                    'parentProductId' => (string) $productId,
                                 ],
                             ];
                         }
@@ -155,28 +154,6 @@ class OrderToTransactionDetailsAdapter
         }
 
         return $result;
-    }
-
-    /**
-     * Gets the collaborators for the provided product ID
-     *
-     * @param $productId
-     *
-     * @return array
-     */
-    protected function getProductCollaborators($productId): array
-    {
-        try {
-            return Arr::pluck($this->mappings->andWhere([
-                ['column' => 'externalId', 'operator' => '=', 'value' => $productId],
-                ['column' => 'localType', 'operator' => '=', 'value' => 'collaborator'],
-                ['column' => 'externalType', 'operator' => '=', 'value' => 'nc_product'],
-            ]), 'localId');
-        } catch (DatastoreErrorException $e) {
-            $this->logger->logException($e);
-
-            return [];
-        }
     }
 
     /**

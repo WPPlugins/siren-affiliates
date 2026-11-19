@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Layers, Users, Share2 } from 'lucide-react'
+import { ChevronDown, Layers, Users, Share2, Zap } from 'lucide-react'
 import type { CatalogRecipe } from '@service/api/catalog'
 import { cn } from '@service/components/lib/utils'
 import { useTranslation } from '@service/i18n'
@@ -13,6 +13,7 @@ const KIND_ICON = {
   Program: Layers,
   'Program group': Users,
   Distributor: Share2,
+  Event: Zap,
 } as const
 
 /**
@@ -51,6 +52,7 @@ function ConstructDetail({ construct }: { construct: RecipeConstruct }) {
       <ProgramFlowDiagram
         formatAmount={formatAmount}
         engagementTypes={construct.program.engagementTypes}
+        engagementTypeNames={construct.program.engagementTypeNames}
         resolverType={construct.program.resolverType}
         incentiveType={construct.program.incentiveType}
         transactionCompilers={construct.program.transactionCompilers}

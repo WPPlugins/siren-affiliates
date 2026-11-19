@@ -2,6 +2,8 @@
 
 namespace Siren\Obligations\Service\Listeners;
 
+use Siren\Obligations\Service\Services\EarnedForReader;
+use Siren\Programs\Core\Interfaces\ProgramNameAudience;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Core\Services\ProgramLabelService;
 use Siren\Collaborators\Core\Services\CollaboratorLabelService;
@@ -32,9 +34,13 @@ class RegisterExtendedObligationResolvers implements CanHandle
     protected CollaboratorLabelService $collaboratorLabels;
     protected ProgramLabelService $programLabels;
     protected ?ObligationSupersessionDatastore $supersessions;
+    protected ?ProgramNameAudience $audience;
+    protected ?EarnedForReader $earnedFor;
 
     /**
      * @param ObligationSupersessionDatastore|null $supersessions Which obligation replaced which. The container always supplies it.
+     * @param ProgramNameAudience|null $audience Who may read program names (A175). The container always supplies it. Left out, every caller reads them.
+     * @param EarnedForReader|null $earnedFor What earned a reward, in words with no program name (A177). The container always supplies it. Left out, the field is not registered.
      */
     public function __construct(
         CollaboratorDatastore $collaboratorDatastore,
@@ -44,8 +50,12 @@ class RegisterExtendedObligationResolvers implements CanHandle
         TransactionDetailDatastore $transactionDetailDatastore,
         CollaboratorLabelService $collaboratorLabels,
         ProgramLabelService $programLabels,
-        ?ObligationSupersessionDatastore $supersessions = null
+        ?ObligationSupersessionDatastore $supersessions = null,
+        ?ProgramNameAudience $audience = null,
+        ?EarnedForReader $earnedFor = null
     ) {
+        $this->audience = $audience;
+        $this->earnedFor = $earnedFor;
         $this->supersessions = $supersessions;
         $this->collaboratorLabels = $collaboratorLabels;
         $this->programLabels = $programLabels;
@@ -223,6 +233,16 @@ class RegisterExtendedObligationResolvers implements CanHandle
             }
             return $engagementCache[$engagementId];
         };
+
+        if ($this->earnedFor !== null) {
+            $event->addResolver('earnedFor', fn(Obligation $o) => $this->earnedFor->forObligation($o));
+        }
+
+        // Program ids and names are for the people who manage programs (A164,
+        // A175). A collaborator's request for them gets rows without them.
+        if ($this->audience !== null && !$this->audience->readsProgramNames()) {
+            return;
+        }
 
         $programCache = [];
 

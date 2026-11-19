@@ -1,4 +1,7 @@
 import type { TriggerEvent, TriggerEventStatus } from '@core/types/trigger-event'
+export { fill } from '@core/fill'
+import { fill } from '@core/fill'
+import { namesList } from '@service/i18n/text'
 
 type Translate = (text: string) => string
 
@@ -7,6 +10,7 @@ export function statusLabels(translate: Translate): Record<TriggerEventStatus, s
     available: translate('Available'),
     needs_integration: translate('Needs an integration'),
     needs_upgrade: translate('Needs an upgrade'),
+    archived: translate('Archived'),
   }
 }
 
@@ -15,6 +19,7 @@ export const statusColors: Record<TriggerEventStatus, string> = {
   available: 'status-badge status-blue',
   needs_integration: 'status-badge status-gray',
   needs_upgrade: 'status-badge status-gray',
+  archived: 'status-badge status-gray',
 }
 
 /** "essentials" becomes "Essentials". Edition names are proper nouns and are not translated. */
@@ -23,19 +28,13 @@ export function editionName(edition: string): string {
   return edition.charAt(0).toUpperCase() + edition.slice(1)
 }
 
-/** Fills `{name}` placeholders, so a sentence is translated whole. */
-export function fill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match))
+/** An event's page. An id such as `custom:12` keeps its colon readable. */
+export function eventPath(id: string): string {
+  return `/events/${encodeURIComponent(id).replace(/%3A/gi, ':')}`
 }
 
 function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-/** Names as one phrase: "A", "A and B", "A, B and C". */
-export function namesList(names: string[], translate: Translate): string {
-  if (names.length < 2) return names.join('')
-  return fill(translate('{names} and {last}'), { names: names.slice(0, -1).join(', '), last: names[names.length - 1] })
 }
 
 /**
@@ -61,6 +60,8 @@ export function needSentence(event: TriggerEvent, translate: Translate): string 
 /** What would make an event work, or where it comes from once it does, in a few words. */
 export function needsWords(event: TriggerEvent, translate: Translate): string {
   if (event.fromPlugin) return translate('Added by a plugin')
+
+  if (event.status === 'archived') return translate('It\'s archived')
 
   if (event.status === 'needs_upgrade' && event.needsEdition) {
     const edition = editionName(event.needsEdition)

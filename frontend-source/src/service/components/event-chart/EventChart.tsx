@@ -9,7 +9,9 @@ import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import { usePlatform } from '@service/contexts/platform'
 import { ApiRequestError } from '@service/api/client'
 import { useTranslation } from '@service/i18n'
-import { buildEventGraph, groupPaths, ruleWord, type CantPayReason, type EventChartReward, type EventGraph, type EventNodeData } from './event-graph'
+import { conditionLabels, distributorCardLines } from '@service/utils/distributor-bonus-words'
+import { cn } from '@service/components/lib/utils'
+import { buildEventGraph, groupPaths, ruleWord, type CantPayReason, type EventChartDistributor, type EventChartReward, type EventGraph, type EventNodeData } from './event-graph'
 import { PER_EVENT, readEventChart, type EventChartData, type EventChartSubject } from './read-event-chart'
 
 type Translate = (text: string) => string
@@ -84,12 +86,40 @@ function listWords(items: string[], translate: Translate): string {
   return fill(translate('{names} and {last}'), { names: shown.slice(0, -1).join(', '), last: shown[shown.length - 1] })
 }
 
+/**
+ * What a distributor's card says under its name: what it pays or pools, then
+ * who keeps it, the same for the record and for every other distributor.
+ */
+function distributorLines(distributor: EventChartDistributor, formatMoney: FormatMoney, translate: Translate, translatePlural: TranslatePlural): string[] {
+  return distributorCardLines(
+    {
+      kind: distributor.kind ?? 'shared',
+      poolSource: distributor.poolSource,
+      poolPercent: distributor.poolPercent,
+      split: distributor.split,
+      metrics: distributor.metrics,
+      scoresMoney: distributor.scoresMoney,
+    },
+    { translate, translatePlural, formatMoney: (amount) => formatMoney(amount, distributor.units) },
+  )
+}
+
+/** Who a distributor pays: a lead such as "Only in a month with", then one line per condition. */
+function conditionLines(distributor: EventChartDistributor, formatMoney: FormatMoney, translate: Translate, translatePlural: TranslatePlural) {
+  return conditionLabels(
+    distributor.conditions,
+    distributor.scoresMoney,
+    { translate, translatePlural, formatMoney: (amount) => formatMoney(amount, distributor.units) },
+    { period: distributor.period, triggerNoun: distributor.triggerNoun },
+  )
+}
+
 /** The type and number, underlined at the foot of a card. It's the only link to the record. */
 function RecordLink({ to, label }: { to: string; label: string }) {
   return (
     <Link
       to={to}
-      className="pointer-events-auto rounded-sm text-right text-[11.5px] [overflow-wrap:anywhere] text-muted-foreground underline decoration-muted-foreground/60 underline-offset-2 hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-300"
+      className="pointer-events-auto ml-auto whitespace-nowrap rounded-sm text-right text-[11.5px] text-muted-foreground underline decoration-muted-foreground/60 underline-offset-2 hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-300"
     >
       {label}
     </Link>
@@ -100,6 +130,9 @@ function CardFoot({ children }: { children: ReactNode }) {
   return <span className="mt-1 flex justify-end">{children}</span>
 }
 
+/** A small rounded tag on the left of a card's foot, such as "Preview" or "Personal bonus". */
+const PILL = 'whitespace-nowrap rounded-full border border-muted-foreground/40 px-2 text-[11.5px] text-muted-foreground'
+
 const MAIN = 'block font-semibold [overflow-wrap:anywhere]'
 const LINE = 'block text-muted-foreground [overflow-wrap:anywhere]'
 
@@ -108,13 +141,15 @@ interface EventCardProps {
   ownLines?: string[]
   /** The one event this chart is about, whose card has nowhere else to go. */
   focusEvent?: string
+  /** The currency the chart's own distributor scores in, when its scores are money. An event card then reads its value as money. */
+  moneyUnits?: string | null
   formatMoney: FormatMoney
   translate: Translate
   translatePlural: TranslatePlural
 }
 
 /** What a card says. No card names a person. */
-function EventCard({ data, ownLines, focusEvent, formatMoney, translate, translatePlural }: EventCardProps) {
+function EventCard({ data, ownLines, focusEvent, moneyUnits, formatMoney, translate, translatePlural }: EventCardProps) {
   switch (data.type) {
     case 'event': {
       const label = fill(translate('Event #{id}'), { id: data.event.type })
@@ -124,7 +159,9 @@ function EventCard({ data, ownLines, focusEvent, formatMoney, translate, transla
           <span className={MAIN}>{data.event.name}</span>
           {data.event.points != null && (
             <span className={LINE}>
-              {fill(translatePlural('Adds {count} point each time', 'Adds {count} points each time', data.event.points), { count: data.event.points })}
+              {moneyUnits !== undefined
+                ? fill(translate('Adds {amount} each time'), { amount: formatMoney(data.event.points, moneyUnits) })
+                : fill(translatePlural('Adds {count} point each time', 'Adds {count} points each time', data.event.points), { count: data.event.points })}
             </span>
           )}
           <CardFoot>
@@ -147,7 +184,11 @@ function EventCard({ data, ownLines, focusEvent, formatMoney, translate, transla
           {!(own && ownLines) && program.reward && <span className={LINE}>{rewardWords(program.reward, formatMoney, translate)}</span>}
           {why ? <span className={LINE}>{whySentence(why, translate)}</span> : <span className={LINE}>{enrolledWords(program.enrolled, program.boundToGroup, translate)}</span>}
           <CardFoot>
-            <RecordLink to={`/programs/${program.id}/view`} label={fill(translate('Program #{id}'), { id: program.id })} />
+            {program.preview ? (
+              <span className={PILL}>{translate('Preview')}</span>
+            ) : (
+              <RecordLink to={`/programs/${program.id}/view`} label={fill(translate('Program #{id}'), { id: program.id })} />
+            )}
           </CardFoot>
         </>
       )
@@ -157,15 +198,31 @@ function EventCard({ data, ownLines, focusEvent, formatMoney, translate, transla
 
       return (
         <>
-          <span className={MAIN}>{distributor.name}</span>
-          {own && ownLines?.map((line) => <span key={line} className={LINE}>{line}</span>)}
+          <span className={cn(MAIN, '[text-wrap:balance]')}>{distributor.name}</span>
+          {distributorLines(distributor, formatMoney, translate, translatePlural).map((line) => (
+            <span key={line} className={LINE}>
+              {line}
+            </span>
+          ))}
           {own && distributor.status !== 'active' && <span className={LINE}>{translate('Inactive, so it adds no points')}</span>}
-          {distributor.collaboratorCount != null && <span className={LINE}>{fill(translatePlural('{count} collaborator', '{count} collaborators', distributor.collaboratorCount), { count: distributor.collaboratorCount })}</span>}
-          {import.meta.env.FEATURE_DISTRIBUTORS && (
-            <CardFoot>
-              <RecordLink to={`/distributors/${distributor.id}/view`} label={fill(translate('Distributor #{id}'), { id: distributor.id })} />
-            </CardFoot>
-          )}
+          <span className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className={PILL}>{distributor.kind === 'personal' ? translate('Personal bonus') : translate('Shared pool')}</span>
+            {import.meta.env.FEATURE_DISTRIBUTORS && <RecordLink to={`/distributors/${distributor.id}/view`} label={fill(translate('Distributor #{id}'), { id: distributor.id })} />}
+          </span>
+        </>
+      )
+    }
+    case 'conditions': {
+      const { lead, lines } = conditionLines(data.distributor, formatMoney, translate, translatePlural)
+
+      return (
+        <>
+          <span className="block text-muted-foreground">{lead}</span>
+          {lines.map((line) => (
+            <span key={line} className="block font-medium text-foreground [overflow-wrap:anywhere]">
+              {line}
+            </span>
+          ))}
         </>
       )
     }
@@ -199,6 +256,8 @@ function cardName(data: EventNodeData, translate: Translate): string {
       return data.program.name
     case 'distributor':
       return data.distributor.name
+    case 'conditions':
+      return fill(translate('who {name} pays'), { name: data.distributor.name })
     case 'cantPay':
       return translate("the programs that can't pay")
     case 'end':
@@ -215,7 +274,7 @@ function boxRule(sorter: string, translate: Translate): string {
 
 export interface EventChartProps {
   subject: EventChartSubject
-  /** Facts about the record for its own card, such as what a program pays. */
+  /** Facts about the record for its own card, such as what a program pays. A distributor's card works out its own. */
   ownLines?: string[]
   className?: string
 }
@@ -236,15 +295,33 @@ function subjectName(subject: EventChartSubject, data: EventChartData | null): s
       return subject.group.name
     case 'event':
       return data?.events[0]?.name ?? subject.type
+    case 'preview':
+      return subject.program.name
   }
 }
 
 function copyFor(subject: EventChartSubject, graph: EventGraph | null, data: EventChartData | null, translate: Translate): Copy {
+  const copy = baseCopyFor(subject, graph, data, translate)
+  // A distributor's own description says how its lines work.
+  if (!graph?.feeds || subject.kind === 'distributor') return copy
+
+  const extra = [translate("A dashed line adds a program's sales to a distributor."), ...(hasConditionsOn(graph) ? [translate('The words on a dashed line say who the distributor pays.')] : [])]
+
+  return { ...copy, description: [copy.description, ...extra].join(' ') }
+}
+
+/** Whether a label on the chart says who a distributor pays. */
+function hasConditionsOn(graph: EventGraph | null): boolean {
+  return graph?.model.nodes.some((node) => node.data.type === 'conditions') ?? false
+}
+
+function baseCopyFor(subject: EventChartSubject, graph: EventGraph | null, data: EventChartData | null, translate: Translate): Copy {
   const name = subjectName(subject, data)
   const hasGroups = (graph?.boxes.length ?? 0) > 0
 
   switch (subject.kind) {
     case 'program':
+    case 'preview':
       return {
         title: fill(translate('What {name} shares its events with'), { name }),
         description: hasGroups
@@ -254,10 +331,12 @@ function copyFor(subject: EventChartSubject, graph: EventGraph | null, data: Eve
       }
     case 'distributor':
       return {
-        title: fill(translate('What {name} shares its events with'), { name }),
-        description: hasGroups
-          ? translate('Dashed lines add points to a pool, and a pool stops there. Solid lines go to programs that can pay on the same event, and a group sends one line to the end.')
-          : translate('Dashed lines add points to a pool, and a pool stops there. Solid lines go to programs that can pay on the same event.'),
+        title: fill(translate('Where {name} gets its points'), { name }),
+        description: [
+          translate('Each line starts at an event. Solid lines go to programs that pay on it. Dashed lines add to a distributor.'),
+          ...(hasConditionsOn(graph) ? [translate('The words on a dashed line say who the distributor pays.')] : []),
+          ...(hasGroups ? [translate('A group sends one line to the end, because only one of its programs pays.')] : []),
+        ].join(' '),
         empty: fill(translate('No events add points to {name}, so it has no chart.'), { name }),
       }
     case 'group':
@@ -286,11 +365,13 @@ function subjectKey(subject: EventChartSubject): string {
     case 'program':
       return `program:${subject.program.id}:${subject.program.status}:${subject.program.collaboratorCount}:${(subject.program.engagementTypes ?? []).map((row) => row.type).join()}`
     case 'distributor':
-      return `distributor:${subject.distributor.id}:${subject.distributor.status}:${(subject.distributor.engagementTypes ?? []).map((row) => row.type).join()}`
+      return `distributor:${subject.distributor.id}:${subject.distributor.status}:${JSON.stringify(subject.distributor.engagementTypes ?? [])}:${subject.distributor.distributionPoolResolver ?? ''}:${subject.distributor.distributionResolver ?? ''}:${subject.distributor.revenuePercentage ?? ''}:${(subject.distributor.schedule ?? []).join()}:${JSON.stringify(subject.distributor.conditions ?? [])}:${JSON.stringify(subject.distributor.saleMetricLimits ?? null)}`
     case 'group':
       return `group:${subject.group.id}:${subject.group.sorter}:${(subject.group.programIds ?? []).join()}`
     case 'event':
       return `event:${subject.type}`
+    case 'preview':
+      return `preview:${JSON.stringify(subject.program)}`
   }
 }
 
@@ -336,6 +417,9 @@ export function EventChart({ subject, ownLines, className }: EventChartProps) {
   const data = state.status === 'ready' ? state.data : null
   const graph = useMemo(() => (data ? buildEventGraph(data) : null), [data])
   const copy = copyFor(subject, graph, data, translate)
+  // An event card reads the value a distributor's metric adds, as money when the chart's own distributor scores money.
+  const ownDistributor = subject.kind === 'distributor' ? data?.distributors.find((item) => item.id === subject.distributor.id) : undefined
+  const moneyUnits = ownDistributor?.scoresMoney === true ? (ownDistributor.units ?? null) : undefined
   const focusPrograms = graph?.focusPrograms
   const currentPaths = useMemo(() => (focusPrograms && focusPrograms.length > 0 ? (paths: FlowPath[]) => groupPaths(paths, focusPrograms) : undefined), [focusPrograms])
 
@@ -375,7 +459,17 @@ export function EventChart({ subject, ownLines, className }: EventChartProps) {
                 ),
                 foot: import.meta.env.FEATURE_PROGRAM_GROUPS ? <RecordLink to={`/program-groups/${box.group.id}/view`} label={fill(translate('Program group #{id}'), { id: box.group.id })} /> : null,
               }))}
-              renderNode={(node: FlowViewNode<EventNodeData>) => <EventCard data={node.data} ownLines={ownLines} focusEvent={subject.kind === 'event' ? subject.type : undefined} formatMoney={formatMoney} translate={translate} translatePlural={translatePlural} />}
+              renderNode={(node: FlowViewNode<EventNodeData>) => (
+                <EventCard
+                  data={node.data}
+                  ownLines={ownLines}
+                  focusEvent={subject.kind === 'event' ? subject.type : undefined}
+                  moneyUnits={moneyUnits}
+                  formatMoney={formatMoney}
+                  translate={translate}
+                  translatePlural={translatePlural}
+                />
+              )}
               nodeLabel={(node) => fill(translate('Trace the lines through {name}'), { name: cardName(node.data, translate) })}
               renderCaption={(caption) => {
                 const node = caption.node(caption.tracedId)
@@ -387,7 +481,7 @@ export function EventChart({ subject, ownLines, className }: EventChartProps) {
               }}
               legend={{
                 uses: translate('Uses this event'),
-                points: translate('Adds points to a pool'),
+                points: translate('Adds to a distributor'),
                 quiet: translate("Can't pay"),
                 sameBox: translate('Same group'),
                 traced: translate('Traced route'),

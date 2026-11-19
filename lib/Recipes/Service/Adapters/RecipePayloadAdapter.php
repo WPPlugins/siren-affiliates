@@ -113,6 +113,24 @@ class RecipePayloadAdapter
             }
         }
 
+        $customEvents = $data['customEvents'] ?? [];
+        if (is_array($customEvents)) {
+            foreach ($customEvents as $key => $customEventData) {
+                if (is_array($customEventData)) {
+                    $builder->addCustomEvent((string) $key, $customEventData);
+                }
+            }
+        }
+
+        $variables = $data['variables'] ?? [];
+        if (is_array($variables)) {
+            foreach ($variables as $key => $variableData) {
+                if (is_array($variableData)) {
+                    $builder->addVariable((string) $key, $variableData);
+                }
+            }
+        }
+
         $products = $data['products'] ?? [];
         if (is_array($products)) {
             foreach ($products as $key => $productData) {

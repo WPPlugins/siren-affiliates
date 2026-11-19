@@ -11,6 +11,7 @@ use Siren\Programs\Core\Models\Program;
 use Siren\Engagements\Core\Events\EngagementsTriggered;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategy;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
+use Siren\Engagements\Core\Interfaces\HasConfiguredTriggers;
 use Siren\Opportunities\Core\Models\Opportunity;
 
 /**
@@ -56,7 +57,11 @@ class RegisterEngagementTriggerStrategies implements CanHandle
         $engagements = array_values(array_filter($strategy->maybeCreateOrUpdateEngagements($event)));
 
         if ($engagements) {
-            $this->event->broadcast(new EngagementsTriggered($engagements, $strategy::getId()));
+            // A strategy that stands for several configured triggers reports
+            // the one this event fired, so reports count each on its own.
+            $triggerId = $strategy instanceof HasConfiguredTriggers ? $strategy->configuredTriggerIdFor($event) : null;
+
+            $this->event->broadcast(new EngagementsTriggered($engagements, $triggerId ?? $strategy::getId()));
         }
     }
 

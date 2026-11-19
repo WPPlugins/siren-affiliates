@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Notes\Core\Listeners\RegisterSetupNoteBlueprints as Setup;
 use Siren\Notes\Core\Services\NoteCreateService;
+use Siren\Notes\Service\Support\ActingMember;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
 use Throwable;
 
@@ -19,6 +20,11 @@ use Throwable;
  * shows in their activity and in "Activity for all programs". It runs on the
  * import's last pass, after every record is in place. An import run in one
  * pass, with no batches, is noted the same way.
+ *
+ * Each note links the member who applied the recipe and reads "by" them.
+ * The import runs as a background job, so the member comes from the event
+ * ({@see RecipeApplyRequested::getActorId()}), never from whoever is signed
+ * in when a batch runs. An import no member applied reads "by the system".
  *
  * A failed note is logged and never fails the import.
  *
@@ -34,6 +40,7 @@ class CreateNotesForAppliedRecipe implements CanHandle
 
     public function __construct(
         protected NoteCreateService $notes,
+        protected ActingMember $member,
         protected LoggerStrategy $logger
     ) {
     }
@@ -45,7 +52,8 @@ class CreateNotesForAppliedRecipe implements CanHandle
         }
 
         $name = trim($event->getPayload()->getName());
-        $recipe = ['recipeName' => $name !== '' ? $name : self::UNNAMED];
+        $recipe = ['recipeName' => $name !== '' ? $name : self::UNNAMED] + $this->member->detailsForId($event->getActorId());
+        $actor = $this->member->sourcesForId($event->getActorId());
 
         $programs = $this->ids($event->getContext()->programIdsByKey, $event->getCreatedPrograms());
         $distributors = $this->ids($event->getContext()->distributorIdsByKey, $event->getCreatedDistributors());
@@ -64,16 +72,16 @@ class CreateNotesForAppliedRecipe implements CanHandle
             Setup::RECIPE_IMPORTED,
             $first['sourceType'] ?? 'recipe',
             $first['sourceId'] ?? 0,
-            array_slice($sources, 0, self::LINKED_RECORDS),
+            [...array_slice($sources, 0, self::LINKED_RECORDS), ...$actor],
             $recipe + ['createdSummary' => self::summary(count($programs), count($distributors), $collaborators)]
         );
 
         foreach ($programs as $id) {
-            $this->note(Setup::PROGRAM_CREATED_FROM_RECIPE, 'program', $id, [['sourceId' => $id, 'sourceType' => 'program']], $recipe);
+            $this->note(Setup::PROGRAM_CREATED_FROM_RECIPE, 'program', $id, [['sourceId' => $id, 'sourceType' => 'program'], ...$actor], $recipe);
         }
 
         foreach ($distributors as $id) {
-            $this->note(Setup::DISTRIBUTOR_CREATED_FROM_RECIPE, 'distributor', $id, [['sourceId' => $id, 'sourceType' => 'distributor']], $recipe);
+            $this->note(Setup::DISTRIBUTOR_CREATED_FROM_RECIPE, 'distributor', $id, [['sourceId' => $id, 'sourceType' => 'distributor'], ...$actor], $recipe);
         }
     }
 

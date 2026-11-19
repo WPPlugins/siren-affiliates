@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Memberships\Core\Datastores\OrgInvite\Interfaces\OrgInviteDatastore;
 use Siren\Memberships\Core\Enums\Roles;
+use Siren\Memberships\Core\Events\MemberInviteRevoked;
 use Siren\Memberships\Core\Events\MemberInvited;
 use Siren\Memberships\Core\Interfaces\MemberInviteMailer;
 use Siren\Memberships\Core\Models\IssuedInvite;
@@ -205,7 +206,7 @@ class OrgInviteService
             throw new InviteNotFoundException();
         }
 
-        $sent = $this->deliver(new MemberInvited($orgId, $invite->getEmail(), $invite->getRole(), $rawToken));
+        $sent = $this->deliver(new MemberInvited($orgId, $invite->getEmail(), $invite->getRole(), $rawToken, true));
 
         return new IssuedInvite(new OrgInvite(
             $invite->getId(),
@@ -249,6 +250,8 @@ class OrgInviteService
                 // Already gone, which is what was asked for.
             }
         }
+
+        $this->events->broadcast(new MemberInviteRevoked($orgId, $invite->getRole()));
     }
 
     /**

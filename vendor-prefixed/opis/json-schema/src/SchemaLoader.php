@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 08-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 19-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema;
@@ -441,7 +441,8 @@ class SchemaLoader
         if (is_bool($data)) {
             $data = $data ? 'true' : 'false';
         } else {
-            $data = spl_object_hash($data);
+            // Same value as spl_object_hash() since PHP 8.1; spl_object_hash() is deprecated in PHP 8.6.
+            $data = sprintf('%016x%016x', spl_object_id($data), 0);
         }
 
         return "schema:///{$data}.json";

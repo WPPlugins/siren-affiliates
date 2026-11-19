@@ -29,6 +29,20 @@ class TransactionCreateRequested implements Event
     }
 
     /**
+     * Replaces the transaction details, such as with the same lines carrying
+     * more of what Siren knows about them.
+     *
+     * @param array<array-key, mixed> $transactionDetails
+     * @return $this
+     */
+    public function setTransactionDetails(array $transactionDetails): static
+    {
+        $this->transactionDetails = $transactionDetails;
+
+        return $this;
+    }
+
+    /**
      * Get the transaction details.
      *
      * @return array

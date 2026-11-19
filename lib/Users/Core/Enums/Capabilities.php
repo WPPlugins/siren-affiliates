@@ -63,4 +63,18 @@ class Capabilities
      * upline and downline cascade calculations that pay overrides along them.
      */
     public const ReportingLineOverrides = 'reporting-line-overrides';
+
+    /**
+     * Pro: the org's own trigger events, made on the Events screen. Pro holds
+     * up to {@see \Siren\CustomEvents\Service\Services\CustomEventAllowance::PRO_LIMIT}
+     * active ones at a time. Founder ruling, 2026-11-09.
+     */
+    public const CustomEvents = 'custom-events';
+
+    /**
+     * Full-Service: no limit on the org's own trigger events. No tier token
+     * expands to it, so the entitlement authority reports it on its own for a
+     * Full-Service org.
+     */
+    public const UnlimitedCustomEvents = 'unlimited-custom-events';
 }

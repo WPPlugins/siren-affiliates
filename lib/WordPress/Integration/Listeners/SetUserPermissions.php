@@ -3,30 +3,51 @@
 namespace Siren\WordPress\Integration\Listeners;
 
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
-use Siren\Vendor\PHPNomad\Auth\Events\UserPermissionsInitialized;
 use Siren\Vendor\PHPNomad\Auth\Models\Action;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Integrations\WordPress\Adapters\ActionToCapabilityAdapter;
+use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
-use Siren\Commerce\Models\Currency;
-use Siren\Connect\Core\Models\LocalDataAccess;
-use Siren\Extensions\Stripe\Core\Models\ConnectOnboarding;
-use Siren\Extensions\PayPal\Core\Models\PayPalReceiver;
-use Siren\Engagements\Core\Models\Engagement;
-use Siren\Fulfillments\Core\Models\Payout;
-use Siren\Notes\Core\Models\AnyHandwrittenNote;
-use Siren\Obligations\Core\Models\Obligation;
-use Siren\Roles\Grants\PlatformManagerGrant;
+use Siren\Roles\Enums\Platforms;
+use Siren\Roles\Grants\RoleGrants;
+use Siren\Roles\Grants\WordPressCapabilities;
 use WP_User;
 
+/**
+ * Writes the Siren capabilities the signed-in user's roles grant, and takes
+ * away the ones they no longer grant.
+ *
+ * Each role's grants come from the per-role grant table
+ * ({@see RoleGrants}), the one Siren Cloud answers its action checks from, so
+ * both platforms give a role the same list. A user who holds several roles
+ * gets every one's grants. WordPress keeps capabilities in user meta, so a
+ * capability a role stopped granting, or one a user kept from a role they no
+ * longer hold, would outlive the grant without the removal here.
+ *
+ * A collaborator whose collaborator record isn't active keeps the reads and
+ * loses the writes, as on Siren Cloud. That is the server side of the
+ * portal's "account has been deactivated" screen.
+ */
 class SetUserPermissions implements CanHandle
 {
+    /** The prefix every Siren action capability starts with. */
+    public const CAPABILITY_PREFIX = WordPressCapabilities::PREFIX;
+
     protected ActionToCapabilityAdapter $actionToCapabilityAdapter;
 
-    public function __construct(ActionToCapabilityAdapter $actionToCapabilityAdapter)
+    protected ?CollaboratorDatastore $collaborators;
+
+    /**
+     * @param CollaboratorDatastore|null $collaborators Reads the status of the
+     *        collaborator a user maps to. Without it a collaborator may only read.
+     */
+    public function __construct(ActionToCapabilityAdapter $actionToCapabilityAdapter, ?CollaboratorDatastore $collaborators = null)
     {
         $this->actionToCapabilityAdapter = $actionToCapabilityAdapter;
+        $this->collaborators = $collaborators;
     }
 
     /**
@@ -35,148 +56,91 @@ class SetUserPermissions implements CanHandle
     public function handle(Event $event): void
     {
         $user = wp_get_current_user();
-        $actions = ActionTypes::getValues();
-        // The platform manager grant is defined once, in platform-agnostic
-        // code, and the SaaS reads the same list. Add a record type there, not
-        // here, so the two platforms stay in step.
-        $models = PlatformManagerGrant::MODELS;
-        $caps = [];
+        $caps = $this->grantedCapabilities($user);
 
-        // Set capabilities for things that all siren members should have
-        if(
-            $user->has_cap('siren_platform_manager') ||
-            $user->has_cap('siren_fulfillment_manager') ||
-            $user->has_cap('siren_program_manager') ||
-            $user->has_cap('siren_creative_manager') ||
-            $user->has_cap('siren_goal_manager') ||
-            $user->has_cap('siren_collaborator') ||
-            $user->has_cap('administrator')
-        ){
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(new Action(ActionTypes::Read, 'route'));
-        }
-
-        if ($user->has_cap('administrator') || $user->has_cap('siren_platform_manager')) {
-            foreach (PlatformManagerGrant::ROUTE_ACTIONS as $routeAction) {
-                $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                    new Action($routeAction, PlatformManagerGrant::ROUTE)
-                );
-            }
-
-            foreach ($actions as $actionType) {
-                foreach ($models as $model) {
-                    $caps[] = $this->actionToCapabilityAdapter->getCapability(new Action($actionType, $model));
-                }
-            }
-        }
-
-        // Deleting the local Siren data after cutover can't be undone, so it
-        // is administrators only, not platform managers.
-        if ($user->has_cap('administrator')) {
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Delete, LocalDataAccess::class)
-            );
-
-            // Deleting a handwritten note someone else wrote. The author
-            // deletes their own note without it. Siren Cloud keeps it for org
-            // admins the same way.
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Delete, AnyHandwrittenNote::class)
-            );
-        }
-
-        // Collaborator self-access permissions
-        // Collaborators can read and update their own profile, and read their own obligations/engagements.
-        // The actual filtering to "own data only" is handled by OwnerBoundAccessMiddleware and
-        // AutoFilterByOwnerMiddleware in the REST controllers.
-        if ($user->has_cap('siren_collaborator')) {
-            // Read/update own collaborator profile
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, Collaborator::class)
-            );
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Update, Collaborator::class)
-            );
-
-            // Read own obligations (rewards)
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, Obligation::class)
-            );
-
-            // Read own engagements
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, Engagement::class)
-            );
-
-            // Read own payout history (owner-filtered on GetPayouts).
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, Payout::class)
-            );
-
-            // How to format the amounts on their own rewards and payouts: the
-            // currency registry's code, name, symbol and decimal rules. It holds
-            // no exchange rates, and the custom currency endpoints stay staff only.
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, Currency::class)
-            );
-
-            // Stripe payout onboarding for their own account — the connect
-            // endpoints' StripeConnectAccessGuard pins mapped users to their
-            // own collaborator id.
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Create, ConnectOnboarding::class)
-            );
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, ConnectOnboarding::class)
-            );
-
-            // Their own PayPal payout address, from the portal profile. The
-            // receiver endpoints' PayPalReceiverAccessGuard pins them to
-            // their own collaborator id.
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Read, PayPalReceiver::class)
-            );
-            $caps[] = $this->actionToCapabilityAdapter->getCapability(
-                new Action(ActionTypes::Update, PayPalReceiver::class)
-            );
-        }
-
-        // Add the caps in one shot.
-        //
         // This listener fires on every request that touches current_user_can()
         // early in plugins_loaded (EDD does this on bootstrap, so it hits every
-        // admin page). WP_User::add_cap() writes user_meta on every call —
-        // both wp_capabilities and wp_user_level — and invalidates the user-meta
-        // cache, so naively looping add_cap() over ~60+ Siren capabilities
+        // admin page). WP_User::add_cap() and remove_cap() write user_meta on
+        // every call, both wp_capabilities and wp_user_level, and invalidate
+        // the user-meta cache, so looping them over ~60+ Siren capabilities
         // produced ~130 SELECT umeta_id queries per page load on customer
         // sites, adding ~1.5s of latency per request.
         //
-        // Skip entirely if every cap is already present (the steady-state on
-        // any user who's loaded a page before). Otherwise, batch the missing
-        // ones into a single user_meta write.
+        // Skip entirely when the user already holds exactly the granted Siren
+        // capabilities (the steady state on any user who's loaded a page
+        // before). Otherwise add the missing ones and drop the stale ones in a
+        // single user_meta write.
         $missing = array_values(array_filter(
-            $caps,
+            array_keys($caps),
             fn(string $cap) => empty($user->caps[$cap])
         ));
 
-        if (empty($missing)) {
+        $stale = array_values(array_filter(
+            array_keys($user->caps),
+            fn($cap) => is_string($cap) && str_starts_with($cap, self::CAPABILITY_PREFIX) && !isset($caps[$cap])
+        ));
+
+        if (empty($missing) && empty($stale)) {
             return;
         }
 
         foreach ($missing as $cap) {
             $user->caps[$cap] = true;
         }
+
+        foreach ($stale as $cap) {
+            unset($user->caps[$cap]);
+        }
+
         update_user_meta($user->ID, $user->cap_key, $user->caps);
         $user->get_role_caps();
         $user->update_user_level_from_caps();
+    }
 
-        //TODO: SET UP OTHER ROLES AS YOU GO
-        /**
-         * Administrators access all, including things that would transfer ownership
-         * Platform Manager access everything but things that transfer ownership
-         * Payout Manager can manage payouts
-         * Program Manager manages programs. They can add, remove, approve collaborators for different programs, and also change the programs, goals, and creatives for these programs themselves.
-         * Creatives Manager manages creatives. They can add, remove, and otherwise alter creatives for programs.
-         * Goals Manager manages goals. They can add, remove, and otherwise alter goals for programs.
-         */
+    /**
+     * Every Siren capability the user's roles grant, as keys.
+     *
+     * @return array<string, true>
+     */
+    protected function grantedCapabilities(WP_User $user): array
+    {
+        $caps = [];
+
+        foreach (RoleGrants::wordPressRoles() as $role => $wordPressRole) {
+            if (!$user->has_cap($wordPressRole)) {
+                continue;
+            }
+
+            $readOnly = RoleGrants::writesNeedActiveCollaborator($role) && !$this->collaboratorIsActive((int) $user->ID);
+
+            foreach (RoleGrants::pairs($role, Platforms::WordPress) as [$action, $target]) {
+                if ($readOnly && $action !== ActionTypes::Read) {
+                    continue;
+                }
+
+                $caps[$this->actionToCapabilityAdapter->getCapability(new Action($action, $target))] = true;
+            }
+        }
+
+        return $caps;
+    }
+
+    /**
+     * Whether the collaborator the user maps to is active. Fails closed: no
+     * datastore, no collaborator, or a failed lookup all answer no.
+     */
+    protected function collaboratorIsActive(int $userId): bool
+    {
+        if ($this->collaborators === null || $userId <= 0) {
+            return false;
+        }
+
+        try {
+            $collaborator = $this->collaborators->getCollaboratorFromUserId($userId);
+        } catch (RecordNotFoundException | DatastoreErrorException $e) {
+            return false;
+        }
+
+        return $collaborator instanceof Collaborator && $collaborator->getStatus() === 'active';
     }
 }

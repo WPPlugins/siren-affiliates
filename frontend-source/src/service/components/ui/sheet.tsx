@@ -4,6 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { X } from 'lucide-react'
 
 import { cn } from '@service/components/lib/utils'
+import { PhoneFrame, PhoneHistory, PhoneTitle, useInPhoneBar, usePhoneOverlay } from './phoneOverlay'
 
 const Sheet = DialogPrimitive.Root
 
@@ -49,27 +50,49 @@ const sheetVariants = cva(
 
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>,
-    VariantProps<typeof sheetVariants> {}
+    VariantProps<typeof sheetVariants> {
+  /** On a phone inside the portal, push a history entry so back closes the panel. Default true. */
+  phoneHistory?: boolean
+}
+
+const PHONE_SHEET =
+  'fixed inset-0 z-[999999] flex h-dvh w-full max-w-none flex-col overflow-hidden border-0 bg-background p-0 shadow-none transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right data-[state=open]:duration-300 data-[state=closed]:duration-200'
 
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ side = 'right', className, children, ...props }, ref) => (
-  <SheetPortal>
-    <SheetOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(sheetVariants({ side }), className)}
-      {...props}
-    >
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </DialogPrimitive.Close>
-      {children}
-    </DialogPrimitive.Content>
-  </SheetPortal>
-))
+>(({ side = 'right', className, children, phoneHistory = true, ...props }, ref) => {
+  const phone = usePhoneOverlay()
+  const backRef = React.useRef<HTMLButtonElement>(null)
+
+  return (
+    <SheetPortal>
+      <SheetOverlay />
+      <DialogPrimitive.Content
+        ref={ref}
+        className={phone ? PHONE_SHEET : cn(sheetVariants({ side }), className)}
+        {...props}
+      >
+        {phone ? (
+          <>
+            {phoneHistory && <PhoneHistory closeRef={backRef} />}
+            <PhoneFrame backRef={backRef} className={className}>
+              {children}
+            </PhoneFrame>
+          </>
+        ) : (
+          <>
+            <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
+              <X className="h-4 w-4" />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+            {children}
+          </>
+        )}
+      </DialogPrimitive.Content>
+    </SheetPortal>
+  )
+})
 SheetContent.displayName = DialogPrimitive.Content.displayName
 
 const SheetHeader = ({
@@ -103,13 +126,18 @@ SheetFooter.displayName = 'SheetFooter'
 const SheetTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    className={cn('text-lg font-semibold text-foreground', className)}
-    {...props}
-  />
-))
+>(({ className, ...props }, ref) => {
+  const inBar = useInPhoneBar()
+  return (
+    <PhoneTitle>
+      <DialogPrimitive.Title
+        ref={ref}
+        className={cn('text-lg font-semibold text-foreground', className, inBar && 'truncate')}
+        {...props}
+      />
+    </PhoneTitle>
+  )
+})
 SheetTitle.displayName = DialogPrimitive.Title.displayName
 
 const SheetDescription = React.forwardRef<

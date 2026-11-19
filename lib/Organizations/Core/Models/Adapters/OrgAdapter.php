@@ -26,6 +26,8 @@ class OrgAdapter implements ModelAdapter
             'slug' => $model->getSlug(),
             'status' => $model->getStatus(),
             'timeZone' => $model->getTimeZone(),
+            // The address only. The storage key is never sent to a browser.
+            'logoUrl' => $model->getLogoUrl(),
             'dateCreated' => $this->dateFormatterService->getDateStringOrNull($model->getCreatedDate()),
             'dateModified' => $this->dateFormatterService->getDateStringOrNull($model->getModifiedDate()),
         ];
@@ -60,7 +62,9 @@ class OrgAdapter implements ModelAdapter
             Arr::get($array, 'apiSecret', ''),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
-            (string) (Arr::get($array, 'timeZone') ?? Org::DEFAULT_TIME_ZONE)
+            (string) (Arr::get($array, 'timeZone') ?? Org::DEFAULT_TIME_ZONE),
+            Arr::get($array, 'logoKey'),
+            Arr::get($array, 'logoUrl')
         );
     }
 }

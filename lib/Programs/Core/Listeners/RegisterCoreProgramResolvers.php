@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Programs\Core\Datastores\ProgramPostConversionActions\Interfaces\ProgramPostConversionActionDatastore;
 use Siren\Programs\Core\Events\ProgramResolverRegistryInitiated;
@@ -29,7 +30,8 @@ class RegisterCoreProgramResolvers implements CanHandle
         EngagementDatastore $engagementDatastore,
         ProgramPostConversionActionDatastore $postConversionActions,
         LoggerStrategy $logger,
-        protected DirectCollaboratorCount $directCount
+        protected DirectCollaboratorCount $directCount,
+        protected ConfigDatastore $configs
     ) {
         $this->collaboratorDatastore = $collaboratorDatastore;
         $this->engagementDatastore = $engagementDatastore;
@@ -78,6 +80,16 @@ class RegisterCoreProgramResolvers implements CanHandle
             return $this->engagementDatastore->countAndWhere([
                 ['column' => 'programId', 'operator' => '=', 'value' => $program->getId()],
             ]);
+        });
+
+        // The create wizard's steps a draft has been through, in wizard order,
+        // kept as a JSON list in the program's `setupProgress` configs row
+        // (written by Service's SaveProgramSetupProgress). Empty when none is
+        // saved.
+        $event->addResolver('setupProgress', function (Program $program) {
+            $saved = json_decode((string) $this->configs->getConfigValue('program', (string) $program->getId(), 'setupProgress', '[]'), true);
+
+            return is_array($saved) ? array_values($saved) : [];
         });
 
         // Bound post-conversion action types, keyed by registry id. Returned as a list of

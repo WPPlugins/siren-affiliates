@@ -25,10 +25,22 @@ use Siren\Core\Core\Interfaces\RequiresWalkerCapabilities;
  *
  * Handles both static and instance methods for getId and getName/getLabel.
  *
+ * A route whose options need more than the standard fields passes a
+ * function that returns them for one item. They are added after the
+ * standard fields and never replace one. A null value is left out, and
+ * false is kept.
+ *
  * @see \Siren\Core\Service\Interfaces\RegistryController
  */
 class RegistryResponseInterceptor implements Interceptor
 {
+    /**
+     * @param (\Closure(object): array<string, mixed>)|null $extraFields The route's own fields for one item.
+     */
+    public function __construct(protected ?\Closure $extraFields = null)
+    {
+    }
+
     /**
      * Processes the response and transforms registry items into options format.
      *
@@ -52,7 +64,8 @@ class RegistryResponseInterceptor implements Interceptor
             'requiredArgs' => $this->extractRequiredArgs($item),
             'requiredWalkerCapabilities' => $this->extractRequiredWalkerCapabilities($item),
             'providedWalkerCapabilities' => $this->extractProvidedWalkerCapabilities($item),
-        ], fn($v) => $v !== null));
+            'archived' => $this->extractArchived($item),
+        ] + ($this->extraFields === null ? [] : ($this->extraFields)($item)), fn($v) => $v !== null));
 
         $response->setJson(['options' => $options]);
     }
@@ -106,6 +119,19 @@ class RegistryResponseInterceptor implements Interceptor
         }
 
         return '';
+    }
+
+    /**
+     * True for an item that was archived, such as one of an org's own events.
+     * Left out otherwise, so most options don't carry it.
+     */
+    private function extractArchived(object $item): ?bool
+    {
+        if (!method_exists($item, 'isArchived') || (new \ReflectionMethod($item, 'isArchived'))->isStatic()) {
+            return null;
+        }
+
+        return $item->isArchived() === true ? true : null;
     }
 
     /**

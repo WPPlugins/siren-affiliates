@@ -27,6 +27,7 @@ final class NoteDisplayWords
     /** What a name placeholder reads when its record cannot be found. */
     private const FALLBACKS = [
         'memberEmail' => self::A_MEMBER,
+        'affectedMemberEmail' => self::A_MEMBER,
         'collaboratorName' => 'a collaborator',
         'collaboratorEmail' => 'a collaborator',
         'customerLabel' => 'a customer',

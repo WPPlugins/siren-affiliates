@@ -193,6 +193,27 @@ class ForwardedCustomerOpportunity
      * opportunity is never linked to or merged into this customer's, so one
      * store never moves another store's customers or bindings.
      *
+     * "Another customer in this Property" is any link of a shopper type
+     * other than this customer's own link. The shopper types are the ones a
+     * site names its shoppers by: `wordpress_user` and every site customer
+     * type ({@see SiteCustomerTypes::isSiteCustomerType()}), such as
+     * `medusa_customer`. The rule runs the same way for each of them:
+     *
+     * - A link of the customer's own type with another id is another
+     *   customer of that type.
+     * - A link of another shopper type is another person, whatever its id,
+     *   since each id names a shopper in its own type's records. A
+     *   `medusa_customer` link keeps a `wordpress_user` off the opportunity,
+     *   as a `wordpress_user` link keeps a `medusa_customer` off.
+     *
+     * A customer link of one of Cloud's own inbound sources in this Property,
+     * such as `stripe_customer@property:5` or `stripe_test_customer@property:5`,
+     * is not another customer. A store that takes payment through the
+     * Property's Stripe connection knows one shopper by both types. A
+     * WordPress-only Property holds only WordPress users and those Cloud
+     * source links, so its answers are the ones it had before site customer
+     * types.
+     *
      * @param array{type: string, id: string} $customer
      */
     public function belongsToSomeoneElse(int $opportunityId, array $customer, int $propertyId): bool
@@ -212,10 +233,12 @@ class ForwardedCustomerOpportunity
             }
 
             $linkProperty = ForwardedBinding::propertyOf($type);
+            $plainType = ForwardedBinding::unqualify($type);
 
             if (
                 $type === ForwardedBinding::USER_TYPE
-                || ForwardedBinding::unqualify($type) === ForwardedBinding::SITE_USER_TYPE
+                || $plainType === ForwardedBinding::SITE_USER_TYPE
+                || SiteCustomerTypes::isSiteCustomerType($plainType)
                 || ($linkProperty !== null && $linkProperty !== $propertyId)
             ) {
                 return true;

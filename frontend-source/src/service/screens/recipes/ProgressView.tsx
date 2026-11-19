@@ -8,7 +8,7 @@ import {
   CardTitle,
   LoadingSpinner,
 } from '@service/components/ui'
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
 import {
   STANZA_LABELS,
   type ImportJobSnapshot,
@@ -26,7 +26,7 @@ import {
  * completes before the UI mounts. Under async dispatch, each bar animates
  * as the handler flushes progress to the job row.
  */
-export function ProgressView({ snapshot }: { snapshot: ImportJobSnapshot }) {
+export function ProgressView({ snapshot, recipeName }: { snapshot: ImportJobSnapshot; recipeName?: string }) {
   const { translate } = useTranslation()
 
   if (snapshot.status === 'queued') {
@@ -35,6 +35,7 @@ export function ProgressView({ snapshot }: { snapshot: ImportJobSnapshot }) {
 
   // Render stanzas in the schema order. If a stanza has 0 total, skip it.
   const ordered: ImportStanzaType[] = [
+    'customEvents',
     'programs',
     'programGroups',
     'distributors',
@@ -58,19 +59,16 @@ export function ProgressView({ snapshot }: { snapshot: ImportJobSnapshot }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{translate('Importing recipe…')}</CardTitle>
+        <CardTitle>{recipeName ? fill(translate('Importing {name}'), { name: recipeName }) : translate('Importing your recipe')}</CardTitle>
         <CardDescription>
-          {translate(
-            'The import is running in batches. This page updates automatically and will land on the results screen once it completes.'
-          )}
+          {translate("Siren is adding your records. This page updates on its own and shows the result when it's done.")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="space-y-2">
           <div className="flex items-baseline justify-between text-sm">
             <span className="font-medium">
-              {snapshot.processedItems.toLocaleString()} / {snapshot.totalItems.toLocaleString()}{' '}
-              {translate('items')}
+              {fill(translate('{done} of {total}'), { done: snapshot.processedItems.toLocaleString(), total: snapshot.totalItems.toLocaleString() })}
             </span>
             <span className="text-muted-foreground">{overallPct}%</span>
           </div>
@@ -114,29 +112,25 @@ export function ProgressView({ snapshot }: { snapshot: ImportJobSnapshot }) {
  * a hint about wp-cron + a WP-CLI command the operator can run.
  */
 function QueuedView({ snapshot }: { snapshot: ImportJobSnapshot }) {
-  const { translate } = useTranslation()
+  const { translate, translatePlural } = useTranslation()
   const elapsed = useSecondsSince(snapshot.dateCreated)
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{translate('Waiting for background worker…')}</CardTitle>
-        <CardDescription>
-          {translate(
-            'The import is queued. The platform will dispatch it on its next scheduled run. This page updates automatically.'
-          )}
-        </CardDescription>
+        <CardTitle>{translate('Waiting to start')}</CardTitle>
+        <CardDescription>{translate('Siren starts the import shortly. This page updates on its own.')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center gap-3 rounded-md border border-dashed px-4 py-3 text-sm">
           <LoadingSpinner />
           <div className="flex-1">
             <p className="font-medium">
-              {snapshot.totalItems.toLocaleString()} {translate('items queued')}
+              {fill(translatePlural('{count} record waiting', '{count} records waiting', snapshot.totalItems), { count: snapshot.totalItems.toLocaleString() })}
             </p>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock className="h-3 w-3" aria-hidden="true" />
-              {translate(`Queued for ${formatElapsed(elapsed)}`)}
+              {fill(translate('Waiting for {time}'), { time: formatElapsed(elapsed) })}
             </p>
           </div>
         </div>

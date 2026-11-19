@@ -34,4 +34,13 @@ interface MemberEmailLookup
      * @return array<int, string> The address of each member found, by id. A member who no longer exists, or has no address, is left out.
      */
     public function emailsOfMembers(array $memberIds): array;
+
+    /**
+     * The id of each member who holds one of these addresses, for the cleanup
+     * that takes an address out of an older note and links the member instead.
+     *
+     * @param list<string> $emails
+     * @return array<string, int> The member's id by lower case address. An address nobody holds is left out.
+     */
+    public function idsOfEmails(array $emails): array;
 }

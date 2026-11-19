@@ -68,7 +68,7 @@ export function FlowLines({ layout, lit, tracing = false, litCounted = true, ton
             data-lit={isLit ? 'true' : undefined}
             strokeWidth={isDotted ? 2 : edge.counted ? 1.5 : 1.25}
             strokeLinecap={isDotted ? 'round' : undefined}
-            strokeDasharray={isDotted ? '0 4' : undefined}
+            strokeDasharray={isDotted ? '0 4' : edge.kind === 'points' ? '5 4' : undefined}
             markerEnd={side || joins ? undefined : `url(#flow-arrow-${isLit ? 'lit' : edge.counted ? 'on' : 'off'}-${markerId})`}
             className={cn(
               'transition-opacity duration-200 motion-reduce:transition-none',

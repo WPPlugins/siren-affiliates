@@ -5,7 +5,9 @@ namespace Siren\Engagements\Core\Services;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategy;
 use Siren\Engagements\Core\Interfaces\EngagementTriggerStrategyProviderService;
+use Siren\Engagements\Core\Interfaces\HasConfiguredTriggers;
 use Siren\Engagements\Core\Interfaces\InstalledEdition;
+use Siren\Engagements\Core\Models\ConfiguredTrigger;
 use Siren\Engagements\Core\Models\TriggerDefinition;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
@@ -32,6 +34,8 @@ class TriggerSetupService
     public const AVAILABLE = 'available';
     public const NEEDS_INTEGRATION = 'needs_integration';
     public const NEEDS_UPGRADE = 'needs_upgrade';
+    /** One of the org's own events that was archived, so nothing new fires it. */
+    public const ARCHIVED = 'archived';
 
     /** The WordPress editions from lowest to highest. A later edition holds an earlier one's code. */
     protected const EDITION_ORDER = [
@@ -42,7 +46,7 @@ class TriggerSetupService
     ];
 
     /** How the list orders its rows. */
-    protected const STATUS_ORDER = [self::AVAILABLE => 0, self::NEEDS_INTEGRATION => 1, self::NEEDS_UPGRADE => 2];
+    protected const STATUS_ORDER = [self::AVAILABLE => 0, self::NEEDS_INTEGRATION => 1, self::NEEDS_UPGRADE => 2, self::ARCHIVED => 3];
 
     /** The statuses a program can trigger from, which leaves out what's in the trash. */
     protected const PROGRAM_STATUSES = ['active', 'inactive', 'draft'];
@@ -70,7 +74,7 @@ class TriggerSetupService
         $rows = [];
 
         foreach ($this->definitionsAndRegistered() as $id => $entry) {
-            $rows[] = $this->row($id, $entry['definition'], $entry['registered'], $stores, $counts);
+            $rows[] = $this->row($id, $entry['definition'], $entry['registered'], $stores, $counts, $entry['configured']);
         }
 
         // PHP's sort is stable, so each status keeps the catalog's order.
@@ -98,7 +102,7 @@ class TriggerSetupService
         $edition = $this->edition->slug();
         $onCloud = $edition === InstalledEdition::CLOUD;
 
-        return $this->row($id, $definition, $entries[$id]['registered'], $this->storesWithIntegrations(), $this->programCounts()) + [
+        return $this->row($id, $definition, $entries[$id]['registered'], $this->storesWithIntegrations(), $this->programCounts(), $entries[$id]['configured']) + [
             'howItHappens' => $definition === null ? null : ($onCloud ? $definition->howItHappensOnCloud : $definition->howItHappens),
             'routes' => $definition === null
                 ? []
@@ -109,25 +113,35 @@ class TriggerSetupService
 
     /**
      * The catalog's events, then anything else that registered here, such as a
-     * plugin's own trigger.
+     * plugin's own trigger, then the events the org set up for itself.
      *
-     * @return array<string, array{definition: ?TriggerDefinition, registered: ?EngagementTriggerStrategy}>
+     * A strategy that stands for configured triggers is listed as each of
+     * them, archived ones included, and never as itself.
+     *
+     * @return array<string, array{definition: ?TriggerDefinition, registered: ?EngagementTriggerStrategy, configured: ?ConfiguredTrigger}>
      */
     protected function definitionsAndRegistered(): array
     {
+        $all = $this->strategies->getAll();
         $registered = [];
-        foreach ($this->strategies->getAll() as $strategy) {
-            $registered[$strategy::getId()] = $strategy;
+        foreach ($all as $strategy) {
+            if (!$strategy instanceof HasConfiguredTriggers) {
+                $registered[$strategy::getId()] = $strategy;
+            }
         }
 
         $entries = [];
         foreach ($this->catalog->events() as $id => $definition) {
-            $entries[$id] = ['definition' => $definition, 'registered' => $registered[$id] ?? null];
+            $entries[$id] = ['definition' => $definition, 'registered' => $registered[$id] ?? null, 'configured' => null];
             unset($registered[$id]);
         }
 
         foreach ($registered as $id => $strategy) {
-            $entries[$id] = ['definition' => null, 'registered' => $strategy];
+            $entries[$id] = ['definition' => null, 'registered' => $strategy, 'configured' => null];
+        }
+
+        foreach (ConfiguredTriggers::all($all) as $id => $trigger) {
+            $entries[$id] = ['definition' => $trigger->definition, 'registered' => null, 'configured' => $trigger];
         }
 
         return $entries;
@@ -138,9 +152,11 @@ class TriggerSetupService
      * @param array<string, int>|null $counts
      * @return array<string, mixed>
      */
-    protected function row(string $id, ?TriggerDefinition $definition, ?EngagementTriggerStrategy $strategy, array $stores, ?array $counts): array
+    protected function row(string $id, ?TriggerDefinition $definition, ?EngagementTriggerStrategy $strategy, array $stores, ?array $counts, ?ConfiguredTrigger $configured = null): array
     {
         $programCount = $counts === null ? null : ($counts[$id] ?? 0);
+        // What the screens show about an event the org set up. Null for every other event.
+        $custom = $configured === null ? null : $configured->details + ['archived' => $configured->archived];
 
         if ($definition === null) {
             // A trigger Siren's catalog doesn't know. It registered, so it can
@@ -158,6 +174,7 @@ class TriggerSetupService
                 'stores' => [],
                 'programCount' => $programCount,
                 'fromPlugin' => true,
+                'custom' => null,
             ];
         }
 
@@ -172,10 +189,14 @@ class TriggerSetupService
             // The strategy's own words when its code is here.
             'name' => $strategy?->getName() ?? $definition->name,
             'description' => $strategy?->getDescription() ?? $definition->description,
-            'status' => $needsEdition !== null
-                ? self::NEEDS_UPGRADE
-                : ($missingIntegration ? self::NEEDS_INTEGRATION : self::AVAILABLE),
-            'plan' => $this->edition->slug() === InstalledEdition::CLOUD ? null : $definition->plan,
+            'status' => $configured?->archived
+                ? self::ARCHIVED
+                : ($needsEdition !== null
+                    ? self::NEEDS_UPGRADE
+                    : ($missingIntegration ? self::NEEDS_INTEGRATION : self::AVAILABLE)),
+            // Every Siren Cloud plan has the built-in events. An org's own
+            // events need Pro, so they keep their plan there.
+            'plan' => $this->edition->slug() === InstalledEdition::CLOUD && $custom === null ? null : $definition->plan,
             'needsEdition' => $needsEdition,
             'integrationNeed' => $missingIntegration ? $definition->integrationNeed : null,
             'firesWith' => $available && $supplying === [] ? $this->firesWithHere($definition) : null,
@@ -183,6 +204,7 @@ class TriggerSetupService
             'stores' => $this->storeBreakdown($definition, $stores, $supplying),
             'programCount' => $programCount,
             'fromPlugin' => false,
+            'custom' => $custom,
         ];
     }
 

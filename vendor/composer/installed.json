@@ -336,17 +336,17 @@
         },
         {
             "name": "opis/json-schema",
-            "version": "2.6.1",
-            "version_normalized": "2.6.1.0",
+            "version": "2.6.2",
+            "version_normalized": "2.6.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/opis/json-schema.git",
-                "reference": "7d8685a78db131eb6a1571cc7b4db8f4b59e8628"
+                "reference": "b87b424da3fbeaab09567910fda48dc88d9dcbd8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/opis/json-schema/zipball/7d8685a78db131eb6a1571cc7b4db8f4b59e8628",
-                "reference": "7d8685a78db131eb6a1571cc7b4db8f4b59e8628",
+                "url": "https://api.github.com/repos/opis/json-schema/zipball/b87b424da3fbeaab09567910fda48dc88d9dcbd8",
+                "reference": "b87b424da3fbeaab09567910fda48dc88d9dcbd8",
                 "shasum": ""
             },
             "require": {
@@ -360,7 +360,7 @@
                 "ext-intl": "*",
                 "phpunit/phpunit": "^9.0"
             },
-            "time": "2026-11-06T04:25:16+00:00",
+            "time": "2026-11-08T08:09:42+00:00",
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -398,7 +398,7 @@
             ],
             "support": {
                 "issues": "https://github.com/opis/json-schema/issues",
-                "source": "https://github.com/opis/json-schema/tree/2.6.1"
+                "source": "https://github.com/opis/json-schema/tree/2.6.2"
             },
             "install-path": "../opis/json-schema"
         },
@@ -2130,17 +2130,17 @@
         },
         {
             "name": "phpnomad/wordpress-integration",
-            "version": "4.3.4",
-            "version_normalized": "4.3.4.0",
+            "version": "4.4.0",
+            "version_normalized": "4.4.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpnomad/wordpress-integration.git",
-                "reference": "0ac30dde7b9dcf0edf78afe0a3b788cf5a40a98c"
+                "reference": "be7e1a7df9426bf705d79c63e71bc47e6112daa3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpnomad/wordpress-integration/zipball/0ac30dde7b9dcf0edf78afe0a3b788cf5a40a98c",
-                "reference": "0ac30dde7b9dcf0edf78afe0a3b788cf5a40a98c",
+                "url": "https://api.github.com/repos/phpnomad/wordpress-integration/zipball/be7e1a7df9426bf705d79c63e71bc47e6112daa3",
+                "reference": "be7e1a7df9426bf705d79c63e71bc47e6112daa3",
                 "shasum": ""
             },
             "require": {
@@ -2170,7 +2170,7 @@
             "require-dev": {
                 "phpnomad/tests": "^0.3.0"
             },
-            "time": "2026-11-05T15:34:44+00:00",
+            "time": "2026-11-18T23:02:33+00:00",
             "type": "library",
             "installation-source": "source",
             "autoload": {
@@ -2199,7 +2199,7 @@
             ],
             "homepage": "https://github.com/phpnomad/core",
             "support": {
-                "source": "https://github.com/phpnomad/wordpress-integration/tree/4.3.4",
+                "source": "https://github.com/phpnomad/wordpress-integration/tree/4.4.0",
                 "issues": "https://github.com/phpnomad/wordpress-integration/issues"
             },
             "install-path": "../phpnomad/wordpress-integration"

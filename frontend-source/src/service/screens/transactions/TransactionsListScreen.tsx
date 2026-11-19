@@ -33,6 +33,7 @@ import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
 import { TestSaleBadge } from '@service/components/TestSaleBadge'
 import { useTranslation } from '@service/i18n'
+import { Permitted, usePermitted } from '@service/components/permissions'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 import { propertiesApi, type Property } from '@service/api/properties'
@@ -409,12 +410,14 @@ export function TransactionsListScreen() {
     handleCreditedChange('all')
   }
 
-  const bulkActions = [
+  // Crediting a sale to a collaborator makes a conversion for it.
+  const bulkActions = usePermitted([
     {
       label: translate('Credit Collaborator'),
+      requires: { action: 'create' as const, target: 'conversion' },
       onClick: () => setShowCreditDialog(true),
     },
-  ]
+  ])
 
   return (
     <div>
@@ -425,12 +428,14 @@ export function TransactionsListScreen() {
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <ActivityDrawer sourceType="transaction" contextLabel="all transactions" />
-          <Button asChild>
-            <Link to="/transactions/new">
-              <Plus className="h-4 w-4 mr-2" />
-              {translate('New Transaction')}
-            </Link>
-          </Button>
+          <Permitted requires={{ action: 'create', target: 'transaction' }}>
+            <Button asChild>
+              <Link to="/transactions/new">
+                <Plus className="h-4 w-4 mr-2" />
+                {translate('New Transaction')}
+              </Link>
+            </Button>
+          </Permitted>
         </div>
       </div>
 
@@ -487,7 +492,7 @@ export function TransactionsListScreen() {
         sampleKey="transactions"
         isLoading={isLoading}
         emptyMessage={translate('No transactions found.')}
-        selectable
+        selectable={bulkActions.length > 0}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
         getRowHref={(transaction) => `/transactions/${transaction.id}`}
