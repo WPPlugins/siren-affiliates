@@ -45,6 +45,10 @@ class RegisterPayoutOutcomeNoteBlueprints implements CanHandle
                 'system' => 'Siren did not create a payout for {rewards}, because {collaboratorName} is in the trash or deleted. The rewards stay approved and join the next payout once the collaborator is restored.',
                 'member' => '{memberEmail} generated payouts, but Siren did not create one for {rewards}, because {collaboratorName} is in the trash or deleted. The rewards stay approved and join the next payout once the collaborator is restored.',
             ],
+            CreateNoteForPayoutsNotGenerated::KEY_NOT_YET_ACTIVE => [
+                'system' => "Siren did not create a payout for {rewards}. {collaboratorName} isn't active yet, so this wasn't paid. It will be once they're active.",
+                'member' => "{memberEmail} generated payouts, but Siren did not create one for {rewards}. {collaboratorName} isn't active yet, so this wasn't paid. It will be once they're active.",
+            ],
         ];
     }
 

@@ -195,6 +195,11 @@ export const useObligationsStore = create<ObligationsState>((set, get) => ({
       set({ isSubmitting: false })
       const count = result.fulfillments.length
       toast.success(`${count} fulfillment${count !== 1 ? 's' : ''} created`)
+      // A person on their way in is paid once they are active. The run says
+      // who it left, so nothing is left out without a reason.
+      for (const entry of result.notPaid ?? []) {
+        toast.warning(entry.message)
+      }
       get().fetchList(get().lastListParams || { page: get().page, perPage: get().perPage })
       return result
     } catch (err) {

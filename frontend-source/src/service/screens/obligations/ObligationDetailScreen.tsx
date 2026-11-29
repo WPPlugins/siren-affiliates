@@ -8,7 +8,7 @@ import type { ObligationStatus } from '@core/types/obligation'
 import { useTranslation } from '@service/i18n'
 import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
-import { holdReasonText, isHeldForReview } from '@service/utils/obligation-hold'
+import { HELD_BADGE, PENDING_BADGE, WAITING_BADGE, holdReasonText, isHeldForReview, isHeldUntilActive, paidOnceActiveText } from '@service/utils/obligation-hold'
 import {
   Button,
   Card,
@@ -79,7 +79,7 @@ export function ObligationDetailScreen() {
   const { translate } = useTranslation()
 
   const statusLabels: Record<ObligationStatus, string> = {
-  draft: translate('Awaiting conversion approval'),
+  draft: translate(PENDING_BADGE),
   approved: translate('Approved'),
   complete: translate('Complete'),
   rejected: translate('Rejected'),
@@ -149,6 +149,8 @@ export function ObligationDetailScreen() {
   // payout is not the same thing.
   const isPaid = current.payoutStatus === 'paid'
   const held = isHeldForReview(current)
+  // Earned by a person on their way in, who is paid once they are active.
+  const waitsForActive = !held && isHeldUntilActive(current)
 
   return (
     <div>
@@ -165,8 +167,8 @@ export function ObligationDetailScreen() {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <span className={held ? 'status-badge status-yellow' : statusColors[current.status]}>
-            {held ? translate('Held for review') : statusLabels[current.status]}
+          <span className={held || waitsForActive ? 'status-badge status-yellow' : statusColors[current.status]}>
+            {held ? translate(HELD_BADGE) : waitsForActive ? translate(WAITING_BADGE) : statusLabels[current.status]}
           </span>
           <ActivityDrawer
             sourceType="obligation"
@@ -188,6 +190,15 @@ export function ObligationDetailScreen() {
                 </Link>
               </p>
             ) : null}
+          </div>
+        )}
+
+        {waitsForActive && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-100" role="status" data-testid="obligation-paid-once-active">
+            <p className="font-medium">{paidOnceActiveText(translate, current.collaboratorName)}</p>
+            <p className="mt-1">
+              {translate("No payout pays it until their account is active. If they're made inactive or rejected before they were ever active, it's rejected.")}
+            </p>
           </div>
         )}
 
@@ -262,8 +273,8 @@ export function ObligationDetailScreen() {
                 <div>
                   <dt className="text-sm font-medium text-muted-foreground">{translate('Status')}</dt>
                   <dd className="mt-1">
-                    <span className={held ? 'status-badge status-yellow' : statusColors[current.status]}>
-                      {held ? translate('Held for review') : statusLabels[current.status]}
+                    <span className={held || waitsForActive ? 'status-badge status-yellow' : statusColors[current.status]}>
+                      {held ? translate(HELD_BADGE) : waitsForActive ? translate(WAITING_BADGE) : statusLabels[current.status]}
                     </span>
                   </dd>
                 </div>

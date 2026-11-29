@@ -5,10 +5,9 @@ defined('ABSPATH') || exit;
  * Description: Design and run custom affiliate programs, referral systems, and partner incentives for WooCommerce. No coding required.
  * Author: Novatorius, LLC
  * Author URI: https://sirenaffiliates.com
- * Version: 3.6.269
+ * Version: 3.6.270
  * Requires PHP: 8.2
  * Requires at least: 6.4
- * Tested up to: 7.1
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: siren-affiliates
@@ -18,6 +17,7 @@ defined('ABSPATH') || exit;
 use Siren\Application\Application as Application;
 use Siren\LiteApplication\Composition as BuildComposition;
 use Siren\LiteApplication\Initializer as LiteInitializer;
+use Siren\WordPress\Integration\ScheduleMembershipTimeLimitsInitializer as ScheduleMembershipTimeLimitsInitializer;
 
 // An edition never runs beside the Siren Cloud connector. The edition the
 // connector moves the store from stands down as the connector is activated.
@@ -37,7 +37,7 @@ if (defined('SIREN_TIER_ACTIVE')) {
     return;
 }
 define('SIREN_TIER_ACTIVE', 'lite');
-define('SIREN_PLUGIN_VERSION', '3.6.269');
+define('SIREN_PLUGIN_VERSION', '3.6.270');
 define('SIREN_BEACON_URL', 'https://beacon.sirenaffiliates.com/beacon/v1');
 
 // Carries the entry-file path so plugin_basename() can derive the exact key
@@ -71,5 +71,6 @@ register_activation_hook(__FILE__, function () {
  * Bootstrap the plugin.
  */
 (new Application(new BuildComposition()))->init(
-	new LiteInitializer()
+	new LiteInitializer(),
+	new ScheduleMembershipTimeLimitsInitializer()
 );

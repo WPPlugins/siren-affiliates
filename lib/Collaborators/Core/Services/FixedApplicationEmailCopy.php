@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Core\Services;
 
+use Siren\Collaborators\Core\Events\CollaboratorAccountReady;
 use Siren\Collaborators\Core\Interfaces\ApplicationEmailCopy;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Jobs\Core\Models\ComposedEmail;
@@ -13,7 +14,7 @@ use Siren\Jobs\Core\Models\ComposedEmail;
  */
 class FixedApplicationEmailCopy implements ApplicationEmailCopy
 {
-    public function sends(string $template, Collaborator $collaborator): bool
+    public function sends(string $template, Collaborator $collaborator, array $added = []): bool
     {
         return true;
     }
@@ -23,12 +24,17 @@ class FixedApplicationEmailCopy implements ApplicationEmailCopy
         return null;
     }
 
+    public function decidedApplication(CollaboratorAccountReady $event): ?int
+    {
+        return null;
+    }
+
     public function approvalEmail(Collaborator $collaborator, string $token, array $programIds, array $distributorIds, array $groupIds, string $recipient): ?ComposedEmail
     {
         return null;
     }
 
-    public function approvalRecipients(Collaborator $collaborator, array $addresses): array
+    public function approvalRecipients(Collaborator $collaborator, array $addresses, ?array $programIds = null, ?array $distributorIds = null, ?array $groupIds = null): array
     {
         return $addresses;
     }

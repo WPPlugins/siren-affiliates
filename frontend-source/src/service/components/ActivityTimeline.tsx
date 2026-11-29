@@ -14,6 +14,8 @@ import { HANDWRITTEN_NOTE_TYPES, REJECT_REASON_MAX_LENGTH, type Note, type NoteL
 import { splitNoteBody } from '@core/utils/handwrittenNote'
 import { reasonsOfRejections } from '@core/utils/rejectionReasons'
 import { usePermits } from '@service/components/permissions'
+import { usePhoneOverlay } from '@service/components/ui/phoneOverlay'
+import { useTranslation } from '@service/i18n'
 
 /** One line a reader hands the timeline. `date` is UTC, as the server writes it (`Y-m-d H:i:s`) or ISO. */
 export interface ActivityReaderItem {
@@ -51,6 +53,11 @@ interface ActivityTimelineProps {
    * omitted (e.g. "Activity for this collaborator").
    */
   contextLabel?: string
+  /**
+   * The heading in place of "Activity for {contextLabel}", for a timeline
+   * that holds one kind of line, so two drawers on one page read apart.
+   */
+  title?: string
   /** Page size for infinite scroll. Defaults to 20. */
   pageSize?: number
   /**
@@ -69,7 +76,38 @@ interface ActivityTimelineProps {
    * stable between renders (memoize it), since a new one reads again.
    */
   reader?: ActivityReader
+  /**
+   * Read lines from here as well as the notes route, merged into the notes
+   * by date, newest first, such as a log another feature keeps about the
+   * record. The note box, search and dates stay. The search and dates filter these lines
+   * here, since a reader takes no filter. The lines are read-only. Memoize
+   * it. A timeline with `reader` ignores it.
+   */
+  alsoReads?: ActivityReader
 }
+
+/** A date as the server or a reader writes it: UTC `Y-m-d H:i:s`, or ISO. */
+function timeOf(date: string | undefined): number {
+  if (!date) return 0
+  return Date.parse(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(date) ? `${date.replace(' ', 'T')}Z` : date)
+}
+
+/**
+ * Where a timeline that also reads other lines stands in each source: the
+ * lines read but not shown yet, how far it has read, and whether it has read
+ * them all. Merged lines take ids below zero, so they never clash with a note.
+ */
+interface MergeState {
+  notes: Note[]
+  notesRead: number
+  notesDone: boolean
+  lines: Note[]
+  cursor: string | null
+  linesDone: boolean
+  nextLineId: number
+}
+
+const freshMerge = (): MergeState => ({ notes: [], notesRead: 0, notesDone: false, lines: [], cursor: null, linesDone: false, nextLineId: -1 })
 
 const SOURCE_TYPE_NOUN: Record<string, string> = {
   collaborator: 'this collaborator',
@@ -88,7 +126,7 @@ const SOURCE_TYPE_NOUN: Record<string, string> = {
   customer: 'this customer',
   coupon: 'this coupon code',
   application_form: 'this application form',
-  notification: 'this email',
+  notification: 'this notification',
   notification_rule: 'this notification',
 }
 
@@ -147,7 +185,9 @@ const TOKEN_SOURCE_TYPE: Record<string, string> = {
   notificationName: 'notification_rule',
 }
 
-const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
+// Exported so the links into each record can be checked without rendering a feed.
+// eslint-disable-next-line react-refresh/only-export-components
+export const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
   collaborator: (id) => `/collaborators/${id}/view`,
   obligation: (id) => `/obligations/${id}`,
   conversion: (id) => `/conversions/${id}`,
@@ -169,10 +209,10 @@ const SOURCE_TYPE_ROUTE: Record<string, (id: number) => string> = {
   customer: (id) => `/customers/${id}`,
   // Only Siren Cloud has application forms.
   application_form: (id) => `/application-forms/${id}`,
-  // Only Siren Cloud has notifications. Each rule opens its editor. The fixed
-  // emails from before rules have no page of their own, so they open the list.
-  notification_rule: (id) => `/settings/notifications/${id}`,
-  notification: () => '/settings/notifications',
+  // Only Siren Cloud has notifications. Each rule opens its view, as a program does.
+  // The fixed emails from before rules have no page of their own, so they open the list.
+  notification_rule: (id) => `/notifications/${id}/view`,
+  notification: () => '/notifications',
 }
 
 const FIELDS =
@@ -286,11 +326,15 @@ export function ActivityTimeline({
   sourceType,
   sourceId,
   contextLabel,
+  title,
   pageSize = DEFAULT_PAGE_SIZE,
   embedded = false,
   notesLocked = false,
   reader,
+  alsoReads: alsoReadsGiven,
 }: ActivityTimelineProps) {
+  const { translate } = useTranslation()
+  const alsoReads = reader ? undefined : alsoReadsGiven
   const isZoomedOut = sourceId === null || sourceId === undefined
   // Writing notes is a grant of its own. A viewer reads notes and writes none.
   // The server still decides which notes are the person's to edit or delete.
@@ -298,6 +342,9 @@ export function ActivityTimeline({
   const mayAddNotes = permits('create', 'note')
   const mayEditNotes = permits('update', 'note')
   const mayDeleteNotes = permits('delete', 'note')
+  // A drawer full screen on a portal phone has a Back arrow in its bar and no close button in the corner.
+  const phone = usePhoneOverlay()
+  const besideCloseButton = embedded && !phone
   const subjectLabel =
     contextLabel ??
     (isZoomedOut
@@ -312,6 +359,10 @@ export function ActivityTimeline({
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   // What a reader line carries beyond a note's own fields.
   const readerExtras = useRef<Map<number, { author: string | null; href: string | null }>>(new Map())
+  // With `alsoReads`, each source's place, and whether either has lines left to show.
+  const merge = useRef<MergeState>(freshMerge())
+  const [mergeHasMore, setMergeHasMore] = useState(false)
+  const [alsoFailed, setAlsoFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -359,7 +410,79 @@ export function ActivityTimeline({
   const entryRefs = useRef<Map<number, HTMLDivElement | null>>(new Map())
   const pendingJumpRef = useRef<number | null>(null)
 
-  const hasMore = reader ? nextCursor !== null : notes.length < total
+  const hasMore = reader ? nextCursor !== null : alsoReads ? mergeHasMore : notes.length < total
+
+  /**
+   * One page of the notes and the `alsoReads` lines merged by date, newest
+   * first. Each source is read a page at a time, only when the merge has
+   * none of its lines left in hand, so neither runs ahead of the other. The
+   * notes route filters the notes, and the same search and dates filter the
+   * lines here. Lines that fail to load leave the notes showing, and the
+   * timeline says some activity is missing. Null when the timeline moved on.
+   */
+  const mergedPage = useCallback(
+    async (state: MergeState, opts?: { search?: string; from?: string; to?: string }): Promise<Note[] | null> => {
+      if (!alsoReads) return []
+      const needle = opts?.search?.toLowerCase()
+      const after = opts?.from ? timeOf(dayBound(opts.from, 'start')) : null
+      const before = opts?.to ? timeOf(dayBound(opts.to, 'end')) : null
+      const fits = (item: ActivityReaderItem) =>
+        (needle === undefined || item.text.toLowerCase().includes(needle)) &&
+        (after === null || timeOf(item.date) >= after) &&
+        (before === null || timeOf(item.date) <= before)
+
+      const readNotes = async () => {
+        const response = await notesApi.listForSource(sourceType, sourceId, {
+          number: pageSize,
+          offset: state.notesRead,
+          order: 'desc',
+          fields: FIELDS,
+          search: opts?.search,
+          from: opts?.from ? dayBound(opts.from, 'start') : undefined,
+          to: opts?.to ? dayBound(opts.to, 'end') : undefined,
+        })
+        state.notes.push(...response.items)
+        state.notesRead += response.items.length
+        state.notesDone = response.items.length === 0 || state.notesRead >= (response.total ?? 0)
+      }
+      const readLines = async () => {
+        try {
+          const page = await alsoReads(state.cursor, pageSize)
+          for (const item of page.items.filter(fits)) {
+            const id = state.nextLineId--
+            readerExtras.current.set(id, { author: item.author ?? null, href: item.href ?? null })
+            state.lines.push({ id, renderedContent: item.text, content: item.text, creationSource: sourceType, dateCreated: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(item.date) ? `${item.date.replace(' ', 'T')}Z` : item.date })
+          }
+          state.cursor = page.nextCursor
+          state.linesDone = page.nextCursor === null
+        } catch (err) {
+          console.error('[Siren] Some activity lines could not be read.', err)
+          state.linesDone = true
+          if (!cancelledRef.current) setAlsoFailed(true)
+        }
+      }
+
+      const shown: Note[] = []
+      while (shown.length < pageSize) {
+        const reads = [
+          ...(state.notes.length === 0 && !state.notesDone ? [readNotes()] : []),
+          ...(state.lines.length === 0 && !state.linesDone ? [readLines()] : []),
+        ]
+        if (reads.length > 0) {
+          await Promise.all(reads)
+          if (cancelledRef.current) return null
+          continue
+        }
+        if (state.notes.length === 0 && state.lines.length === 0) break
+        const noteFirst = state.lines.length === 0 || (state.notes.length > 0 && timeOf(state.notes[0].dateCreated) >= timeOf(state.lines[0].dateCreated))
+        shown.push((noteFirst ? state.notes : state.lines).shift() as Note)
+      }
+      setMergeHasMore(state.notes.length > 0 || state.lines.length > 0 || !state.notesDone || !state.linesDone)
+
+      return shown
+    },
+    [alsoReads, sourceType, sourceId, pageSize],
+  )
 
   const fetchPage = useCallback(
     async (offset: number, opts?: { search?: string; from?: string; to?: string }) => {
@@ -394,6 +517,14 @@ export function ActivityTimeline({
           return
         }
 
+        if (alsoReads) {
+          const shown = await mergedPage(merge.current, opts)
+          if (cancelledRef.current || shown === null) return
+          setNotes((prev) => (append ? [...prev, ...shown] : shown))
+
+          return
+        }
+
         const response = await notesApi.listForSource(sourceType, sourceId, {
           number: pageSize,
           offset,
@@ -420,7 +551,7 @@ export function ActivityTimeline({
         }
       }
     },
-    [sourceType, sourceId, pageSize, reader],
+    [sourceType, sourceId, pageSize, reader, alsoReads, mergedPage],
   )
 
   // Initial load + refetch whenever source or any filter changes.
@@ -430,6 +561,9 @@ export function ActivityTimeline({
     setTotal(0)
     setNextCursor(null)
     nextCursorRef.current = null
+    merge.current = freshMerge()
+    setMergeHasMore(false)
+    setAlsoFailed(false)
     setError(null)
     fetchPage(0, {
       search: debouncedSearch.trim() || undefined,
@@ -545,10 +679,10 @@ export function ActivityTimeline({
     }
 
     // Target not loaded yet but there are more pages to fetch — keep going.
-    if (notes.length > 0 && notes.length < total && !fetchingRef.current) {
+    if (notes.length > 0 && hasMore && !fetchingRef.current) {
       fetchPage(notes.length)
     }
-  }, [notes, total, isLoading, fetchPage, jumpTrigger])
+  }, [notes, hasMore, isLoading, fetchPage, jumpTrigger])
 
   const showScroll = notes.length > 5
 
@@ -652,16 +786,19 @@ export function ActivityTimeline({
   // the parent (e.g. a drawer) instead of sitting inside an extra box.
   const header = (
     <div className={embedded ? 'space-y-3' : undefined}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
+      {/* In a drawer the row keeps the room of the drawer's 32 px close
+          button in the corner, at every width, so a long title wraps and
+          "Add note" sits before it. */}
+      <div className={`flex items-start justify-between gap-4${besideCloseButton ? ' pr-8' : ''}`}>
+        <div className="min-w-0">
           {embedded ? (
             <>
-              <h2 className="text-lg font-semibold">Activity for {subjectLabel}</h2>
+              <h2 className="text-lg font-semibold break-words">{title ?? `Activity for ${subjectLabel}`}</h2>
               <p className="text-sm text-muted-foreground">{description}</p>
             </>
           ) : (
             <>
-              <CardTitle>Activity for {subjectLabel}</CardTitle>
+              <CardTitle>{title ?? `Activity for ${subjectLabel}`}</CardTitle>
               <CardDescription>{description}</CardDescription>
             </>
           )}
@@ -736,6 +873,11 @@ export function ActivityTimeline({
       )}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
+      {alsoFailed && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {translate("Some activity couldn't be loaded, so this list may be missing lines.")}
+        </p>
+      )}
       {!isLoading && !error && notes.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {isFiltered ? 'No activity matches your filters.' : 'No activity yet'}
@@ -750,7 +892,9 @@ export function ActivityTimeline({
             const sources = (note.sources ?? []) as NoteSource[]
             const isHighlighted = highlightedNoteId === note.id
             const anchorHref = `#note-${note.id}`
-            const extras = reader ? readerExtras.current.get(note.id) : undefined
+            const extras = reader || (alsoReads && note.id < 0) ? readerExtras.current.get(note.id) : undefined
+            // A merged line is no note, so its date names no address to share.
+            const merged = alsoReads !== undefined && note.id < 0
             return (
               <div
                 key={note.id}
@@ -769,7 +913,7 @@ export function ActivityTimeline({
                 </div>
                 <div className="flex-1 pb-3">
                   <p>
-                    {reader && extras?.href ? (
+                    {extras?.href ? (
                       <Link to={extras.href} className="text-primary hover:underline">
                         {note.renderedContent}
                       </Link>
@@ -805,6 +949,9 @@ export function ActivityTimeline({
                       Link Address yields `…#note-{id}`, and clicking scrolls
                       the timeline to the entry (loading more pages if
                       needed) and flashes a highlight ring. */}
+                  {merged ? (
+                    <span className="text-xs text-muted-foreground">{formatTimelineDate(note.dateCreated)}</span>
+                  ) : (
                   <a
                     href={anchorHref}
                     onClick={(e) => {
@@ -823,6 +970,7 @@ export function ActivityTimeline({
                   >
                     {formatTimelineDate(note.dateCreated)}
                   </a>
+                  )}
                   {extras?.author && <span className="text-xs text-muted-foreground">{` · ${extras.author}`}</span>}
                   {note.editedDate && (
                     <span className="text-xs text-muted-foreground">
@@ -860,7 +1008,7 @@ export function ActivityTimeline({
         </div>
       )}
 
-      {!reader && !isLoading && !error && total > 0 && (
+      {!reader && !alsoReads && !isLoading && !error && total > 0 && (
         <p className="text-xs text-muted-foreground mt-2 shrink-0">
           {notes.length === total
             ? `${total} ${total === 1 ? 'entry' : 'entries'}`

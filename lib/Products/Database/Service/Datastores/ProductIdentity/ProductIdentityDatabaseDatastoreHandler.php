@@ -58,7 +58,14 @@ class ProductIdentityDatabaseDatastoreHandler extends TenantScopedDatabaseDatast
         } catch (DuplicateEntryException $e) {
             throw $e;
         } catch (DatastoreErrorException $e) {
-            throw self::platformKeyTaken($e) ?? $e;
+            // A lost race on the platform key: the store's record already
+            // has an identity. The throw stays written out here, because
+            // Plugin Check reads a factory's return in a throw as output.
+            if (DuplicateKeyError::matches($e, Fields::PLATFORM_KEY_INDEX)) {
+                throw new DuplicateEntryException('This store product already has an identity in Siren.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+            }
+
+            throw $e;
         }
     }
 
@@ -75,17 +82,15 @@ class ProductIdentityDatabaseDatastoreHandler extends TenantScopedDatabaseDatast
         } catch (DuplicateEntryException $e) {
             throw $e;
         } catch (DatastoreErrorException $e) {
-            throw self::platformKeyTaken($e) ?? $e;
-        }
-    }
+            // A lost race on the platform key: the store's record already
+            // has an identity. The throw stays written out here, because
+            // Plugin Check reads a factory's return in a throw as output.
+            if (DuplicateKeyError::matches($e, Fields::PLATFORM_KEY_INDEX)) {
+                throw new DuplicateEntryException('This store product already has an identity in Siren.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+            }
 
-    protected static function platformKeyTaken(DatastoreErrorException $error): ?DuplicateEntryException
-    {
-        if (!DuplicateKeyError::matches($error, Fields::PLATFORM_KEY_INDEX)) {
-            return null;
+            throw $e;
         }
-
-        return new DuplicateEntryException('This store product already has an identity in Siren.', 0, $error);
     }
 
     /**

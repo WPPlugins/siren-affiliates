@@ -31,11 +31,11 @@ interface CollaboratorsProgramsDatastore extends Datastore, DatastoreHasWhere, D
     /**
      * @param int $programId
      * @param int ...$collaboratorIds
-     * @return void
+     * @return int The rows this call wrote. 0 means it wrote none: every collaborator was in the program already, or another write put them there first.
      * @throws RecordNotFoundException
      * @throws DatastoreErrorException
      */
-    public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void;
+    public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): int;
 
     /**
      * Removes the collaborators from the program together. A collaborator who
@@ -58,4 +58,22 @@ interface CollaboratorsProgramsDatastore extends Datastore, DatastoreHasWhere, D
      * @throws DatastoreErrorException
      */
     public function collaboratorIdsOfProgram(int $programId): array;
+
+    /**
+     * Which of these collaborators are in the program, read for a change
+     * about to be made to them, in one read.
+     *
+     * A read through where() or andWhere() on a site that reads its records
+     * from Siren Cloud answers with nothing when Cloud does not answer,
+     * refuses, or the site has no working connection, so a page never fails.
+     * This read throws in each of those cases instead, as the remote
+     * handlers' own read before a delete does, so a removal that finds no
+     * one has really found no one. A database handler reads its table, as
+     * andWhere() does, scoped to the caller's organization.
+     *
+     * @param list<int> $collaboratorIds
+     * @return list<int> The collaborators in the program, each once, in the order given.
+     * @throws DatastoreErrorException When the read cannot be made.
+     */
+    public function collaboratorIdsInProgramForWrite(int $programId, array $collaboratorIds): array;
 }

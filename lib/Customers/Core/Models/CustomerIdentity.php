@@ -21,6 +21,10 @@ use Siren\StoreRecords\Core\Traits\WithStoreIdentity;
  * - **The name** the store last reported, for the merchant's eyes only. It
  *   never goes into notes, webhooks, logs or the collaborator portal.
  * - **When Siren last saw it,** which retention runs on.
+ * - **Two account facts,** as the store last said them on a sale it
+ *   forwarded to Siren Cloud: whether the customer holds an account there
+ *   ({@see holdsAccount()}) and whether it is the store's staff
+ *   ({@see isStaff()}).
  *
  * A guest has no store id, so among the store's live guest identities the
  * email hash is the key: one guest who buys twice is one identity. An
@@ -45,6 +49,12 @@ final class CustomerIdentity implements StoreIdentity
     /** The longest name kept. A longer one is cut. */
     public const NAME_LENGTH = 191;
 
+    /** The column that keeps {@see holdsAccount()}: 1, 0, or null for "can't tell". */
+    public const HOLDS_ACCOUNT_COLUMN = 'holdsAccount';
+
+    /** The column that keeps {@see isStaff()}: 1, 0, or null for "can't tell". */
+    public const STAFF_COLUMN = 'staff';
+
     /**
      * @param int $customerId The Siren customer.
      * @param string $emailHash The keyed hash of the email, or empty when the store named none.
@@ -56,6 +66,8 @@ final class CustomerIdentity implements StoreIdentity
      * @param string|null $platformId The store's id for the customer, or null for a guest.
      * @param bool $deleted Whether the store deleted the customer.
      * @param DateTime|null $modifiedDate When the store last changed the customer.
+     * @param bool|null $holdsAccount Whether the store's last forwarded sale said the customer holds an account there, null for "can't tell".
+     * @param bool|null $staff Whether the store's last forwarded sale said the customer is its staff, null for "can't tell".
      */
     public function __construct(
         int $id,
@@ -69,7 +81,9 @@ final class CustomerIdentity implements StoreIdentity
         ?string $platformId,
         bool $deleted,
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        protected ?bool $holdsAccount = null,
+        protected ?bool $staff = null
     ) {
         $this->id = $id;
         $this->propertyId = $propertyId;
@@ -113,6 +127,31 @@ final class CustomerIdentity implements StoreIdentity
     public function getLastSeenAt(): ?DateTime
     {
         return $this->lastSeenAt;
+    }
+
+    /**
+     * Whether the customer holds an account at the store, an id the shopper
+     * signs in to that stays the same from order to order, as the last sale
+     * the store forwarded for this identity said it. Null when the store
+     * can't tell: no forwarded sale with the fact has named this identity
+     * yet, or the last one came from a sender that does not say. Only Siren
+     * Cloud keeps it. A standalone store keeps null here.
+     */
+    public function holdsAccount(): ?bool
+    {
+        return $this->holdsAccount;
+    }
+
+    /**
+     * Whether the customer's account is one of the store's own staff, as the
+     * last sale the store forwarded for this identity said it. Null when the
+     * store can't tell, as for {@see holdsAccount()}. Only Siren Cloud keeps
+     * it. A standalone store reads its accounts' roles itself and keeps null
+     * here.
+     */
+    public function isStaff(): ?bool
+    {
+        return $this->staff;
     }
 
     /**

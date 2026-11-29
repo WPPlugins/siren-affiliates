@@ -3,6 +3,8 @@
 namespace Siren\Obligations\Rest\Service;
 
 use Siren\Obligations\Rest\Service\Middlewares\RewardsEarnedFilterMiddleware;
+use Siren\Obligations\Core\Interfaces\HeldUntilActiveRewards;
+use Siren\Obligations\Core\Services\HeldUntilActiveRewardsByCollaborators;
 use Siren\Core\Service\Middlewares\DayRangeFilterMiddleware;
 use Siren\Core\Interfaces\ListTimeZone;
 use Siren\Core\Service\Services\UtcListTimeZone;
@@ -55,6 +57,9 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * - status: Filter by obligation status
  * - awardType: Filter by award type
  * - payoutId: Filter by payout ID
+ * - holdReason: Filter by why a reward was held for review, such as `own_purchase_unchecked`
+ * - heldUntilActive: `1` keeps the rewards that are earned and wait for their collaborator to be
+ *                    active: drafts and approved rewards of people on their way in
  * - opportunityId: Filter to obligations whose engagement is for this opportunity. Resolved via
  *                  engagement -> conversion -> obligation through {@see ObligationLookupService};
  *                  combines with the column filters above. Useful for "what's owed because of
@@ -67,7 +72,8 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  *
  * Available fields (registered via field resolvers):
  * - Core: id, collaboratorId, status, awardType, value, payoutId, dateCreated, dateModified
- * - Extended: collaboratorName, collaboratorEmail
+ * - Extended: collaboratorName, collaboratorEmail, heldUntilActive (earned, and paid once the
+ *   collaborator is active)
  *
  * Examples:
  * - GET /obligations
@@ -79,7 +85,7 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
     use CanCreateAuthMiddlewareFromCurrentContext;
     use CanGetResolvedFields;
 
-    protected const FILTERABLE_COLUMNS = ['id', 'collaboratorId', 'status', 'awardType', 'payoutId'];
+    protected const FILTERABLE_COLUMNS = ['id', 'collaboratorId', 'status', 'awardType', 'payoutId', 'holdReason'];
     protected const SEARCHABLE_COLUMNS = [];
 
     /**
@@ -122,7 +128,8 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
         ResponseNormalizerInterceptor $responseNormalizerInterceptor,
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ?CouponCodeHolder $couponHolders = null,
-        protected ?ListTimeZone $listTimeZone = null
+        protected ?ListTimeZone $listTimeZone = null,
+        protected ?HeldUntilActiveRewards $heldUntilActive = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -187,9 +194,24 @@ class GetObligations implements Controller, HasMiddleware, HasValidations, HasIn
                 ];
             }
 
-            /** @var Obligation[] $obligations */
-            $obligations = $this->datastore->where($filters, $number, $offset, $orderBy, $order);
-            $count = $filters === [] ? $this->datastore->getEstimatedCount() : $this->datastore->countWhere($filters);
+            if ((string) $request->getParam('heldUntilActive') === '1') {
+                // Rewards that wait for their collaborator to be active. The
+                // page is read in one query with the collaborators' status
+                // in a subquery, then the rewards are loaded by id.
+                $held = $this->heldUntilActive ?? new HeldUntilActiveRewardsByCollaborators($this->collaboratorDatastore, $this->datastore);
+                $ids = $held->ids($filters, (int) $number, (int) $offset, (string) $orderBy, (string) $order);
+                $byId = [];
+                foreach ($ids === [] ? [] : $this->datastore->findMultiple($ids) as $obligation) {
+                    $byId[$obligation->getId()] = $obligation;
+                }
+                /** @var Obligation[] $obligations */
+                $obligations = array_values(array_filter(array_map(static fn(int $id) => $byId[$id] ?? null, $ids)));
+                $count = $held->count($filters);
+            } else {
+                /** @var Obligation[] $obligations */
+                $obligations = $this->datastore->where($filters, $number, $offset, $orderBy, $order);
+                $count = $filters === [] ? $this->datastore->getEstimatedCount() : $this->datastore->countWhere($filters);
+            }
 
             // Get requested fields or use defaults
             // Support both 'fields' parameter and legacy 'include=extended'

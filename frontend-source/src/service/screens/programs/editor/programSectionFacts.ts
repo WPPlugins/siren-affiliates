@@ -28,8 +28,8 @@ function bare(text: string): string {
  *   names with "+N more", or the group's structure and member count.
  * - links: how long a customer stays linked, then one chip per way a
  *   customer gets linked, with its points.
- * - rules: how many rules are set, then each rule. With none, a quiet "No
- *   extra rules".
+ * - rules: how many rules are set, then each rule, the sale rules that are
+ *   on first. With none, a quiet "No extra rules".
  * - credit: the attribution choice. The default reads quieter.
  * - sale: what counts, then each part that counts, and each that does not in
  *   quiet type.
@@ -155,6 +155,7 @@ function linksFacts(values: ProgramEditorValues, lookups: ProgramSummaryLookups,
 function rulesFacts(values: ProgramEditorValues, lookups: ProgramSummaryLookups, i18n: EditorTranslation): SectionFacts {
   const { translate, translatePlural } = i18n
   const rules = [
+    ...(lookups.saleRulesOn?.(values) ?? []).map(bare),
     ...values.engagementFilters.map((id) => bare(lookups.ruleSentence('engagementFilter', id))),
     ...(values.incentiveConfig.autoApprove ? [bare(translate('Approves completed sales automatically.'))] : []),
     ...values.postConversionActions.map((id) => bare(lookups.ruleSentence('postConversionAction', id))),

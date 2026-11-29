@@ -124,6 +124,15 @@ class SaleTriggered implements Event
     }
 
     /**
+     * A copy that names this customer, such as the one a connected site
+     * sent beside its sale.
+     */
+    public function withCustomer(?CustomerFact $customer): self
+    {
+        return new self($this->opportunityId, $this->transactionDetails, $this->source, $this->bindingId, $this->bindingDataType, $this->couponCodes, $customer);
+    }
+
+    /**
      * A copy with no opportunity, such as a sale whose tracking id names an
      * opportunity Siren does not have. It is recorded and earns nothing.
      */

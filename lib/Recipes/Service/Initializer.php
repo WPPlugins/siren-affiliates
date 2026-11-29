@@ -34,6 +34,8 @@ use Siren\ProgramGroups\Service\Listeners\CreateRecipeProgramGroups;
 use Siren\Recipes\Service\Listeners\ApplyRecipeOwnTriggers;
 use Siren\Recipes\Service\Listeners\CreateRecipePrograms;
 use Siren\Recipes\Service\Listeners\NotifyBeaconOfAppliedRecipe;
+use Siren\Recipes\Service\Listeners\SkipRecipeEnrollers;
+use Siren\Plus\Service\Enrollers\Listeners\CreateRecipeEnrollers;
 use Siren\Recipes\Service\Listeners\RegisterRecipeImportJobExecutor;
 use Siren\Recipes\Service\Providers\BeaconRecipeSourceStrategy;
 use Siren\Recipes\Service\Providers\DefaultRecipeImportBatchLimitProvider;
@@ -117,6 +119,10 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
      * 9. TakeRecipeDraftsLive - takes each program the import drafted live once it is ready
      * 10. NotifyBeaconOfAppliedRecipe - tells Beacon the recipe was consumed
      * 11. CreateNotesForAppliedRecipe - notes the recipe and what it created (after every record exists)
+     * 12. SkipRecipeEnrollers - reports the recipe's enrollers skipped, only on a build without
+     *     enrollers. Where they ship, the enrollers initializer registers CreateRecipeEnrollers
+     *     instead, after Plus makes collaborator groups. The import job gives enrollers a batch
+     *     of their own, last, so this place in the list matters only to one broadcast.
      *
      * @return array<class-string, class-string[]>
      */
@@ -144,6 +150,9 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
                 NotifyBeaconOfAppliedRecipe::class,
                 // Notes what the import created once every record is in place.
                 \Siren\Recipes\Service\Listeners\CreateNotesForAppliedRecipe::class,
+                // A build without enrollers still applies a recipe that
+                // carries them, and says it skipped each one.
+                ...(ShippedCode::has(CreateRecipeEnrollers::class) ? [] : [SkipRecipeEnrollers::class]),
             ],
             JobExecutorRegistryInitiated::class => [
                 RegisterRecipeImportJobExecutor::class,
@@ -160,6 +169,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
                 AddTrackingToRecipePreview::class,
                 AddCommerceToRecipePreview::class,
                 AddMappingsToRecipePreview::class,
+                // A build without enrollers says in the preview that it will skip them.
+                ...(ShippedCode::has(CreateRecipeEnrollers::class) ? [] : [SkipRecipeEnrollers::class]),
             ],
         ];
     }

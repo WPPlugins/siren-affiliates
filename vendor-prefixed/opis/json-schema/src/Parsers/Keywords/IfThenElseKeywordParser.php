@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 19-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 29-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema\Parsers\Keywords;
@@ -94,7 +94,9 @@ class IfThenElseKeywordParser extends KeywordParser
             }
             $then = true;
         } elseif ($then === true && $else === true) {
-            return null;
+            if (!$parser->option('allowUnevaluated')) {
+                return null;
+            }
         }
 
         return new IfThenElseKeyword($if, $then, $else);

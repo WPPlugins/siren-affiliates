@@ -55,6 +55,27 @@ class Capabilities
      */
     public const CustomerLinking = 'customer-linking';
 
+    /**
+     * Plus: make and duplicate custom notification rules. Every plan keeps
+     * the 13 built-in notifications and can switch them off and reword
+     * them. After a downgrade, custom rules keep their data but stop
+     * sending, marked "needs Plus", until the org upgrades again.
+     */
+    public const NotificationRules = 'notification-rules';
+
+    /**
+     * Plus: any notification timing but "right away", such as a delay of
+     * days.
+     */
+    public const NotificationTiming = 'notification-timing';
+
+    /**
+     * Plus: a notification audience narrower than everyone, by a
+     * collaborator scope or a condition. The groups scope and condition also
+     * need `collaborator-groups`, and the distributors scope `distributors`.
+     */
+    public const AudienceConditions = 'audience-conditions';
+
     /** Pro: POST /event/{slug} ingestion for headless frontends. */
     public const HeadlessEventIngestion = 'headless-event-ingestion';
 
@@ -70,6 +91,12 @@ class Capabilities
      * active ones at a time. Founder ruling, 2026-11-09.
      */
     public const CustomEvents = 'custom-events';
+
+    /**
+     * Plus: enrollers, the rules that add people to programs, distributors and
+     * collaborator groups, or take them out, when something happens to them.
+     */
+    public const Enrollers = 'enrollers';
 
     /**
      * Full-Service: no limit on the org's own trigger events. No tier token

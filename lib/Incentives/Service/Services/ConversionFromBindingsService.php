@@ -13,11 +13,15 @@ use Siren\Conversions\Core\Models\Conversion;
 use Siren\Core\Services\OccurredAtContext;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
+use Siren\Incentives\Core\Services\SaleRuleCheck;
 use Siren\Programs\Core\Services\ProgramAvailabilityService;
 use Siren\Transactions\Core\Models\Transaction;
 
 class ConversionFromBindingsService
 {
+    /** The conversion type of a sale, the one every sale rule judges. */
+    protected const SALE = 'sale';
+
     protected ConversionDatastore $conversionDatastore;
     protected EngagementDatastore $engagementDatastore;
     protected LoggerStrategy $logger;
@@ -31,7 +35,8 @@ class ConversionFromBindingsService
         LoggerStrategy       $logger,
         DateFormatterService $dateFormatterService,
         CollaboratorAvailabilityService $collaboratorAvailability,
-        ProgramAvailabilityService $programAvailability
+        ProgramAvailabilityService $programAvailability,
+        protected ?SaleRuleCheck $saleRules = null
     )
     {
         $this->collaboratorAvailability = $collaboratorAvailability;
@@ -68,7 +73,23 @@ class ConversionFromBindingsService
             return [];
         }
 
-        return $this->createConversionsFromBindings($bindings, $conversionType, $transaction);
+        if ($this->saleRules === null) {
+            return $this->createConversionsFromBindings($bindings, $conversionType, $transaction);
+        }
+
+        // The program's sale rules run on a sale. On a lead or a custom
+        // event, only the rules that judge every conversion run, such as the
+        // first rule. Each engagement a rule leaves out is cancelled before
+        // the resolver reads the active ones, and gets no conversion.
+        $transactionId = $transaction?->getId();
+        $verdict = $conversionType === self::SALE
+            ? $this->saleRules->judge($programId, $opportunityId, $transactionId, array_values($bindings))
+            : $this->saleRules->judgeOtherConversion($programId, $opportunityId, $transactionId, array_values($bindings));
+        $verdict = $this->saleRules->leaveOut($verdict, $transactionId);
+        $conversions = $this->createConversionsFromBindings($verdict->kept(), $conversionType, $transaction);
+        $this->saleRules->holdIfUnchecked($verdict, $conversions, $programId, $transactionId);
+
+        return $conversions;
     }
 
     /**

@@ -11,9 +11,13 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
 use Siren\Vendor\PHPNomad\Update\Interfaces\HasUpdates;
+use Siren\Collaborators\Core\Tasks\AnnounceCollaboratorJoinedDistributor;
 use Siren\Collaborators\Core\Tasks\AnnounceCollaboratorJoinedProgram;
+use Siren\Collaborators\Core\Tasks\AnnounceCollaboratorLeftDistributor;
 use Siren\Collaborators\Core\Tasks\AnnounceCollaboratorLeftProgram;
+use Siren\Collaborators\Service\Handlers\HandleAnnounceCollaboratorJoinedDistributor;
 use Siren\Collaborators\Service\Handlers\HandleAnnounceCollaboratorJoinedProgram;
+use Siren\Collaborators\Service\Handlers\HandleAnnounceCollaboratorLeftDistributor;
 use Siren\Collaborators\Service\Handlers\HandleAnnounceCollaboratorLeftProgram;
 use Siren\Collaborators\Core\Datastores\Collaborator\CollaboratorDatastore;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore as CollaboratorDatastoreInterface;
@@ -32,7 +36,6 @@ use Siren\Collaborators\Service\Senders\UnavailableCollaboratorInviteSender;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore as CollaboratorsProgramsDatastoreInterface;
 use Siren\Collaborators\Core\Services\CollaboratorAliasGenerateService;
 use Siren\Collaborators\Service\Listeners\AnnounceJoinedOnApprovedRequest;
-use Siren\Collaborators\Service\Listeners\AnnounceJoinedOnSignup;
 use Siren\Collaborators\Service\Listeners\CompleteCollaboratorSubmission;
 use Siren\Collaborators\Service\Listeners\GenerateCollaboratorTrackingAlias;
 use Siren\Collaborators\Service\Listeners\HandleCollaboratorSubmission;
@@ -78,6 +81,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
         return [
             AnnounceCollaboratorJoinedProgram::class => HandleAnnounceCollaboratorJoinedProgram::class,
             AnnounceCollaboratorLeftProgram::class => HandleAnnounceCollaboratorLeftProgram::class,
+            AnnounceCollaboratorJoinedDistributor::class => HandleAnnounceCollaboratorJoinedDistributor::class,
+            AnnounceCollaboratorLeftDistributor::class => HandleAnnounceCollaboratorLeftDistributor::class,
         ];
     }
 
@@ -100,6 +105,10 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
             \Siren\Collaborators\Service\Senders\InviteSignupEmailSender::class => \Siren\Collaborators\Core\Interfaces\SignupEmailSender::class,
             // Whether a collaborator has an account. Siren Cloud binds its own.
             \Siren\Collaborators\Core\Services\NoCollaboratorAccountCheck::class => \Siren\Collaborators\Core\Interfaces\CollaboratorAccountCheck::class,
+            // When a collaborator first became active, a second sign beside
+            // the was-active fact. Plus and up, and Siren Cloud, bind the
+            // condition set module's, which loads after this one.
+            \Siren\Collaborators\Core\Services\NoApprovedAtDates::class => \Siren\Collaborators\Core\Interfaces\ApprovedAtDates::class,
             // Resending a setup link from sign-in, forgot-password and the
             // application page. Siren Cloud binds its own.
             \Siren\Collaborators\Core\Services\NoCollaboratorSetupLinkResender::class => \Siren\Collaborators\Core\Interfaces\CollaboratorSetupLinkResender::class,
@@ -158,6 +167,22 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
             // Current Request Strategy
             CurrentRequestStrategy::class => CurrentRequestStrategyInterface::class,
 
+            // Membership history: why and since when each membership holds,
+            // and the kinds of place the ledger reaches. Each domain
+            // registers its own kind.
+            \Siren\Collaborators\Core\Datastores\MembershipHold\MembershipHoldDatastore::class => \Siren\Collaborators\Core\Datastores\MembershipHold\Interfaces\MembershipHoldDatastore::class,
+            \Siren\Collaborators\Service\Services\MembershipKindRegistryService::class => \Siren\Collaborators\Core\Interfaces\MembershipKindStorageService::class,
+            \Siren\Collaborators\Service\Services\MembershipListRegistryService::class => \Siren\Collaborators\Core\Interfaces\MembershipListStorageService::class,
+            \Siren\Collaborators\Service\Services\MembershipWriteObserverRegistry::class => \Siren\Collaborators\Core\Interfaces\MembershipWriteObservers::class,
+            // A site that keeps its own records announces leaves itself. The
+            // remote package binds Siren Cloud's announcer in its place.
+            \Siren\Collaborators\Core\Services\CollaboratorLeaves::class => \Siren\Collaborators\Core\Interfaces\LeaveAnnouncer::class,
+            // A time limit's ending runs as it is. The enroller engine binds its
+            // enroller scope in its place, later in its loader list.
+            \Siren\Collaborators\Core\Services\ImmediateMembershipEndingScope::class => \Siren\Collaborators\Core\Interfaces\MembershipEndingScope::class,
+            // A site imports no store's records, so none waits for a cutover.
+            // Siren Cloud's migration initializer binds the reading one.
+            \Siren\Core\Services\NoRecordsAwaitingCutover::class => \Siren\Core\Interfaces\RecordsAwaitingCutover::class,
         ];
     }
 
@@ -171,6 +196,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
                 // WordPress users only. A Siren Cloud account is never one.
                 MapUserToCollaborator::class,
                 GenerateCollaboratorTrackingAlias::class,
+                // A person made active is remembered as having been active.
+                \Siren\Collaborators\Service\Listeners\RememberCollaboratorWasActive::class,
             ],
             // A Siren Cloud account made with a proved address links the
             // collaborators under it. Only AuthService raises this, so
@@ -180,8 +207,18 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
             // under their address once they confirm it. Only AuthService and
             // the Cloud sweep raise this, so WordPress never builds the listener.
             \Siren\Users\Core\Events\EmailAddressConfirmed::class => \Siren\Collaborators\Service\Listeners\LinkCollaboratorsOfConfirmedFounder::class,
-            // An invited person gets their referral code when they become a collaborator.
-            \Siren\Vendor\PHPNomad\Datastore\Events\RecordUpdated::class => GenerateCollaboratorTrackingAlias::class,
+            \Siren\Vendor\PHPNomad\Datastore\Events\RecordUpdated::class => [
+                // An invited person gets their referral code when they become a collaborator.
+                GenerateCollaboratorTrackingAlias::class,
+                // A person made active is remembered as having been active.
+                \Siren\Collaborators\Service\Listeners\RememberCollaboratorWasActive::class,
+            ],
+            // A survivor of a merge who is active is remembered as having
+            // been active, before the merged record's rewards move to it.
+            \Siren\Collaborators\Core\Events\CollaboratorRecordsMerging::class => \Siren\Collaborators\Service\Listeners\RememberCollaboratorWasActive::class,
+            // A person moved from their way in to inactive or rejected is
+            // remembered as turned away. A restore from the trash is not.
+            \Siren\Collaborators\Core\Events\CollaboratorStatusWritten::class => \Siren\Collaborators\Service\Listeners\RememberCollaboratorWasActive::class,
             CollaboratorResolverRegistryInitiated::class => [
                 RegisterExtendedCollaboratorResolvers::class,
                 // Where an invited person's invitation stands.
@@ -201,16 +238,21 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
             CollaboratorAccountReady::class => QueueApplicationDecisionEmails::class,
             CollaboratorApplicationDeclined::class => QueueApplicationDecisionEmails::class,
             CollaboratorSubmissionReceived::class => HandleCollaboratorSubmission::class,
-            CollaboratorSubmissionComplete::class => [
-                CompleteCollaboratorSubmission::class,
-                // An existing collaborator who joined programs by signing up again.
-                AnnounceJoinedOnSignup::class,
-            ],
+            CollaboratorSubmissionComplete::class => CompleteCollaboratorSubmission::class,
             // The signup flow's emails are sent by the email job, which
             // renders them through these.
             EmailComposerRegistryInitiated::class => RegisterSignupEmailComposers::class,
-            \Siren\Jobs\Core\Events\JobExecutorRegistryInitiated::class => \Siren\Collaborators\Service\Listeners\RegisterCollaboratorInvitationJobExecutor::class,
-            CollaboratorActionEvent::class => SaveCollaboratorTrackingAlias::class,
+            \Siren\Jobs\Core\Events\JobExecutorRegistryInitiated::class => [
+                \Siren\Collaborators\Service\Listeners\RegisterCollaboratorInvitationJobExecutor::class,
+                // The time limit run, as the job WordPress's hourly cron
+                // event enqueues. Every edition ships it.
+                \Siren\Collaborators\Service\Listeners\RegisterEndTimeLimitedMembershipsJobExecutor::class,
+            ],
+            // Only a single create or update writes from the request (CollaboratorSaveListener).
+            CollaboratorActionEvent::class => [
+                SaveCollaboratorTrackingAlias::class,
+                \Siren\Collaborators\Service\Listeners\SaveCollaboratorMembershipLists::class,
+            ],
             NoteSearchRegistryInitiated::class => RegisterCollaboratorNoteSearcher::class,
             UtilitiesInfoRequested::class => [
                 RegisterCollaboratorsUtilitiesCounts::class,
@@ -233,16 +275,35 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasTaskHan
                 RemoveDeletedCollaboratorAliases::class,
                 \Siren\Collaborators\Service\Listeners\RemoveDeletedCollaboratorFields::class,
             ],
-            // Where distributors don't ship, a released Lite build's
-            // membership rows still have to go before their collaborator.
-            // Where they ship, the Distributions domain removes them.
-            CollaboratorDeleting::class => ShippedCode::has(RemoveDeletedCollaboratorFromDistributors::class)
-                ? []
-                : [RemoveReleasedDistributorMemberships::class],
+            // A collaborator's membership history goes with them, before
+            // their row changes. Where distributors don't ship, a released
+            // Lite build's membership rows still have to go before their
+            // collaborator. Where they ship, the Distributions domain
+            // removes them.
+            CollaboratorDeleting::class => array_merge(
+                [\Siren\Collaborators\Service\Listeners\DeleteHoldsOfDeletingCollaborator::class],
+                ShippedCode::has(RemoveDeletedCollaboratorFromDistributors::class)
+                    ? []
+                    : [RemoveReleasedDistributorMemberships::class]
+            ),
+            // A deleted program's membership history goes with it.
+            \Siren\Programs\Core\Events\ProgramDeleted::class => \Siren\Collaborators\Service\Listeners\DeleteHoldsOfDeletedProgram::class,
             // Codes two collaborators hold today, which keep the
             // one-holder-per-code index off until they are settled.
             \Siren\Utilities\Core\Events\AdminNoticesRequested::class => [
                 \Siren\Collaborators\Service\Listeners\AddSharedTrackingCodesNotice::class,
+            ],
+            // Programs are a kind of place the membership ledger reaches.
+            \Siren\Collaborators\Core\Events\MembershipKindRegistryInitiated::class => [
+                \Siren\Collaborators\Service\Listeners\RegisterProgramMembershipKind::class,
+            ],
+            // A collaborator's record lists their programs.
+            \Siren\Collaborators\Core\Events\MembershipListRegistryInitiated::class => [
+                \Siren\Collaborators\Service\Listeners\RegisterProgramMembershipList::class,
+            ],
+            // "Left" is a rule trigger on every build, with or without enrollers.
+            \Siren\RuleTriggers\Core\Events\RuleTriggerRegistryInitiated::class => [
+                \Siren\Collaborators\Service\Listeners\RegisterCollaboratorRuleTriggers::class,
             ],
         ];
     }

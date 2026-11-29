@@ -74,6 +74,7 @@ final class NoteWording
             'conversion_rejected' => ', because {conversionName} was rejected',
             'conversion_approved' => ', because {conversionName} was approved',
             'conversion_pending' => ', because {conversionName} was moved back to pending',
+            'collaborator_never_active' => '. Cancelled because {collaboratorName} was never made active.',
             default => $this->by(),
         };
     }

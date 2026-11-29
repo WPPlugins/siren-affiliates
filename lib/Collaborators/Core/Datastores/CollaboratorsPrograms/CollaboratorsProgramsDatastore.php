@@ -43,9 +43,9 @@ class CollaboratorsProgramsDatastore implements BaseCollaboratorsProgramsDatasto
         $this->datastoreHandler->bindManyProgramIds($collaboratorId, ...$programIds);
     }
 
-    public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void
+    public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): int
     {
-        $this->datastoreHandler->bindManyCollaboratorIds($programId, ...$collaboratorIds);
+        return $this->datastoreHandler->bindManyCollaboratorIds($programId, ...$collaboratorIds);
     }
 
     public function unbindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void
@@ -56,5 +56,13 @@ class CollaboratorsProgramsDatastore implements BaseCollaboratorsProgramsDatasto
     public function collaboratorIdsOfProgram(int $programId): array
     {
         return $this->datastoreHandler->collaboratorIdsOfProgram($programId);
+    }
+
+    /**
+     * Hands the read to the handler.
+     */
+    public function collaboratorIdsInProgramForWrite(int $programId, array $collaboratorIds): array
+    {
+        return $this->datastoreHandler->collaboratorIdsInProgramForWrite($programId, $collaboratorIds);
     }
 }

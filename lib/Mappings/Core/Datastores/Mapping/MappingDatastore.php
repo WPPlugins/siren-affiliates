@@ -60,7 +60,7 @@ class MappingDatastore implements MappingDatastoreInterface
             // Two inserts passed that look together and the database refused
             // the second. The driver reports it as a generic failure.
             if (DuplicateKeyError::matches($e, Mapping::UNIQUE_KEY_INDEX)) {
-                throw new DuplicateEntryException('The external record is already mapped.', 0, $e);
+                throw new DuplicateEntryException('The external record is already mapped.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;
@@ -191,6 +191,12 @@ class MappingDatastore implements MappingDatastoreInterface
                 // Noted when an earlier copy of the row was deleted.
             }
         }
+    }
+
+    /** @inheritDoc */
+    public function deleteMatching(array $conditions): void
+    {
+        $this->datastoreHandler->deleteWhere($conditions);
     }
 
     /** @inheritDoc */

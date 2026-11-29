@@ -20,6 +20,7 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionReceived;
 use Siren\Collaborators\Core\Interfaces\SignupFormTenantBinding;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Services\SignupMembershipClaims;
 use Siren\Collaborators\Service\Providers\CollaboratorSubmissionJwtProvider;
 
 /**
@@ -57,7 +58,8 @@ class HandleCollaboratorSubmission implements CanHandle
                     $event->submissionBuilder->programIds,
                     $event->submissionBuilder->distributorIds,
                     $event->submissionBuilder->groupIds,
-                    $event->submissionBuilder->confirmationPage
+                    $event->submissionBuilder->confirmationPage,
+                    $event->submissionBuilder->applicationId
                 );
 
                 try {
@@ -97,6 +99,11 @@ class HandleCollaboratorSubmission implements CanHandle
      * the approval email can list them and approving adds them. A signup that
      * names none carries no claim for them.
      *
+     * A Siren Cloud form also names the application it recorded. The link
+     * carries it as the `application` claim
+     * ({@see SignupMembershipClaims::APPLICATION}), so the confirmation marks
+     * that application and no other, and the approval names it.
+     *
      * A Siren Cloud form may also send its applicants to a confirmation page
      * on the merchant's own site. The link carries that page, so the
      * confirmation email, rendered later by a job, links there. A signup
@@ -107,7 +114,7 @@ class HandleCollaboratorSubmission implements CanHandle
      * @param int[] $distributors
      * @param int[] $groups
      */
-    private function createJwtPayload($approveOnSignup, $programs, array $distributors = [], array $groups = [], ?string $confirmationPage = null): void
+    private function createJwtPayload($approveOnSignup, $programs, array $distributors = [], array $groups = [], ?string $confirmationPage = null, ?int $applicationId = null): void
     {
         $now = new DateTime();
         $this->jwtProvider->startOver()
@@ -129,6 +136,8 @@ class HandleCollaboratorSubmission implements CanHandle
         if ($confirmationPage !== null && $confirmationPage !== '') {
             $this->jwtProvider->getBuilder()->set('confirmationPage', $confirmationPage);
         }
+
+        SignupMembershipClaims::onLinkApplication($this->jwtProvider->getBuilder(), $applicationId);
 
         // On a multi-org platform the confirmation link must name the org the
         // applicant applied to. A single-org platform adds nothing.

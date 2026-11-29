@@ -39,6 +39,7 @@ use Siren\Organizations\Core\Models\Org;
 use Siren\Organizations\Core\Models\OrgWideRecords;
 use Siren\Plus\Core\Groups\Models\CollaboratorGroup;
 use Siren\Products\Core\Models\Product;
+use Siren\Plus\Core\Enrollers\Models\Enroller;
 use Siren\ProgramGroups\Core\Models\ProgramGroup;
 use Siren\Programs\Core\Models\Program;
 use Siren\Recipes\Core\Models\RecipeAccess;
@@ -171,6 +172,7 @@ final class RoleGrants
     public const PROGRAM_AREA = [
         // Programs, groups, distributors and rules.
         Program::class,
+        Enroller::class,
         ProgramGroup::class,
         CollaboratorGroup::class,
         Distributor::class,

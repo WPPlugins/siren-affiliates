@@ -50,6 +50,9 @@ export const supports = {
   /** Sending events from a merchant's own code, on Pro and Siren Cloud */
   eventIngestion: import.meta.env.FEATURE_EVENT_INGESTION as boolean,
 
+  /** The rules that add people to programs, distributors and groups when something happens to them (Plus, Pro and Siren Cloud) */
+  enrollers: import.meta.env.FEATURE_ENROLLERS as boolean,
+
   /** A link to the pricing page on an event a higher edition holds. The free plugin has none. */
   eventUpgradePrompt: import.meta.env.FEATURE_EVENT_UPGRADE_PROMPT as boolean,
 
@@ -58,6 +61,9 @@ export const supports = {
 
   /** The Siren Cloud connector's move to Siren Cloud, run as one job (connector only) */
   moveToCloud: import.meta.env.FEATURE_MOVE_TO_CLOUD as boolean,
+
+  /** Condition sets: named lists of conditions people match, for triggers and the Plus features that act on them (Plus tier) */
+  conditionSets: import.meta.env.FEATURE_CONDITION_SETS as boolean,
 } as const
 
 export type Feature = keyof typeof supports

@@ -4,6 +4,7 @@ namespace Siren\Validations\Core;
 
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Validation;
+use Siren\Core\Support\ArrayShape;
 
 /**
  * Validates a schedule: a list of date modifiers, such as
@@ -57,7 +58,7 @@ class IsDateModifierList implements Validation
 
         $value = $request->getParam($key);
 
-        if (!is_array($value) || !array_is_list($value)) {
+        if (!is_array($value) || !ArrayShape::isList($value)) {
             $this->message = "$key must be a list of date modifiers, got " . ValueDescriber::describe($value) . '.';
 
             return false;

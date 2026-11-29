@@ -57,11 +57,13 @@ class ApplicationDecisions
      * collaborator who is already active is left alone, and nothing is
      * announced.
      *
+     * @param list<int>|null $programIds The programs the approval gave, when the caller knows them.
+     * @param int|null $applicationId The application the approval decides, when the caller knows it. It rides on {@see CollaboratorAccountReady::$applicationId}.
      * @return Collaborator The collaborator after the approval.
      * @throws RecordNotFoundException
      * @throws DatastoreErrorException
      */
-    public function approve(int $collaboratorId): Collaborator
+    public function approve(int $collaboratorId, ?array $programIds = null, ?int $applicationId = null): Collaborator
     {
         $before = $this->find($collaboratorId);
 
@@ -71,7 +73,7 @@ class ApplicationDecisions
 
         $this->collaborators->update($collaboratorId, ['status' => 'active']);
 
-        return $this->announce($before, true) ?? $this->find($collaboratorId);
+        return $this->announce($before, true, $programIds, $applicationId) ?? $this->find($collaboratorId);
     }
 
     /**
@@ -80,9 +82,11 @@ class ApplicationDecisions
      * null when they can no longer be read.
      *
      * @param bool $applicant Whether the caller knows the collaborator applied, so nobody is asked.
+     * @param list<int>|null $programIds The programs the approval gave, when the caller knows them. They ride on {@see CollaboratorAccountReady} (RB2-6).
+     * @param int|null $applicationId The application decided, when the caller knows it. It rides on the event raised, approval or decline.
      * @throws DatastoreErrorException
      */
-    public function announce(Collaborator $before, bool $applicant = false): ?Collaborator
+    public function announce(Collaborator $before, bool $applicant = false, ?array $programIds = null, ?int $applicationId = null): ?Collaborator
     {
         try {
             $after = $this->find($before->getId());
@@ -94,9 +98,9 @@ class ApplicationDecisions
         $now = (string) $after->getStatus();
 
         if ($now === 'active' && in_array($was, self::APPROVABLE, true) && ($applicant || $this->applied($after))) {
-            $this->events->broadcast(new CollaboratorAccountReady($after));
+            $this->events->broadcast(new CollaboratorAccountReady($after, null, $programIds, applicationId: $applicationId));
         } elseif ($now === 'rejected' && in_array($was, self::AWAITING, true) && ($applicant || $this->applied($after))) {
-            $this->events->broadcast(new CollaboratorApplicationDeclined($after));
+            $this->events->broadcast(new CollaboratorApplicationDeclined($after, applicationId: $applicationId));
         }
 
         return $after;

@@ -68,7 +68,9 @@ class JobAdapter implements ModelAdapter
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'completedDate')),
             (int) Arr::get($array, 'attempts'),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'nextAttemptDate')),
-            $this->nullableString(Arr::get($array, 'idempotencyKey'))
+            $this->nullableString(Arr::get($array, 'idempotencyKey')),
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'claimedUntil')),
+            $this->nullableString(Arr::get($array, 'claimMark'))
         );
     }
 

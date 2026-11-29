@@ -5,6 +5,7 @@ namespace Siren\Validations\Core;
 use Closure;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Validation;
+use Siren\Core\Support\ArrayShape;
 
 /**
  * Validates that a request parameter is a list, and checks each member.
@@ -89,7 +90,7 @@ class IsListOf implements Validation
         $this->failures = [];
         $value = $request->getParam($key);
 
-        if (!is_array($value) || !array_is_list($value)) {
+        if (!is_array($value) || !ArrayShape::isList($value)) {
             $this->failures[] = ['field' => $key, 'message' => "$key must be a list, got " . ValueDescriber::describe($value) . '.'];
 
             return false;

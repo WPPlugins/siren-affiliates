@@ -20,6 +20,7 @@ use Siren\Collaborators\Core\Models\InviteOutcome;
 use Siren\Collaborators\Service\Services\CollaboratorMappingService;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
 use Siren\Mappings\Core\Models\Mapping;
+use Siren\WordPress\Core\Support\ThrownMessage;
 use WP_User;
 
 class WordPressCollaboratorService
@@ -86,7 +87,7 @@ class WordPressCollaboratorService
         } catch (EmailSendFailedException | TemplateNotFound $e) {
             $this->logger->logException($e);
 
-            return InviteOutcome::failed($e->getMessage());
+            return InviteOutcome::failed(ThrownMessage::text($e));
         }
     }
 

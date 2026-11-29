@@ -46,11 +46,11 @@ class NoteVersionDatastore implements NoteVersionDatastoreInterface
         } catch (DuplicateEntryException $e) {
             // The handler checks the table's unique keys before it writes. The
             // only one a new row can meet is the text it replaces.
-            throw new TextAlreadyReplaced('Another edit already replaced this text.', 0, $e);
+            throw new TextAlreadyReplaced('Another edit already replaced this text.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         } catch (DatastoreErrorException $e) {
             // Two saves that pass that check at once meet the index itself.
             if (DuplicateKeyError::matches($e, self::REPLACES_INDEX)) {
-                throw new TextAlreadyReplaced('Another edit already replaced this text.', 0, $e);
+                throw new TextAlreadyReplaced('Another edit already replaced this text.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;

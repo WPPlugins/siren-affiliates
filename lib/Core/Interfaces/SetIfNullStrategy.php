@@ -22,9 +22,9 @@ interface SetIfNullStrategy
      * @param string $tableName Fully-prefixed table name.
      * @param array<string, int|string> $where Column and value pairs that pick the row. All must match.
      * @param string $column The column to fill.
-     * @param int $value The value to fill it with.
+     * @param int|string $value The value to fill it with.
      * @return bool Whether this call filled it. False when it was already set or the row is gone.
      * @throws DatastoreErrorException
      */
-    public function setIfNull(string $tableName, array $where, string $column, int $value): bool;
+    public function setIfNull(string $tableName, array $where, string $column, int|string $value): bool;
 }

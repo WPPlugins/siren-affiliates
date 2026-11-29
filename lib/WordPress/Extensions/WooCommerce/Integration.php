@@ -16,6 +16,7 @@ use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasLoadCondition;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\Loadable;
 use Siren\Collaborators\Core\Facades\Collaborators;
+use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Commerce\Events\CouponApplied;
 use Siren\Commerce\Events\CouponCreated;
 use Siren\Commerce\Events\CouponDeleted;
@@ -204,10 +205,25 @@ class Integration implements Extension, AcceptsAddOns, HasEventBindings, HasList
                 return;
             }
 
-            if ($collaborator) {
+            if (self::isFoundCollaborator($collaborator)) {
                 add_filter('woocommerce_prevent_admin_access', '__return_false');
             }
         });
+    }
+
+    /**
+     * Whether the site found a collaborator for the signed-in user, to let
+     * them into wp-admin. A site connected to Siren Cloud is also answered,
+     * for a shopper whose account maps to a collaborator it has no
+     * association with, with the id alone and every other field empty, so its
+     * checkout can read their credit (docs/architecture/enrollers-cloud-buyers.md).
+     * That answer says the store may read credit, never that the person is
+     * one of the store's collaborators, so it grants nothing here: a real
+     * record always has a status. Nor does a record only points pay.
+     */
+    public static function isFoundCollaborator(mixed $collaborator): bool
+    {
+        return $collaborator instanceof Collaborator && $collaborator->isForCollaboratorScreens();
     }
 
     public function getSupports(): array

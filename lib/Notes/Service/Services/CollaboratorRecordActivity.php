@@ -146,6 +146,7 @@ class CollaboratorRecordActivity
         'conversion_rejected' => 'This reward was rejected because the organization rejected the sale it came from.',
         'conversion_approved' => 'This reward was approved because the organization approved the sale it came from.',
         'conversion_pending' => 'This reward went back to waiting for review because the sale it came from went back to pending.',
+        'collaborator_never_active' => 'This reward was cancelled because your account was never made active.',
     ];
 
     /**

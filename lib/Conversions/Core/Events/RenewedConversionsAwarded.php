@@ -20,6 +20,7 @@ class RenewedConversionsAwarded implements Event, HasTransaction
     protected IncentiveResolver $resolverType;
     protected Program $program;
     protected string $conversionType;
+    protected readonly ?Transaction $originalTransaction;
 
     /**
      * @param Conversion[] $conversions
@@ -29,6 +30,7 @@ class RenewedConversionsAwarded implements Event, HasTransaction
      * @param IncentiveResolver $resolverType
      * @param Program $program
      * @param string $conversionType
+     * @param Transaction|null $originalTransaction The sale this renews, which a distributor's sale rules judge.
      */
     public function __construct(
         array             $conversions,
@@ -37,9 +39,11 @@ class RenewedConversionsAwarded implements Event, HasTransaction
         Incentive         $incentiveType,
         IncentiveResolver $resolverType,
         Program           $program,
-        string            $conversionType
+        string            $conversionType,
+        ?Transaction      $originalTransaction = null
     )
     {
+        $this->originalTransaction = $originalTransaction;
         $this->renewedConversions = $conversions;
         $this->engagements = $engagements;
         $this->transaction = $transaction;
@@ -82,6 +86,14 @@ class RenewedConversionsAwarded implements Event, HasTransaction
     public function getConversionType() : string
     {
         return $this->conversionType;
+    }
+
+    /**
+     * The sale this renews, when the renewal knew it.
+     */
+    public function getOriginalTransaction(): ?Transaction
+    {
+        return $this->originalTransaction;
     }
 
     /**

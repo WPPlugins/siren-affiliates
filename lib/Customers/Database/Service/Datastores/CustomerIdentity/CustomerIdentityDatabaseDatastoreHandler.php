@@ -6,6 +6,7 @@ use Siren\Vendor\PHPNomad\Database\Providers\DatabaseServiceProvider;
 use Siren\Vendor\PHPNomad\Database\Services\TableSchemaService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
+use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DataModel;
 use Siren\Core\Support\DuplicateKeyError;
 use Siren\Customers\Core\Datastores\CustomerIdentity\Interfaces\CustomerIdentityDatastoreHandler;
@@ -59,6 +60,68 @@ class CustomerIdentityDatabaseDatastoreHandler extends TenantScopedDatabaseDatas
         $this->table = $table;
         $this->modelAdapter = $adapter;
         $this->serviceProvider = $serviceProvider;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function accountFactCountsByStore(array $propertyIds): array
+    {
+        $propertyIds = array_values(array_unique(array_filter(array_map('intval', $propertyIds), static fn (int $id): bool => $id > 0)));
+
+        if ($propertyIds === []) {
+            return [];
+        }
+
+        $counts = [];
+        $live = [
+            ['column' => Fields::PROPERTY_ID, 'operator' => 'IN', 'value' => $propertyIds],
+            ['column' => Fields::DELETED, 'operator' => '=', 'value' => 0],
+        ];
+
+        // One read for every store: how many identities hold an account, say
+        // they hold none, or say nothing, by the fact's own column.
+        foreach ($this->groupedCounts($live, [Fields::PROPERTY_ID, CustomerIdentity::HOLDS_ACCOUNT_COLUMN]) as $row) {
+            $store = (int) $row[Fields::PROPERTY_ID];
+            $counts[$store] ??= ['holds' => 0, 'guests' => 0, 'unknown' => 0, 'unknownNamed' => 0];
+            $held = $row[CustomerIdentity::HOLDS_ACCOUNT_COLUMN];
+            $key = $held === null ? 'unknown' : ((int) $held === 1 ? 'holds' : 'guests');
+            $counts[$store][$key] += (int) $row['count'];
+        }
+
+        // One more for the ones that say nothing: which of them name the buyer.
+        foreach ($this->groupedCounts([
+            ...$live,
+            ['column' => CustomerIdentity::HOLDS_ACCOUNT_COLUMN, 'operator' => 'IS NULL', 'value' => null],
+            ['column' => Fields::PLATFORM_ID, 'operator' => 'IS NOT NULL', 'value' => null],
+        ], [Fields::PROPERTY_ID]) as $row) {
+            // A store the first read didn't find has no identity to count.
+            if (isset($counts[(int) $row[Fields::PROPERTY_ID]])) {
+                $counts[(int) $row[Fields::PROPERTY_ID]]['unknownNamed'] = (int) $row['count'];
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Counts the org's rows that meet the conditions, grouped by the columns.
+     *
+     * @param list<array{column: string, operator: string, value: mixed}> $clauses
+     * @param non-empty-list<string> $groupBy
+     * @return list<array<string, mixed>>
+     * @throws DatastoreErrorException
+     */
+    protected function groupedCounts(array $clauses, array $groupBy): array
+    {
+        $this->initiateQuery(null, null, null, 'ASC', $groupBy)->buildConditions($this->scopedConditions([['type' => 'AND', 'clauses' => $clauses]]));
+        $this->serviceProvider->queryBuilder->count('*', 'count')->groupBy(...$groupBy);
+
+        try {
+            return array_values($this->serviceProvider->queryStrategy->query($this->serviceProvider->queryBuilder));
+        } catch (RecordNotFoundException) {
+            return [];
+        }
     }
 
     /**
@@ -134,7 +197,14 @@ class CustomerIdentityDatabaseDatastoreHandler extends TenantScopedDatabaseDatas
         } catch (DuplicateEntryException $e) {
             throw $e;
         } catch (DatastoreErrorException $e) {
-            throw self::platformKeyTaken($e) ?? $e;
+            // A lost race on the platform key: the store's record already
+            // has an identity. The throw stays written out here, because
+            // Plugin Check reads a factory's return in a throw as output.
+            if (DuplicateKeyError::matches($e, Fields::PLATFORM_KEY_INDEX)) {
+                throw new DuplicateEntryException('This store customer already has an identity in Siren.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+            }
+
+            throw $e;
         }
     }
 
@@ -151,17 +221,15 @@ class CustomerIdentityDatabaseDatastoreHandler extends TenantScopedDatabaseDatas
         } catch (DuplicateEntryException $e) {
             throw $e;
         } catch (DatastoreErrorException $e) {
-            throw self::platformKeyTaken($e) ?? $e;
-        }
-    }
+            // A lost race on the platform key: the store's record already
+            // has an identity. The throw stays written out here, because
+            // Plugin Check reads a factory's return in a throw as output.
+            if (DuplicateKeyError::matches($e, Fields::PLATFORM_KEY_INDEX)) {
+                throw new DuplicateEntryException('This store customer already has an identity in Siren.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+            }
 
-    protected static function platformKeyTaken(DatastoreErrorException $error): ?DuplicateEntryException
-    {
-        if (!DuplicateKeyError::matches($error, Fields::PLATFORM_KEY_INDEX)) {
-            return null;
+            throw $e;
         }
-
-        return new DuplicateEntryException('This store customer already has an identity in Siren.', 0, $error);
     }
 
     /**

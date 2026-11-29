@@ -124,6 +124,9 @@ class Loader implements CanSetContainer, Loadable
             // coupon records, the first kind.
             // @phpstan-ignore phpnomad.stackElevator.coreDependsOnService
             new \Siren\StoreRecords\Service\Initializer(),
+            // Rule triggers, which notifications and portal notices use.
+            // @phpstan-ignore phpnomad.stackElevator.coreDependsOnService
+            new \Siren\RuleTriggers\Service\Initializer(),
             ...$packages->forDomain(Coupons::DOMAIN, PackageSlot::Service),
             // A shopper's export and erasure, over every place Siren keeps
             // something about them.

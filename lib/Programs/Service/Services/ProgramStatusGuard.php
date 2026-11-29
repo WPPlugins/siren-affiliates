@@ -75,7 +75,8 @@ class ProgramStatusGuard
 
         // A save that leaves the status alone moves nothing, so only a change is held to the rules.
         if ($to !== $stored && !in_array($to, $this->transitions->allowedTargets($stored, $everLive), true)) {
-            throw new ProgramStatusNotAllowedException(\esc_html($stored), $to);
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the two values are program status names, and the REST middleware answers the exception as a JSON error, never as HTML.
+            throw new ProgramStatusNotAllowedException($stored, $to);
         }
 
         if ($this->transitions->needsReadiness($stored, $to, $everLive, $this->changesSettings($params))) {

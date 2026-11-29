@@ -24,4 +24,15 @@ class CustomerIdentityDatastore implements CustomerIdentityDatastoreInterface
     ) {
         $this->datastoreHandler = $datastoreHandler;
     }
+
+    /**
+     * @inheritDoc
+     */
+    public function accountFactCountsByStore(array $propertyIds): array
+    {
+        /** @var CustomerIdentityDatastoreHandler $handler */
+        $handler = $this->datastoreHandler;
+
+        return $handler->accountFactCountsByStore($propertyIds);
+    }
 }

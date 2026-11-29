@@ -36,6 +36,7 @@ use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Organizations\Core\Models\Org;
 use Siren\Organizations\Core\Models\OrgWideRecords;
 use Siren\Plus\Core\Groups\Models\CollaboratorGroup;
+use Siren\Plus\Core\Enrollers\Models\Enroller;
 use Siren\Products\Core\Models\Product;
 use Siren\ProgramGroups\Core\Models\ProgramGroup;
 use Siren\Programs\Core\Models\Program;
@@ -85,6 +86,7 @@ final class GrantTargets
         Distribution::class => 'distribution',
         Distributor::class => 'distributor',
         Engagement::class => 'engagement',
+        Enroller::class => 'enroller',
         Fulfillment::class => 'fulfillment',
         InboundConnection::class => 'inbound_connection',
         LocalDataAccess::class => 'local_data_access',

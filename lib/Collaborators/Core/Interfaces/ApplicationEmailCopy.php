@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Core\Interfaces;
 
+use Siren\Collaborators\Core\Events\CollaboratorAccountReady;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Jobs\Core\Models\ComposedEmail;
 
@@ -26,8 +27,19 @@ interface ApplicationEmailCopy
      * Whether the email should go to this collaborator at all.
      *
      * @param string $template {@see SignupEmailTemplates::APPROVED}, {@see SignupEmailTemplates::DECLINED} or {@see SignupEmailTemplates::CHANGES_APPROVED}.
+     * @param array{programIds?: list<int>, distributorIds?: list<int>, groupIds?: list<int>, applicationId?: int} $added For {@see SignupEmailTemplates::CHANGES_APPROVED}, what the approval adds, which the joined email the same approval raises names too. For {@see SignupEmailTemplates::APPROVED}, `programIds` holds the programs the approval gave, which its `programs` setting is judged on, and `applicationId` the application it decided ({@see decidedApplication()}). Empty for the declined email.
      */
-    public function sends(string $template, Collaborator $collaborator): bool;
+    public function sends(string $template, Collaborator $collaborator, array $added = []): bool;
+
+    /**
+     * The id of the application this approval decided, asked with the event
+     * that was heard, so the approved email's job can keep it. The email is
+     * judged later on an event rebuilt from what the job kept, and an event
+     * rebuilt after the decision can no longer find the application itself.
+     * Null where the platform keeps no applications, or the approval decided
+     * none.
+     */
+    public function decidedApplication(CollaboratorAccountReady $event): ?int;
 
     /**
      * The whole email in the platform's own layout, or null to render the
@@ -58,8 +70,15 @@ interface ApplicationEmailCopy
      * the managers who may approve. None when the platform has the request
      * switched off, and never one who switched it off for themselves.
      *
+     * A rule narrowed by trigger settings sends only for an applicant they
+     * match. The three lists are what the applicant applied for. Null for all
+     * three means the caller names none, and no setting is applied.
+     *
      * @param list<string> $addresses
+     * @param list<int>|null $programIds The programs the applicant applied to.
+     * @param list<int>|null $distributorIds The distributors the signup also asks for.
+     * @param list<int>|null $groupIds The collaborator groups it asks for.
      * @return list<string>
      */
-    public function approvalRecipients(Collaborator $collaborator, array $addresses): array;
+    public function approvalRecipients(Collaborator $collaborator, array $addresses, ?array $programIds = null, ?array $distributorIds = null, ?array $groupIds = null): array;
 }

@@ -143,14 +143,36 @@ final class ApiErrorCode
     public const EMAIL_CONFIRMATION_REQUIRED = \Siren\Organizations\Core\Exceptions\OutreachRequiresConfirmedEmailException::CODE;
 
     /**
+     * 422: an email names merge tags that it does not offer. `context.tags`
+     * lists them, and `context.fields` maps each field at fault to a message.
+     */
+    public const UNKNOWN_MERGE_TAGS = 'unknown_merge_tags';
+
+    /**
+     * A notification's scope or condition names a record the org does not
+     * keep. The 422 carries `context.field` (`scope` or `conditions`) and
+     * `context.id`, the first record that is not the org's.
+     */
+    public const UNKNOWN_RECORD = 'unknown_record';
+
+    /**
      * Answers with an error that carries a code beside its message:
      * `{"error": {"message", "code"}}`. Clients that read `error` as a plain
      * string read `error.message` instead, as they already do for the
-     * structured sign-in errors.
+     * structured sign-in errors. A refusal with facts to show beside the
+     * message puts them in `error.context`.
+     *
+     * @param array<string, mixed> $context
      */
-    public static function respond(Response $response, string $message, int $status, string $code): Response
+    public static function respond(Response $response, string $message, int $status, string $code, array $context = []): Response
     {
-        return $response->setStatus($status)->setJson(['error' => ['message' => $message, 'code' => $code]]);
+        $error = ['message' => $message, 'code' => $code];
+
+        if ($context !== []) {
+            $error['context'] = $context;
+        }
+
+        return $response->setStatus($status)->setJson(['error' => $error]);
     }
 
     /**

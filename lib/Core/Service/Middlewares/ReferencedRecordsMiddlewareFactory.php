@@ -4,6 +4,7 @@ namespace Siren\Core\Service\Middlewares;
 
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasPrimaryKey;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Core\Core\Events\ReferencedRecordRulesInitiated;
 use Siren\Core\Service\Services\ExistingRecords;
 use Siren\Core\Core\Models\ReferencedRecordRules;
@@ -25,7 +26,8 @@ class ReferencedRecordsMiddlewareFactory
 {
     public function __construct(
         private readonly EventStrategy $events,
-        private readonly ExistingRecords $existingRecords
+        private readonly ExistingRecords $existingRecords,
+        private readonly ?LoggerStrategy $logger = null
     ) {
     }
 
@@ -55,7 +57,7 @@ class ReferencedRecordsMiddlewareFactory
 
         $this->events->broadcast(new ReferencedRecordRulesInitiated($rules));
 
-        return new ReferencedRecordsMiddleware($rules, $this->existingRecords);
+        return new ReferencedRecordsMiddleware($rules, $this->existingRecords, $this->logger);
     }
 
     /**

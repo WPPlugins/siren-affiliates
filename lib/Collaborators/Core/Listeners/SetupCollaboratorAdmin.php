@@ -37,7 +37,10 @@ class SetupCollaboratorAdmin implements CanHandle
         return $this->getFromInstanceCache('collaborator', function () {
             $user = wp_get_current_user();
             try {
-                return $this->collaborators->getCollaboratorFromUserId($user->ID);
+                $collaborator = $this->collaborators->getCollaboratorFromUserId($user->ID);
+
+                // A buyer a program pays only in points gets no admin menu.
+                return $collaborator instanceof Collaborator && $collaborator->isForCollaboratorScreens() ? $collaborator : null;
             } catch (RecordNotFoundException $e) {
                 return null;
             } catch (DatastoreErrorException $e) {

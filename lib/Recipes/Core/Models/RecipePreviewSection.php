@@ -10,6 +10,10 @@ namespace Siren\Recipes\Core\Models;
  * Samples are size-bounded (the builder typically caps at a handful per
  * section) so a recipe with 100K collaborators still returns a preview
  * payload measured in kilobytes.
+ *
+ * A sample may carry `status`, the status what it creates arrives with,
+ * and `enabled`, true when that status acts, which the review step reads
+ * instead of the words in `meta`.
  */
 final class RecipePreviewSection
 {
@@ -19,13 +23,13 @@ final class RecipePreviewSection
     public readonly string $label;
     public readonly int $count;
 
-    /** @var list<array{key: string, name: string, meta: list<string>}> */
+    /** @var list<array{key: string, name: string, meta: list<string>, enabled?: bool, status?: string}> */
     public readonly array $samples;
 
     public readonly string $category;
 
     /**
-     * @param list<array{key: string, name: string, meta: list<string>}> $samples
+     * @param list<array{key: string, name: string, meta: list<string>, enabled?: bool, status?: string}> $samples
      */
     public function __construct(
         string $type,

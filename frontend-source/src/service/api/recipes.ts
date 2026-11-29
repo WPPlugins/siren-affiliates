@@ -246,6 +246,10 @@ export interface PreviewSample {
   key: string
   name: string
   meta: string[]
+  /** True when what the sample creates acts as soon as it is made, when the section carries it. */
+  enabled?: boolean
+  /** The status what the sample creates arrives with (draft, active or inactive), when the section carries one. */
+  status?: 'draft' | 'active' | 'inactive'
 }
 
 /** One problem or notice the preview found on a collaborator entry. */
@@ -460,6 +464,18 @@ export const STANZA_LABELS: Record<ImportStanzaType, string> = {
   customEvents: 'Events',
 }
 
+/**
+ * How many entries an import handled in sections this screen has no label
+ * for. Such a section belongs to a feature this edition leaves out: the
+ * import reports each of its entries as handled, so progress reaches its
+ * total, and sets none of them up.
+ */
+export function unlabeledEntries(snapshot: Pick<ImportJobSnapshot, 'perStanzaProcessed'>): number {
+  return Object.entries(snapshot.perStanzaProcessed)
+    .filter(([type]) => !(type in STANZA_LABELS))
+    .reduce((sum, [, count]) => sum + (count ?? 0), 0)
+}
+
 /** @deprecated Use ImportJobSnapshot['created']. Retained for older tests. */
 export interface ApplyResult {
   success: boolean
@@ -562,12 +578,22 @@ export function listRecipeImports(limit = 25): Promise<ImportJobListResponse> {
 
 export interface ExportSizesResponse {
   success: boolean
-  sizes: Partial<Record<ImportStanzaType, number>>
+  /** Rows per stanza. A stanza this edition or plan doesn't export is absent. */
+  sizes: Partial<Record<string, number>>
+}
+
+/** One record an export left out of the file on purpose, with the server's reason code. */
+export interface ExportSkippedEntry {
+  id: number
+  name: string
+  reason: string
 }
 
 export interface ExportResponse {
   success: boolean
   recipe: RecipeData
+  /** What the export left out, by stanza. */
+  skipped?: Partial<Record<string, ExportSkippedEntry[]>>
 }
 
 /**
@@ -582,7 +608,7 @@ export function countExportSizes(): Promise<ExportSizesResponse> {
  * Fetch the exported recipe JSON. Pass a list of stanza types to include —
  * empty array means everything.
  */
-export function exportRecipe(include: ImportStanzaType[] = []): Promise<ExportResponse> {
+export function exportRecipe(include: string[] = []): Promise<ExportResponse> {
   const params: Record<string, string> = {}
   if (include.length > 0) params.include = include.join(',')
   return api.get<ExportResponse>('/recipes/export', params)

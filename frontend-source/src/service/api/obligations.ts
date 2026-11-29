@@ -26,6 +26,8 @@ export interface ListObligationsParams {
   awardType?: string
   /** Keeps what a Rewards earned number counts. */
   earned?: number
+  /** Keeps the rewards that wait for their collaborator to be active. */
+  heldUntilActive?: number
   payoutId?: number
   orderBy?: string
   order?: 'asc' | 'desc'
@@ -59,6 +61,7 @@ const DETAIL_FIELDS = [
   'supersedes',
   'holdReason',
   'isTest',
+  'heldUntilActive',
 ].join(',')
 
 export const obligationsApi = {
@@ -82,9 +85,10 @@ export const obligationsApi = {
       to: params?.to,
       awardType: params?.awardType,
       earned: params?.earned,
+      heldUntilActive: params?.heldUntilActive,
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: 'id,collaboratorId,collaboratorName,collaboratorEmail,status,awardType,value,payoutId,dateCreated,dateModified,isTest,holdReason',
+      fields: 'id,collaboratorId,collaboratorName,collaboratorEmail,status,awardType,value,payoutId,dateCreated,dateModified,isTest,holdReason,heldUntilActive',
     }).then(response => obligationListResponse.parse(response) as ApiListResponse<Obligation>)
   },
 

@@ -25,6 +25,19 @@ class PayoutSkipReasons
     /** The collaborator is in the trash or no longer exists. */
     public const CollaboratorGone = 'collaborator_gone';
 
+    /**
+     * The collaborator is on their way in and isn't active yet: their email
+     * isn't confirmed, they wait for review, or they were invited. What they
+     * are owed is paid once they are active.
+     */
+    public const CollaboratorNotYetActive = 'collaborator_not_yet_active';
+
+    /**
+     * The collaborator was turned away before they were ever active. What
+     * they earned on their way in is cancelled, and nothing of it is sent.
+     */
+    public const CollaboratorNeverActive = 'collaborator_never_active';
+
     /** No automatic payout method is set for the payout's currency. */
     public const NoAutofulfiller = 'no_autofulfiller';
 

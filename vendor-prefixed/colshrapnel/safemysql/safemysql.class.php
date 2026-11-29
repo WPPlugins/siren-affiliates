@@ -66,7 +66,7 @@
  * 
  *
  * @license Apache-2.0
- * Modified by Alex Standiford on 19-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 29-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 class Siren_Vendor_SafeMySQL

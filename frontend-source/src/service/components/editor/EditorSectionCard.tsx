@@ -150,13 +150,13 @@ const HEADLINE_SIZE: Record<SectionFacts['prominence'], string> = {
 
 function ClosedFacts({ facts }: { facts: SectionFacts }): ReactNode {
   return (
-    <div className="mt-1">
+    <div className="mt-1" data-closed-facts>
       <p className={cn(HEADLINE_SIZE[facts.prominence], facts.muted && 'font-normal text-muted-foreground')}>{facts.headline}</p>
       {facts.chips.length > 0 ? (
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {facts.chips.map((chip, index) => (
             <li key={`${chip.label ?? ''}${chip.text}${index}`}>
-              <Chip chip={chip} />
+              <EditorChip chip={chip} />
             </li>
           ))}
         </ul>
@@ -170,7 +170,8 @@ const TONE: Record<NonNullable<SectionChip['tone']>, string> = {
   warning: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200',
 }
 
-function Chip({ chip }: { chip: SectionChip }): ReactNode {
+/** One chip as a closed card draws it: a muted label and its value, or a status in its tone. The summary card's rows use it too. */
+export function EditorChip({ chip }: { chip: SectionChip }): ReactNode {
   return (
     <span
       className={cn(

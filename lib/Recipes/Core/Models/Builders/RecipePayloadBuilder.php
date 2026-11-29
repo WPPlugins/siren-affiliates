@@ -43,6 +43,12 @@ class RecipePayloadBuilder
     private array $notifications = [];
 
     /** @var array<string, array<mixed>> */
+    private array $enrollers = [];
+
+    /** @var array<string, array<mixed>> */
+    private array $conditionSets = [];
+
+    /** @var array<string, array<mixed>> */
     private array $products = [];
 
     /** @var array<string, array<mixed>> */
@@ -244,12 +250,40 @@ class RecipePayloadBuilder
      * Adds a notification rule definition to the recipe under the given key.
      *
      * @param string $key The recipe-local notification identifier.
-     * @param array<mixed> $definition The rule (event, audience, subject, body, enabled, customAddress).
+     * @param array<mixed> $definition The rule (event, audience, subject, body, enabled, customAddress, name, description).
      * @return $this
      */
     public function addNotification(string $key, array $definition): self
     {
         $this->notifications[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
+     * Adds an enroller definition to the recipe under the given key.
+     *
+     * @param string $key The recipe-local enroller identifier.
+     * @param array<mixed> $definition The enroller, with its places named by recipe keys.
+     * @return $this
+     */
+    public function addEnroller(string $key, array $definition): self
+    {
+        $this->enrollers[$key] = $definition;
+
+        return $this;
+    }
+
+    /**
+     * Adds a condition set definition to the recipe under the given key.
+     *
+     * @param string $key The recipe-local condition set identifier.
+     * @param array<mixed> $definition The set, with the records its conditions name given by recipe keys.
+     * @return $this
+     */
+    public function addConditionSet(string $key, array $definition): self
+    {
+        $this->conditionSets[$key] = $definition;
 
         return $this;
     }
@@ -327,7 +361,9 @@ class RecipePayloadBuilder
             $this->notifications,
             $this->products,
             $this->customEvents,
-            $this->variables
+            $this->enrollers,
+            $this->variables,
+            $this->conditionSets
         );
     }
 

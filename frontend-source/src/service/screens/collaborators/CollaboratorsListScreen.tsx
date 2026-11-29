@@ -7,6 +7,7 @@ import { useProgramsStore } from '@service/stores/programs'
 import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
 import { useDistributorsStore } from '@service/stores/distributors'
 import { supports } from '@core/constants/features'
+import { useListExtras } from '@service/screens/enrollers/buyersFilter'
 import type { Collaborator, CollaboratorStatus } from '@core/types/collaborator'
 import { DataTable, BulkActionBar, FilterLink, FilterContextBanner } from '@service/components/data-table'
 import type { BulkAction, ColumnDef } from '@service/components/data-table'
@@ -27,15 +28,18 @@ import {
 } from '@service/components/ui'
 import { HelpTooltip } from '@service/components/help'
 import { ActivityDrawer } from '@service/components/ActivityDrawer'
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
 import { usePlatform } from '@service/contexts/platform'
 import { DeleteConfirmDialog } from '@service/components/DeleteConfirmDialog'
 import { collaboratorsApi } from '@service/api/collaborators'
+import { collaboratorGroupsApi } from '@service/api/collaborator-groups'
 import { useListRequest } from '@service/hooks/useListRequest'
 import { parseSetIds } from '@service/hooks/useAnalyticsListFilter'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 import { InvitedStatus } from './InvitedStatus'
 import { Permitted, useCan, type Permission } from '@service/components/permissions'
+import { CollaboratorGroupsButton } from '@service/components/collaborator-groups/CollaboratorGroupsButtonSlot'
+import { BulkNewCollaboratorGroup } from '@service/components/collaborator-groups/CollaboratorGroupListDraftSlot'
 
 // The columns GET /collaborators can order by. Keep in step with GetCollaborators::SORTABLE_COLUMNS.
 type SortField = 'fullName' | 'email' | 'status'
@@ -60,7 +64,7 @@ const GROUP_MEMBERS: Permission = { action: 'update', target: 'collaborator_grou
 const DISTRIBUTOR_MEMBERS: Permission = { action: 'update', target: 'distributor' }
 
 export function CollaboratorsListScreen() {
-  const { translate } = useTranslation()
+  const { translate, translatePlural } = useTranslation()
   const { extensions, capabilities } = usePlatform()
   const CollaboratorsListLinks = extensions.collaboratorsListLinks
   const CollaboratorsListNotice = extensions.collaboratorsListNotice
@@ -127,6 +131,8 @@ export function CollaboratorsListScreen() {
   const initialStatus = searchParams.get('status') || 'all'
   const initialProgramId = searchParams.get('programId') || ''
   const initialDistributorId = searchParams.get('distributorId') || ''
+  // A paid edition's own filter, badge and empty sentence. The free plugin's build adds none.
+  const extras = useListExtras()
 
   const [search, setSearch] = useState('')
   // The text the list is filtered by. It trails the search box until the user submits it.
@@ -150,6 +156,7 @@ export function CollaboratorsListScreen() {
   // Collaborator-group selection dialog
   const [groupDialogAction, setGroupDialogAction] = useState<'add' | 'remove' | null>(null)
   const [selectedGroupId, setSelectedGroupId] = useState<string>('')
+  const [newGroupName, setNewGroupName] = useState<string | null>(null)
 
   // Distributor selection dialog
   const [distributorDialogAction, setDistributorDialogAction] = useState<'add' | 'remove' | null>(null)
@@ -191,7 +198,7 @@ export function CollaboratorsListScreen() {
   // Clear selection when filters change
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [statusFilter])
+  }, [statusFilter, extras.key])
 
   // The whole list request as one object. The hook fetches when it changes,
   // so a sort, a filter or a page size change always carries the search.
@@ -205,6 +212,7 @@ export function CollaboratorsListScreen() {
     programId: programIdFilter ? parseInt(programIdFilter) : undefined,
     distributorId: distributorIdFilter ? parseInt(distributorIdFilter) : undefined,
     id: setKey || undefined,
+    ...extras.request,
   })
 
 
@@ -239,13 +247,14 @@ export function CollaboratorsListScreen() {
     setSortOrder(newOrder)
   }
 
+  // A restore changes the status only. It names no programs or
+  // distributors, since the list reads at most ten programs a person is in,
+  // and a save takes them out of every place its list leaves off.
   const buildCollaboratorInput = (collaborator: Collaborator, status: CollaboratorStatus) => ({
     email: collaborator.email,
     fullName: collaborator.fullName,
     nickname: collaborator.nickname,
     status,
-    programIds: collaborator.programs?.map((program) => program.id),
-    distributorIds: collaborator.distributorId ? [collaborator.distributorId] : undefined,
   })
 
   const handleRestore = async (collaborator: Collaborator, status: CollaboratorStatus) => {
@@ -323,18 +332,29 @@ export function CollaboratorsListScreen() {
   }
 
   const handleGroupAction = async () => {
-    if (!selectedGroupId) return
-    const groupId = parseInt(selectedGroupId)
-
-    if (groupDialogAction === 'add') {
+    if (groupDialogAction === 'add' && newGroupName !== null) {
+      if (newGroupName.trim() === '') return
+      await collaboratorGroupsApi.create({
+        name: newGroupName.trim(),
+        description: '',
+        structure: 'flat',
+        members: Array.from(selectedIds).map((collaboratorId) => ({ collaboratorId })),
+      })
+      fetchCollaboratorGroups({ perPage: 100 })
+    } else if (selectedGroupId && groupDialogAction === 'add') {
+      const groupId = parseInt(selectedGroupId)
       await bulkAddToGroup(Array.from(selectedIds), groupId)
-    } else if (groupDialogAction === 'remove') {
+    } else if (selectedGroupId && groupDialogAction === 'remove') {
+      const groupId = parseInt(selectedGroupId)
       await bulkRemoveFromGroup(Array.from(selectedIds), groupId)
+    } else {
+      return
     }
 
     setSelectedIds(new Set())
     setGroupDialogAction(null)
     setSelectedGroupId('')
+    setNewGroupName(null)
   }
 
   const handleDistributorAction = async () => {
@@ -492,6 +512,7 @@ export function CollaboratorsListScreen() {
               {statusLabels[collaborator.status]}
             </span>
           </FilterLink>
+          {extras.badge(collaborator)}
           {collaborator.status === 'invited' && (
             <InvitedStatus
               collaborator={collaborator}
@@ -650,6 +671,7 @@ export function CollaboratorsListScreen() {
         setSearchParams(searchParams)
       },
     }] : []),
+    ...(extras.chip ? [extras.chip] : []),
     ...(distributorIdFilter ? [{
       key: 'distributorId',
       label: 'Distributor',
@@ -681,6 +703,7 @@ export function CollaboratorsListScreen() {
             </Button>
           )}
           {CollaboratorsListLinks && <CollaboratorsListLinks />}
+          <CollaboratorGroupsButton />
           {canImport && canCreate && (
             <Button variant="outline" asChild data-tour="import-collaborators">
               <Link to="/collaborators/import">
@@ -735,6 +758,7 @@ export function CollaboratorsListScreen() {
             <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
           </SelectContent>
         </Select>
+        {extras.control}
         <Button variant="secondary" onClick={handleSearch}>
           {translate('Search')}
         </Button>
@@ -746,7 +770,7 @@ export function CollaboratorsListScreen() {
           data-testid="pending-collaborators-hint"
         >
           {translate(
-            'Pending collaborators are not credited for visits or sales yet. Select them and choose Activate to start crediting them.'
+            "Pending collaborators earn like anyone, and what they earn is paid once they're active. Select them and choose Activate to pay them."
           )}
         </p>
       )}
@@ -765,7 +789,7 @@ export function CollaboratorsListScreen() {
         data={items}
         sampleKey="collaborators"
         isLoading={isLoading}
-        emptyMessage={translate('No collaborators found.')}
+        emptyMessage={extras.emptyMessage ?? translate('No collaborators found.')}
         recordTarget="collaborator"
         selectionReads={ExportDialog !== undefined && !isDeletedView}
         selectable
@@ -935,25 +959,34 @@ export function CollaboratorsListScreen() {
       </Dialog>
 
       {/* Collaborator Group Selection Dialog */}
-      <Dialog open={groupDialogAction !== null} onOpenChange={() => setGroupDialogAction(null)}>
+      <Dialog open={groupDialogAction !== null} onOpenChange={(open) => {
+        if (!open) {
+          setGroupDialogAction(null)
+          setSelectedGroupId('')
+          setNewGroupName(null)
+        }
+      }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {groupDialogAction === 'add' ? 'Add to Collaborator Group' : 'Remove from Collaborator Group'}
+              {groupDialogAction === 'add' ? translate('Add to Collaborator Group') : translate('Remove from Collaborator Group')}
             </DialogTitle>
             <DialogDescription>
               {groupDialogAction === 'add'
-                ? `Select a group to add ${selectedIds.size} collaborator(s) to.`
-                : `Select a group to remove ${selectedIds.size} collaborator(s) from.`}
+                ? fill(translatePlural('Select a group to add {count} collaborator to.', 'Select a group to add {count} collaborators to.', selectedIds.size), { count: selectedIds.size })
+                : fill(translatePlural('Select a group to remove {count} collaborator from.', 'Select a group to remove {count} collaborators from.', selectedIds.size), { count: selectedIds.size })}
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">
+          <div className="space-y-3 py-4">
             {collaboratorGroups.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {translate('No collaborator groups exist yet.')}
               </p>
             ) : (
-              <Select value={selectedGroupId} onValueChange={setSelectedGroupId}>
+              <Select value={selectedGroupId} onValueChange={(groupId) => {
+                setSelectedGroupId(groupId)
+                setNewGroupName(null)
+              }}>
                 <SelectTrigger aria-label={translate('Select a group')}>
                   <SelectValue placeholder={translate('Select a group')} />
                 </SelectTrigger>
@@ -966,16 +999,33 @@ export function CollaboratorsListScreen() {
                 </SelectContent>
               </Select>
             )}
+            {groupDialogAction === 'add' && (
+              <BulkNewCollaboratorGroup
+                collaboratorCount={selectedIds.size}
+                name={newGroupName}
+                disabled={isSubmitting}
+                onNameChange={(name) => {
+                  setNewGroupName(name)
+                  if (name !== null) {
+                  setSelectedGroupId('')
+                  }
+                }}
+              />
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setGroupDialogAction(null)}>
+            <Button variant="outline" onClick={() => {
+              setGroupDialogAction(null)
+              setSelectedGroupId('')
+              setNewGroupName(null)
+            }}>
               {translate('Cancel')}
             </Button>
             <Button
               onClick={handleGroupAction}
-              disabled={!selectedGroupId || isSubmitting}
+              disabled={(newGroupName === null ? !selectedGroupId : newGroupName.trim() === '') || isSubmitting}
             >
-              {isSubmitting ? 'Processing...' : 'Confirm'}
+              {isSubmitting ? translate('Processing...') : translate('Confirm')}
             </Button>
           </DialogFooter>
         </DialogContent>

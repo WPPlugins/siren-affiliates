@@ -31,6 +31,13 @@ import fs from 'fs'
  * plan upgrade notice to a stand-in. eventIngestion
  * carries the code samples for sending events, on the two editions that take them.
  *
+ * enrollers are the rules that add people to programs, distributors and
+ * groups when something happens to them. The server ships their routes in
+ * Plus, Pro and on Siren Cloud only.
+ *
+ * conditionSets is the condition set screens, on Plus, Pro and Siren Cloud,
+ * where the condition set module ships.
+ *
  * moveToCloud is the Siren Cloud connector's move to Siren Cloud, which runs
  * as one job and replaces the manual migrate-and-switch steps in Connection
  * settings.
@@ -61,7 +68,9 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     eventUpgradePrompt: false,
     recipeUpgradePrompt: false,
     eventIngestion: false,
+    enrollers: false,
     moveToCloud: false,
+    conditionSets: false,
   },
   essentials: {
     programs: true,
@@ -88,7 +97,9 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     eventUpgradePrompt: true,
     recipeUpgradePrompt: true,
     eventIngestion: false,
+    enrollers: false,
     moveToCloud: false,
+    conditionSets: false,
   },
   plus: {
     programs: true,
@@ -115,7 +126,9 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     eventUpgradePrompt: true,
     recipeUpgradePrompt: true,
     eventIngestion: false,
+    enrollers: true,
     moveToCloud: false,
+    conditionSets: true,
   },
   // Pro extends Plus — same surface area today; bumped via tier defines as
   // Pro-only features land.
@@ -144,7 +157,9 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     eventUpgradePrompt: true,
     recipeUpgradePrompt: true,
     eventIngestion: true,
+    enrollers: true,
     moveToCloud: false,
+    conditionSets: true,
   },
   // The Siren Cloud connector knows every edition's concepts, as Cloud
   // serves them, and has no license: it updates with its Cloud connection.
@@ -173,7 +188,9 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     eventUpgradePrompt: false,
     recipeUpgradePrompt: true,
     eventIngestion: false,
+    enrollers: false,
     moveToCloud: true,
+    conditionSets: false,
   },
   // SaaS is the hosted offering — gets every feature.
   saas: {
@@ -201,7 +218,9 @@ const tierFeatures: Record<string, Record<string, boolean>> = {
     eventUpgradePrompt: true,
     recipeUpgradePrompt: true,
     eventIngestion: true,
+    enrollers: true,
     moveToCloud: false,
+    conditionSets: true,
   },
 }
 
@@ -263,6 +282,11 @@ const litePaidSources: { dropped: string[], stubbed: string[], replaced: Record<
   fs.readFileSync(path.resolve(__dirname, 'lite-paid-sources.json'), 'utf8')
 )
 
+/** Lite's stand-ins for the enroller modules shared screens import, which every edition without enrollers uses. */
+const enrollerStandIns: Record<string, string> = Object.fromEntries(
+  Object.entries(litePaidSources.replaced).filter(([file]) => file.startsWith('src/service/screens/enrollers/'))
+)
+
 /**
  * Compiles each listed module to a stand-in for the wordpress-lite build.
  *
@@ -273,9 +297,9 @@ const litePaidSources: { dropped: string[], stubbed: string[], replaced: Record<
  * {@link unshipped} object whose properties answer every named import, and
  * a call to one fails as loudly as a missing route.
  *
- * A replaced module is a paid store whose hook Lite screens do call. It
- * compiles to the inert store file named for it instead, which holds and
- * loads nothing.
+ * A replaced module is a paid store or enroller module that Lite screens do
+ * call. It compiles to the inert file named for it instead, which holds,
+ * loads and renders nothing.
  */
 function unshippedModules(files: string[], replacements: Record<string, string>): Plugin {
   const src = path.resolve(__dirname, 'src')
@@ -315,6 +339,269 @@ function unshippedModules(files: string[], replacements: Record<string, string>)
         code: `import { unshipped } from ${JSON.stringify(path.join(src, 'service/api/unshipped.ts'))}\n`
           + `export default /* @__PURE__ */ unshipped(${JSON.stringify(id.slice(prefix.length))})\n`,
         syntheticNamedExports: true,
+      }
+    },
+  }
+}
+
+/**
+ * The React modules a WordPress build reads from WordPress's own scripts, the
+ * browser global each one is, and every name the app or a dependency may
+ * import from it.
+ *
+ * WordPress registers `react` and `react-dom` as default scripts from 6.4,
+ * the plugin's minimum, and the plugin may not bundle its own copy (Detailed
+ * Plugin Guidelines, 13). The names are React's public API as of 18.2.0,
+ * which WordPress 6.4 and 6.5 ship (18.3 added only `act` and deprecation
+ * warnings), plus the names React 19 adds, which read as undefined on 18
+ * exactly as they did from the bundled copy. Left out on purpose: React's
+ * internals, the test-only `act`, and the APIs React 19 removes
+ * (`createFactory`, `findDOMNode`, `render`, `hydrate`,
+ * `unmountComponentAtNode`, `unstable_renderSubtreeIntoContainer`).
+ * Importing a name that is not listed fails the build, so none of those can
+ * arrive unnoticed.
+ */
+const wordpressReactGlobals: Record<string, { global: string, names: string[] }> = {
+  'react': {
+    global: 'React',
+    names: [
+      'Children', 'Component', 'Fragment', 'Profiler', 'PureComponent', 'StrictMode', 'Suspense',
+      'cloneElement', 'createContext', 'createElement', 'createRef', 'forwardRef', 'isValidElement',
+      'lazy', 'memo', 'startTransition', 'useCallback', 'useContext', 'useDebugValue',
+      'useDeferredValue', 'useEffect', 'useId', 'useImperativeHandle', 'useInsertionEffect',
+      'useLayoutEffect', 'useMemo', 'useReducer', 'useRef', 'useState', 'useSyncExternalStore',
+      'useTransition', 'version',
+      // Added in React 19.
+      'cache', 'use', 'useActionState', 'useOptimistic',
+    ],
+  },
+  'react-dom': {
+    global: 'ReactDOM',
+    names: [
+      'createPortal', 'flushSync', 'unstable_batchedUpdates', 'version',
+      // Added in React 19.
+      'preconnect', 'prefetchDNS', 'preinit', 'preinitModule', 'preload', 'preloadModule',
+      'requestFormReset', 'useFormState', 'useFormStatus',
+    ],
+  },
+  'react-dom/client': {
+    global: 'ReactDOM',
+    names: ['createRoot', 'hydrateRoot'],
+  },
+}
+
+/**
+ * The JSX runtime of the WordPress builds: our own small module, which makes
+ * elements with WordPress's `React.createElement`, used on every WordPress
+ * version (see the module for why). `react/jsx-dev-runtime` maps to it too,
+ * so a build that calls `jsxDEV`, which no production build does, fails.
+ */
+const wordpressJsxRuntime = path.resolve(__dirname, 'src/platform/wordpress/jsx-runtime.ts')
+const jsxRuntimeSources = ['react/jsx-runtime', 'react/jsx-dev-runtime']
+
+/**
+ * react-is for the WordPress builds, which knows the element symbols of
+ * React 18 and 19, since WordPress may load either (see the module).
+ */
+const wordpressReactIs = path.resolve(__dirname, 'src/platform/wordpress/react-is.ts')
+
+/**
+ * Markers of an inlined React. The first three are Plugin Check's (React_Usage_Check
+ * in Plugin Check 2.2.0): the pre-19 element symbol with the element
+ * factory's `_owner` field, React's internals export, and react-dom's fiber
+ * key. React 19 renamed its internals and its element symbol and dropped
+ * `_owner` from production elements, so the last three find a React 19 copy:
+ * the internals exports of react and react-dom, and the new element symbol
+ * with an element object literal (`{ $$typeof, type, key, ... }`), which only
+ * React's element factories write.
+ */
+const inlinedReactMarkers: Array<[string, (code: string) => boolean]> = [
+  ['react or react/jsx-runtime', (code) => /(['"`])react\.element\1/.test(code) && /_owner\s*:/.test(code)],
+  ['react', (code) => /__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED\s*[:=][^=]/.test(code)],
+  ['react-dom', (code) => /__reactFiber\$|__reactInternalInstance\$/.test(code)],
+  ['react 19 or react/jsx-runtime 19', (code) => /(['"`])react\.transitional\.element\1/.test(code) && /\$\$typeof\s*:[^,{}]+,\s*type\s*(?::[^,{}]+)?,\s*key\b/.test(code)],
+  ['react 19', (code) => /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE\s*[:=][^=]/.test(code)],
+  ['react-dom 19', (code) => /__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE\s*[:=][^=]/.test(code)],
+]
+
+/**
+ * The names React 19 removed. The mapping above leaves them out, so a named
+ * import or a read through `import * as` fails the build on its own. A
+ * default import or a CommonJS `require` gets the whole global instead, and
+ * findRemovedReactReads() catches those.
+ */
+const react19RemovedNames: Record<string, string[]> = {
+  'react': ['createFactory'],
+  'react-dom': ['findDOMNode', 'hydrate', 'render', 'unmountComponentAtNode', 'unstable_renderSubtreeIntoContainer'],
+}
+
+type Node = { type: string, start?: number, [key: string]: unknown }
+
+function walk(node: unknown, visit: (node: Node) => void): void {
+  if (Array.isArray(node)) {
+    node.forEach((child) => walk(child, visit))
+  } else if (node && typeof node === 'object' && typeof (node as Node).type === 'string') {
+    visit(node as Node)
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== 'type' && value && typeof value === 'object') walk(value, visit)
+    }
+  }
+}
+
+/**
+ * Finds reads of a name React 19 removed, such as `ReactDOM.render`, from a
+ * binding that holds the whole `react` or `react-dom` module: a default or
+ * namespace import, the variable CommonJS's `require` becomes, and plain
+ * aliases of those. It works on the module's syntax tree, because names such
+ * as `render` are too common to search for in the output.
+ */
+function findRemovedReactReads(ast: unknown): Array<{ module: string, name: string, start?: number }> {
+  const moduleOf = (source: unknown) => {
+    const name = String(source).replace(/^\0+/, '').replace(/^wordpress-react:/, '').replace(/\?.*$/, '')
+    return react19RemovedNames[name] ? name : null
+  }
+  const bindings = new Map<string, string>()
+  const namespaces = new Set<string>()
+  walk(ast, (node) => {
+    if (node.type !== 'ImportDeclaration') return
+    const module = moduleOf((node.source as Node).value)
+    if (!module) return
+    for (const specifier of node.specifiers as Node[]) {
+      const imported = (specifier.imported as Node | undefined)?.name
+      const local = (specifier.local as Node).name as string
+      if (specifier.type !== 'ImportSpecifier' || imported === 'default') bindings.set(local, module)
+      if (specifier.type === 'ImportNamespaceSpecifier') namespaces.add(local)
+    }
+  })
+  if (bindings.size === 0) return []
+
+  // An expression that yields the module: a binding, `binding.default`, or a
+  // call with a binding as an argument (interop helpers).
+  const held = (node: Node | null | undefined): string | undefined => {
+    if (!node) return undefined
+    if (node.type === 'Identifier') return bindings.get(node.name as string)
+    if (node.type === 'MemberExpression' && !node.computed && (node.property as Node).name === 'default') return held(node.object as Node)
+    if (node.type === 'CallExpression') return (node.arguments as Node[]).map(held).find(Boolean)
+    return undefined
+  }
+  for (let grew = true; grew;) {
+    grew = false
+    walk(ast, (node) => {
+      const [target, value] = node.type === 'VariableDeclarator' ? [node.id as Node, node.init as Node]
+        : node.type === 'AssignmentExpression' ? [node.left as Node, node.right as Node] : [null, null]
+      const module = target?.type === 'Identifier' && !bindings.has(target.name as string) ? held(value) : undefined
+      if (module) {
+        bindings.set(target!.name as string, module)
+        grew = true
+      }
+    })
+  }
+
+  const reads: Array<{ module: string, name: string, start?: number }> = []
+  walk(ast, (node) => {
+    // Rollup already rejects a missing name read straight off `import * as`.
+    if (node.type !== 'MemberExpression' || namespaces.has((node.object as Node).name as string)) return
+    const module = held(node.object as Node)
+    const property = node.property as Node
+    const name = node.computed ? (property.type === 'Literal' ? property.value : undefined) : property.name
+    if (module && typeof name === 'string' && react19RemovedNames[module].includes(name)) {
+      reads.push({ module, name, start: node.start })
+    }
+  })
+  return reads
+}
+
+/**
+ * Makes a WordPress build use the React that WordPress loads.
+ *
+ * The bundles are ES modules, so Rollup's `external` with `output.globals`
+ * does not apply (it only rewrites IIFE and UMD output). Instead, `react`,
+ * `react-dom` and `react-dom/client` resolve to small modules that re-export
+ * the browser global, the JSX runtimes and `react-is` resolve to our own
+ * modules, and PHP
+ * lists WordPress's `react` and `react-dom` scripts as dependencies of every
+ * Siren script, so the globals exist before any Siren module runs. The
+ * default export is the global itself, which is what CommonJS dependencies
+ * get from `require('react')`.
+ *
+ * The build fails when code imports a name that is not mapped, when code
+ * reads a name React 19 removed through the whole module, when React's own
+ * source enters the module graph, or when an emitted file carries the
+ * markers of an inlined React. It prints the names the build
+ * actually used.
+ */
+export function wordpressReact(): Plugin {
+  const prefix = '\0wordpress-react:'
+
+  return {
+    name: 'siren-wordpress-react',
+    enforce: 'pre',
+    resolveId(source) {
+      if (jsxRuntimeSources.includes(source)) return wordpressJsxRuntime
+      if (source === 'react-is') return wordpressReactIs
+      return wordpressReactGlobals[source] ? prefix + source : null
+    },
+    load(id) {
+      if (!id.startsWith(prefix)) return null
+
+      const { global, names } = wordpressReactGlobals[id.slice(prefix.length)]
+
+      // One pure read per name, so the bundle keeps only the names in use
+      // and the build can list them.
+      return [
+        `const m = window.${global}`,
+        'const read = (name) => m[name]',
+        'export default m',
+        ...names.map((name) => `export const ${name} = /* @__PURE__ */ read(${JSON.stringify(name)})`),
+      ].join('\n')
+    },
+    moduleParsed(info) {
+      if (info.id.startsWith(prefix) || !info.code || !info.ast) return
+      const removed = Object.values(react19RemovedNames).flat()
+      if (!removed.some((name) => info.code!.includes(name))) return
+      for (const read of findRemovedReactReads(info.ast)) {
+        this.error({
+          message: `${path.relative(__dirname, info.id)} reads ${wordpressReactGlobals[read.module].global}.${read.name}, which React 19 removed. WordPress may load React 19, where this breaks.`,
+          id: info.id,
+          pos: read.start,
+        })
+      }
+    },
+    onLog(_level, log) {
+      // Rollup fails a missing named import by itself, and only warns about a
+      // missing member read through `import * as`. Both fail here.
+      const exporter = `${log.exporter ?? ''}${log.message}`
+      if (log.code === 'MISSING_EXPORT' && (exporter.includes(prefix) || exporter.includes('jsx-runtime.ts'))) {
+        this.error(log)
+      }
+    },
+    generateBundle(_options, bundle) {
+      const bundled = [...this.getModuleIds()].filter((id) => /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id))
+      if (bundled.length > 0) {
+        this.error(`React's own source entered a WordPress build: ${bundled.join(', ')}`)
+      }
+
+      const used: Record<string, Set<string>> = {}
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk') continue
+
+        for (const [label, matches] of inlinedReactMarkers) {
+          if (matches(file.code)) {
+            this.error(`${file.fileName} carries an inlined copy of ${label}.`)
+          }
+        }
+
+        for (const [id, module] of Object.entries(file.modules)) {
+          if (!id.startsWith(prefix) && id !== wordpressJsxRuntime) continue
+          const source = id === wordpressJsxRuntime ? 'react/jsx-runtime' : id.slice(prefix.length)
+          used[source] ??= new Set()
+          module.renderedExports.forEach((name) => used[source].add(name))
+        }
+      }
+
+      for (const [source, names] of Object.entries(used)) {
+        const target = wordpressReactGlobals[source] ? `window.${wordpressReactGlobals[source].global}` : 'src/platform/wordpress/jsx-runtime.ts'
+        console.info(`[siren-wordpress-react] ${source} -> ${target}: ${[...names].sort().join(', ')}`)
       }
     },
   }
@@ -380,8 +667,17 @@ export default defineConfig(({ mode, command }) => {
     wordpressEntries['distributors'] = path.resolve(__dirname, 'src/platform/wordpress/entries/distributors.tsx')
   }
 
+  if (features.conditionSets) {
+    wordpressEntries['condition-sets'] = path.resolve(__dirname, 'src/platform/wordpress/entries/condition-sets.tsx')
+  }
+
   if (features.collaboratorGroups) {
     wordpressEntries['collaborator-groups'] = path.resolve(__dirname, 'src/platform/wordpress/entries/collaborator-groups.tsx')
+  }
+
+  // The Enrollers page, which only the Plus and Pro editions' servers register.
+  if (features.enrollers) {
+    wordpressEntries['enrollers'] = path.resolve(__dirname, 'src/platform/wordpress/entries/enrollers.tsx')
   }
 
   // The Coupon codes page belongs to a site that keeps its own coupons. A
@@ -404,8 +700,16 @@ export default defineConfig(({ mode, command }) => {
   }
 
   const plugins = [react()]
+  if (isWordPress) {
+    plugins.unshift(wordpressReact())
+  }
   if (mode === 'wordpress-lite') {
     plugins.unshift(unshippedModules(litePaidSources.stubbed, litePaidSources.replaced))
+  } else if (isWordPress && !features.enrollers) {
+    // Essentials and the connector have no enrollers either. The enroller
+    // pieces their shared screens import compile to Lite's stand-ins, so the
+    // bundle carries no enroller route, client or word.
+    plugins.unshift(unshippedModules([], enrollerStandIns))
   }
   if (isSaaS) {
     plugins.push(saasHtmlPlugin())

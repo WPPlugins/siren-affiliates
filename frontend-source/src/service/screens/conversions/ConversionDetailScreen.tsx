@@ -14,7 +14,7 @@ import type { ColumnDef } from '@service/components/data-table'
 import { useTranslation } from '@service/i18n'
 import { hasLinkedRecord, linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
-import { holdReasonText } from '@service/utils/obligation-hold'
+import { HELD_BADGE, PENDING_BADGE, holdReasonText } from '@service/utils/obligation-hold'
 import {
   Button,
   Card,
@@ -213,8 +213,8 @@ export function ConversionDetailScreen() {
           <span className={held && obligation.status === 'draft' ? 'status-badge status-yellow' : obligationStatusColors[obligation.status] || ''}>
             {obligation.status === 'draft'
               ? held
-                ? translate('Held for review')
-                : translate('Awaiting conversion approval')
+                ? translate(HELD_BADGE)
+                : translate(PENDING_BADGE)
               : obligation.status.charAt(0).toUpperCase() + obligation.status.slice(1)}
           </span>
         ) : (

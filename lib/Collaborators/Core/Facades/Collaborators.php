@@ -10,6 +10,10 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithDatastorePrimaryKeyFacadeMethods;
 use Siren\Vendor\PHPNomad\Facade\Abstracts\Facade;
 use Siren\Vendor\PHPNomad\Singleton\Traits\WithInstance;
 use Siren\Collaborators\Core\Datastores\Collaborator\CollaboratorDatastore;
+use Siren\Collaborators\Core\Interfaces\LeaveAnnouncer;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Collaborators\Core\Models\MembershipPlace;
+use Siren\Collaborators\Core\Services\MembershipLedger;
 use Siren\Collaborators\Core\Models\Adapters\CollaboratorAdapter;
 use Siren\Collaborators\Core\Models\Collaborator;
 
@@ -91,13 +95,29 @@ class Collaborators extends Facade
     /**
      * Removes the specified collaborator from the specified program.
      *
+     * It goes through the membership ledger, as the hand route does, so
+     * every hold on the row ends, and it announces the removal and the
+     * leave. The code that calls it is not Siren's and names no member, so
+     * the cause is unknown.
+     *
      * @param int $collaboratorId
      * @param int $programId
      * @return void
+     * @throws RecordNotFoundException When the program does not exist.
+     * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException When a read or write fails.
      */
     public static function removeCollaboratorFromProgram(int $collaboratorId, int $programId): void
     {
-        static::instance()->getContainedInstance()->removeCollaboratorFromProgram($collaboratorId, $programId);
+        $facade = static::instance();
+        $cause = MembershipCause::unknown();
+
+        /** @var MembershipLedger $ledger */
+        $ledger = $facade->getContainerInstance(MembershipLedger::class);
+        /** @var LeaveAnnouncer $leaves */
+        $leaves = $facade->getContainerInstance(LeaveAnnouncer::class);
+
+        $change = $ledger->remove(MembershipPlace::program($programId), [$collaboratorId], $cause);
+        $leaves->announceChanges([$change], $cause);
     }
 
     /** @inheritDoc */

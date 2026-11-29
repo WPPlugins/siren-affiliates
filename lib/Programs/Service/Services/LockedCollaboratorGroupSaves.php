@@ -55,7 +55,7 @@ class LockedCollaboratorGroupSaves implements CollaboratorGroupSaveLock
         $token = $this->take($groupId);
 
         if ($token === null) {
-            throw new CollaboratorGroupBusyException(\esc_html(sprintf('Collaborator group %d is busy with another save. Send this one again.', $groupId)), $groupId);
+            throw new CollaboratorGroupBusyException(\esc_html(sprintf('Collaborator group %d is busy with another save. Send this one again.', $groupId)), $groupId); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
 
         $this->held[$groupId] = true;

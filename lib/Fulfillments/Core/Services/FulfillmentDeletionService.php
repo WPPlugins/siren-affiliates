@@ -92,7 +92,7 @@ class FulfillmentDeletionService
                 'Fulfillment #%d cannot be permanently deleted because it holds %s. It is the record that the money was sent.',
                 $fulfillmentId,
                 $blocker->describe()
-            )), [$blocker]);
+            )), [$blocker]); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 

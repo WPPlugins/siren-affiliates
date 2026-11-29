@@ -29,4 +29,14 @@ interface MomentLedger
      * @return list<string> The keys that were recorded for the first time.
      */
     public function firstOf(array $keys): array;
+
+    /**
+     * Says which of the moments were recorded already, and records nothing.
+     * A fact Siren keeps once, such as a collaborator having been active, is
+     * read this way.
+     *
+     * @param list<string> $keys
+     * @return list<string> The keys that were recorded before.
+     */
+    public function recordedOf(array $keys): array;
 }

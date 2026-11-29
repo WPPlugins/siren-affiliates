@@ -4,12 +4,14 @@ namespace Siren\Programs\Service\Listeners;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Collaborators\Core\Models\MembershipPlace;
+use Siren\Collaborators\Core\Services\MembershipLedger;
 use Siren\Programs\Core\Datastores\Program\ProgramDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Programs\Core\Models\Program;
@@ -23,18 +25,25 @@ class SetCollaboratorPrograms implements CanHandle
     protected CollaboratorDatastore $collaborators;
     protected LoggerStrategy $logger;
     protected ProgramDatastore $programs;
+    protected MembershipLedger $ledger;
 
-    public function __construct(ProgramDatastore $programs, CollaboratorDatastore $collaborators, LoggerStrategy $logger)
+    public function __construct(ProgramDatastore $programs, CollaboratorDatastore $collaborators, LoggerStrategy $logger, MembershipLedger $ledger)
     {
         $this->logger = $logger;
         $this->collaborators = $collaborators;
         $this->programs = $programs;
+        $this->ledger = $ledger;
     }
 
     /**
      * Handles token action events for approving and adding collaborators to programs.
      *
-     * Processes "approve-collaborator-programs" and "approve-new-collaborator" actions by adding the specified collaborator to the requested programs, ignoring duplicate entries if the collaborator is already enrolled.
+     * Processes "approve-collaborator-programs" and "approve-new-collaborator" actions by putting the
+     * collaborator in each program named through the ledger, held by the form. Every program named goes
+     * to the ledger whether or not they are in it already, so a program someone else holds them in, such
+     * as an enroller, gets the form's own hold beside it and nothing else changes there.
+     *
+     * A failed write, of a row or of its history, sets the event's status to 500 and is logged.
      *
      * @param Event $event The TokenActionSubmitted event containing action, sub (collaborator ID), and programs array
      * @return void
@@ -61,13 +70,8 @@ class SetCollaboratorPrograms implements CanHandle
                     return;
                 }
 
-                // Add 'em to the programs
                 foreach ($programs as $program) {
-                    try {
-                        $this->collaborators->addCollaboratorToProgram($collaborator->getId(), $program->getId());
-                    } catch (DuplicateEntryException $exception) {
-                        // Ignore programs that they're already in.
-                    }
+                    $this->ledger->add(MembershipPlace::program($program->getId()), [$collaborator->getId()], MembershipCause::form());
                 }
             }
         } catch (DatastoreErrorException $exception) {

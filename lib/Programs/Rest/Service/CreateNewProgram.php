@@ -2,6 +2,7 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Programs\Core\Services\MoneyFlips;
 use Siren\Programs\Core\Interfaces\ProgramStatusProvider;
 use Siren\Programs\Rest\Service\Middlewares\ProgramReadyForLiveMiddlewareFactory;
 use Siren\Programs\Core\Services\ProgramStatusTransitions;
@@ -58,6 +59,8 @@ use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
 use Siren\Programs\Rest\Service\Services\ChosenPostConversionActions;
 use Siren\Core\Core\Services\CurrentMemberId;
+use Siren\Programs\Core\Interfaces\SaleRuleProvider;
+use Siren\Programs\Service\Rest\Services\SaleRuleFields;
 use Siren\Programs\Core\Models\Program as CreatedProgram;
 use Siren\Programs\Service\Handlers\Interceptors\SaveProgramSetupProgress;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
@@ -173,7 +176,10 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
         // Last and optional, so a construction that predates them still builds. The container
         // supplies the bound status list and the factory. Without them the route builds the defaults.
         ?ProgramStatusProvider $statuses = null,
-        ?ProgramReadyForLiveMiddlewareFactory $readiness = null
+        ?ProgramReadyForLiveMiddlewareFactory $readiness = null,
+        // The sale rules, one boolean field each. The container supplies them.
+        protected ?SaleRuleProvider $saleRules = null,
+        protected ?MoneyFlips $flips = null
     )
     {
         $this->statuses = $statuses ?? new \Siren\Programs\Service\Providers\ProgramStatusProvider();
@@ -254,7 +260,7 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
         $fields['description']->setRequired(false);
         $fields['engagementTypes']->setRequired(false);
 
-        return array_merge($fields, [
+        return array_merge($fields, SaleRuleFields::validations($this->saleRules), [
             'incentiveType' => (new ValidationSet())->addValidation(fn() => new IsOneOf($this->incentiveStorageService->getKeys())),
             'incentiveResolverType' => (new ValidationSet())->addValidation(fn() => new IsOneOf($this->incentiveResolverStorageService->getKeys())),
             'units' => (new ValidationSet())->addValidation(fn() => new IsOneOf($this->currencyProviderService->getCurrencyIdentifiers())),
@@ -334,7 +340,8 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
             $this->boundGroup,
             $this->unitOfWork,
             $this->event,
-            $this->programs
+            $this->programs,
+            $this->flips
         );
     }
 
@@ -387,7 +394,7 @@ class CreateNewProgram implements Controller, HasValidations, HasMiddleware, Has
             case ProgramSaveOutcome::GROUP_BUSY:
                 $this->response->setError('Another save of this program\'s collaborator group is still running. Send this one again.', 409);
 
-                throw new RestException('Another save of this program\'s collaborator group is still running. Send this one again.', ['type' => 'GROUP_BUSY', 'groupId' => $outcome->getGroupId()], 409);
+                throw new RestException('Another save of this program\'s collaborator group is still running. Send this one again.', ['type' => 'GROUP_BUSY', 'groupId' => $outcome->getGroupId()], 409); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             case ProgramSaveOutcome::GROUP_LOCK_UNREADABLE:
                 // The binding or the service logged what it could not read, with the group id when there was one.
                 $this->response->setError('The collaborator group could not be locked, so nothing was created.', 500);

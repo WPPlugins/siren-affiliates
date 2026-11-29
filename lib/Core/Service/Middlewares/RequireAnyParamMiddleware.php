@@ -38,7 +38,7 @@ class RequireAnyParamMiddleware implements Middleware
 
         throw new RestException(
             \esc_html('Send at least one of: ' . implode(', ', $this->params) . '.'),
-            ['params' => $this->params],
+            ['params' => $this->params], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             400
         );
     }

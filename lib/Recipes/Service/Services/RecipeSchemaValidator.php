@@ -174,6 +174,7 @@ class RecipeSchemaValidator
         Capabilities::PayPalPayouts => 'PayPal payouts',
         Capabilities::CustomerLinking => 'lifetime customer links',
         Capabilities::ProductOwnership => 'product owners',
+        Capabilities::NotificationRules => 'custom notifications',
     ];
 
     /**
@@ -278,6 +279,8 @@ class RecipeSchemaValidator
         $this->validateCustomEventReferences($recipe, $errors);
         $this->validateProgramRegistries($recipe, $errors);
         $this->validateProgramGroupRegistries($recipe, $errors);
+        $this->validateEnrollerReferences($recipe, $errors);
+        $this->validateEnrollerConditionSets($recipe, $errors);
 
         // Stanzas whose ids come from registries only some editions ship,
         // such as distributors, are checked by the domains that own them.
@@ -805,6 +808,123 @@ class RecipeSchemaValidator
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The places an enroller names by key, by the stanza the keys point into:
+     * the field's kind, with the noun a message names it by, and the stanza.
+     */
+    private const ENROLLER_PLACE_KINDS = [
+        'Program' => ['Program', 'program', 'programs'],
+        'Distributor' => ['Distributor', 'distributor', 'distributors'],
+        'Group' => ['Collaborator group', 'collaborator group', 'collaboratorGroups'],
+    ];
+
+    /**
+     * Each key an enroller names must be a record the recipe makes, in the
+     * stanza for its kind, and no key may be on both the add and the remove
+     * list of its kind. Every edition checks this, since every edition takes
+     * the stanza. What the enroller save checks is left to the save, such as
+     * a time limit over its longest, a moment this site doesn't offer, or an
+     * enroller with no place at all. Shapes are left to the JSON Schema.
+     *
+     * @param array<mixed> $recipe
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string}> $errors
+     */
+    protected function validateEnrollerReferences(array $recipe, array &$errors): void
+    {
+        foreach ($this->entriesOf($recipe, 'enrollers') as $key => $enroller) {
+            $name = is_string($enroller['name'] ?? null) && $enroller['name'] !== '' ? $enroller['name'] : (string) $key;
+
+            foreach (self::ENROLLER_PLACE_KINDS as $kind => [$label, $noun, $stanza]) {
+                $places = $this->entriesOf($recipe, $stanza);
+                $defined = array_map('strval', array_keys($places));
+                $added = [];
+
+                foreach (['add', 'remove'] as $direction) {
+                    $field = "{$direction}{$kind}Keys";
+                    $keys = $enroller[$field] ?? null;
+
+                    if (!is_array($keys)) {
+                        continue;
+                    }
+
+                    foreach ($keys as $i => $placeKey) {
+                        if (!is_string($placeKey)) {
+                            continue;
+                        }
+
+                        $path = "enrollers.{$key}.{$field}.{$i}";
+
+                        if (!in_array($placeKey, $defined, true)) {
+                            $errors[] = [
+                                'path' => $path,
+                                'message' => "{$label} key '{$placeKey}' does not exist in the recipe's {$stanza} section.",
+                                'humanMessage' => sprintf(
+                                    'The enroller "%s" in this recipe names a %s the recipe doesn\'t make. Add it to the recipe, or remove it from the enroller.',
+                                    $name,
+                                    $noun
+                                ),
+                            ];
+
+                            continue;
+                        }
+
+                        if ($direction === 'add') {
+                            $added[$placeKey] = true;
+
+                            continue;
+                        }
+
+                        if (isset($added[$placeKey])) {
+                            $errors[] = [
+                                'path' => $path,
+                                'message' => "{$label} key '{$placeKey}' is on both add{$kind}Keys and remove{$kind}Keys.",
+                                'humanMessage' => sprintf(
+                                    'The enroller "%s" in this recipe adds people to the %s "%s" and also takes them out of it. Leave it on one of the two lists.',
+                                    $name,
+                                    $noun,
+                                    is_string($places[$placeKey]['name'] ?? null) && $places[$placeKey]['name'] !== '' ? $places[$placeKey]['name'] : $placeKey
+                                ),
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * An enroller's `setKey` must name a set in the recipe's `conditionSets`,
+     * as its places must name records the recipe makes. Every edition checks
+     * this. What a set's conditions name is checked where condition sets
+     * ship, when the set is made, since only that build knows which settings
+     * name records, and a set it can't make is skipped rather than refused.
+     *
+     * @param array<mixed> $recipe
+     * @param array<int, array{path: string, message: string, code?: string, humanMessage?: string, kind?: string, capability?: string}> $errors
+     */
+    protected function validateEnrollerConditionSets(array $recipe, array &$errors): void
+    {
+        $sets = array_map('strval', array_keys($this->entriesOf($recipe, 'conditionSets')));
+
+        foreach ($this->entriesOf($recipe, 'enrollers') as $key => $enroller) {
+            $setKey = $enroller['setKey'] ?? null;
+
+            if (!is_string($setKey) || in_array($setKey, $sets, true)) {
+                continue;
+            }
+
+            $name = is_string($enroller['name'] ?? null) && $enroller['name'] !== '' ? $enroller['name'] : (string) $key;
+            $errors[] = [
+                'path' => "enrollers.{$key}.setKey",
+                'message' => "Condition set key '{$setKey}' does not exist in the recipe's conditionSets section.",
+                'humanMessage' => sprintf(
+                    'The enroller "%s" in this recipe starts from a condition set the recipe doesn\'t include. Add it to the recipe, or remove it from the enroller.',
+                    $name
+                ),
+            ];
         }
     }
 

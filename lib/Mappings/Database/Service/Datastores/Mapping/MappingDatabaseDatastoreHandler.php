@@ -58,7 +58,7 @@ class MappingDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHandl
             // this mapping, or the one mapping this external record may
             // have, is already there.
             if (DuplicateKeyError::matches($e)) {
-                throw new DuplicateEntryException('The external record is already mapped.', 0, $e);
+                throw new DuplicateEntryException('The external record is already mapped.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;

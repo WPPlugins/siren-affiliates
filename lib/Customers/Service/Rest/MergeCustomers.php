@@ -14,6 +14,7 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Controller;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\HasMiddleware;
 use Siren\Core\Interfaces\RunsInUnitOfWork;
+use Siren\Core\Support\SentParam;
 use Siren\Customers\Core\Kinds\CustomerRecordKind;
 use Siren\Customers\Core\Models\Customer;
 use Siren\Customers\Service\Services\CustomerPresenter;
@@ -78,7 +79,7 @@ class MergeCustomers implements Controller, HasMiddleware, RunsInUnitOfWork
 
             $answers = [];
 
-            if ($request->hasParam('collaboratorIds')) {
+            if (SentParam::in($request, 'collaboratorIds')) {
                 $kept = self::idsOrNull($request->getParam('collaboratorIds'));
 
                 if ($kept === null) {
@@ -113,7 +114,8 @@ class MergeCustomers implements Controller, HasMiddleware, RunsInUnitOfWork
     public function getMiddleware(Request $request): array
     {
         return [
-            ...($request->hasParam('collaboratorIds')
+            // A null list is sent too, so it passes the gate and is then refused.
+            ...(SentParam::in($request, 'collaboratorIds')
                 ? [$this->capabilityMiddleware->forOrganization(Capabilities::CustomerLinking)]
                 : []),
             $this->createAuthMiddlewareFromCurrentContext(ActionTypes::Update, Opportunity::class),

@@ -7,6 +7,7 @@ use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Conversions\Core\Events\ConversionInitialized;
 use Siren\Conversions\Core\Events\ManualAttributionRequested;
 use Siren\Conversions\Core\Interfaces\ManualAttribution;
+use Siren\Conversions\Core\Services\OwnPurchaseExemption;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Opportunities\Core\Services\OpportunityCreateOrUpdateService;
 use Siren\Programs\Core\Services\ProgramsFromConversionTypeService;
@@ -20,7 +21,8 @@ class ManualAttributionService implements ManualAttribution
         protected EventStrategy $event,
         protected OpportunityCreateOrUpdateService  $opportunityCreateOrUpdateService,
         protected TransactionConversionAutoApprover $autoApprover,
-        protected ProgramsFromConversionTypeService $programs
+        protected ProgramsFromConversionTypeService $programs,
+        protected ?OwnPurchaseExemption $exemption = null
     )
     {
 
@@ -59,12 +61,20 @@ class ManualAttributionService implements ManualAttribution
             $actorId,
         ));
 
-        // Triggers the conversion/obligation creation process.
-        $this->event->broadcast(new ConversionInitialized(
+        // Triggers the conversion/obligation creation process. A manager
+        // who credits a sale by hand has chosen who earns it, the buyer
+        // included, so no sale rule judges it.
+        $initialize = fn() => $this->event->broadcast(new ConversionInitialized(
             $opportunity->getId(),
             $transaction,
             $type
         ));
+
+        if ($this->exemption === null) {
+            $initialize();
+        } else {
+            $this->exemption->run($initialize);
+        }
 
         // The transaction completed before this conversion existed, so the
         // TransactionCompleted event that drives auto-approval has already

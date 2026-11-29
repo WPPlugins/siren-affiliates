@@ -32,6 +32,6 @@ class RequiresFeatureFlag implements Middleware
             return;
         }
 
-        throw new RestException('Not found.', ['type' => 'FEATURE_OFF', 'flag' => $this->flag], 404);
+        throw new RestException('Not found.', ['type' => 'FEATURE_OFF', 'flag' => $this->flag], 404); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
     }
 }

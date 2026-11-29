@@ -126,4 +126,15 @@ interface MappingDatastore extends Datastore, DatastoreHasWhere, DatastoreHasCou
      * @throws DatastoreErrorException
      */
     public function deleteMappingsForExternalId(int $externalId, string $externalType): void;
+
+    /**
+     * Deletes the mappings that meet every one of the conditions, such as a
+     * collaborator's account mapping at one store. Unlike the vendor
+     * interface's own `deleteWhere()`, whose docblock types the conditions
+     * wrongly, it takes the list of clauses the datastores take.
+     *
+     * @param array<int, array{column: string, operator: string, value: mixed}> $conditions
+     * @throws DatastoreErrorException
+     */
+    public function deleteMatching(array $conditions): void;
 }

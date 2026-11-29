@@ -7,11 +7,11 @@ use Siren\Vendor\PHPNomad\Framework\Traits\WithFieldResolver;
 use Siren\Vendor\PHPNomad\Registry\Interfaces\CanDelete;
 use Siren\Vendor\PHPNomad\Registry\Interfaces\CanSet;
 use Siren\Vendor\PHPNomad\Registry\Traits\WithDelete;
-use Siren\Vendor\PHPNomad\Registry\Traits\WithSet;
+use Siren\Core\Core\Traits\WithRefillableSet;
 
 class FulfillmentFieldResolverRegistry implements CanDelete, CanSet, CanResolveFields
 {
-    use WithSet;
+    use WithRefillableSet;
     use WithDelete;
     use WithFieldResolver;
 }

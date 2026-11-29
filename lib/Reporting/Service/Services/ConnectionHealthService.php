@@ -5,7 +5,9 @@ namespace Siren\Reporting\Service\Services;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
+use Siren\Reporting\Core\Events\ConnectionMarkedBroken;
 use Siren\Reporting\Core\Interfaces\ConnectionHealthDatastore;
 use Siren\Reporting\Core\Interfaces\ConnectionHealthProbes;
 use Siren\Reporting\Core\Interfaces\PropertyActivity;
@@ -29,7 +31,21 @@ use Throwable;
  *
  * Only broken is shown. An unknown result is kept so the connection is not
  * probed again within a day, and nothing about it is shown: Siren cannot
- * tell a slow day from a fault there. Nothing contacts the merchant.
+ * tell a slow day from a fault there.
+ *
+ * A connection that breaks raises
+ * {@see \Siren\Reporting\Core\Events\ConnectionMarkedBroken} once per break,
+ * after the record is saved. A break starts when a probe finds broken and no break is recorded: a new
+ * record, or one whose last finding other than unknown was ok. An unknown
+ * finding neither starts nor ends a break, so broken, unknown, broken is one
+ * break. The record notes the break with a conditional update
+ * ({@see ConnectionHealthDatastore::claimBreak()}), and only the scan that
+ * wins it raises the event, so two scans at once raise it once. A connection
+ * that stays broken, or moves to ok or unknown, raises nothing. A listener that
+ * throws never stops the scan: the service logs an error naming the
+ * connection's identity, its record id and the failure, keeps the record
+ * broken, and goes on to the next connection. The dashboard still shows the
+ * break.
  */
 class ConnectionHealthService
 {
@@ -40,7 +56,8 @@ class ConnectionHealthService
         protected ConnectionHealthProbes $probes,
         protected PropertyActivity $activity,
         protected ConnectionHealthDatastore $records,
-        protected LoggerStrategy $logger
+        protected LoggerStrategy $logger,
+        protected EventStrategy $events
     ) {
     }
 
@@ -249,12 +266,81 @@ class ConnectionHealthService
             'checkedAt' => $now->format('Y-m-d H:i:s'),
         ];
 
+        // Ok ends the break. Unknown says nothing, so a break stays recorded.
+        if ($finding->status === ConnectionHealth::STATUS_OK) {
+            $attributes['brokenSince'] = null;
+        }
+
+        $wasBroken = $record !== null && $record->getStatus() === ConnectionHealth::STATUS_BROKEN;
+
         if ($record !== null) {
             $this->records->update($record->getId(), $attributes);
+            $recordId = $record->getId();
+        } else {
+            $created = $this->records->create(['kind' => $connection->kind, 'connectionKey' => $connection->key] + $attributes);
+
+            if (!$created instanceof ConnectionHealth) {
+                throw new DatastoreErrorException('The connection health record was saved, but the store gave back no record for it.');
+            }
+
+            $recordId = $created->getId();
+        }
+
+        if ($finding->status !== ConnectionHealth::STATUS_BROKEN) {
             return;
         }
 
-        $this->records->create(['kind' => $connection->kind, 'connectionKey' => $connection->key] + $attributes);
+        // Only the scan that records the break announces it, so two scans at
+        // once announce it once. A record saved broken before breaks were
+        // recorded is claimed quietly: the deploy sends no alert for a break
+        // that began before it.
+        // A claim that fails loses this break's alert, because the record is
+        // saved broken already and the next scan takes it for an old break. So
+        // the failure is logged with what it lost, and the scan goes on.
+        try {
+            $claimed = $this->records->claimBreak($recordId, $now->getTimestamp());
+        } catch (Throwable $e) {
+            $this->logger->error('A broken connection could not be claimed, so its alert is lost and the scan goes on: ' . $e->getMessage(), [
+                'connection' => $connection->identity(),
+                'recordId' => $recordId,
+                'exceptionClass' => $e::class,
+                'exception' => $e,
+            ]);
+
+            return;
+        }
+
+        if ($claimed && !$wasBroken) {
+            $this->announceBroken($connection, $finding, $recordId, $now);
+        }
+    }
+
+    /**
+     * Raises {@see ConnectionMarkedBroken} for a connection that just moved
+     * into broken. The record is saved already, so a listener that throws
+     * leaves the break shown and the scan going.
+     */
+    protected function announceBroken(WatchedConnection $connection, ProbeFinding $finding, int $recordId, DateTimeImmutable $now): void
+    {
+        try {
+            $this->events->broadcast(new ConnectionMarkedBroken(
+                $recordId,
+                $connection->kind,
+                $connection->source,
+                $connection->name,
+                $connection->propertyId,
+                $connection->propertyName,
+                $finding->reason,
+                $now->format('Y-m-d H:i:s')
+            ));
+        } catch (Throwable $e) {
+            $this->logger->error('A listener failed on a broken connection, so the scan goes on: ' . $e->getMessage(), [
+                'connection' => $connection->identity(),
+                'recordId' => $recordId,
+                'exceptionClass' => $e::class,
+                'exception' => $e,
+            ]);
+        }
     }
 
     /**

@@ -29,9 +29,29 @@ class ProgramActionEvent extends ModelRestActionEvent
     protected static string $model = Program::class;
     protected ?int $programId = null;
 
-    public function __construct(string $action, Request $request, Response $response, protected readonly bool $liveBefore = true, protected readonly bool $bulk = false)
+    public function __construct(
+        string $action,
+        Request $request,
+        Response $response,
+        protected readonly bool $liveBefore = true,
+        protected readonly bool $bulk = false,
+        protected readonly ?int $actorId = null,
+        protected readonly bool $actorProvided = false
+    )
     {
         parent::__construct($action, $request, $response);
+    }
+
+    /** The stored actor for work that runs after its request, or null for the system. */
+    public function getActorId(): ?int
+    {
+        return $this->actorId;
+    }
+
+    /** Whether the event carries a stored actor instead of reading the current request. */
+    public function hasActorId(): bool
+    {
+        return $this->actorProvided;
     }
 
     /**

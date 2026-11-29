@@ -8,6 +8,8 @@ use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Events\SaleEarnedNothing;
 use Siren\Conversions\Core\Interfaces\SaleIngestion;
+use Siren\Engagements\Core\Models\Engagement;
+use Siren\Incentives\Core\Services\LeftOutEngagements;
 use Siren\Notes\Core\Services\HistoricalWriteScope;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Core\Services\ProgramsFromConversionTypeService;
@@ -33,6 +35,12 @@ use Throwable;
  * sale raises the event and the rest raise nothing. While a historical write
  * is under way nothing is announced and no moment is used up.
  *
+ * A sale rule cancels the engagement it leaves out of a sale. When every
+ * ended engagement was left out of this very sale, the event says a rule did
+ * it, not that they ended. When only some were, it names the others, and the
+ * rule's own note covers the rest (docs/architecture/enrollers-own-purchases.md,
+ * section 2).
+ *
  * Announcing never fails the sale. A fault is logged and the sale carries on.
  */
 class SaleOutcomeAnnouncer
@@ -51,7 +59,8 @@ class SaleOutcomeAnnouncer
         protected LoggerStrategy $logger,
         protected ProgramsFromConversionTypeService $programs,
         protected MomentLedger $moments,
-        protected ?HistoricalWriteScope $historical = null
+        protected ?HistoricalWriteScope $historical = null,
+        protected ?LeftOutEngagements $leftOut = null
     ) {
     }
 
@@ -61,6 +70,8 @@ class SaleOutcomeAnnouncer
     public function announceWhenNothingWasEarned(Transaction $transaction, int $opportunityId): void
     {
         try {
+            $leftOutIds = $this->leftOut?->take($transaction->getId()) ?? [];
+
             if ($this->historical?->isActive() || $this->hasConversions($transaction)) {
                 return;
             }
@@ -77,11 +88,19 @@ class SaleOutcomeAnnouncer
                 return;
             }
 
+            $leftOutBySaleRule = false;
+
+            if ($reason === SaleIngestion::REASON_ENGAGEMENT_ENDED && $leftOutIds !== []) {
+                $ended = array_values(array_filter($engagements, static fn(Engagement $engagement): bool => !in_array($engagement->getId(), $leftOutIds, true)));
+                $leftOutBySaleRule = $ended === [];
+                $engagements = $leftOutBySaleRule ? $engagements : $ended;
+            }
+
             if (!$this->moments->first('sale-earned-nothing:' . $opportunityId . ':' . $reason)) {
                 return;
             }
 
-            $this->events->broadcast(new SaleEarnedNothing($transaction, $opportunityId, $reason, $engagements));
+            $this->events->broadcast(new SaleEarnedNothing($transaction, $opportunityId, $reason, $engagements, $leftOutBySaleRule));
         } catch (Throwable $e) {
             $this->logger->error('Could not announce a sale that earned nothing: ' . $e->getMessage(), ['exception' => $e]);
         }

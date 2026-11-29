@@ -10,6 +10,8 @@ const REASON_ORDER: AutofulfillSkipReason[] = [
   'processing',
   'notInPlan',
   'waitingOnCollaborator',
+  'collaboratorNotYetActive',
+  'collaboratorNeverActive',
   'collaboratorGone',
   'dispatchFailed',
 ]
@@ -33,6 +35,8 @@ export function AutofulfillResultNotice({ result, onDismiss }: AutofulfillResult
     notInPlan: translate('The payout method is not part of your plan'),
     collaboratorGone: translate('The collaborator is in the trash or deleted'),
     waitingOnCollaborator: translate("Waiting on the collaborator's setup. Siren sends these once they finish."),
+    collaboratorNotYetActive: translate("The collaborator isn't active yet. Siren sends these once they are."),
+    collaboratorNeverActive: translate("The collaborator was turned away before they were ever active, so Siren doesn't send these."),
     dispatchFailed: translate('Could not be queued. Try again.'),
   }
 

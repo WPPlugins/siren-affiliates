@@ -2,6 +2,7 @@
 
 namespace Siren\Programs\Service\Listeners;
 
+use Siren\Programs\Core\Services\SaleRuleSettings;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
@@ -87,6 +88,8 @@ class AddProgramsToRecipeExport implements CanHandle
         protected LoggerStrategy $logger,
         protected ConfigListDecoder $configListDecoder,
         protected EngagementExpiryService $engagementExpiry,
+        // Last and optional, so a construction that predates the sale rules still builds.
+        protected ?SaleRuleSettings $saleRules = null,
     ) {
     }
 
@@ -112,7 +115,13 @@ class AddProgramsToRecipeExport implements CanHandle
                     $event->addSkipped('programs', $program->getId(), $program->getName(), 'draft');
                     continue;
                 }
-                $out['program_' . $program->getId()] = $this->buildEntry($program);
+                try {
+                    $out['program_' . $program->getId()] = $this->buildEntry($program);
+                } catch (DatastoreErrorException $e) {
+                    // Exported without its rules, a points program would come back with the rule on.
+                    $this->logger->logException($e, 'Program ' . $program->getId() . ' was left out of the recipe export, as its sale rules could not be read.');
+                    $event->addSkipped('programs', $program->getId(), $program->getName(), 'unreadable');
+                }
             }
             // Schema requires the stanza to be a JSON object when present.
             // Empty PHP arrays serialize as JSON arrays, so omit the stanza
@@ -127,6 +136,7 @@ class AddProgramsToRecipeExport implements CanHandle
 
     /**
      * @return array<string, mixed>
+     * @throws DatastoreErrorException When its sale rules could not be read.
      */
     protected function buildEntry(Program $program): array
     {
@@ -186,7 +196,29 @@ class AddProgramsToRecipeExport implements CanHandle
             $entry['engagementFilters'] = $engagementFilters;
         }
 
-        return $entry;
+        return $entry + $this->buildSaleRules(SaleRuleSettings::PROGRAM, $programId);
+    }
+
+    /**
+     * Every registered sale rule as a boolean, keyed by its id, as the
+     * program reads it: a rule with no saved value exports its default.
+     *
+     * @return array<string, bool>
+     * @throws DatastoreErrorException When the rules could not be read, so the program is left out.
+     */
+    protected function buildSaleRules(string $kind, int $ownerId): array
+    {
+        if ($this->saleRules === null) {
+            return [];
+        }
+
+        $rules = [];
+
+        foreach ($this->saleRules->ruleIds() as $id) {
+            $rules[$id] = $this->saleRules->isOn($kind, $ownerId, $id);
+        }
+
+        return $rules;
     }
 
     /**

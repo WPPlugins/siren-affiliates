@@ -96,7 +96,7 @@ export interface Program {
   units: string
 
   // Related data
-  programGroupId?: number
+  programGroupId?: number | null
   /** Optional binding to a CollaboratorGroup. Stored in the configs table. */
   collaboratorGroupId?: number | null
   /** Direct collaborator bindings — mutually exclusive with collaboratorGroupId. */
@@ -127,6 +127,13 @@ export interface Program {
   engagementFilters?: string[]
   /** The create wizard steps a draft has been through, in step order. Drafts only. */
   setupProgress?: string[]
+  /**
+   * Each sale rule's value, by rule id. The route returns each rule as its own
+   * boolean field, and the API layer gathers them here.
+   */
+  saleRules?: Record<string, boolean>
+  /** Set when the record was read without its rules, so a builder shows the load error. */
+  saleRulesUnread?: boolean
 }
 
 /**
@@ -140,7 +147,7 @@ export interface ProgramInput {
   incentiveType: string
   incentiveResolverType: string
   units: string
-  programGroupId?: number
+  programGroupId?: number | null
   collaboratorGroupId?: number | null
   collaboratorIds?: number[]
 
@@ -162,4 +169,6 @@ export interface ProgramInput {
   engagementFilters?: string[]
   /** The create wizard steps a draft has been through. Sent by the wizard only. */
   setupProgress?: string[]
+  /** Each sale rule's value, by rule id. The API layer sends each as its own boolean field. */
+  saleRules?: Record<string, boolean>
 }

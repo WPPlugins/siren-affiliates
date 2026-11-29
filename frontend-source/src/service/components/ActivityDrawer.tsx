@@ -23,6 +23,8 @@ interface ActivityDrawerProps {
   buttonLabel?: string
   /** Optional override for the ActivityTimeline's title descriptor. */
   contextLabel?: string
+  /** The timeline's heading in place of "Activity for {contextLabel}". */
+  title?: string
   /** Hide the note box, for a record Siren erased. */
   notesLocked?: boolean
   /** Page size for the drawer feed. Defaults to 30 — the drawer has the full
@@ -40,6 +42,11 @@ interface ActivityDrawerProps {
    * is then read-only, with no search or date filters. Memoize it.
    */
   reader?: ActivityReader
+  /**
+   * Read lines from here as well as the notes route, merged into the notes
+   * by date. The drawer keeps its note box, search and date filters. Memoize it.
+   */
+  alsoReads?: ActivityReader
 }
 
 /**
@@ -55,11 +62,13 @@ export function ActivityDrawer({
   sourceId,
   buttonLabel,
   contextLabel,
+  title,
   notesLocked,
   pageSize = 30,
   open: controlledOpen,
   onOpenChange,
   reader,
+  alsoReads,
 }: ActivityDrawerProps) {
   const [ownOpen, setOwnOpen] = useState(false)
   const controlled = controlledOpen !== undefined
@@ -112,9 +121,11 @@ export function ActivityDrawer({
               sourceType={sourceType}
               sourceId={sourceId}
               contextLabel={contextLabel}
+              title={title}
               pageSize={pageSize}
               notesLocked={notesLocked}
               reader={reader}
+              alsoReads={alsoReads}
               embedded
             />
           )}

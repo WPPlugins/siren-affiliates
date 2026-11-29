@@ -50,7 +50,7 @@ class PageSizeMiddleware implements Middleware
             if ($number === null || $number < 1) {
                 throw new RestException(
                     \esc_html("number must be a whole number from 1 to {$this->maxPageSize}."),
-                    ['param' => 'number', 'min' => 1, 'max' => $this->maxPageSize],
+                    ['param' => 'number', 'min' => 1, 'max' => $this->maxPageSize], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                     400
                 );
             }

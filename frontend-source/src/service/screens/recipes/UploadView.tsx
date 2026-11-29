@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
+import { recipeContents } from '@service/screens/enrollers/recipeEnrollers'
 import { csvProblemMessage, parseCsv, type LoadedFile } from '../csv-import'
 
 function readFileAsText(file: File): Promise<string> {
@@ -166,9 +167,8 @@ export function UploadView({
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <FileJson className="h-4 w-4" aria-hidden="true" />
           <span>
-            {translate(
-              'Recipes are JSON files that declare programs, program groups, distributors, collaborators, and mappings.'
-            )}
+            {recipeContents(translate)
+              ?? translate('Recipes are JSON files that declare programs, program groups, distributors, collaborators, and mappings.')}
           </span>
         </div>
 

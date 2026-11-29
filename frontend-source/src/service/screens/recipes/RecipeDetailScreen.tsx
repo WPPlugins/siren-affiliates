@@ -370,7 +370,7 @@ export function useRecipeBySlug(slug: string | null | undefined) {
 }
 
 /**
- * The shared detail body: title, buyer question, description, "What this
+ * The shared detail body: title, the shop owner's question, description, "What this
  * creates", and the "Apply this recipe" panel. Used by both the dialog and the
  * standalone route.
  */

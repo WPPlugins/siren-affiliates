@@ -1,92 +1,11 @@
 import { forwardRef, MouseEvent, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { buildWordPressUrl, isCrossPageNavigation } from './wordPressPages'
 
 interface WordPressLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
   to: string
   replace?: boolean
   children: React.ReactNode
-}
-
-/**
- * Maps route prefixes to WordPress page slugs.
- * Used to determine which WordPress admin page should handle a route.
- */
-const ROUTE_TO_PAGE_MAP: Record<string, string> = {
-  '/collaborators': 'siren_collaborators',
-  '/conversions': 'siren_conversions',
-  '/customers': 'siren_customers',
-  '/engagements': 'siren_engagements',
-  '/events': 'siren_events',
-  '/fulfillments': 'siren_fulfillments',
-  '/obligations': 'siren_obligations',
-  '/programs': 'siren_programs',
-  '/coupon-codes': 'siren_coupon_codes',
-  '/transactions': 'siren_transactions',
-  // The Programs and Distributors pages host the import screen and one import's
-  // progress, but only the main menu page lists every import.
-  '/import/imports': 'siren_main_menu',
-  // Pages only the editions that ship these domains register.
-  ...(import.meta.env.FEATURE_DISTRIBUTORS ? { '/distributors': 'siren_distributors' } : {}),
-  ...(import.meta.env.FEATURE_PROGRAM_GROUPS ? { '/program-groups': 'siren_program_groups' } : {}),
-}
-
-/**
- * Gets the WordPress admin page parameter from the current URL.
- * Returns the 'page' query param (e.g., 'siren_programs', 'siren_collaborators')
- */
-function getWordPressPageParam(): string {
-  const params = new URLSearchParams(window.location.search)
-  return params.get('page') || ''
-}
-
-/**
- * Determines the WordPress page slug for a given route.
- * Returns the appropriate page slug based on the route prefix.
- */
-function getPageForRoute(route: string): string | null {
-  // Strip query string before matching route prefix
-  const routePath = route.split(/[?#]/)[0]
-  for (const [prefix, page] of Object.entries(ROUTE_TO_PAGE_MAP)) {
-    if (routePath === prefix || routePath.startsWith(prefix + '/')) {
-      return page
-    }
-  }
-  return null
-}
-
-/**
- * Builds a full WordPress admin URL with the route parameter.
- * Automatically switches to the correct WordPress page based on the route.
- */
-function buildWordPressUrl(to: string): string {
-  const currentPage = getWordPressPageParam()
-  if (!currentPage) {
-    // Fallback for non-WordPress context (e.g., dev mode)
-    return to
-  }
-
-  const targetPage = getPageForRoute(to)
-  const url = new URL(window.location.href)
-
-  // If the route targets a different WordPress page, update the page param
-  if (targetPage && targetPage !== currentPage) {
-    url.searchParams.set('page', targetPage)
-  }
-
-  // A hash, such as a note's, belongs on the page's own URL. The route alone goes in the query.
-  const [route, hash] = to.split('#')
-  url.searchParams.set('route', route)
-  url.hash = hash ? `#${hash}` : ''
-  return url.toString()
-}
-
-/**
- * Checks if a route targets a different WordPress page than the current one.
- */
-function isCrossPageNavigation(route: string): boolean {
-  const currentPage = getWordPressPageParam()
-  const targetPage = getPageForRoute(route)
-  return !!(targetPage && targetPage !== currentPage)
 }
 
 /**

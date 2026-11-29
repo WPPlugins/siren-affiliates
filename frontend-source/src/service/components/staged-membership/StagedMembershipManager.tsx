@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Plus, Undo2, X } from 'lucide-react'
 import {
   Button,
@@ -15,7 +15,7 @@ import {
 } from '@service/components/data-table'
 import { BulkPickerModal } from '@service/components/bulk-picker-modal'
 import { HelpTooltip, type HelpTopic } from '@service/components/help'
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
 import { allowsAll, usePermits, type Permission } from '@service/components/permissions'
 import { cn } from '@service/components/lib/utils'
 import type { UseStagedMembershipApi } from './useStagedMembership'
@@ -114,6 +114,12 @@ interface StagedMembershipManagerBaseProps<TCurrent extends { id: number }, TCan
 
   /** Label for the "open picker" button (defaults to "Add"). */
   addButtonLabel?: string
+  /** Button treatment for opening the picker. The filled button remains the default. */
+  addButtonVariant?: ComponentProps<typeof Button>['variant']
+  /** Words after the number of staged changes. The Update hint remains the default. */
+  pendingHint?: string
+  /** Draw the manager inside its parent's panel, without another card or title. */
+  embedded?: boolean
 
   /**
    * What the person's role needs to change these memberships, such as
@@ -134,6 +140,8 @@ interface StagedMembershipManagerBaseProps<TCurrent extends { id: number }, TCan
    * button while nothing is added and brings the card in once something is.
    */
   hideCard?: boolean
+  /** Shown at the end of the card, under the current items. */
+  footer?: ReactNode
 }
 
 export type StagedMembershipManagerProps<TCurrent extends { id: number }, TCandidate extends { id: number }> =
@@ -171,13 +179,17 @@ export function StagedMembershipManager<
   onPickerParamsChange,
   onOpenPicker,
   addButtonLabel,
+  addButtonVariant,
+  pendingHint,
+  embedded = false,
   requires,
   pickerOpen: controlledOpen,
   onPickerOpenChange,
   hideCard = false,
+  footer,
   ...changes
 }: StagedMembershipManagerProps<TCurrent, TCandidate>) {
-  const { translate } = useTranslation()
+  const { translate, translatePlural } = useTranslation()
   const direct = changes.mode === 'direct'
   const staged: UseStagedMembershipApi<TCandidate> = changes.mode === 'direct' ? (NO_STAGED_CHANGES as UseStagedMembershipApi<TCandidate>) : changes.staged
   const permits = usePermits()
@@ -316,33 +328,41 @@ export function StagedMembershipManager<
   // comes and goes.
   if (hideCard) return picker
 
+  const Shell = embedded ? 'div' : Card
+  const Header = embedded ? 'div' : CardHeader
+  const Content = embedded ? 'div' : CardContent
+  const pendingCount = fill(translatePlural('{count} unsaved change.', '{count} unsaved changes.', staged.pendingCount), { count: staged.pendingCount })
+  const pendingCopy = pendingHint === undefined
+    ? `${pendingCount} ${translate('Click Update to save.')}`
+    : `${pendingCount} ${pendingHint}`
+
   return (
     <>
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between">
+    <Shell className={embedded ? 'min-w-0 space-y-4' : undefined}>
+      <Header className={embedded ? 'flex flex-wrap items-center justify-between gap-2' : 'flex flex-row items-start justify-between'}>
         <div className="space-y-1.5">
-          <CardTitle className="inline-flex items-center">
-            {title}
-            {helpTopic && <HelpTooltip topic={helpTopic} side="right" />}
-          </CardTitle>
-          {description && <CardDescription>{description}</CardDescription>}
+          {!embedded && (
+            <CardTitle className="inline-flex items-center">
+              {title}
+              {helpTopic && <HelpTooltip topic={helpTopic} side="right" />}
+            </CardTitle>
+          )}
+          {!embedded && description && <CardDescription>{description}</CardDescription>}
           {staged.isDirty && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
-              {staged.pendingCount === 1
-                ? translate('1 unsaved change. Click Update to save.')
-                : `${staged.pendingCount} ${translate('unsaved changes. Click Update to save.')}`}
+              {pendingCopy}
             </p>
           )}
         </div>
         {canChange && (
-          <Button type="button" size="sm" onClick={handleOpenPicker}>
+          <Button type="button" variant={addButtonVariant} size="sm" onClick={handleOpenPicker}>
             <Plus className="h-4 w-4 mr-1" />
             {addButtonLabel ?? translate('Add')}
           </Button>
         )}
-      </CardHeader>
+      </Header>
 
-      <CardContent className="space-y-4">
+      <Content className="space-y-4">
         {staged.pendingAdditions.length > 0 && (
           <div className="rounded-md border border-green-300 bg-green-50/50 p-3 dark:border-green-800 dark:bg-green-950/30">
             <p className="text-xs font-medium text-green-700 mb-2 dark:text-green-400">
@@ -385,16 +405,22 @@ export function StagedMembershipManager<
           onClear={() => setSelectedRowIds(new Set())}
         />
 
-        <DataTable
-          columns={[...decoratedCurrentColumns, undoColumn]}
-          data={currentItems}
-          isLoading={isLoadingCurrent}
-          emptyMessage={emptyCurrentMessage ?? translate('No items.')}
-          selectable={canChange}
-          selectedIds={selectedRowIds}
-          onSelectionChange={setSelectedRowIds}
-          onDelete={canChange ? handleRowRemove : undefined}
-        />
+        {embedded && !isLoadingCurrent && currentItems.length === 0 ? (
+          staged.pendingAdditions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{emptyCurrentMessage ?? translate('No items.')}</p>
+          ) : null
+        ) : (
+          <DataTable
+            columns={[...decoratedCurrentColumns, undoColumn]}
+            data={currentItems}
+            isLoading={isLoadingCurrent}
+            emptyMessage={emptyCurrentMessage ?? translate('No items.')}
+            selectable={canChange}
+            selectedIds={selectedRowIds}
+            onSelectionChange={setSelectedRowIds}
+            onDelete={canChange ? handleRowRemove : undefined}
+          />
+        )}
 
         {currentPagination && currentPagination.totalPages > 1 && (
           <div className="flex items-center justify-between text-sm">
@@ -429,8 +455,10 @@ export function StagedMembershipManager<
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+
+        {footer}
+      </Content>
+    </Shell>
     {picker}
     </>
   )

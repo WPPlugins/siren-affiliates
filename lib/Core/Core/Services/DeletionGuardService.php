@@ -57,7 +57,7 @@ class DeletionGuardService
             return;
         }
 
-        throw new DeletionBlockedException(\esc_html($this->describe($noun, $blockers)), $blockers);
+        throw new DeletionBlockedException(\esc_html($this->describe($noun, $blockers)), $blockers); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
     }
 
     /**

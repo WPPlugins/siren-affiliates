@@ -11,6 +11,10 @@ use Siren\Collaborators\Core\Events\CollaboratorInvited;
 use Siren\Collaborators\Core\Models\Builder\CollaboratorBuilder;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Collaborators\Core\Models\CollaboratorInvitation;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Collaborators\Core\Models\MembershipPlace;
+use Siren\Collaborators\Core\Services\MembershipLedger;
+use Siren\Core\Core\Services\CurrentMemberId;
 
 /**
  * Puts the people a merchant invites on the collaborator list, as invited,
@@ -25,12 +29,17 @@ use Siren\Collaborators\Core\Models\CollaboratorInvitation;
  * Someone the organization already has as more than invited is left alone.
  * They only get the email, and accepting completes their record as it
  * always has.
+ *
+ * What the invitation names is held by the member who sent it, or by a
+ * person naming no member when none is signed in, as for an API key.
  */
 class InvitedCollaborators
 {
     public function __construct(
         protected CollaboratorDatastore $collaborators,
-        protected EventStrategy $events
+        protected EventStrategy $events,
+        protected MembershipLedger $ledger,
+        protected ?CurrentMemberId $member = null
     ) {
     }
 
@@ -162,7 +171,7 @@ class InvitedCollaborators
             $collaborator = $this->findByEmail($email);
 
             if ($collaborator === null) {
-                throw new DatastoreErrorException('The invited collaborator could not be recorded.', 0, $e);
+                throw new DatastoreErrorException('The invited collaborator could not be recorded.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             return $collaborator;
@@ -170,24 +179,25 @@ class InvitedCollaborators
     }
 
     /**
-     * Adds the invited record to what the invitation names. Programs are
-     * added here. The domains that own distributors and groups add those
-     * when they hear {@see CollaboratorInvited}.
+     * Adds the invited record to what the invitation names, held by the
+     * member who sent it. Programs are added here, through the ledger, for
+     * every program named whether or not the record is in it already. The
+     * same member inviting again opens no second hold. The domains that own
+     * distributors and groups add those when they hear
+     * {@see CollaboratorInvited}, which carries the same cause.
      *
-     * @throws DatastoreErrorException
+     * @throws DatastoreErrorException When a row or its history cannot be written.
      */
     protected function join(int $collaboratorId, CollaboratorInvitation $invitation): void
     {
+        $cause = MembershipCause::person($this->member?->get());
+
         foreach ($invitation->programIds as $programId) {
-            try {
-                $this->collaborators->addCollaboratorToProgram($collaboratorId, $programId);
-            } catch (DuplicateEntryException $e) {
-                // Already in it from an earlier invitation.
-            }
+            $this->ledger->add(MembershipPlace::program($programId), [$collaboratorId], $cause);
         }
 
         if ($invitation->distributorIds !== [] || $invitation->groupIds !== []) {
-            $this->events->broadcast(new CollaboratorInvited($collaboratorId, $invitation->distributorIds, $invitation->groupIds));
+            $this->events->broadcast(new CollaboratorInvited($collaboratorId, $invitation->distributorIds, $invitation->groupIds, $cause));
         }
     }
 

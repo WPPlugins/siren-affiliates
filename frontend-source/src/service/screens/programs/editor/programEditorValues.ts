@@ -1,8 +1,11 @@
 import type { EngagementTypesInput, IncentiveConfig, Program, ProgramInput, ProgramStatus } from '@core/types/program'
+import type { SaleRuleValues } from '@core/types/sale-rule'
+import { saleRuleChangesToSend } from '@service/api/sale-rules'
 import { earnerPayload } from '@service/components/editor/earners'
 import type { EarnerSelection } from '@service/components/editor/earners'
 import { EMPTY_LINE_ITEM_FILTERS, lineItemFiltersFromRecord, lineItemFiltersPayload } from '@service/components/editor/line-item-filters'
 import type { LineItemFilterValues } from '@service/components/editor/types'
+import type { ProgramGroupChoice } from '@service/components/program-groups/ProgramGroupFieldSlot'
 
 /** One engagement type as the editor holds it. */
 export interface EngagementTypeValue {
@@ -23,6 +26,10 @@ export interface ProgramEditorValues {
   /** The currency code, or '' when none is chosen yet. */
   units: string
   programGroupId: number | null
+  /** The inline field's saved choice or unsaved group draft. */
+  programGroupChoice: ProgramGroupChoice
+  /** The group held when this editor loaded, used to reject it during a retry lookup. */
+  programGroupOriginalId: number | null
   earners: EarnerSelection
   /** Days a link lasts, or null for no limit. */
   expirationDays: number | null
@@ -35,6 +42,12 @@ export interface ProgramEditorValues {
   lineItemFilters: LineItemFilterValues
   postConversionActions: string[]
   engagementFilters: string[]
+  /** Each sale rule's saved value, by rule id. Absent on a new program. */
+  saleRules?: SaleRuleValues
+  /** The program was read without its rules: the builder shows the load error and a save sends none. */
+  saleRulesUnread?: boolean
+  /** The rules a person changed. Only these are saved, so an unchanged save writes no rule. */
+  saleRuleChanges?: SaleRuleValues
   /** The wizard steps this draft has been through. */
   setupProgress: string[]
 }
@@ -56,6 +69,8 @@ export function newProgramValues(): ProgramEditorValues {
     status: 'draft',
     units: '',
     programGroupId: null,
+    programGroupChoice: { kind: 'none' },
+    programGroupOriginalId: null,
     earners: { mode: 'direct', collaboratorGroupId: null, collaboratorIds: [] },
     expirationDays: null,
     engagementTypes: {},
@@ -95,6 +110,8 @@ export function programEditorValuesFromProgram(program: Program): ProgramEditorV
     status: program.status,
     units: program.units ?? '',
     programGroupId: program.programGroupId ?? null,
+    programGroupChoice: program.programGroupId == null ? { kind: 'none' } : { kind: 'picked', id: program.programGroupId },
+    programGroupOriginalId: program.programGroupId ?? null,
     earners: groupId !== null
       ? { mode: 'group', collaboratorGroupId: groupId, collaboratorIds: [] }
       : { mode: 'direct', collaboratorGroupId: null, collaboratorIds: [...(program.collaboratorIds ?? [])] },
@@ -107,6 +124,8 @@ export function programEditorValuesFromProgram(program: Program): ProgramEditorV
     lineItemFilters: lineItemFiltersFromRecord(program.lineItemFilters),
     postConversionActions: [...(program.postConversionActions ?? [])],
     engagementFilters: [...(program.engagementFilters ?? [])],
+    ...(program.saleRules !== undefined && { saleRules: { ...program.saleRules } }),
+    ...(program.saleRulesUnread === true && { saleRulesUnread: true }),
     setupProgress: [...(program.setupProgress ?? [])],
   }
 }
@@ -117,7 +136,9 @@ export function programEditorValuesFromProgram(program: Program): ProgramEditorV
  * expiry sends 0, which clears a saved one. Line item filters are sent only
  * while `includeLineItems` is on, and then with every key. `engagementFilters`
  * is sent only when `canUseCustomerFilters` is true, since the route refuses
- * it on a plan without them. `setupProgress` is sent only for a draft.
+ * it on a plan without them. Only the sale rules a person changed are sent,
+ * so an unchanged save writes none and a new program takes each rule's
+ * default. `setupProgress` is sent only for a draft.
  */
 export function programPayload(
   values: ProgramEditorValues,
@@ -142,7 +163,9 @@ export function programPayload(
     expirationDays: values.expirationDays ?? 0,
     engagementTypes,
     postConversionActions: values.postConversionActions,
-    ...(values.programGroupId !== null ? { programGroupId: values.programGroupId } : {}),
+    ...(values.programGroupChoice.kind === 'new'
+      ? {}
+      : { programGroupId: values.programGroupChoice.kind === 'none' ? null : values.programGroupChoice.id }),
     ...earnerPayload(values.earners),
   }
 
@@ -152,6 +175,8 @@ export function programPayload(
   if (options.canUseCustomerFilters) {
     payload.engagementFilters = values.engagementFilters
   }
+  const saleRules = saleRuleChangesToSend(values)
+  if (saleRules !== undefined) payload.saleRules = saleRules
   if (options.status === 'draft') {
     payload.setupProgress = values.setupProgress
   }

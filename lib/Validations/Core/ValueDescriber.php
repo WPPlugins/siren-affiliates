@@ -2,6 +2,8 @@
 
 namespace Siren\Validations\Core;
 
+use Siren\Core\Support\ArrayShape;
+
 /**
  * Names the type of a rejected value for a validation message.
  *
@@ -33,7 +35,7 @@ class ValueDescriber
         }
 
         if (is_array($value)) {
-            return array_is_list($value) ? 'a list' : 'an object';
+            return ArrayShape::isList($value) ? 'a list' : 'an object';
         }
 
         return 'an unsupported value';

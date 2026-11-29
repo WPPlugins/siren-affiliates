@@ -47,7 +47,7 @@ class PostCouponRecords
             'posts_per_page' => $limit,
             'offset' => $offset,
             'no_found_rows' => true,
-            'suppress_filters' => true,
+            // get_posts() leaves other plugins' query filters out by default.
         ]);
 
         return array_values(array_map(

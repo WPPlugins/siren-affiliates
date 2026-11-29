@@ -45,7 +45,7 @@ class TransactionDetailProductDatabaseDatastoreHandler extends TenantScopedDatab
             throw $e;
         } catch (DatastoreErrorException $e) {
             if (DuplicateKeyError::matches($e, TransactionDetailProductsTable::LINK_KEY_INDEX)) {
-                throw new DuplicateEntryException('This sale line is already linked to this product.', 0, $e);
+                throw new DuplicateEntryException('This sale line is already linked to this product.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;

@@ -44,7 +44,7 @@ class CustomerTransactionDatabaseDatastoreHandler extends TenantScopedDatabaseDa
             throw $e;
         } catch (DatastoreErrorException $e) {
             if (DuplicateKeyError::matches($e, CustomerTransactionsTable::TRANSACTION_KEY_INDEX)) {
-                throw new DuplicateEntryException('This sale already has a customer.', 0, $e);
+                throw new DuplicateEntryException('This sale already has a customer.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;

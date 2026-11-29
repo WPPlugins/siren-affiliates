@@ -1,1 +1,0 @@
-import{j as t,a5 as o}from"./wordpress-admin-CkxeEjQQ.js";const a={two:"md:grid-cols-2",three:"md:grid-cols-2 xl:grid-cols-3",pair:"xl:grid-cols-2 items-start",wide:"min-[1440px]:grid-cols-2 items-start"};function m({columns:s="two",className:r,children:i}){return t.jsx("div",{className:o("grid gap-6 [&>*]:min-w-0",a[s],r),children:i})}export{m as C};

@@ -414,7 +414,7 @@ class ProductRecordService
             $winner = $this->find($propertyId, $integration, $platformId);
 
             if ($winner === null) {
-                throw new DatastoreErrorException(\esc_html('Siren could not record the store product ' . $integration . ' ' . $platformId . '.'), 0, $e);
+                throw new DatastoreErrorException(\esc_html('Siren could not record the store product ' . $integration . ' ' . $platformId . '.'), 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             return $winner;

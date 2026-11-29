@@ -2,6 +2,8 @@
 
 namespace Siren\Programs\Service;
 
+use Siren\Programs\Core\Interfaces\CollaboratorMoneyReader;
+use Siren\Programs\Core\Services\CollaboratorMoneyService;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
 use Siren\Notes\Core\Listeners\RegisterSettingEditNoteBlueprints;
 use Siren\Programs\Core\Events\ProgramDeleted;
@@ -11,6 +13,9 @@ use Siren\Programs\Service\Listeners\RemoveDeletedProgramSettings;
 use Siren\Vendor\PHPNomad\Di\Interfaces\CanSetContainer;
 use Siren\Vendor\PHPNomad\Di\Traits\HasSettableContainer;
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
+use Siren\Vendor\PHPNomad\Tasks\Interfaces\HasTaskHandlers;
+use Siren\Programs\Core\Tasks\SweepMoneyFlips;
+use Siren\Programs\Service\Handlers\HandleSweepMoneyFlips;
 use Siren\Vendor\PHPNomad\Loader\Interfaces\HasClassDefinitions;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore as ProgramDatastoreInterface;
 use Siren\Programs\Core\Datastores\Program\ProgramDatastore;
@@ -23,6 +28,12 @@ use Siren\Programs\Core\Datastores\ProgramPostConversionActions\ProgramPostConve
 use Siren\Programs\Core\Events\ProgramResolverRegistryInitiated;
 use Siren\Programs\Core\Interfaces\PostConversionActionStrategyProvider as PostConversionActionStrategyProviderInterface;
 use Siren\Programs\Service\Services\PostConversionActionStrategyProvider;
+use Siren\Programs\Service\Services\SaleRuleProviderService;
+use Siren\Programs\Core\Interfaces\SaleRuleProvider;
+use Siren\Programs\Core\Events\SaleRuleRegistryInitiated;
+use Siren\Programs\Service\Listeners\RegisterCoreSaleRules;
+use Siren\Programs\Service\Listeners\RegisterProgramSaleRuleResolvers;
+use Siren\Programs\Service\Handlers\Interceptors\SaveProgramSaleRules;
 use Siren\Programs\Service\Handlers\Interceptors\SaveProgramPostConversionActions;
 use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
 use Siren\Notes\Core\Events\NoteSearchRegistryInitiated;
@@ -57,9 +68,22 @@ use Siren\Programs\Core\Events\ProgramReadinessCheckRegistryInitiated;
 use Siren\Programs\Service\Listeners\RegisterCoreProgramReadinessCheck;
 use Siren\Programs\Service\Handlers\Interceptors\SaveProgramSetupProgress;
 
-final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners
+final class Initializer implements CanSetContainer, HasClassDefinitions, HasListeners, HasTaskHandlers
 {
     use HasSettableContainer;
+
+    /**
+     * @return array<class-string, class-string>
+     */
+    public function getTaskHandlers(): array
+    {
+        return [
+            // Raises the money flips an org still owes (docs/architecture/portal-money-orgs.md).
+            SweepMoneyFlips::class => HandleSweepMoneyFlips::class,
+            // Releases the claims of people a membership removal took out of a place that pays money (S15-J1).
+            \Siren\Programs\Core\Tasks\ReleaseRemovedMoneyFlips::class => \Siren\Programs\Service\Handlers\HandleReleaseRemovedMoneyFlips::class,
+        ];
+    }
 
     public function getClassDefinitions(): array
     {
@@ -69,6 +93,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             ProgramTransactionCompilerDatastore::class => ProgramTransactionCompilerDatastoreInterface::class,
             ProgramPostConversionActionDatastore::class => ProgramPostConversionActionDatastoreInterface::class,
             PostConversionActionStrategyProvider::class => PostConversionActionStrategyProviderInterface::class,
+            // The sale rules a program or distributor carries, registered on SaleRuleRegistryInitiated.
+            SaleRuleProviderService::class => SaleRuleProvider::class,
             ProgramStatusProvider::class => ProgramStatusProviderInterface::class,
             // ProgramDatastore reads the mark before a permanent delete.
             ProgramGoLiveRecord::class => ProgramNotYetLiveMark::class,
@@ -76,13 +102,22 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             LockedProgramSaves::class => ProgramSaveLock::class,
             // One change of a collaborator group at a time, against the program saves that bind it.
             LockedCollaboratorGroupSaves::class => CollaboratorGroupSaveLock::class,
+            // Whether a collaborator, in this org, holds anything that pays money (docs/architecture/portal-money-orgs.md).
+            CollaboratorMoneyService::class => CollaboratorMoneyReader::class,
+            // The claims and sweeps that make each money flip's event go out once.
         ];
     }
 
     public function getListeners(): array
     {
         return [
-            ProgramResolverRegistryInitiated::class => RegisterExtendedProgramResolvers::class,
+            ProgramResolverRegistryInitiated::class => [
+                RegisterExtendedProgramResolvers::class,
+                // One boolean per sale rule, named by its id.
+                RegisterProgramSaleRuleResolvers::class,
+            ],
+            // The sale rules every edition ships.
+            SaleRuleRegistryInitiated::class => RegisterCoreSaleRules::class,
             // A recipe variable may stand for an existing program.
             \Siren\Recipes\Core\Events\RecipeVariableTypeRegistryInitiated::class => \Siren\Programs\Service\Listeners\RegisterProgramRecipeVariableType::class,
             // The readiness rules every edition shares.
@@ -99,6 +134,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasList
             // registered (read side: RegisterCoreProgramResolvers).
             ProgramActionEvent::class => [
                 SaveProgramPostConversionActions::class,
+                // One boolean per sale rule, named by its id.
+                SaveProgramSaleRules::class,
                 // The create wizard's progress on a draft.
                 SaveProgramSetupProgress::class,
             ],

@@ -2,6 +2,7 @@
 
 namespace Siren\Recipes\Service\Services;
 
+use Siren\Programs\Core\Services\MoneyFlips;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
@@ -72,7 +73,8 @@ class RecipeDraftGoLive
         protected ProgramStatusWriter $statusWriter,
         protected LoggerStrategy $logger,
         protected CollaboratorGroupSaveLock $groupLock,
-        protected ProgramBoundGroup $boundGroup
+        protected ProgramBoundGroup $boundGroup,
+        protected ?MoneyFlips $flips = null
     ) {
     }
 
@@ -171,7 +173,8 @@ class RecipeDraftGoLive
             $this->boundGroup,
             null,
             null,
-            $this->programs
+            $this->programs,
+            $this->flips
         );
     }
 

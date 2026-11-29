@@ -42,6 +42,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             CollaboratorsProgramsDatabaseJunctionContextProvider::class => CollaboratorsProgramsJunctionContextProvider::class,
             // The custom fields a merchant keeps about each collaborator.
             CollaboratorFieldsDatabaseDatastoreHandler::class => CollaboratorFieldsDatastoreHandler::class,
+            // Why and since when each membership holds.
+            \Siren\Collaborators\Database\Service\Datastores\MembershipHold\MembershipHoldDatabaseDatastoreHandler::class => [\Siren\Collaborators\Core\Datastores\MembershipHold\Interfaces\MembershipHoldDatastoreHandler::class, \Siren\Collaborators\Core\Interfaces\MembershipHistoryDeletion::class, \Siren\Collaborators\Core\Interfaces\MembershipHistoryMove::class],
             // Distributor memberships a released Lite build left behind.
             ReleasedDistributorMembershipsTable::class => ReleasedDistributorMemberships::class,
         ];
@@ -65,6 +67,7 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             AddAliasHolderIndex::class,
             RecheckAliasHolderIndex::class,
             CreateCollaboratorFieldsTable::class,
+            \Siren\Collaborators\Database\Service\UpgradeRoutines\CreateMembershipHoldsTable::class,
         ];
     }
 }

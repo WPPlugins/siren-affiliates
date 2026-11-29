@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Commerce\Events\EarlierSaleCustomerIdentified;
 use Siren\Customers\Core\Datastores\CustomerTransaction\Interfaces\CustomerTransactionDatastore;
+use Siren\Customers\Core\Services\UnrecordedSaleCustomers;
 use Siren\Customers\Service\Services\CustomerRecorder;
 use Siren\Customers\Service\Services\SaleOpportunity;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
@@ -35,7 +36,8 @@ final class RecordEarlierSaleCustomer implements CanHandle
         private CustomerTransactionDatastore $customerTransactions,
         private SaleOpportunity $opportunities,
         private CustomerRecorder $recorder,
-        private LoggerStrategy $logger
+        private LoggerStrategy $logger,
+        private ?UnrecordedSaleCustomers $unrecorded = null
     ) {
     }
 
@@ -60,6 +62,9 @@ final class RecordEarlierSaleCustomer implements CanHandle
 
         try {
             $this->recorder->recordSale($event->getFact(), $transaction->getId(), $this->opportunities->of($transaction), $transaction->getCreatedDate());
+            // The sale knows its customer now, so its own-purchase check may
+            // read it ({@see UnrecordedSaleCustomers}).
+            $this->unrecorded?->clear($transaction->getId());
         } catch (LiveMatchTakenException $e) {
             $this->logger->warning('The customer on a moved sale could not be recorded.', ['integration' => $event->getFact()->getIntegration(), 'error' => get_class($e)]);
         }

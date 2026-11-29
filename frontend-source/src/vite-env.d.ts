@@ -51,11 +51,15 @@ interface ImportMetaEnv {
   readonly FEATURE_CUSTOMER_OWNERSHIP: boolean
   readonly FEATURE_CUSTOMER_OWNERSHIP_PROMPT: boolean
 
+  /** The rules that move people between programs, distributors and groups (Plus and Pro tiers and Siren Cloud) */
+  readonly FEATURE_ENROLLERS: boolean
+
   /** Licensed tiers (essentials/pro): render the License tab */
   readonly FEATURE_LICENSING: boolean
 
   /** The Siren Cloud connector: the move to Siren Cloud runs as one job */
   readonly FEATURE_MOVE_TO_CLOUD: boolean
+  readonly FEATURE_CONDITION_SETS: boolean
 }
 
 interface ImportMeta {

@@ -2,6 +2,7 @@
 
 namespace Siren\Transactions\Engine\Core\Services;
 
+use Siren\Transactions\Core\Enums\TransactionOrderMappings;
 use DateTimeImmutable;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
@@ -396,7 +397,8 @@ class RefundLineRecorder
                     $this->details->delete($taken['detailId']);
                 }
 
-                throw new RefundAlreadyClaimed(\esc_html($reference), $e);
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- this class catches it and answers that the refund is already recorded, and $e only chains the cause. Never echoed.
+                throw new RefundAlreadyClaimed($reference, $e);
             }
         }
     }
@@ -456,9 +458,8 @@ class RefundLineRecorder
     public function refundTypeOf(Transaction $transaction, ?string $source): string
     {
         $orders = $this->mappings->andWhere([
+            ...TransactionOrderMappings::conditions(),
             ['column' => 'localId', 'operator' => '=', 'value' => $transaction->getId()],
-            ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
-            ['column' => 'externalType', 'operator' => 'NOT LIKE', 'value' => 'wpmig:%'],
         ], 1);
 
         $orderType = self::firstMapping($orders)?->getExternalType() ?? '';

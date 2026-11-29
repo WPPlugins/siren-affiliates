@@ -56,7 +56,7 @@ class InstallMissingTablesRepair implements RepairAction
         } catch (\Exception $e) {
             $this->logger->logException($e);
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
-            throw new \RuntimeException(\esc_html('Install failed: ' . $e->getMessage()), 0, $e);
+            throw new \RuntimeException(\esc_html('Install failed: ' . $e->getMessage()), 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
         return 'Install completed. Refresh the status report to see updated counts.';
     }

@@ -109,7 +109,8 @@ class TransactionCreateService
         // An order recorded before the unique key existed has a mapping with
         // no key, which the claim below cannot see. Look for it first.
         if ($hasBinding && $this->bindingIsRecorded($bindingId, $bindingDataType)) {
-            throw new TransactionAlreadyRecorded(\esc_html($bindingId), $bindingDataType);
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the sale listeners catch the exception and stop recording the duplicate. Its message is never echoed.
+            throw new TransactionAlreadyRecorded($bindingId, $bindingDataType);
         }
 
         try {
@@ -226,7 +227,8 @@ class TransactionCreateService
                 // here covers the platforms that have none.
                 $this->discard($transaction, false);
 
-                throw new TransactionAlreadyRecorded(\esc_html($bindingId), $bindingDataType, $e);
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the sale listeners catch the exception and stop recording the duplicate, and $e only chains the cause. Never echoed.
+                throw new TransactionAlreadyRecorded($bindingId, $bindingDataType, $e);
             }
         }
 

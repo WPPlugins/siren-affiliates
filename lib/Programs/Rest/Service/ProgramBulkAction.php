@@ -2,6 +2,7 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Programs\Core\Services\MoneyFlips;
 use Siren\Core\Core\Exceptions\BulkDeleteInterruptedException;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Core\Models\PermanentDeletePolicy;
@@ -201,7 +202,8 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
         // Last and optional, so a construction that predates the group lock still builds.
         // The container always supplies both. With none, the route holds no group.
         protected ?CollaboratorGroupSaveLock $groupLock = null,
-        protected ?ProgramBoundGroup $boundGroup = null
+        protected ?ProgramBoundGroup $boundGroup = null,
+        protected ?MoneyFlips $flips = null
     ) {
         $this->references = $references;
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
@@ -320,7 +322,7 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
         } catch (ProgramSaveBusyException $e) {
             throw new RestException(
                 'Another save of a program in this batch is still running, so nothing was deleted. Try again.',
-                ['type' => 'PROGRAM_BUSY', 'programIds' => [$e->getProgramId()]],
+                ['type' => 'PROGRAM_BUSY', 'programIds' => [$e->getProgramId()]], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 409
             );
         } catch (DatastoreErrorException $e) {
@@ -355,7 +357,9 @@ class ProgramBulkAction implements Controller, HasMiddleware, HasValidations, Ha
             $this->groupLock,
             $this->boundGroup,
             null,
-            $this->event
+            $this->event,
+            null,
+            $this->flips
         );
     }
 

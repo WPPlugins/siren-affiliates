@@ -49,6 +49,38 @@ export interface GeneratedFulfillment {
 export interface GenerateFulfillmentsResponse {
   success: boolean
   fulfillments: GeneratedFulfillment[]
+  /**
+   * The approved rewards the run left for people on their way in, one entry
+   * for each person and currency. They stay approved and are paid by the
+   * first run after the person is active. It also names each person turned
+   * away before they were ever active who holds an approved reward, which
+   * won't be paid. Each entry's message says which.
+   */
+  notPaid?: NotPaidUntilActive[]
+}
+
+/**
+ * What a payout run left for one person on their way in, whose email isn't
+ * confirmed, who waits for review or who was invited, in one currency.
+ */
+export interface NotPaidUntilActive {
+  collaboratorId: number
+  collaboratorName: string
+  currency: string
+  value: number
+  obligationIds: number[]
+  /** What a manager reads, such as "Mira Holt isn't active yet, so this wasn't paid. It will be once they're active." */
+  message: string
+}
+
+/** What `POST /payouts/waiting-preview` answers. */
+export interface WaitingPayoutsPreviewResult {
+  count: number
+  waiting: WaitingPayoutPreview[]
+  /** The people a fulfillment made now would leave unpaid until they are active. */
+  notActive?: NotPaidUntilActive[]
+  /** The people turned away before they were ever active, whose approved rewards a fulfillment won't pay. */
+  turnedAway?: NotPaidUntilActive[]
 }
 
 /**
@@ -128,6 +160,10 @@ export interface Payout {
  * - waitingOnCollaborator: the payout waits on the collaborator's payout
  *   setup, and they still have not set up the method. Siren sends it on its
  *   own once they do.
+ * - collaboratorNotYetActive: the collaborator is on their way in and isn't
+ *   active yet. Siren sends the payout on its own once they are.
+ * - collaboratorNeverActive: the collaborator was turned away before they
+ *   were ever active, so Siren doesn't send it.
  * - dispatchFailed: the attempt could not be queued. Sending again may work.
  */
 export type AutofulfillSkipReason =
@@ -137,6 +173,8 @@ export type AutofulfillSkipReason =
   | 'processing'
   | 'collaboratorGone'
   | 'waitingOnCollaborator'
+  | 'collaboratorNotYetActive'
+  | 'collaboratorNeverActive'
   | 'dispatchFailed'
 
 /** One payout POST /payouts/autofulfill did not send. */

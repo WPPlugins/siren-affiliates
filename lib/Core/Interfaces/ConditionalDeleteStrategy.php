@@ -17,9 +17,10 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
  * key alone and reports no affected rows, so this needs a platform
  * implementation, as {@see SetIfNullStrategy} does.
  *
- * Only Siren Cloud implements it, because only Cloud code asks for it.
+ * Siren Cloud and WordPress implement it.
  *
  * @see \Siren\SaaS\Strategies\MySqlConditionalDeleteStrategy
+ * @see \Siren\WordPress\Integration\Services\WordPressConditionalDeleteStrategy
  */
 interface ConditionalDeleteStrategy
 {

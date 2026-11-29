@@ -9,6 +9,7 @@ use Siren\Conversions\Core\Datastores\Conversion\Interfaces\ConversionDatastore;
 use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Engagements\Core\Models\Engagement;
+use Siren\Incentives\Core\Services\SaleRuleCheck;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
 use Siren\Conversions\Core\Interfaces\ProgramGroupLookup;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
@@ -70,7 +71,8 @@ class RenewalEngagementLocator
         protected ProgramDatastore $programs,
         protected ProgramsFromConversionTypeService $conversionTypes,
         protected IncentiveStorageService $incentives,
-        protected ProgramGroupLookup $programGroups
+        protected ProgramGroupLookup $programGroups,
+        protected ?SaleRuleCheck $saleRules = null
     ) {
     }
 
@@ -165,7 +167,7 @@ class RenewalEngagementLocator
                     continue;
                 }
 
-                foreach ($this->firstInGroupOrder($groupId, $programs) as $engagement) {
+                foreach ($this->firstInGroupOrder($groupId, $programs, $this->leftOutOfRanking($original, $opportunityId, $programs)) as $engagement) {
                     $candidates[$engagement->getId()] = $engagement;
                 }
             }
@@ -248,12 +250,15 @@ class RenewalEngagementLocator
 
     /**
      * The engagements of the program that comes first in the group's order,
-     * judged on the sale-time engagements alone.
+     * judged on the sale-time engagements alone. A click a program's sale
+     * rules leave out of the renewal cannot earn there, so it ranks
+     * nothing, and a program whose every click is left out comes last.
      *
      * @param array<int, Engagement[]> $programs programId => engagements
+     * @param array<int, true> $leftOut The ids of the engagements the rules leave out.
      * @return Engagement[]
      */
-    protected function firstInGroupOrder(int $groupId, array $programs): array
+    protected function firstInGroupOrder(int $groupId, array $programs, array $leftOut = []): array
     {
         $newestFirst = $this->programGroups->newestEngagementWins($groupId);
         $best = null;
@@ -262,7 +267,8 @@ class RenewalEngagementLocator
         ksort($programs);
 
         foreach ($programs as $programId => $engagements) {
-            $dates = array_map(fn(Engagement $engagement) => $engagement->getCreatedDate(), $engagements);
+            $ranked = array_filter($engagements, static fn(Engagement $engagement): bool => !isset($leftOut[$engagement->getId()]));
+            $dates = array_map(fn(Engagement $engagement) => $engagement->getCreatedDate(), $ranked);
 
             if ($dates === []) {
                 continue;
@@ -276,7 +282,31 @@ class RenewalEngagementLocator
             }
         }
 
+        if ($best === null && $leftOut !== []) {
+            return $this->firstInGroupOrder($groupId, $programs);
+        }
+
         return $best === null ? [] : $programs[$best];
+    }
+
+    /**
+     * The sale-time engagements the renewal's sale rules leave out, read
+     * once for the group's programs.
+     *
+     * @param array<int, Engagement[]> $programs programId => engagements
+     * @return array<int, true>
+     */
+    protected function leftOutOfRanking(Transaction $original, int $opportunityId, array $programs): array
+    {
+        if ($this->saleRules === null) {
+            return [];
+        }
+
+        return $this->saleRules->leftOutOfRenewalRanking(
+            $original->getOpportunityId() ?? $opportunityId,
+            $original->getId(),
+            array_map('array_values', $programs)
+        );
     }
 
     protected function paysRenewals(Program $program): bool

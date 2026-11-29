@@ -52,6 +52,14 @@ export interface Collaborator {
   // Bare-id projections (returned when fields=programIds,groupIds are requested)
   programIds?: number[]
   groupIds?: number[]
+  /**
+   * The programs and distributors they have a place of their own in, when
+   * fields=ownProgramIds,ownDistributorIds is requested. Where collaborator
+   * groups ship, `programs` and `distributors` also list the places a group
+   * gives them.
+   */
+  ownProgramIds?: number[] | null
+  ownDistributorIds?: number[] | null
   /** The groups as id and name pairs. Sent when fields=groups is requested. */
   groups?: Array<{ id: number; name?: string }>
   // Legacy single distributor fields (deprecated, use distributors array)
@@ -120,4 +128,11 @@ export interface CollaboratorInput {
   programIds?: number[]
   groupIds?: number[]
   distributorIds?: number[]
+  /**
+   * The program and distributor lists name the person's own places only. A
+   * place they hold through a group is left alone when left off, and given
+   * them as their own when listed. Without it the server reads a listed place
+   * they already hold another way as repeated, and adds nothing there.
+   */
+  ownPlacesOnly?: boolean
 }

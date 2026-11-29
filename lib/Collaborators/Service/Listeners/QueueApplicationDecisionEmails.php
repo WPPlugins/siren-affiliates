@@ -66,8 +66,20 @@ class QueueApplicationDecisionEmails implements CanHandle
     public function handle(Event $event): void
     {
         if ($event instanceof CollaboratorAccountReady) {
-            if ($this->copy->sends(SignupEmailTemplates::APPROVED, $event->getCollaborator())) {
-                $this->queue('collaborator-approved', CollaboratorApprovedEmail::KIND, $event->getCollaborator());
+            // The programs the approval gave decide the approved email's
+            // `programs` setting, and ride with its job so the send judges
+            // the same ones (RB2-6). The application it decided rides with
+            // it too, whatever the rule's settings are now, since a merchant
+            // can narrow the email to a form before it sends.
+            $added = $event->programIds === null ? [] : ['programIds' => $event->programIds];
+            $applicationId = $this->copy->decidedApplication($event);
+
+            if ($applicationId !== null) {
+                $added['applicationId'] = $applicationId;
+            }
+
+            if ($this->copy->sends(SignupEmailTemplates::APPROVED, $event->getCollaborator(), $added)) {
+                $this->queue('collaborator-approved', CollaboratorApprovedEmail::KIND, $event->getCollaborator(), '', $added);
             }
         } elseif ($event instanceof CollaboratorApplicationDeclined) {
             if ($this->copy->sends(SignupEmailTemplates::DECLINED, $event->collaborator)) {
@@ -112,7 +124,7 @@ class QueueApplicationDecisionEmails implements CanHandle
             return;
         }
 
-        if (!$this->copy->sends(SignupEmailTemplates::CHANGES_APPROVED, $collaborator)) {
+        if (!$this->copy->sends(SignupEmailTemplates::CHANGES_APPROVED, $collaborator, $added)) {
             return;
         }
 
@@ -129,7 +141,7 @@ class QueueApplicationDecisionEmails implements CanHandle
     }
 
     /**
-     * @param array<string, int[]> $data
+     * @param array<string, int[]|int> $data
      * @return bool Whether the email was queued, or was queued already.
      */
     protected function queue(string $moment, string $kind, Collaborator $collaborator, string $request = '', array $data = []): bool
@@ -158,7 +170,7 @@ class QueueApplicationDecisionEmails implements CanHandle
     }
 
     /**
-     * @return int[]
+     * @return list<int>
      */
     protected function ids(mixed $values): array
     {

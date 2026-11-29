@@ -18,7 +18,9 @@ use Siren\Transactions\Core\Services\TestSaleContext;
  * locked until the unit commits. So a rollup writes after the unit is saved,
  * and outside any transaction.
  *
- * Where nothing runs in a transaction, as on WordPress, the write runs at once.
+ * On WordPress nothing runs in a transaction, and the write waits for the
+ * outermost unit's run to end, as it waits for the commit on Siren Cloud.
+ * Where no run is open, the write runs at once.
  *
  * Whatever goes wrong is logged and goes no further. A total that missed a
  * write stays behind until something works it out again. A balance does that

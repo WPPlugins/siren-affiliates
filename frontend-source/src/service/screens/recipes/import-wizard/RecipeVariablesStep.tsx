@@ -59,7 +59,7 @@ export interface RecipeVariablesStepProps {
  *   - no records of the type at all: "You have no programs yet. Create one
  *     in a new tab, then come back here to choose it." and an outline
  *     button "Create a program" that opens /programs/new in a new tab
- *     (/program-groups/new for a group). The hook refetches when the window
+ *     (/programs for a program group). The hook refetches when the window
  *     regains focus, and the card turns to "No program chosen yet." with no
  *     reload.
  * - "Also chosen for …" when another variable of the same type holds the
@@ -152,7 +152,7 @@ function typeWords(type: string, name: string, translate: (text: string) => stri
       nothingChosen: translate('No program group chosen yet.'),
       none: translate('You have no program groups yet. Create one in a new tab, then come back here to choose it.'),
       create: translate('Create a program group'),
-      createPath: '/program-groups/new',
+      createPath: '/programs',
     }
   }
   return null

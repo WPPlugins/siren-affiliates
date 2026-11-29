@@ -29,6 +29,7 @@ class RegisterNearMissNoteBlueprints implements CanHandle
             // A sale that was recorded and earned nothing, though its visitor had an engagement.
             CreateNoteForSaleEarnedNothing::USED => 'Siren awarded nothing for {transactionName}. The referral behind it already earned its reward on an earlier sale. A repeat purchase earns again after a new referral visit or coupon, or under a program that pays on repeat sales.',
             CreateNoteForSaleEarnedNothing::ENDED => 'Siren awarded nothing for {transactionName}. The engagements with this visitor expired or were cancelled before the sale.',
+            CreateNoteForSaleEarnedNothing::LEFT_OUT => 'Siren awarded nothing for {transactionName}, because a sale rule left out every collaborator who had engaged this visitor.',
             CreateNoteForSaleEarnedNothing::NOT_AWARDED => 'Siren awarded nothing for {transactionName}. A collaborator has an active engagement with this visitor, but no program awarded a conversion for the sale. Check that the program is active and accepts sales.',
 
             // Engagements that ended because a conversion arrived after the program's attribution window.
@@ -36,12 +37,12 @@ class RegisterNearMissNoteBlueprints implements CanHandle
 
             // A link or coupon matched, and a record it names was not active.
             CreateNoteForEngagementNotTriggered::PROGRAM => 'Siren did not credit {collaboratorName} for {via}, because the program {programName} is {statusWord}. Siren credits only active programs.',
-            CreateNoteForEngagementNotTriggered::COLLABORATOR => 'Siren did not credit {collaboratorName} for {via}, because their account is {statusWord}. Siren credits only active collaborators.',
+            CreateNoteForEngagementNotTriggered::COLLABORATOR => 'Siren did not credit {collaboratorName} for {via}, because their account is {statusWord}.',
             CreateNoteForEngagementNotTriggered::OPPORTUNITY => 'Siren did not credit {collaboratorName} for {via}, because opportunity #{opportunityId} is {statusWord}. Siren credits only active opportunities.',
 
             // A conversion that was awarded and got no reward.
             CreateNoteForRewardNotIssued::PROGRAM => 'Siren created no reward for {conversionName}, because the program {programName} is {statusWord}. Siren rewards only active programs.',
-            CreateNoteForRewardNotIssued::COLLABORATOR => 'Siren created no reward for {conversionName}, because {collaboratorName} is {statusWord}. Siren rewards only active collaborators.',
+            CreateNoteForRewardNotIssued::COLLABORATOR => 'Siren created no reward for {conversionName}, because {collaboratorName} is {statusWord}.',
             CreateNoteForRewardNotIssued::ENGAGEMENT => 'Siren created no reward for {conversionName}, because the engagement behind it is {statusWord}. Siren rewards only active engagements.',
             CreateNoteForRewardNotIssued::NOTHING => 'The reward for {conversionName} came to nothing, so Siren created no obligation. The win stays on the conversion, so renewals can still pay {collaboratorName}.',
             CreateNoteForRewardNotIssued::ANOTHER => 'Siren created no reward for {conversionName}, because the program {programName} pays one engagement for each sale and chose another one.',

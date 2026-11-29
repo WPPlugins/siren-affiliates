@@ -2,6 +2,8 @@
 
 namespace Siren\Recipes\Service\Listeners;
 
+use Siren\Programs\Core\Exceptions\SaleRulesNotSaved;
+use Siren\Programs\Core\Services\SaleRuleSettings;
 use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
@@ -97,6 +99,8 @@ class CreateRecipePrograms implements CanHandle
         protected UnitOfWork $unitOfWork,
         protected ProgramStatusGuard $guard,
         protected ProgramStatusWriter $statusWriter,
+        // Last and optional, so a construction that predates the sale rules still builds.
+        protected ?SaleRuleSettings $saleRules = null,
     ) {
     }
 
@@ -168,6 +172,7 @@ class CreateRecipePrograms implements CanHandle
 
                         $this->applyPostConversionActions($programId, $programData);
                         $this->applyEngagementFilters($programId, $programData);
+                        $this->applySaleRules($programId, $programData);
                         $this->applyLineItemFilters($programId, $programData);
                         $this->applyAutoApprove($programId, $programData);
                         $this->applyExpirationDays($programId, $programData);
@@ -192,6 +197,10 @@ class CreateRecipePrograms implements CanHandle
                 $event->addCreatedProgram($key, $program);
                 $event->reportProgress('programs', 1);
             } catch (\Throwable $e) {
+                if ($e instanceof SaleRulesNotSaved) {
+                    $event->recordProgramResult((string) $key, 'failed', $e->getMessage());
+                }
+
                 // This program is not created, and the import goes on with the next one. Name it, so the log says which.
                 $this->logger->logException(
                     LoggableThrowable::exception($e),
@@ -372,6 +381,35 @@ class CreateRecipePrograms implements CanHandle
             $this->configs->setConfig('program', (string) $programId, 'engagementFilters', json_encode(array_keys($ids)));
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
+        }
+    }
+
+    /**
+     * Writes each sale rule the recipe program names, by the rule's id, as
+     * the program routes do. A rule the recipe leaves out writes nothing,
+     * so the program takes the rule's default. A rule that cannot be saved
+     * stops the program, which is then reported as not created.
+     *
+     * @param array<mixed> $programData
+     * @throws SaleRulesNotSaved
+     */
+    protected function applySaleRules(int $programId, array $programData): void
+    {
+        if ($this->saleRules === null) {
+            return;
+        }
+
+        try {
+            foreach ($this->saleRules->ruleIds() as $id) {
+                $on = $programData[$id] ?? null;
+
+                if (is_bool($on)) {
+                    $this->saleRules->save(SaleRuleSettings::PROGRAM, $programId, $id, $on);
+                }
+            }
+        } catch (DatastoreErrorException $e) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
+            /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured data returned as JSON, never echoed as HTML. */ throw new SaleRulesNotSaved($e);
         }
     }
 

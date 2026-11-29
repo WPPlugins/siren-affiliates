@@ -49,6 +49,12 @@ use Siren\Obligations\Core\Events\ObligationStatusChanged;
 use Siren\Obligations\Core\Events\RewardHeldForReview;
 use Siren\Opportunities\Core\Events\OpportunityInvalidated;
 use Siren\Opportunities\Core\Events\OpportunityCreated;
+use Siren\Incentives\Core\Events\EngagementLeftOutOfSale;
+use Siren\Incentives\Core\Events\DistributorSaleRulesUnchecked;
+use Siren\Incentives\Core\Events\SaleRulesUnchecked;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForEngagementLeftOutOfSale;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForDistributorSaleRulesUnchecked;
+use Siren\Notes\Engine\Service\Listeners\CreateNoteForSaleRulesUnchecked;
 use Siren\Notes\Engine\Service\Listeners\CreateNoteForOpportunityCreated;
 
 /**
@@ -88,6 +94,9 @@ final class Initializer implements HasListeners
             CouponApplied::class => CreateNoteForCouponApplied::class,
             ObligationStatusChanged::class => CreateNoteForObligationStatusChanged::class,
             RewardHeldForReview::class => CreateNoteForRewardHeldForReview::class,
+            EngagementLeftOutOfSale::class => CreateNoteForEngagementLeftOutOfSale::class,
+            SaleRulesUnchecked::class => CreateNoteForSaleRulesUnchecked::class,
+            DistributorSaleRulesUnchecked::class => CreateNoteForDistributorSaleRulesUnchecked::class,
         ];
     }
 }

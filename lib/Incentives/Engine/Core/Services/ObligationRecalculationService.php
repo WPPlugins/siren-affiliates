@@ -51,7 +51,9 @@ use Siren\Obligations\Core\Models\TransactionChange;
  *   the same status (a draft stays a draft, an approved reward stays
  *   approved, a reward in a payout that was not sent stays in that payout,
  *   whose total follows, and a reward in the retired `pending` status
- *   becomes approved), with any hold that still applies. A new amount of nothing gets no new obligation, as a sale
+ *   becomes approved), with any hold that still applies: a test sale's
+ *   hold, and a hold because nobody could tell who bought the sale, are
+ *   kept ({@see ObligationHoldReasons::keptOnReplacement()}). A new amount of nothing gets no new obligation, as a sale
  *   worth nothing gets none. A refund only ever lowers a reward: a higher
  *   amount, from settings changed since the sale, is held to the current one.
  *   A reward whose resolver can no longer decide it the way the sale did is
@@ -140,10 +142,10 @@ class ObligationRecalculationService
                 [$value, $currency, $holdReason] = $recalculated;
 
                 // A test sale's reward stays a test reward when a refund
-                // replaces it, so the replacement is never paid either.
-                if ($obligation->isFromTestSale()) {
-                    $holdReason = ObligationHoldReasons::TestSale;
-                }
+                // replaces it, so the replacement is never paid either. A
+                // reward held because nobody could tell who bought the sale
+                // stays held, so auto-approve still leaves it to an admin.
+                $holdReason = ObligationHoldReasons::stronger(ObligationHoldReasons::keptOnReplacement($obligation->getHoldReason()), $holdReason);
 
                 // A refund only ever lowers a reward. A higher amount comes
                 // from settings changed since the sale, not from the refund.

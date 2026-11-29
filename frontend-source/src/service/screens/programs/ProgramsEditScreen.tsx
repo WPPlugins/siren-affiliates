@@ -1,13 +1,17 @@
 import { unmetRequirements } from '@service/utils/form-requirements'
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import { useNavigate, useParams } from 'react-router-dom'
+import { keepSavedSaleRules } from '@service/api/sale-rules'
 import { } from '@service/utils/currency-formatter'
 import { incentiveConfigAsNumbers } from '@core/utils/money'
 import { formatMoney } from '@core/utils/currency'
 import { } from '@service/components/ui/amount-input'
 import { useProgramsStore } from '@service/stores/programs'
+import { moneyInvitesApi } from '@service/api/moneyInvites'
+import { useMoneyInviteConfirm } from '@service/components/editor/MoneyInviteConfirm'
+import { changesMoneyInviteDraft, programMoneyInviteDraft } from './editor/moneyInviteDraft'
 import { } from '@service/stores/registries'
 import { } from '@service/stores/engagement-calculations'
 import { } from '@service/components/CalculationStrategyPicker'
@@ -22,6 +26,7 @@ import type {
   ProductType,
 } from '@core/types/program'
 import type { CalculationStrategyOption } from '@core/types/calculation-strategy'
+import type { CollaboratorGroup } from '@core/types/collaborator-group'
 import {
   Button,
   Dialog,
@@ -62,7 +67,7 @@ import { useChartSectionOpen } from '@service/components/editor/useChartSectionO
 import { EditorFooterBar } from '@service/components/editor/FieldGrid'
 import { cardPrompt, revealSection, StepsNeedingAnswer, useStepsNeedingAnswer } from '@service/components/editor/stepsNeedingAnswer'
 import { cascadeSummary } from '@service/components/editor/cascade'
-import { withStagedEarners } from '@service/components/editor/earners'
+import { hasCollaboratorGroupChoice, withStagedEarners } from '@service/components/editor/earners'
 import { EMPTY_LINE_ITEM_FILTERS } from '@service/components/editor/line-item-filters'
 import { useLeavePageWarning } from '@service/components/editor/useLeavePageWarning'
 import {
@@ -77,6 +82,20 @@ import { ProgramPreviewDialog } from './editor/ProgramPreviewDialog'
 import { ProgramSectionBody } from './editor/ProgramSectionBody'
 import { useProgramEditorData, type ProgramEditorData } from './editor/useProgramEditorData'
 import { removedTriggers, unavailableTriggers } from '@service/components/kept-triggers/unavailableTriggers'
+import { PlaceEnrollersCard } from '@service/screens/enrollers/PlaceEnrollersCard'
+import { savedBoundGroup } from '@service/screens/enrollers/placeEnrollers'
+import {
+  saveProgramWithProgramGroup,
+  useProgramGroupStore,
+  type ProgramGroupSaved,
+} from '@service/components/program-groups/ProgramGroupFieldSlot'
+import {
+  CollaboratorGroupCleanupError,
+  CollaboratorGroupSaveCancelled,
+  saveOwnerWithCollaboratorGroup,
+  useCollaboratorGroupStore,
+} from '@service/components/collaborator-groups/CollaboratorGroupFieldSlot'
+import { collaboratorGroupChoiceOf } from '@service/components/editor/earners'
 
 // The backend may return registry values as plain strings OR as {id, name} objects.
 // This normalizes either format to a plain string ID.
@@ -238,12 +257,29 @@ function ProgramEditCards({ programId }: { programId: number }) {
   const [activeSection, setActiveSection] = useState<string | null>(null)
   const [isScrolling, setIsScrolling] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [programGroupFailure, setProgramGroupFailure] = useState<ProgramGroupSaved<Program | null> | null>(null)
+  const [collaboratorGroupError, setCollaboratorGroupError] = useState<ReactNode | CollaboratorGroupCleanupError>()
+  const [savedCollaboratorGroupSummary, setSavedCollaboratorGroupSummary] = useState<CollaboratorGroup | null>(null)
   const needs = useStepsNeedingAnswer()
   const chart = useChartSectionOpen('siren.chart.program.edit', false)
 
   // The registries, collaborators and groups every section reads, the same hook the create wizard calls.
   const data = useProgramEditorData(values.earners)
   const { staged: collaboratorStaged } = data
+  const programGroupWrites = useProgramGroupStore({
+    ownerId: programId,
+    previousGroupId: values.programGroupOriginalId,
+    initialGroupIds: data.programGroups.map((group) => group.id),
+  })
+  const collaboratorGroupWrites = useCollaboratorGroupStore({ ownerType: 'program', ownerId: programId })
+
+  useEffect(() => {
+    if (!savedCollaboratorGroupSummary) return
+    const currentGroup = data.collaboratorGroups.find((group) => group.id === savedCollaboratorGroupSummary.id)
+    if (currentGroup?.name === savedCollaboratorGroupSummary.name && currentGroup.structure === savedCollaboratorGroupSummary.structure && currentGroup.memberCount === savedCollaboratorGroupSummary.memberCount) {
+      setSavedCollaboratorGroupSummary(null)
+    }
+  }, [data.collaboratorGroups, savedCollaboratorGroupSummary])
 
   useEffect(() => {
     clearError()
@@ -368,7 +404,7 @@ function ProgramEditCards({ programId }: { programId: number }) {
     [values.name.trim() !== '', { key: 'name', message: translate('Enter a name'), targetId: 'sec-basics' }],
     [Boolean(values.units), { key: 'units', message: translate('Choose a currency'), targetId: 'sec-basics' }],
     [
-      !(values.earners.mode === 'group' && values.earners.collaboratorGroupId === null),
+      hasCollaboratorGroupChoice(values.earners),
       {
         key: 'collaboratorGroup',
         message: translate('Choose a collaborator group'),
@@ -464,6 +500,16 @@ function ProgramEditCards({ programId }: { programId: number }) {
     return rules
   }
 
+  // The input a save is about to send, kept for the invite question that comes before it.
+  const pendingInput = useRef<ProgramInput | null>(null)
+  // And the form values it was built from, which the saved program's sale rules are kept from.
+  const pendingSendable = useRef<ProgramEditorValues | null>(null)
+  const moneyInvites = useMoneyInviteConfirm({
+    preview: () => moneyInvitesApi.forProgram(programMoneyInviteDraft(pendingInput.current as ProgramInput, programId)),
+    save: () => saveProgram(pendingInput.current as ProgramInput, pendingSendable.current as ProgramEditorValues),
+    enabled: !isWordPress,
+  })
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     // Nothing is saved while a step needs an answer. When a chart step needs one, the press opens the
@@ -517,19 +563,111 @@ function ProgramEditCards({ programId }: { programId: number }) {
     )
     if (removedEngagementTypes.length > 0) input.removedEngagementTypes = removedEngagementTypes
 
-    let saved: Program | null
-    try {
-      saved = await update(programId, input)
-    } catch {
-      // The store reports the error.
+    // Siren Cloud asks first when the save changes who would start being paid money.
+    if (!isWordPress && changesMoneyInviteDraft(input, current)) {
+      pendingInput.current = input
+      pendingSendable.current = sendable
+      await moneyInvites.request()
       return
+    }
+    await saveProgram(input, sendable)
+  }
+
+  /** The update and what follows it, once any invite question has been answered. */
+  const savedProgramGroupChoice = (saved: ProgramGroupSaved<unknown>) =>
+    saved.recordId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: saved.recordId } as const)
+
+  const retryProgramGroup = async () => {
+    if (!programGroupFailure?.retry) return
+    const retried = await programGroupFailure.retry()
+    if (retried.write === 'failed') {
+      setProgramGroupFailure(retried)
+      return
+    }
+    const programGroupChoice = savedProgramGroupChoice(retried)
+    setProgramGroupFailure(null)
+    setValues((currentValues) => ({
+      ...currentValues,
+      programGroupChoice,
+      programGroupId: retried.recordId,
+      programGroupOriginalId: retried.recordId,
+    }))
+    setBaseline((currentBaseline) => {
+      const baselineValues = JSON.parse(currentBaseline) as ProgramEditorValues
+      const nextBaseline = JSON.stringify({ ...baselineValues, programGroupChoice, programGroupId: retried.recordId, programGroupOriginalId: retried.recordId })
+      baselineRef.current = nextBaseline
+      return nextBaseline
+    })
+  }
+
+  const saveProgram = async (input: ProgramInput, sendable: ProgramEditorValues) => {
+    let savedGroup: ProgramGroupSaved<Program | null>
+    const collaboratorGroupChoice = collaboratorGroupChoiceOf(sendable.earners)
+    let savedCollaboratorGroup
+    try {
+      savedCollaboratorGroup = await saveOwnerWithCollaboratorGroup(
+        collaboratorGroupChoice,
+        collaboratorGroupWrites.store,
+        (collaboratorGroupId) => saveProgramWithProgramGroup(
+          sendable.programGroupChoice,
+          programGroupWrites.store,
+          (recordId) => {
+            const programInput: ProgramInput = { ...input, programGroupId: recordId, collaboratorGroupId }
+            if (sendable.programGroupChoice.kind === 'new') delete programInput.programGroupId
+            return update(programId, programInput)
+          },
+          () => programId,
+        ),
+        () => programId,
+      )
+      savedGroup = savedCollaboratorGroup.result
+    } catch (failure) {
+      if (failure instanceof CollaboratorGroupSaveCancelled) return
+      // The store reports the error.
+      setCollaboratorGroupError(failure instanceof CollaboratorGroupCleanupError ? failure : translate('The collaborator group could not be saved.'))
+      return
+    }
+
+    const collaboratorGroupSaved = savedCollaboratorGroup.write !== 'failed' && savedCollaboratorGroup.write !== 'declined'
+    if (savedCollaboratorGroup.group) setSavedCollaboratorGroupSummary(savedCollaboratorGroup.group)
+    setCollaboratorGroupError(
+      savedCollaboratorGroup.write === 'failed'
+        ? translate('The program was saved, but the collaborator group was not. Try saving again.')
+        : savedCollaboratorGroup.write === 'declined'
+          ? translate('The program was saved. The collaborator group was not changed.')
+          : undefined,
+    )
+
+    const saved = savedGroup.result
+    const groupSaved = savedGroup.write !== 'failed' && savedGroup.write !== 'declined'
+    const programGroupChoice = groupSaved ? savedProgramGroupChoice(savedGroup) : sendable.programGroupChoice
+    if (savedGroup.write === 'failed') {
+      setProgramGroupFailure(savedGroup)
+      toast.error(translate("The program was saved, but the program group wasn't. Retry the group save."))
+    } else {
+      setProgramGroupFailure(null)
+      if (savedGroup.write === 'declined') toast.info(translate("The program was saved. The program group wasn't changed."))
     }
 
     // What was just saved is the new baseline, so leaving afterwards asks nothing: the program as the
     // store read it back, which is what a reload shows, or the values sent when that read failed.
     collaboratorStaged.reset()
-    const next = saved ? programEditValues(saved) : values
-    baselineRef.current = JSON.stringify(next)
+    const read = keepSavedSaleRules(saved ? programEditValues(saved) : values, sendable)
+    const savedId = groupSaved ? savedGroup.recordId : sendable.programGroupOriginalId
+    const baselineChoice = savedId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: savedId } as const)
+    const collaboratorGroupId = collaboratorGroupSaved ? savedCollaboratorGroup.recordId : read.earners.collaboratorGroupId
+    const nextCollaboratorGroupChoice = collaboratorGroupSaved
+      ? collaboratorGroupId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: collaboratorGroupId } as const)
+      : collaboratorGroupChoice
+    const next = {
+      ...read,
+      earners: { ...read.earners, collaboratorGroupId, collaboratorGroupChoice: nextCollaboratorGroupChoice },
+      programGroupChoice,
+      programGroupId: groupSaved ? savedGroup.recordId : read.programGroupId,
+      programGroupOriginalId: savedId,
+    }
+    const nextBaseline = { ...next, programGroupChoice: baselineChoice, programGroupId: savedId }
+    baselineRef.current = JSON.stringify(nextBaseline)
     setValues(next)
     setBaseline(baselineRef.current)
 
@@ -577,7 +715,7 @@ function ProgramEditCards({ programId }: { programId: number }) {
         technicalTerm={section.technicalTerm}
         planTag={section.plan === 'plus' && !data.canUseCustomerFilters ? translate('Plus') : undefined}
         help={help ? <HelpTooltip topic={help} onLearnMore={setHelpDrawerTopic} /> : undefined}
-        summary={[programSectionSummary(key, stagedValues, summaryLookups, i18n), ...(key === 'links' ? cascadeSentences : [])].join(' ')}
+        summary={[programSectionSummary(key, stagedValues, summaryLookups, i18n, { choice: collaboratorGroupChoiceOf(stagedValues.earners), copy: collaboratorGroupWrites.copy, saved: savedCollaboratorGroupSummary }), ...(key === 'links' ? cascadeSentences : [])].join(' ')}
         facts={programSectionFacts(key, stagedValues, summaryLookups, i18n, key === 'links' ? cascadeSentences : [])}
         open={open[key] === true}
         onOpenChange={(next) => setSectionOpen(key, next)}
@@ -594,6 +732,11 @@ function ProgramEditCards({ programId }: { programId: number }) {
           properties={isWordPress ? undefined : { draft: programProperties, error: propertiesError }}
           runningPostConversionActions={current?.postConversionActions ?? []}
           engagementTitles="registered"
+          ownerId={programId}
+          programGroupError={programGroupFailure ? translate("The program group wasn't saved.") : undefined}
+          onRetryProgramGroup={programGroupFailure?.retry ? () => void retryProgramGroup() : undefined}
+          collaboratorGroupCopy={collaboratorGroupWrites.copy}
+          collaboratorGroupError={collaboratorGroupError}
         />
       </EditorSectionCard>
     )
@@ -680,6 +823,8 @@ function ProgramEditCards({ programId }: { programId: number }) {
             {card('credit', 'attribution-model')}
             {card('sale', 'commission-calculation')}
             {card('earn', 'incentive-structure')}
+            {/* Read only: the rules that add people here or take them out, as the program is saved. */}
+            <PlaceEnrollersCard kind="program" placeId={programId} boundGroup={savedBoundGroup(current?.collaboratorGroupId, data.collaboratorGroups)} onLearnMore={setHelpDrawerTopic} />
           </div>
 
           <EditorFooterBar data-tour="program-form-save">
@@ -697,6 +842,10 @@ function ProgramEditCards({ programId }: { programId: number }) {
       <HelpDrawer topic={helpDrawerTopic} open={!!helpDrawerTopic} onOpenChange={(isOpen) => !isOpen && setHelpDrawerTopic(null)} />
 
       <ProgramPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} values={stagedValues} programId={programId} />
+
+      {moneyInvites.dialog}
+      {collaboratorGroupWrites.dialog}
+      {programGroupWrites.dialog}
 
       <Dialog open={leave.confirming} onOpenChange={(isOpen) => !isOpen && leave.stay()}>
         <DialogContent role="alertdialog">

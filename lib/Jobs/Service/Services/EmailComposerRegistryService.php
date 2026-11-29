@@ -24,11 +24,28 @@ class EmailComposerRegistryService
 
     public function find(string $kind): ?EmailComposer
     {
+        $this->initiate();
+
+        return $this->registry->get($kind);
+    }
+
+    /**
+     * The steps a job of this kind finishes once its email went.
+     *
+     * @return list<\Siren\Jobs\Core\Interfaces\SentEmailStep>
+     */
+    public function sentSteps(string $kind): array
+    {
+        $this->initiate();
+
+        return $this->registry->sentSteps($kind);
+    }
+
+    protected function initiate(): void
+    {
         if (!$this->ran) {
             $this->events->broadcast(new EmailComposerRegistryInitiated($this->registry));
             $this->ran = true;
         }
-
-        return $this->registry->get($kind);
     }
 }

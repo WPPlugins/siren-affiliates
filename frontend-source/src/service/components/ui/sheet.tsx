@@ -82,7 +82,7 @@ const SheetContent = React.forwardRef<
           </>
         ) : (
           <>
-            <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
+            <DialogPrimitive.Close className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
               <X className="h-4 w-4" />
               <span className="sr-only">Close</span>
             </DialogPrimitive.Close>
@@ -95,13 +95,18 @@ const SheetContent = React.forwardRef<
 })
 SheetContent.displayName = DialogPrimitive.Content.displayName
 
+/**
+ * Below `sm` the header centres its title. The title then keeps the close
+ * button's room on both sides, so it stays centred and wraps before the
+ * button.
+ */
 const SheetHeader = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      'flex flex-col space-y-2 text-center sm:text-left',
+      'flex flex-col space-y-2 text-center sm:text-left max-sm:[&>h2]:px-8',
       className
     )}
     {...props}
@@ -123,6 +128,12 @@ const SheetFooter = ({
 )
 SheetFooter.displayName = 'SheetFooter'
 
+/**
+ * Below `sm` the title keeps 32 px on its right free for the close button in
+ * the corner, which reaches 40 px in, past the panel's padding. A long word
+ * wraps rather than running under it. In a phone's bar there is no corner
+ * button, and the title truncates.
+ */
 const SheetTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
@@ -132,7 +143,7 @@ const SheetTitle = React.forwardRef<
     <PhoneTitle>
       <DialogPrimitive.Title
         ref={ref}
-        className={cn('text-lg font-semibold text-foreground', className, inBar && 'truncate')}
+        className={cn('text-lg font-semibold text-foreground break-words', !inBar && 'max-sm:pr-8', className, inBar && 'truncate')}
         {...props}
       />
     </PhoneTitle>

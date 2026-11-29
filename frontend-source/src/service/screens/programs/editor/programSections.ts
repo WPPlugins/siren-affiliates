@@ -2,6 +2,9 @@ import { fill, namesList } from '@service/i18n/text'
 import type { ProgramSectionKey } from '@service/components/editor/programSectionList'
 import type { EditorTranslation } from '@service/components/editor/types'
 import type { ProgramEditorValues } from './programEditorValues'
+import type { SaleRuleFields } from '@service/api/sale-rules'
+import type { CollaboratorGroupChoice, CollaboratorGroupCopyState } from '@service/components/collaborator-groups/CollaboratorGroupFieldSlot'
+import type { CollaboratorGroup } from '@core/types/collaborator-group'
 
 export { programSections } from '@service/components/editor/programSectionList'
 export type { ProgramSectionKey } from '@service/components/editor/programSectionList'
@@ -23,10 +26,21 @@ export interface ProgramSummaryLookups {
   formatAmount: (amount: number, units: string) => string
   /** The plain sentence for a customer filter or an after-sale action, such as "Skips customers someone already referred." */
   ruleSentence: (kind: 'engagementFilter' | 'postConversionAction', id: string) => string
+  /**
+   * The sentences of the sale rules these values have on, such as "Leaves
+   * out a collaborator's own purchases." Absent, the cards name none.
+   */
+  saleRulesOn?: (values: SaleRuleFields) => string[]
   /** The plain title of an attribution choice, such as "The most recent one" for `newestBindingWins`. */
   resolverTitle: (type: string) => string
   /** Where it runs: null on WordPress, which has no properties, 'all', or the chosen properties' names. */
   runsOn: null | 'all' | string[]
+}
+
+export interface CollaboratorGroupSummaryState {
+  choice?: CollaboratorGroupChoice
+  copy?: CollaboratorGroupCopyState | null
+  saved?: CollaboratorGroup | null
 }
 
 /**
@@ -106,12 +120,13 @@ export function programSectionSummary(
   values: ProgramEditorValues,
   lookups: ProgramSummaryLookups,
   i18n: EditorTranslation,
+  collaboratorGroup?: CollaboratorGroupSummaryState,
 ): string {
   switch (key) {
     case 'basics':
       return basicsSummary(values, lookups, i18n)
     case 'who':
-      return whoSummary(values, lookups, i18n)
+      return whoSummary(values, lookups, i18n, collaboratorGroup)
     case 'links':
       return linksSummary(values, lookups, i18n)
     case 'rules':
@@ -160,9 +175,44 @@ function basicsSummary(values: ProgramEditorValues, lookups: ProgramSummaryLooku
   return sentences.join(' ')
 }
 
-function whoSummary(values: ProgramEditorValues, lookups: ProgramSummaryLookups, i18n: EditorTranslation): string {
+function draftStructureName(structure: string, translate: EditorTranslation['translate']): string {
+  if (structure === 'flat') return translate('a group with no order')
+  if (structure === 'linearChain') return translate('a linear chain group')
+  if (structure === 'parentChild') return translate('a tree group')
+  return structure
+}
+
+function whoSummary(values: ProgramEditorValues, lookups: ProgramSummaryLookups, i18n: EditorTranslation, state?: CollaboratorGroupSummaryState): string {
   const { translate, translatePlural } = i18n
   const { earners } = values
+
+  const choice = state?.choice
+  const copy = state?.copy
+  if (copy?.status === 'running' || copy?.status === 'bound') {
+    const source = lookups.collaboratorGroup(copy.originalGroupId)
+    const count = copy.memberCount ?? copy.group?.memberCount ?? source?.memberCount ?? copy.total
+    return fill(translatePlural('Members of {group}, {structure} with {count} member.', 'Members of {group}, {structure} with {count} members.', count), {
+      group: copy.copyName,
+      structure: source?.structureName ?? translate('a collaborator group'),
+      count,
+    })
+  }
+  if (choice?.kind === 'new' || choice?.kind === 'change') {
+    const count = choice.draft.members.length
+    return fill(translatePlural('Members of {group}, {structure} with {count} member.', 'Members of {group}, {structure} with {count} members.', count), {
+      group: choice.name,
+      structure: draftStructureName(choice.draft.structure, translate),
+      count,
+    })
+  }
+  if (state?.saved && earners.mode === 'group' && earners.collaboratorGroupId === state.saved.id) {
+    const count = state.saved.memberCount ?? 0
+    return fill(translatePlural('Members of {group}, {structure} with {count} member.', 'Members of {group}, {structure} with {count} members.', count), {
+      group: state.saved.name,
+      structure: draftStructureName(state.saved.structure, translate),
+      count,
+    })
+  }
 
   if (earners.mode === 'group' && earners.collaboratorGroupId !== null) {
     const group = lookups.collaboratorGroup(earners.collaboratorGroupId)
@@ -217,7 +267,8 @@ function linksSummary(values: ProgramEditorValues, lookups: ProgramSummaryLookup
  * The sentence for one half of the rules card, as the wizard's Review lists
  * its "Before a sale" and "After a sale" steps.
  *
- * - before: the customer filters' sentences, or translate('No rules before a sale.').
+ * - before: the sale rules that are on, then the customer filters' sentences,
+ *   or translate('No rules before a sale.').
  * - after: translate('Approves completed sales automatically.') when
  *   auto-approve is on, then the after-sale actions' sentences, or
  *   translate('No rules after a sale.').
@@ -230,7 +281,7 @@ export function programRulesSummary(
 ): string {
   const sentences =
     part === 'before'
-      ? values.engagementFilters.map((id) => lookups.ruleSentence('engagementFilter', id))
+      ? [...(lookups.saleRulesOn?.(values) ?? []), ...values.engagementFilters.map((id) => lookups.ruleSentence('engagementFilter', id))]
       : [
           ...(values.incentiveConfig.autoApprove ? [i18n.translate('Approves completed sales automatically.')] : []),
           ...values.postConversionActions.map((id) => lookups.ruleSentence('postConversionAction', id)),
@@ -242,6 +293,7 @@ export function programRulesSummary(
 
 function rulesSummary(values: ProgramEditorValues, lookups: ProgramSummaryLookups, i18n: EditorTranslation): string {
   const sentences = [
+    ...(lookups.saleRulesOn?.(values) ?? []),
     ...values.engagementFilters.map((id) => lookups.ruleSentence('engagementFilter', id)),
     ...(values.incentiveConfig.autoApprove ? [i18n.translate('Approves completed sales automatically.')] : []),
     ...values.postConversionActions.map((id) => lookups.ruleSentence('postConversionAction', id)),

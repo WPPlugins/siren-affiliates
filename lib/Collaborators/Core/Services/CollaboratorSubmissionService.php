@@ -7,10 +7,15 @@ use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
+use Siren\Collaborators\Core\Events\CollaboratorApprovedOnSignup;
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionComplete;
 use Siren\Collaborators\Core\Events\CollaboratorSubmissionReceived;
+use Siren\Collaborators\Core\Enums\MembershipOutcome;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Models\CollaboratorMemberships;
 use Siren\Collaborators\Core\Models\CollaboratorSubmissionResult;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Collaborators\Core\Models\MembershipPlace;
 
 /**
  * Records a sign-up from any form: Siren's own registration form, Gravity
@@ -20,7 +25,14 @@ use Siren\Collaborators\Core\Models\CollaboratorSubmissionResult;
  * The form decides whether a new collaborator starts active or pending, and
  * whether a collaborator who already exists joins its programs without
  * review. Signing up again for a program someone is already in is not an
- * error. They stay in it.
+ * error. They stay in it, and the form holds them there beside whatever
+ * held them before.
+ *
+ * Every program goes through the membership ledger, held by the form. A
+ * collaborator who already exists and joins at signup is announced as
+ * joined once, with the form as cause, for everything the signup added:
+ * its programs, and the distributors and groups the listeners of
+ * {@see CollaboratorSubmissionComplete} add.
  *
  * Someone who was only invited signs up as if they were new: the signup
  * fills in the invited record.
@@ -30,13 +42,28 @@ use Siren\Collaborators\Core\Models\CollaboratorSubmissionResult;
  * the approval that follows adds the programs, so the form's choice about
  * reviewing existing collaborators holds, and nobody joins programs just
  * because someone typed their address.
+ *
+ * A form signup that creates its collaborator `active`, as a Gravity Forms
+ * feed or a Ninja Forms action set to make new people active does, approved
+ * them on its own with no review. Once its programs are added it raises
+ * {@see CollaboratorApprovedOnSignup} (plan check item 10). No rule trigger
+ * hears that event, so no notification, notice, email, note or webhook
+ * follows it. Siren's own form makes the person `unvalidated` and approves
+ * through its confirmation link, so it never raises it, and neither does
+ * accepting an invitation, which no form sent.
  */
 class CollaboratorSubmissionService
 {
+    /**
+     * @param MembershipLedger $ledger Puts a signup in its programs with the form as cause.
+     * @param CollaboratorJoins $joins Announces an existing collaborator's join, once, with the form as cause.
+     */
     public function __construct(
         protected EventStrategy         $event,
         protected CollaboratorDatastore $collaborators,
-        protected LoggerStrategy        $logger
+        protected LoggerStrategy        $logger,
+        protected MembershipLedger      $ledger,
+        protected CollaboratorJoins     $joins
     )
     {
 
@@ -69,13 +96,18 @@ class CollaboratorSubmissionService
             // programs. Anyone else joins them now.
             $programIds = $held->joinsAtSignup() ? $event->submissionBuilder->programIds : [];
 
-            foreach($programIds as $programId){
-                try {
-                    $this->collaborators->addCollaboratorToProgram($collaborator->getId(), $programId);
+            // What an existing collaborator is in before the signup adds
+            // anything, so the join names everything it added.
+            $before = !$created && $held->joinsAtSignup() ? $this->joins->snapshot($collaborator->getId()) : null;
+
+            foreach ($programIds as $programId) {
+                // A program they are in already, such as one that runs on
+                // every store and that they joined through another one, gets
+                // the form's hold beside the holds there.
+                $change = $this->ledger->add(MembershipPlace::program((int) $programId), [$collaborator->getId()], MembershipCause::form());
+
+                if ($change->outcomeOf($collaborator->getId()) === MembershipOutcome::Added) {
                     $enrolled[] = (int) $programId;
-                } catch (DuplicateEntryException $e) {
-                    // Already in it, such as a program that runs on every
-                    // store and that they joined through another one.
                 }
             }
         } catch (DatastoreErrorException $e) {
@@ -83,12 +115,50 @@ class CollaboratorSubmissionService
             return null;
         }
 
-        // The programs it added them to, so an existing collaborator's are
-        // announced as joined.
+        // The programs it added them to.
         $complete = new CollaboratorSubmissionComplete($collaborator, $event->submissionBuilder, $event->source, $created, $enrolled);
         $this->event->broadcast($complete);
 
+        $this->announceJoined($before);
+        $this->announceApprovedOnSignup($collaborator, $created, $event->submissionBuilder->programIds, $event->source);
+
         return new CollaboratorSubmissionResult($collaborator, $created, $statusOnSignup, $event->submissionBuilder, $enrolled);
+    }
+
+    /**
+     * Announces once, with the form as cause, what an existing collaborator
+     * joined since the snapshot: the programs, and the distributors and
+     * groups the listeners added. Nothing for a collaborator this signup
+     * created, who took no snapshot.
+     */
+    protected function announceJoined(?CollaboratorMemberships $before): void
+    {
+        if ($before === null) {
+            return;
+        }
+
+        $this->joins->announceSince($before, MembershipCause::form());
+    }
+
+    /**
+     * Raises {@see CollaboratorApprovedOnSignup} for a collaborator this
+     * form signup created `active`. Accepting an invitation is no form
+     * signup, so it raises nothing, even for an address with no invited
+     * record.
+     *
+     * @param array<int|string> $programIds The form's programs.
+     */
+    protected function announceApprovedOnSignup(Collaborator $collaborator, bool $created, array $programIds, string $source): void
+    {
+        if (!$created || $source === CollaboratorSubmissionComplete::INVITATION || (string) $collaborator->getStatus() !== 'active') {
+            return;
+        }
+
+        $this->event->broadcast(new CollaboratorApprovedOnSignup(
+            $collaborator,
+            array_values(array_map('intval', $programIds)),
+            $source
+        ));
     }
 
     /**
@@ -137,7 +207,7 @@ class CollaboratorSubmissionService
 
             return $collaborator;
         } catch (\Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException $e) {
-            throw new DatastoreErrorException('The invited collaborator was removed while they signed up.', 0, $e);
+            throw new DatastoreErrorException('The invited collaborator was removed while they signed up.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 }

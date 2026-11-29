@@ -80,7 +80,8 @@ class TrackingCodeService
         $holder = $this->holderOf($code);
 
         if ($holder !== null && $holder !== $collaboratorId) {
-            throw new TrackingCodeTakenException(\esc_html($code));
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- callers catch it and write their own message, so this message never reaches output.
+            throw new TrackingCodeTakenException($code);
         }
 
         $current = $this->currentAlias($collaboratorId);
@@ -122,12 +123,14 @@ class TrackingCodeService
             ]);
         } catch (DuplicateEntryException $e) {
             // Someone took the code between the check above and this write.
-            throw new TrackingCodeTakenException(\esc_html($code));
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- callers catch it and write their own message, so this message never reaches output.
+            throw new TrackingCodeTakenException($code);
         } catch (DatastoreErrorException $e) {
             // The same, found by the database: both requests passed every
             // look and the index refused the second insert.
             if (DuplicateKeyError::matches($e)) {
-                throw new TrackingCodeTakenException(\esc_html($code));
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- callers catch it and write their own message, so this message never reaches output.
+                throw new TrackingCodeTakenException($code);
             }
 
             throw $e;

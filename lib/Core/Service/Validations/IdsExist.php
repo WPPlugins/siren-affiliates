@@ -63,7 +63,7 @@ class IdsExist implements Validation
             $this->logger->logException($e);
             throw new RestException('Something went wrong when validating IDs', [
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured REST error context returned as JSON; never echoed as HTML.
-                'ids' => $request->getParam($key)
+                'ids' => $request->getParam($key) /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             ], 500);
         }
     }

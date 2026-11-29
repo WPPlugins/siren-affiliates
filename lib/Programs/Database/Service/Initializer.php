@@ -35,6 +35,9 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
     public function getClassDefinitions(): array
     {
         return [
+            // Money flip claims and sweeps (docs/architecture/portal-money-orgs.md)
+            \Siren\Programs\Database\Service\Datastores\MoneyFlips\DatabaseMoneyFlipClaims::class => \Siren\Programs\Core\Interfaces\MoneyFlipClaims::class,
+            \Siren\Programs\Database\Service\Datastores\MoneyFlips\DatabaseMoneyFlipSweeps::class => \Siren\Programs\Core\Interfaces\MoneyFlipSweeps::class,
             // Programs
             // The handler also moves a status only while it holds the one read, for ProgramStatusWriter.
             ProgramDatabaseDatastoreHandler::class => [ProgramDatastoreHandler::class, \Siren\Programs\Core\Interfaces\ProgramStatusSwap::class],
@@ -56,6 +59,10 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
         return [
             ExpectedTablesRequested::class => [
                 RegisterProgramsExpectedTables::class,
+            ],
+            // The money flip, on the membership ledger once (packet S15-J1).
+            \Siren\Collaborators\Core\Events\MembershipWriteObserverRegistryInitiated::class => [
+                \Siren\Programs\Database\Service\Listeners\RegisterMoneyFlipObserver::class,
             ],
         ];
     }

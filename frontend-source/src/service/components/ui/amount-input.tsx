@@ -16,6 +16,12 @@ export interface AmountInputProps
   /** Called with the stored amount for what the person typed. */
   onChange: (stored: number) => void
   /**
+   * Called in place of `onChange` when the person empties the field, for a
+   * caller whose amount may be left unset. Without it an empty field hands
+   * back 0, as before.
+   */
+  onClear?: () => void
+  /**
    * The currency the amount is in, from the currency registry. It decides
    * the symbol, where the symbol sits, how many decimals may be typed, and
    * how the typed number becomes a stored amount. Without it the field is
@@ -31,7 +37,7 @@ export interface AmountInputProps
  * The field hands back the stored amount for that currency: 500 and 5.
  */
 export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
-  ({ value, onChange, definition, className, disabled, ...props }, ref) => {
+  ({ value, onChange, onClear, definition, className, disabled, ...props }, ref) => {
     const symbol = definition?.symbol?.trim() || definition?.code || ''
     const after = definition?.symbolPosition === 'after'
     const places = currencyDecimalPlaces(definition)
@@ -60,7 +66,11 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
           step={amountInputStep(definition)}
           value={shown}
           disabled={disabled || !definition}
-          onChange={(event) => onChange(toStoredAmount(parseFloat(event.target.value) || 0, definition))}
+          onChange={(event) =>
+            onClear && event.target.value.trim() === ''
+              ? onClear()
+              : onChange(toStoredAmount(parseFloat(event.target.value) || 0, definition))
+          }
           className={className}
           style={after ? undefined : { paddingLeft: `${Math.max(1.1, 0.55 + symbol.length * 0.6)}rem` }}
           {...props}

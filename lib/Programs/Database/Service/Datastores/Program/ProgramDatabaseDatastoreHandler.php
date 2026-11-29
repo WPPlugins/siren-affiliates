@@ -46,9 +46,10 @@ class ProgramDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHandl
      * and can put it back in the cache after the drop above. So the row is
      * dropped again once the unit of work around the write commits, through
      * UnitOfWork::afterCommit() (a constructor dependency), and the next read
-     * finds the row as it was saved. Where no unit is running, as on
-     * WordPress, that second drop runs at once. A failed second drop is
-     * logged with the program id and not thrown. A read that began before the
+     * finds the row as it was saved. On WordPress that second drop waits for
+     * the outermost unit's run to end, and where no run is open it runs at
+     * once. A failed second drop is logged with the program id and not
+     * thrown. A read that began before the
      * commit and writes the cache after this second drop can still leave the
      * old row behind.
      *

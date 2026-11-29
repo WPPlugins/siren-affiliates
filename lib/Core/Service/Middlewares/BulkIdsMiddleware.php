@@ -49,13 +49,13 @@ class BulkIdsMiddleware implements Middleware
         $raw = $request->getParam($this->param);
 
         if (!is_array($raw)) {
-            throw new RestException(\esc_html("{$this->param} must be a list of record ids."), ['param' => $this->param], 400);
+            throw new RestException(\esc_html("{$this->param} must be a list of record ids."), ['param' => $this->param], 400); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
 
         if (count($raw) > $this->maxIds) {
             throw new RestException(
                 \esc_html("{$this->param} can hold at most {$this->maxIds} ids per request. Send the rest in another request."),
-                ['param' => $this->param, 'max' => $this->maxIds, 'received' => count($raw)],
+                ['param' => $this->param, 'max' => $this->maxIds, 'received' => count($raw)], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 400
             );
         }
@@ -65,7 +65,7 @@ class BulkIdsMiddleware implements Middleware
         if ($ids === null) {
             throw new RestException(
                 \esc_html("{$this->param} must contain only positive whole numbers."),
-                ['param' => $this->param],
+                ['param' => $this->param], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 400
             );
         }

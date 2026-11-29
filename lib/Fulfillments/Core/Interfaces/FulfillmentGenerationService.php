@@ -4,6 +4,7 @@ namespace Siren\Fulfillments\Core\Interfaces;
 
 use Siren\Fulfillments\Core\Models\Fulfillment;
 use Siren\Fulfillments\Core\Models\PayoutActor;
+use Siren\Obligations\Core\Models\Obligation;
 
 interface FulfillmentGenerationService
 {
@@ -15,4 +16,12 @@ interface FulfillmentGenerationService
      * @return Fulfillment[]
      */
     public function generate(?array $obligationIds = null, ?PayoutActor $actor = null): array;
+
+    /**
+     * The approved rewards the last {@see generate()} on this instance left
+     * out because their collaborator may not be paid now. They stay approved.
+     *
+     * @return list<Obligation>
+     */
+    public function leftOut(): array;
 }

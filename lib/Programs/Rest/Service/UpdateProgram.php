@@ -2,6 +2,9 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Programs\Core\Interfaces\SaleRuleProvider;
+use Siren\Programs\Core\Services\MoneyFlips;
+use Siren\Programs\Service\Rest\Services\SaleRuleFields;
 use Siren\Programs\Core\Datastores\ProgramEngagementTypes\Interfaces\ProgramEngagementTypeDatastore;
 use Siren\Programs\Core\Models\ProgramEngagementType;
 use Siren\Programs\Core\Interfaces\ProgramStatusProvider;
@@ -239,7 +242,10 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
         // list and the factory. Without them the route builds the defaults.
         ?ProgramStatusProvider $statuses = null,
         ?ProgramReadyForLiveMiddlewareFactory $readiness = null,
-        protected ?ProgramEngagementTypeDatastore $programTriggers = null
+        protected ?ProgramEngagementTypeDatastore $programTriggers = null,
+        // The sale rules, one boolean field each. The container supplies them.
+        protected ?SaleRuleProvider $saleRules = null,
+        protected ?MoneyFlips $flips = null
     )
     {
         $this->statuses = $statuses ?? new \Siren\Programs\Service\Providers\ProgramStatusProvider();
@@ -382,7 +388,7 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
             $minimum
         ))->nullable();
 
-        return array_merge($this->programFieldValidations(false, fn() => $this->allowedTriggers(), $payoutLimit), [
+        return array_merge($this->programFieldValidations(false, fn() => $this->allowedTriggers(), $payoutLimit), SaleRuleFields::validations($this->saleRules), [
             'id' => (new ValidationSet())->setRequired()->addValidation(fn() => new IsWholeNumber(1, Limits::MAX_SAFE_INTEGER)),
             'incentiveType' => (new ValidationSet())->addValidation(fn() => new IsOneOf($this->incentiveStorageService->getKeys())),
             // incentiveResolverType is validated request-aware in getMiddleware so
@@ -522,7 +528,9 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
             $this->groupLock,
             $this->boundGroup,
             $this->unitOfWork,
-            $this->event
+            $this->event,
+            null,
+            $this->flips
         );
     }
 
@@ -546,7 +554,7 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
             case ProgramSaveOutcome::PROGRAM_LOCK_UNREADABLE:
                 throw new RestException('The program could not be locked for saving, so nothing was saved.', ['type' => 'PROGRAM_LOCK_UNREADABLE'], 500);
             case ProgramSaveOutcome::GROUP_BUSY:
-                throw new RestException('Another save of this program\'s collaborator group is still running. Send your changes again.', ['type' => 'GROUP_BUSY', 'groupId' => $outcome->getGroupId()], 409);
+                throw new RestException('Another save of this program\'s collaborator group is still running. Send your changes again.', ['type' => 'GROUP_BUSY', 'groupId' => $outcome->getGroupId()], 409); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             case ProgramSaveOutcome::GROUP_LOCK_UNREADABLE:
                 throw new RestException(
                     \esc_html($outcome->getGroupId() === null
@@ -556,9 +564,9 @@ class UpdateProgram implements Controller, HasValidations, HasMiddleware, HasInt
                     500
                 );
             case ProgramSaveOutcome::PROGRAM_NOT_READY:
-                throw new RestException(\esc_html((new ProgramNotReadyException($outcome->getMissing()))->getMessage()), ['type' => 'PROGRAM_NOT_READY', 'missing' => $outcome->getMissing()], 422);
+                throw new RestException(\esc_html((new ProgramNotReadyException($outcome->getMissing()))->getMessage()), ['type' => 'PROGRAM_NOT_READY', 'missing' => $outcome->getMissing()], 422); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             case ProgramSaveOutcome::STATUS_NOT_ALLOWED:
-                throw new RestException(\esc_html(ProgramStatusNotAllowedException::sentence($outcome->getFrom(), (string) $outcome->getTo())), ['type' => 'STATUS_NOT_ALLOWED', 'from' => $outcome->getFrom(), 'to' => $outcome->getTo()], 422);
+                throw new RestException(\esc_html(ProgramStatusNotAllowedException::sentence($outcome->getFrom(), (string) $outcome->getTo())), ['type' => 'STATUS_NOT_ALLOWED', 'from' => $outcome->getFrom(), 'to' => $outcome->getTo()], 422); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             case ProgramSaveOutcome::MISSING:
                 $this->response->setError('No record found with that ID.', 404);
 

@@ -52,6 +52,11 @@ use Siren\Obligations\Core\Events\ObligationStatusChanged;
  * A move with a member could also be that member changing the obligation by
  * hand, so its note names the member and gives no reason.
  *
+ * A change that knows its own reason says it on the event, and the note
+ * keeps that reason: a reward cancelled because its collaborator was turned
+ * away before they were ever active
+ * ({@see \Siren\Obligations\Core\Services\RewardsEarnedBeforeActive}).
+ *
  * A reward that a refund of part of the sale replaced gets no note here. The
  * refund notes say what happened to it, and which obligation took its place
  * ({@see \Siren\Incentives\Engine\Core\Services\ObligationRecalculationService}).
@@ -92,7 +97,7 @@ class CreateNoteForObligationStatusChanged implements CanHandle
             return;
         }
 
-        $this->createNoteForObligation($event->getObligationId(), $change, $event->getActorId());
+        $this->createNoteForObligation($event->getObligationId(), $change, $event->getActorId(), $event->getWhy());
     }
 
     /**
@@ -101,9 +106,10 @@ class CreateNoteForObligationStatusChanged implements CanHandle
      * @param int $obligationId The obligation that changed status.
      * @param StatusChange $change The status it moved from and to.
      * @param int|null $actorId The member who made the change, or null when the engine did.
+     * @param string|null $given Why the engine made the change, when the change itself said.
      * @return void
      */
-    protected function createNoteForObligation(int $obligationId, StatusChange $change, ?int $actorId): void
+    protected function createNoteForObligation(int $obligationId, StatusChange $change, ?int $actorId, ?string $given = null): void
     {
         $byMember = $actorId !== null && $actorId > 0;
 
@@ -132,7 +138,7 @@ class CreateNoteForObligationStatusChanged implements CanHandle
             }
         }
 
-        $why = $byMember || $conversion === null ? null : $this->why($change, $conversion);
+        $why = $given ?? ($byMember || $conversion === null ? null : $this->why($change, $conversion));
 
         try {
             $this->noteCreateService->createNote(

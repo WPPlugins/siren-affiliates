@@ -59,12 +59,21 @@ class RequiresCapabilityMiddleware implements Middleware
         }
 
         if (!$this->capabilities->grants($user->getEntitlements(), $this->capability)) {
-            throw new CodedAuthorizationException(
-                'Your plan does not include this feature.',
-                ApiErrorCode::PLAN_REQUIRED,
-                ['capability' => $this->capability],
-                403
-            );
+            throw $this->planRequired();
         }
+    }
+
+    /**
+     * The 403 for a session whose plan lacks the capability. It names the
+     * capability and the lowest plan that includes it.
+     */
+    protected function planRequired(): CodedAuthorizationException
+    {
+        return new CodedAuthorizationException(
+            'Your plan does not include this feature.',
+            ApiErrorCode::PLAN_REQUIRED,
+            ['capability' => $this->capability, 'plan' => $this->capabilities->minimumTierFor($this->capability)],
+            403
+        );
     }
 }

@@ -7,18 +7,21 @@ use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Core\Models\PermanentDeletePolicy;
 use InvalidArgumentException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Datastore\Exceptions\DuplicateEntryException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
+use Siren\Vendor\PHPNomad\Logger\Enums\LoggerLevel;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Events\CollaboratorBulkActionRequested;
-use Siren\Collaborators\Core\Events\CollaboratorRemovedFromProgram;
 use Siren\Collaborators\Core\Events\CollaboratorStatusChanged;
 use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Interfaces\SignupEmailSender;
+use Siren\Collaborators\Core\Enums\MembershipOutcome;
 use Siren\Collaborators\Core\Models\Collaborator;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Collaborators\Core\Models\MembershipChange;
+use Siren\Collaborators\Core\Models\MembershipPlace;
 use Siren\Collaborators\Core\Services\Exceptions\SignupEmailFailedException;
 use Siren\Core\Interfaces\UnitOfWork;
 use Siren\Core\Service\Services\StatusBulkActionService;
@@ -29,8 +32,9 @@ use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
  * Owns the domain logic behind the collaborator bulk-action endpoint.
  *
  * The collaborator bulk endpoint carries far more than the shared status/delete
- * loop: program membership is a junction-table write with its own existence
- * check and event broadcasts, features such as distributors add their own
+ * loop: program membership goes through the membership ledger one
+ * collaborator at a time, with its own existence check and announcements,
+ * features such as distributors add their own
  * membership actions through {@see CollaboratorBulkActionRequested}, and `sendSignupEmail`
  * loads each record and hands it to the platform's invite sender. Centralizing
  * that branching here keeps the REST controller thin — it only translates the
@@ -47,7 +51,9 @@ use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
  * record named does not exist), and {@see SignupEmailFailedException} for a 502 (the invite
  * did not go out). Per-record failures inside a batch are tolerated: missing
  * records are skipped and datastore errors logged, so the returned count is the
- * number of records actually affected.
+ * number of records actually affected. The removals of a membership action are
+ * announced once, after its loop, through the {@see \Siren\Collaborators\Core\Interfaces\LeaveAnnouncer},
+ * and a failure of that one announcement propagates.
  *
  * @see \Siren\Collaborators\Rest\Service\CollaboratorBulkAction
  */
@@ -94,7 +100,10 @@ class CollaboratorBulkActionService
         UnitOfWork                         $unitOfWork,
         CollaboratorJoins                  $joins,
         protected ProgramEligibilityResolverProviderService $eligibility,
-        protected ?CurrentMemberId         $member = null
+        protected MembershipLedger         $ledger,
+        protected \Siren\Collaborators\Core\Interfaces\LeaveAnnouncer $leaves,
+        protected ?CurrentMemberId         $member = null,
+        protected ?CollaboratorStatusFlips $statusFlips = null
     ) {
         $this->joins = $joins;
         $this->decisions = $decisions;
@@ -172,7 +181,9 @@ class CollaboratorBulkActionService
                     // with the status it held before. One that was skipped is not.
                     fn(int $id, string $status, ?string $previous = null) => $this->event->broadcast(
                         new CollaboratorStatusChanged($id, $status, $previous, $this->member?->get())
-                    )
+                    ),
+                    null,
+                    $this->statusFlips !== null ? $this->writeStatusWithMoney(...) : null
                 );
 
             default:
@@ -181,10 +192,40 @@ class CollaboratorBulkActionService
     }
 
     /**
+     * Writes one collaborator's status, reading what she is paid before the
+     * write and handing it back after, so a change out of approved releases
+     * her money flip claim. Used only when the service holds the flips.
+     *
+     * The read, the write and the flip run in one unit of work for this
+     * collaborator, as UpdateCollaborator runs them. A flip that fails undoes
+     * her status and the failure reaches the bulk loop, which logs it and
+     * leaves her out of the count. The other collaborators are not touched.
+     *
+     * @throws DatastoreErrorException
+     * @throws RecordNotFoundException
+     */
+    protected function writeStatusWithMoney(int $id, string $status): bool
+    {
+        $flips = $this->statusFlips;
+        assert($flips !== null);
+
+        return $this->unitOfWork->run(function () use ($flips, $id, $status): bool {
+            $record = $this->collaborators->find($id);
+            $money = $flips->before($id, method_exists($record, 'getStatus') ? $record->getStatus() : null, $status);
+            $this->collaborators->update($id, ['status' => $status]);
+            $flips->after($money);
+
+            return true;
+        });
+    }
+
+    /**
      * Offers an action this domain does not run to the features that add
      * bulk actions, such as distributor membership. Their exceptions reach
      * the controller as if this service threw them. What the action adds
-     * each collaborator to is announced once per collaborator.
+     * each collaborator to is announced once per collaborator. The
+     * membership changes the feature recorded of its ledger calls are then
+     * announced once, with the member's cause, when there are any.
      *
      * @param array<int|string> $ids
      * @param array<string, mixed> $params
@@ -206,8 +247,14 @@ class CollaboratorBulkActionService
             throw new InvalidArgumentException('Invalid action specified.');
         }
 
+        $cause = $this->cause();
         foreach ($before as $memberships) {
-            $this->joins->announceSince($memberships);
+            $this->joins->announceSince($memberships, $cause);
+        }
+
+        $changes = $request->getChanges();
+        if ($changes !== []) {
+            $this->leaves->announceChanges($changes, $cause);
         }
 
         return $request->getAffected();
@@ -303,7 +350,9 @@ class CollaboratorBulkActionService
                     }
 
                     if ($before->getStatus() !== $status) {
+                        $money = $this->statusFlips?->before((int) $id, $before->getStatus(), $status);
                         $this->collaborators->update((int) $id, ['status' => $status]);
+                        $this->statusFlips?->after($money);
                         $this->event->broadcast(new CollaboratorStatusChanged((int) $id, $status, $before->getStatus(), $this->member?->get()));
                         $this->decisions->announce($before);
                     }
@@ -322,19 +371,30 @@ class CollaboratorBulkActionService
     }
 
     /**
-     * Adds/removes each collaborator to/from a program via the junction table,
-     * broadcasting the corresponding membership event on success. An add is
-     * announced through {@see CollaboratorJoins}, which raises the membership
-     * event and, for an active collaborator, the joined event.
+     * Adds or removes each collaborator through the membership ledger, one
+     * call each, with the member whose request it is as the cause.
      *
-     * A collaborator already in the program (DuplicateEntryException) counts as a
-     * success for `addToProgram` but fires no event; for `removeFromProgram` it is
-     * a no-op. `removeFromProgram` leaves anyone a collaborator group enrolls
-     * untouched, direct row included: no event, and not counted as affected.
+     * An add is announced through {@see CollaboratorJoins} only when the
+     * ledger wrote the row, which raises the membership event and, for an
+     * active collaborator, the joined event. Someone already in the program
+     * counts as a success with nothing announced.
+     *
+     * `removeFromProgram` leaves anyone a collaborator group enrolls
+     * untouched, direct row included: nothing is announced, and they are not
+     * counted. Every other collaborator given counts, a non-member included,
+     * and each removal's change is collected. After the loop, the changes are
+     * announced once through the leave announcer, which raises the removal
+     * event for each row removed and the leave. That announcement is not
+     * caught, so its failure reaches the caller after every removal stands.
+     *
+     * A collaborator who does not exist is skipped. One whose ledger call
+     * fails is logged at error with the place and the collaborator, is not
+     * counted, and the rest go on.
      *
      * @param array<int|string> $ids
      * @throws InvalidArgumentException When programId is missing.
      * @throws RecordNotFoundException  When the program does not exist.
+     * @throws DatastoreErrorException  When the announcement after the loop fails.
      */
     private function applyProgramAction(string $action, array $ids, int $programId): int
     {
@@ -348,36 +408,63 @@ class CollaboratorBulkActionService
             throw new RecordNotFoundException('Program not found.');
         }
 
+        $program = MembershipPlace::program($programId);
+        $cause = $this->cause();
+        $adding = $action === 'addToProgram';
+
+        /** @var list<MembershipChange> $changes */
+        $changes = [];
         $affected = 0;
         foreach ($ids as $id) {
-            try {
-                if ($action === 'addToProgram') {
-                    $this->collaborators->addCollaboratorToProgram((int) $id, $programId);
-                    $this->joins->announceGained((int) $id, [$programId]);
-                } else {
-                    // A group enrolls them whatever happens to a direct row, so
-                    // leave everything as it is and report them as not removed.
-                    if ($this->enrolledWithoutDirectRow((int) $id, $programId)) {
-                        continue;
-                    }
+            $collaboratorId = (int) $id;
 
-                    $this->collaborators->removeCollaboratorFromProgram((int) $id, $programId);
-                    $this->event->broadcast(new CollaboratorRemovedFromProgram((int) $id, $programId, $this->member?->get()));
-                }
-                $affected++;
-            } catch (DuplicateEntryException $e) {
-                // Only addCollaboratorToProgram declares this throw (remove never
-                // does), so this branch is reached solely for `addToProgram`:
-                // already-in-program still counts as a success, with no event.
-                $affected++;
-            } catch (RecordNotFoundException $e) {
-                // Skip non-existent records silently.
-            } catch (DatastoreErrorException $e) {
-                $this->logger->logException($e);
+            // A group enrolls them whatever happens to a direct row, so
+            // leave everything as it is and report them as not removed.
+            if (!$adding && $this->enrolledWithoutDirectRow($collaboratorId, $programId)) {
+                continue;
             }
+
+            try {
+                if ($adding) {
+                    $change = $this->ledger->add($program, [$collaboratorId], $cause);
+
+                    if ($change->outcomeOf($collaboratorId) === MembershipOutcome::Added) {
+                        $this->joins->announceGained($collaboratorId, [$programId], [], [], cause: $cause);
+                    }
+                } else {
+                    $changes[] = $this->ledger->remove($program, [$collaboratorId], $cause);
+                }
+            } catch (RecordNotFoundException $e) {
+                // The collaborator does not exist, so there is no one to change.
+                continue;
+            } catch (DatastoreErrorException $e) {
+                // The one place a failure is caught and work goes on: a bulk
+                // action reports this collaborator as failed and moves on.
+                $this->logger->logException($e, 'Could not change the collaborator\'s program membership.', [
+                    'placeType' => $program->type,
+                    'placeId' => $program->id,
+                    'collaboratorId' => $collaboratorId,
+                ], LoggerLevel::Error);
+                continue;
+            }
+
+            $affected++;
+        }
+
+        if ($changes !== []) {
+            $this->leaves->announceChanges($changes, $cause);
         }
 
         return $affected;
+    }
+
+    /**
+     * The cause of every membership change this request makes: the member
+     * whose request it is, or a person with no id when none is signed in.
+     */
+    private function cause(): MembershipCause
+    {
+        return MembershipCause::person($this->member?->get());
     }
 
     /**
@@ -464,8 +551,8 @@ class CollaboratorBulkActionService
 
             throw new SignupEmailFailedException(
                 \esc_html($this->describeSignupEmailFailure($sent, $problems)),
-                $sent,
-                count($problems)
+                $sent, /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+                count($problems) /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 

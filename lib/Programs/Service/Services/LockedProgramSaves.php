@@ -97,7 +97,7 @@ class LockedProgramSaves implements ProgramSaveLock
                     // Info, not an error: the other save is still running and the caller is told to send this one again.
                     $this->logger->info(sprintf('Refused a save of program %d because another save still holds it.', $id), ['programId' => $id]);
 
-                    throw new ProgramSaveBusyException(\esc_html(sprintf('Program %d is busy with another save. Send this one again.', $id)), $id);
+                    throw new ProgramSaveBusyException(\esc_html(sprintf('Program %d is busy with another save. Send this one again.', $id)), $id); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 }
 
                 $taken[$id] = $token;

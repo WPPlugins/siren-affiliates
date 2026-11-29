@@ -53,7 +53,16 @@ import {
   type ValidationRule,
 } from '@service/lib/validation'
 import { HelpTooltip } from '@service/components/help'
-import { useTranslation } from '@service/i18n'
+import { fill, useTranslation } from '@service/i18n'
+import {
+  CollaboratorGroupCleanupNotice,
+  CollaboratorGroupListDraft,
+  collaboratorGroupCleanupFailure,
+  saveOwnerWithStagedCollaboratorGroups,
+  useStagedNewCollaboratorGroups,
+  type CollaboratorGroupCleanupFailure,
+  type InlineNewCollaboratorGroup,
+} from '@service/components/collaborator-groups/CollaboratorGroupListDraftSlot'
 
 export function CollaboratorsEditScreen() {
   const permits = usePermits()
@@ -139,6 +148,8 @@ export function CollaboratorsEditScreen() {
   const groupsStaged = useStagedMembership<CollaboratorGroup>({
     getCandidateStagingId: (g) => g.id,
   })
+  const newGroups = useStagedNewCollaboratorGroups()
+  const [groupCleanupError, setGroupCleanupError] = useState<CollaboratorGroupCleanupFailure | null>(null)
 
   const handleGenerateReferralCode = async () => {
     setIsGeneratingCode(true)
@@ -177,6 +188,9 @@ export function CollaboratorsEditScreen() {
         .then(({ distributorsApi }) => distributorsApi.list({
           perPage: 100,
           status: 'active,inactive,pending,draft',
+          // Which group gives a distributor, to name it beside one the
+          // person is in only through that group.
+          ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS ? { extraFields: ['collaboratorGroupId'] } : {}),
         }))
         .then((response) => {
           setDistributors(response.items)
@@ -211,6 +225,18 @@ export function CollaboratorsEditScreen() {
     }
   }, [id, fetchOne, clearCurrent, clearError, fetchPrograms, fetchGroups, supportsDistributors])
 
+  // Where collaborator groups ship, `programs` and `distributors` also list
+  // the places a group gives the person. The read names their own places
+  // apart, and the form sends back only those, saying so, so a save never
+  // turns a place a group gives into one of their own. A server that does
+  // not name them gets the lists as before. The flag goes out only when the
+  // read named both, since under it every listed place becomes their own,
+  // and a distributor list that fell back to the full one would carry the
+  // ones a group gives. Without it the server adds no place a group gives.
+  const ownProgramIds = current?.ownProgramIds ?? null
+  const ownDistributorIds = current?.ownDistributorIds ?? null
+  const knowsOwnPlaces = ownProgramIds !== null && ownDistributorIds !== null
+
   useEffect(() => {
     if (current) {
       setFormData({
@@ -219,7 +245,7 @@ export function CollaboratorsEditScreen() {
         nickname: current.nickname || '',
         status: current.status,
         trackingId: current.referralCode || '',
-        distributorIds: current.distributors?.map((d) => d.id) || [],
+        distributorIds: current.ownDistributorIds ?? current.distributors?.map((d) => d.id) ?? [],
       })
     }
   }, [current])
@@ -238,7 +264,7 @@ export function CollaboratorsEditScreen() {
     // the API expects. For a brand-new collaborator the "current" sets are
     // empty, so this reduces to "just the pending additions."
     const currentProgramIds = new Set(
-      (current?.programs ?? []).map((p) => p.id)
+      ownProgramIds ?? (current?.programs ?? []).map((p) => p.id)
     )
     const finalProgramIds = [
       ...Array.from(currentProgramIds).filter(
@@ -248,29 +274,33 @@ export function CollaboratorsEditScreen() {
     ]
 
     const currentGroupIds = new Set(current?.groupIds ?? [])
-    const finalGroupIds = [
+    const existingGroupIds = [
       ...Array.from(currentGroupIds).filter(
         (gid) => !groupsStaged.pendingRemovalIds.has(gid)
       ),
-      ...groupsStaged.pendingAdditions.map((g) => g.id),
+      ...groupsStaged.pendingAdditions.map((g) => g.id).filter((gid) => gid > 0),
     ]
 
-    const payload: CollaboratorInput = {
-      ...formData,
-      programIds: finalProgramIds,
-      ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS ? { groupIds: finalGroupIds } : {}),
-    }
-
+    setGroupCleanupError(null)
     try {
-      if (isNew) {
-        await create(payload)
-      } else {
-        await update(parseInt(id!), payload)
-      }
+      const activeNewGroupIds = new Set(groupsStaged.pendingAdditions.filter((group) => group.id < 0).map((group) => group.id))
+      await saveOwnerWithStagedCollaboratorGroups(newGroups.items, activeNewGroupIds, existingGroupIds, async (finalGroupIds) => {
+        const payload: CollaboratorInput = {
+          ...formData,
+          programIds: finalProgramIds,
+          ...(import.meta.env.FEATURE_COLLABORATOR_GROUPS ? { groupIds: finalGroupIds } : {}),
+          // A new collaborator's picks are all their own. An edit's lists are
+          // their own places when the read named them.
+          ...(isNew || knowsOwnPlaces ? { ownPlacesOnly: true } : {}),
+        }
+        return isNew ? create(payload) : update(parseInt(id!), payload)
+      })
       programsStaged.reset()
       groupsStaged.reset()
+      newGroups.reset()
       navigate('/collaborators')
-    } catch {
+    } catch (reason) {
+      setGroupCleanupError(collaboratorGroupCleanupFailure(reason))
       // Error is handled by the store
     }
   }
@@ -295,13 +325,18 @@ export function CollaboratorsEditScreen() {
   // a request for the program itself when the picker's page doesn't hold it.
   // A program we haven't loaded yet shows only its name.
   const currentProgramRefs = current?.programs
+  const ownProgramSet = useMemo(() => (ownProgramIds === null ? null : new Set(ownProgramIds)), [ownProgramIds])
+  const isHeldProgram = (programId: number) => ownProgramSet !== null && !ownProgramSet.has(programId)
   useEffect(() => {
     if (programsLoading) return
     const known = new Set(programs.map((p) => p.id))
     // Ask for each program once, and cap the requests so a collaborator in
-    // many programs doesn't start a flood.
+    // many programs doesn't start a flood. A program a group gives is always
+    // read on its own, since the picker's list does not say which group, and
+    // so is one of their own the manager removes, in case a group gives it too.
+    const removing = import.meta.env.FEATURE_COLLABORATOR_GROUPS ? programsStaged.pendingRemovalIds : new Set<number>()
     const missing = (currentProgramRefs ?? [])
-      .filter((p) => !known.has(p.id) && !requestedPrograms.current.has(p.id))
+      .filter((p) => (!known.has(p.id) || (ownProgramSet !== null && !ownProgramSet.has(p.id)) || removing.has(p.id)) && !requestedPrograms.current.has(p.id))
       .slice(0, 25)
     if (missing.length === 0) return
 
@@ -317,11 +352,13 @@ export function CollaboratorsEditScreen() {
         return next
       })
     })
-  }, [currentProgramRefs, programs, programsLoading])
+  }, [currentProgramRefs, programs, programsLoading, ownProgramSet, programsStaged.pendingRemovalIds])
 
-  const currentProgramRows = useMemo<Program[]>(() => {
-    const byId = new Map([...loadedPrograms, ...programs.map((p) => [p.id, p] as const)])
-    return (currentProgramRefs ?? []).map((p) => {
+  const toProgramRows = (refs: Array<{ id: number; name?: string }>, preferLoaded: boolean): Program[] => {
+    const byId = preferLoaded
+      ? new Map([...programs.map((p) => [p.id, p] as const), ...loadedPrograms])
+      : new Map([...loadedPrograms, ...programs.map((p) => [p.id, p] as const)])
+    return refs.map((p) => {
       const enriched = byId.get(p.id)
       if (enriched) return enriched
       return {
@@ -334,7 +371,102 @@ export function CollaboratorsEditScreen() {
         units: '',
       } as unknown as Program
     })
-  }, [currentProgramRefs, programs, loadedPrograms, translate])
+  }
+
+  // Their own programs, which the card lists and the form sends.
+  const currentProgramRows = toProgramRows((currentProgramRefs ?? []).filter((p) => !isHeldProgram(p.id)), false)
+
+  // Programs a collaborator group gives them, shown under their own and
+  // never sent. The picker still offers each, so a manager can give a place
+  // of their own on purpose.
+  const heldProgramRows = toProgramRows((currentProgramRefs ?? []).filter((p) => isHeldProgram(p.id)), true)
+
+  const groupNames = useMemo(() => {
+    const names = new Map<number, string>()
+    groups.forEach((g) => names.set(g.id, g.name))
+    current?.groups?.forEach((g) => {
+      if (g.name) names.set(g.id, g.name)
+    })
+    return names
+  }, [groups, current?.groups])
+
+  // "Through the group “Wholesale Partners”.", or with no name when the
+  // group is not known, the way the collaborator page words a cause.
+  const throughGroupLine = (groupId: number | null | undefined) => {
+    const name = groupId ? groupNames.get(groupId) : undefined
+    return name
+      ? fill(translate('Through the group “{name}”.'), { name })
+      : translate('Through a collaborator group.')
+  }
+
+  // The groups they are in once the form is saved, and the ones it takes them out of.
+  const leavingGroupIds = groupsStaged.pendingRemovalIds
+  const stayingGroupIds = new Set([
+    ...(current?.groupIds ?? []).filter((gid) => !leavingGroupIds.has(gid)),
+    ...groupsStaged.pendingAdditions.map((g) => g.id),
+  ])
+
+  // A place a group gives, under the line that names the group. When the
+  // form takes them out of that group, the line says the place goes too,
+  // unless the form also gives them their own place there, which keeps them.
+  const heldLine = (groupId: number | null | undefined, keptAsOwn: boolean) => {
+    if (!groupId || !leavingGroupIds.has(groupId)) return throughGroupLine(groupId)
+    if (keptAsOwn) return translate('They stay in it as a place of their own when you save.')
+    const name = groupNames.get(groupId)
+    return name
+      ? fill(translate('They leave it with the group “{name}” when you save.'), { name })
+      : translate('They leave it with their collaborator group when you save.')
+  }
+
+  // A place of their own the form removes that a group they stay in also
+  // gives: "They stay in it through the group “VIP”.", or null.
+  const staysThrough = (groupId: number | null | undefined) => {
+    if (!groupId || !stayingGroupIds.has(groupId)) return null
+    const name = groupNames.get(groupId)
+    return name ? fill(translate('the group “{name}”'), { name }) : translate('a collaborator group')
+  }
+
+  const stayingPrograms = Array.from(programsStaged.pendingRemovalIds).flatMap((programId) => {
+    const program = loadedPrograms.get(programId)
+    const group = staysThrough(program?.collaboratorGroupId)
+    return program && group ? [{ program, group }] : []
+  })
+
+  const heldDistributorIds = new Set(
+    ownDistributorIds === null
+      ? []
+      : (current?.distributors ?? []).map((d) => d.id).filter((did) => !ownDistributorIds.includes(did))
+  )
+
+  const stayingProgramsList = stayingPrograms.length > 0 ? (
+    <ul data-testid="programs-staying" className="space-y-1 text-sm text-muted-foreground">
+      {stayingPrograms.map(({ program, group }) => (
+        <li key={program.id}>{fill(translate('They stay in {program} through {group}.'), { program: program.name, group })}</li>
+      ))}
+    </ul>
+  ) : null
+
+  const heldProgramsList = heldProgramRows.length > 0 ? (
+    <div data-testid="programs-through-groups" className="space-y-2">
+      <p className="text-sm font-medium">{translate('Through a collaborator group')}</p>
+      <ul className="space-y-1">
+        {heldProgramRows.map((program) => (
+          <li key={program.id} className="text-sm">
+            {program.name}
+            <span className="block text-xs text-muted-foreground">{heldLine(program.collaboratorGroupId, programsStaged.pendingAdditions.some((staged) => staged.id === program.id))}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{translate('Add one of these above to give them a place of their own.')}</p>
+    </div>
+  ) : null
+
+  const programsFooter = heldProgramsList || stayingProgramsList ? (
+    <div className="space-y-3">
+      {stayingProgramsList}
+      {heldProgramsList}
+    </div>
+  ) : undefined
 
   // Groups arrive as bare ids on `current.groupIds`. Resolve to full records
   // when we have them in the picker store; otherwise synthesize a placeholder
@@ -368,7 +500,7 @@ export function CollaboratorsEditScreen() {
   ]
 
   const currentGroupColumns: ColumnDef<CollaboratorGroup>[] = [
-    { id: 'name', header: translate('Name'), cell: (g) => g.name },
+    { id: 'name', header: translate('Name'), cell: (group) => <>{group.name}{(group as Partial<InlineNewCollaboratorGroup>).inlineNew ? <span className="ml-2 text-xs text-muted-foreground">{translate('new')}</span> : null}</> },
     {
       id: 'description',
       header: translate('Description'),
@@ -392,7 +524,7 @@ export function CollaboratorsEditScreen() {
   ]
 
   const groupPickerColumns: ColumnDef<CollaboratorGroup>[] = [
-    { id: 'name', header: translate('Name'), cell: (g) => g.name },
+    { id: 'name', header: translate('Name'), cell: (group) => <>{group.name}{(group as Partial<InlineNewCollaboratorGroup>).inlineNew ? <span className="ml-2 text-xs text-muted-foreground">{translate('new')}</span> : null}</> },
     {
       id: 'description',
       header: translate('Description'),
@@ -497,6 +629,7 @@ export function CollaboratorsEditScreen() {
           {error}
         </div>
       )}
+      <CollaboratorGroupCleanupNotice error={groupCleanupError} />
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <Card>
@@ -588,7 +721,7 @@ export function CollaboratorsEditScreen() {
               description={
                 formData.status === 'pending'
                   ? translate(
-                      'A pending collaborator is not credited for visits or sales yet. Choose Active to start crediting them now, or activate them later from the Collaborators list.'
+                      "A pending collaborator earns like anyone, and what they earn is paid once they're active. Choose Active to pay them now, or activate them later from the Collaborators list."
                     )
                   : undefined
               }
@@ -620,7 +753,25 @@ export function CollaboratorsEditScreen() {
 
         {isNew ? (
           <>
-            <AddToRow sections={addToSections} />
+            <div className="flex flex-wrap items-center gap-2 [&_.add-to-shell]:contents [&_.add-to-shell>div]:contents [&_.add-to-shell_[role=group]]:contents [&_[data-testid=added-to]]:order-first [&_[data-testid=added-to]]:w-full [&_[data-testid=added-to]]:basis-full">
+              <div className="add-to-shell">
+                <AddToRow sections={addToSections} />
+              </div>
+              {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
+                <CollaboratorGroupListDraft
+                  ownerName={formData.fullName}
+                  suggestedName={(name) => name.trim() === '' ? '' : fill(translate("{name}'s group"), { name })}
+                  nameWritten={translate("Written from this collaborator's name until you change it.")}
+                  savedWith={translate('Saved with this collaborator.')}
+                  members={current ? [{ collaboratorId: current.id }] : []}
+                  fixedMember={{ name: formData.fullName || translate('This collaborator'), email: formData.email }}
+                  onStage={(item) => {
+                    newGroups.stage(item)
+                    groupsStaged.stageAdd([item.group])
+                  }}
+                />
+              )}
+            </div>
 
             <BulkPickerModal
               open={picker === 'programs'}
@@ -720,10 +871,26 @@ export function CollaboratorsEditScreen() {
             fetchPrograms({ page: 1, perPage: 10, status: 'active,inactive,pending,draft' })
           }
           addButtonLabel={translate('Add Programs')}
+          footer={programsFooter}
         />
 
         {/* Collaborator Groups, which ship with Plus and up */}
         {import.meta.env.FEATURE_COLLABORATOR_GROUPS && (
+        <>
+        <div className="flex flex-wrap gap-2">
+          <CollaboratorGroupListDraft
+            ownerName={formData.fullName}
+            suggestedName={(name) => name.trim() === '' ? '' : fill(translate("{name}'s group"), { name })}
+            nameWritten={translate("Written from this collaborator's name until you change it.")}
+            savedWith={translate('Saved with this collaborator.')}
+            members={current ? [{ collaboratorId: current.id }] : []}
+            fixedMember={{ name: formData.fullName || translate('This collaborator'), email: formData.email }}
+            onStage={(item) => {
+              newGroups.stage(item)
+              groupsStaged.stageAdd([item.group])
+            }}
+          />
+        </div>
         <StagedMembershipManager<CollaboratorGroup, CollaboratorGroup>
           requires={{ action: 'update', target: 'collaborator_group' }}
           title={translate('Collaborator Groups')}
@@ -753,6 +920,7 @@ export function CollaboratorsEditScreen() {
           onOpenPicker={() => fetchGroups({ page: 1, perPage: 10 })}
           addButtonLabel={translate('Add Groups')}
         />
+        </>
         )}
 
         {/* Distributors Selection (conditional) */}
@@ -769,18 +937,33 @@ export function CollaboratorsEditScreen() {
               {distributors.length > 0 ? (
                 <div className="space-y-3">
                   {distributors.map((distributor) => (
-                    <div key={distributor.id} className="flex items-center space-x-2">
+                    <div key={distributor.id} className="flex items-start space-x-2">
                       <Checkbox
                         id={`distributor-${distributor.id}`}
                         checked={formData.distributorIds?.includes(distributor.id) || false}
                         onCheckedChange={() => toggleDistributor(distributor.id)}
                       />
-                      <Label
-                        htmlFor={`distributor-${distributor.id}`}
-                        className="text-sm font-normal cursor-pointer"
-                      >
-                        {distributor.name}
-                      </Label>
+                      <div>
+                        <Label
+                          htmlFor={`distributor-${distributor.id}`}
+                          className="text-sm font-normal cursor-pointer"
+                        >
+                          {distributor.name}
+                        </Label>
+                        {heldDistributorIds.has(distributor.id) ? (
+                          <span data-testid={`distributor-${distributor.id}-held`} className="block text-xs text-muted-foreground">
+                            {heldLine(distributor.collaboratorGroupId, formData.distributorIds?.includes(distributor.id) ?? false)}
+                          </span>
+                        ) : (
+                          ownDistributorIds?.includes(distributor.id) &&
+                          !formData.distributorIds?.includes(distributor.id) &&
+                          staysThrough(distributor.collaboratorGroupId) && (
+                            <span data-testid={`distributor-${distributor.id}-held`} className="block text-xs text-muted-foreground">
+                              {fill(translate('They stay in it through {group}.'), { group: staysThrough(distributor.collaboratorGroupId) as string })}
+                            </span>
+                          )
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -22,6 +22,7 @@ import { KeptTriggers } from '@service/components/kept-triggers/KeptTriggers'
 import { isRemovedIn, unavailableTriggers } from '@service/components/kept-triggers/unavailableTriggers'
 import { PlanUpgradeNotice } from '@service/components/plan-upgrade-notice'
 import { RegistryActionSelector } from '@service/components/registry-action-selector'
+import { SaleRulesBlock } from '@service/components/sale-rules-block'
 import {
   Button,
   Checkbox,
@@ -47,10 +48,12 @@ import { getFieldError, type ValidationError } from '@service/lib/validation'
 import { fill } from '@service/i18n/text'
 import { formatCurrencyOptionLabel } from '@service/utils/currency-formatter'
 import { ProgramPropertiesCard } from '../ProgramPropertiesCard'
+import { ProgramGroupField } from '@service/components/program-groups/ProgramGroupFieldSlot'
 import type { ProgramPropertiesDraft } from '../useProgramPropertiesDraft'
 import type { EngagementTypeValue, ProgramEditorValues } from './programEditorValues'
 import type { ProgramSectionKey } from './programSections'
 import type { ProgramEditorData } from './useProgramEditorData'
+import type { CollaboratorGroupCleanupError, CollaboratorGroupCopyState } from '@service/components/collaborator-groups/CollaboratorGroupFieldSlot'
 
 const CUSTOMER_LINKING_ACTION = 'bindCollaboratorToOpportunity'
 const DEFAULT_ENGAGEMENT: EngagementTypeValue = { enabled: false, calculationType: 'fixed', calculationArgs: { value: 1 } }
@@ -63,6 +66,7 @@ const helpTopicByRegistryId: Record<string, HelpTopic> = {
   manual: 'manual-attribution',
   collaboratorFormSubmitted: 'collaborator-form-submitted',
   boundCouponUsed: 'coupon-code-used',
+  opportunityBoundToCollaborator: 'linked-customer-purchase',
   saleFixedPerProduct: 'incentive-fixed-per-product',
   saleFixedPerTransaction: 'incentive-fixed-per-transaction',
   saleTransactionPercentage: 'incentive-percentage',
@@ -89,6 +93,7 @@ function engagementCopy(translate: (text: string) => string): Record<string, str
     manual: translate('You credit a collaborator by hand'),
     collaboratorFormSubmitted: translate('They submit a form a collaborator shared'),
     boundCouponUsed: translate("They use a collaborator's coupon code"),
+    opportunityBoundToCollaborator: translate('They buy as a linked customer'),
   }
 }
 
@@ -136,6 +141,14 @@ export interface ProgramSectionBodyProps {
    * place of staging them for an Update.
    */
   creating?: boolean
+  /** The saved program, or null until the wizard's first save answers. */
+  ownerId?: number | null
+  /** The group save failed after the program saved. */
+  programGroupError?: string
+  /** Retries only the group write after that failure. */
+  onRetryProgramGroup?: () => void
+  collaboratorGroupCopy?: CollaboratorGroupCopyState | null
+  collaboratorGroupError?: ReactNode | CollaboratorGroupCleanupError
 }
 
 /**
@@ -165,7 +178,7 @@ export function ProgramSectionBody(props: ProgramSectionBodyProps): ReactNode {
 const patchOf = (onChange: ProgramSectionBodyProps['onChange']) => (patch: Partial<ProgramEditorValues>) =>
   onChange((current) => ({ ...current, ...patch }))
 
-function BasicsBody({ values, onChange, data, errors, onLearnMore, properties }: ProgramSectionBodyProps) {
+function BasicsBody({ values, onChange, data, errors, properties, creating = false, ownerId = null, programGroupError, onRetryProgramGroup }: ProgramSectionBodyProps) {
   const { translate } = useTranslation()
   const patch = patchOf(onChange)
   const payoutCurrency = resolveCurrencyDefinition(values.units, data.currencies)
@@ -182,7 +195,7 @@ function BasicsBody({ values, onChange, data, errors, onLearnMore, properties }:
       </FormField>
       </FieldGrid>
 
-      <FieldGrid columns="three">
+      <FieldGrid columns="two">
         <div className="space-y-2">
           <Label htmlFor="status">{translate('Status')}</Label>
           <Select value={values.status} onValueChange={(value: ProgramStatus) => patch({ status: value })}>
@@ -228,38 +241,28 @@ function BasicsBody({ values, onChange, data, errors, onLearnMore, properties }:
           </Select>
         </FormField>
 
-      {data.supportsProgramGroups && (data.programGroups.length > 0 || data.programGroupsLoading || data.programGroupsFailed) && (
-        <div className="space-y-2">
-          <Label htmlFor="programGroup">
-            {translate('Program Group (Optional)')}
-            <HelpTooltip topic="program-groups" onLearnMore={onLearnMore} />
-          </Label>
-          {data.programGroupsFailed ? (
-            <p role="alert" className="text-sm text-destructive">
-              {translate("Program groups couldn't be loaded. Reload the page to try again.")}
-            </p>
-          ) : (
-          <Select value={values.programGroupId?.toString() || 'none'} onValueChange={(value) => patch({ programGroupId: value === 'none' ? null : parseInt(value) })}>
-            <SelectTrigger id="programGroup">
-              <SelectValue placeholder={translate('No group')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">{translate('No group')}</SelectItem>
-              {data.programGroupsLoading ? (
-                <div className="px-3 py-2 text-sm text-muted-foreground">{translate('Loading program groups...')}</div>
-              ) : (
-                data.programGroups.map((group) => (
-                  <SelectItem key={group.id} value={group.id.toString()}>
-                    {group.name}
-                  </SelectItem>
-                ))
-              )}
-            </SelectContent>
-          </Select>
-          )}
-        </div>
-      )}
       </FieldGrid>
+
+      {data.supportsProgramGroups && import.meta.env.FEATURE_PROGRAM_GROUPS && (
+        data.programGroupsFailed ? (
+          <p role="alert" className="text-sm text-destructive">{translate("Program groups couldn't be loaded")}</p>
+        ) : <ProgramGroupField
+          value={values.programGroupChoice}
+          onChange={(programGroupChoice) => onChange((current) => ({
+            ...current,
+            programGroupChoice,
+            programGroupId: programGroupChoice.kind === 'picked' || programGroupChoice.kind === 'change'
+              ? programGroupChoice.id
+              : programGroupChoice.kind === 'none'
+                ? null
+                : current.programGroupId,
+          }))}
+          owner={{ id: ownerId, name: values.name, previousGroupId: values.programGroupOriginalId }}
+          error={programGroupError}
+          onRetry={onRetryProgramGroup}
+          pendingHint={creating ? translate('Saved when you finish setup.') : undefined}
+        />
+      )}
 
       {properties && (
         <div className="space-y-2">
@@ -275,7 +278,8 @@ function BasicsBody({ values, onChange, data, errors, onLearnMore, properties }:
   )
 }
 
-function WhoBody({ values, onChange, data, creating }: ProgramSectionBodyProps) {
+function WhoBody({ values, onChange, data, creating, ownerId = null, collaboratorGroupCopy, collaboratorGroupError }: ProgramSectionBodyProps) {
+  const { translate } = useTranslation()
   const patch = patchOf(onChange)
   const shared = {
     recordKind: 'program' as const,
@@ -283,6 +287,12 @@ function WhoBody({ values, onChange, data, creating }: ProgramSectionBodyProps) 
     value: values.earners,
     onChange: (earners: ProgramEditorValues['earners']) => patch({ earners }),
     groups: data.collaboratorGroups,
+    groupStructures: data.groupStructures,
+    ownerId,
+    ownerName: values.name,
+    pendingHint: creating ? translate('Saved when you finish setup.') : undefined,
+    groupCopy: collaboratorGroupCopy,
+    groupError: collaboratorGroupError,
     candidates: data.candidates,
     candidatesLoading: data.candidatesLoading,
     candidatePagination: data.candidatePagination,
@@ -471,6 +481,9 @@ function RulesBody({ values, onChange, data, runningPostConversionActions, rules
   const after = rulesPart !== 'before'
   const patch = patchOf(onChange)
 
+  const saleRules = data.saleRules ?? []
+  // Every edition draws the sale rules, outside the customer filters' gate.
+  const showSaleRules = before && (data.saleRulesLoading === true || data.saleRulesFailed === true || values.saleRulesUnread === true || saleRules.length > 0)
   const showCustomerFilters = before && data.shipsCustomerFilters && data.canUseCustomerFilters && (data.engagementFilterTypes ?? []).length > 0
   const showCustomerFiltersPrompt = before && data.showsCustomerFiltersPrompt && !(data.shipsCustomerFilters && data.canUseCustomerFilters)
   const showAutoApprove = after && values.incentiveType !== 'leadFixed'
@@ -484,6 +497,18 @@ function RulesBody({ values, onChange, data, runningPostConversionActions, rules
 
   return (
     <div className="space-y-6">
+      {showSaleRules && (
+        <SaleRulesBlock
+          rules={saleRules}
+          saved={values.saleRules}
+          changes={values.saleRuleChanges}
+          onChange={(next) => patch({ saleRuleChanges: next })}
+          loading={data.saleRulesLoading === true}
+          failed={data.saleRulesFailed === true}
+          unread={values.saleRulesUnread === true}
+          idPrefix="program-sale-rule"
+        />
+      )}
       {showCustomerFiltersPrompt && (
         <div className="space-y-2" id="customer-filters">
           <h3 className="text-sm font-medium">{translate('Customer filters')}</h3>
@@ -530,7 +555,7 @@ function RulesBody({ values, onChange, data, runningPostConversionActions, rules
           {withheldCustomerLinkingAction && <PlanUpgradeNotice className="mt-3" feature={translate('lifetime customer links')} plan="plus" />}
         </div>
       )}
-      {rulesPart === 'before' && !showCustomerFilters && !showCustomerFiltersPrompt && (
+      {rulesPart === 'before' && !showSaleRules && !showCustomerFilters && !showCustomerFiltersPrompt && (
         <p className="text-sm text-muted-foreground">{translate('Your plan has no rules to set before a sale. Select Continue.')}</p>
       )}
       {rulesPart === 'after' && !showAutoApprove && !showActions && (

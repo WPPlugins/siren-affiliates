@@ -16,6 +16,8 @@ import {
 import { fill, useTranslation } from '@service/i18n'
 import { useImportJobPolling } from '@service/hooks/useImportJobPolling'
 import { ProgressView } from './ProgressView'
+import { entriesNotImported } from '@service/screens/enrollers/recipeEnrollers'
+import { ImportResultsMore } from '@service/screens/enrollers/RecipeEnrollerResults'
 
 const COMPLETE_SAMPLE_SIZE = 10
 
@@ -173,7 +175,9 @@ function CompleteView({ snapshot, recipeName }: { snapshot: ImportJobSnapshot; r
   const { translate, translatePlural } = useTranslation()
   const created = snapshot.created
   const processed = snapshot.perStanzaProcessed
-  const total = snapshot.processedItems
+  // Some entries count as handled, so progress reaches its total, without
+  // being imported, such as one a paid edition's section did not set up.
+  const total = Math.max(0, snapshot.processedItems - entriesNotImported(snapshot))
 
   const rows = STANZA_DISPLAY_ORDER.map((type) => ({
     type,
@@ -240,6 +244,7 @@ function CompleteView({ snapshot, recipeName }: { snapshot: ImportJobSnapshot; r
           )
         })}
 
+        <ImportResultsMore snapshot={snapshot} />
         <LinkedRecords records={snapshot.linkedRecords ?? []} />
 
         <div className="flex gap-3">

@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from '@service/components/ui'
 import { fill, useTranslation } from '@service/i18n'
+import { enrollerSectionNouns, enrollerSwitchLine } from '@service/screens/enrollers/recipeEnrollers'
 import { ProgramStatusBadge } from '@service/screens/programs/ProgramStatusBadge'
 import { useRecipeImportStore } from '@service/stores/recipes'
 import {
@@ -540,15 +541,23 @@ function CreatedRows({ sections, recipe, keyName }: { sections: PreviewSection[]
       {sections.map((section) =>
         section.type === 'distributors' && distributors.length > 0 ? (
           <CreatedDistributors
-            key={section.type}
+            key={`${section.type}:${section.category}`}
             distributors={distributors}
             keyName={keyName}
             lineFor={(name) => createdLine({ ...section, count: 1, samples: [{ key: name, name, meta: [] }] }, i18n)}
             note={note(section)}
           />
         ) : (
-          <li key={section.type} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 text-sm">
-            <p className="min-w-0 break-words">{createdLine(section, i18n)}</p>
+          // A section can come twice, once for what will be set up and once for what the import will refuse.
+          <li key={`${section.type}:${section.category}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 text-sm">
+            <div className="min-w-0 space-y-0.5">
+              <p className="break-words">{createdLine(section, i18n)}</p>
+              {enrollerSwitchLine(section, i18n) !== '' && (
+                <p className="break-words text-muted-foreground" data-testid="recipe-switch">
+                  {enrollerSwitchLine(section, i18n)}
+                </p>
+              )}
+            </div>
             {note(section)}
           </li>
         ),
@@ -655,6 +664,8 @@ const SECTION_NOUNS: Partial<Record<string, [string, string]>> = {
   mappings: ['a link to an outside record', 'links to outside records'],
   notifications: ['a notification', 'notifications'],
   customEvents: ['a custom event', 'custom events'],
+  // A paid edition's own sections, where it ships them.
+  ...enrollerSectionNouns(),
 }
 
 /**

@@ -66,7 +66,7 @@ class CustomerIdentitiesTable extends Table implements PropertyReferenceTable
 
     public function getTableVersion(): string
     {
-        return '1';
+        return '2';
     }
 
     /**
@@ -83,6 +83,20 @@ class CustomerIdentitiesTable extends Table implements PropertyReferenceTable
             new Column('name', 'VARCHAR', [CustomerIdentity::NAME_LENGTH], "NOT NULL DEFAULT ''"),
             // When a sale, sign-in or store event last named this identity.
             new Column('lastSeenAt', 'DATETIME', null, 'DEFAULT NULL'),
+            // The two account facts the last sale the store forwarded for
+            // this identity stated: whether the customer holds an account
+            // there, and whether it is the store's staff. 1, 0, or NULL for
+            // "can't tell". Only Siren Cloud writes or reads them, and its
+            // column sync adds them on boot (Application::migrate()).
+            // WordPress creates the table with CREATE TABLE IF NOT EXISTS and
+            // never reads the version below, so a site that has the older
+            // table keeps it as it is, and no upgrade routine adds the
+            // columns there: a standalone site reads, creates, renames and
+            // deletes identities without them, and an identity from such a
+            // table says "can't tell" (CustomerIdentitiesOlderTableFlowTest).
+            // The version is raised to say the definition changed.
+            new Column(CustomerIdentity::HOLDS_ACCOUNT_COLUMN, 'TINYINT', [1], 'NULL DEFAULT NULL'),
+            new Column(CustomerIdentity::STAFF_COLUMN, 'TINYINT', [1], 'NULL DEFAULT NULL'),
         ]);
     }
 

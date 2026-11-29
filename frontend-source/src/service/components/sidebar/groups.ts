@@ -1,5 +1,6 @@
 import { CirclePlus, SlidersHorizontal, Target, Gift } from 'lucide-react'
 import { supports } from '@core/constants/features'
+import { ENROLLER_MENU_PAGES } from '@service/screens/enrollers/enrollerLinks'
 
 /**
  * The pages a platform adds to the menu, each off unless it says so. Siren
@@ -12,6 +13,7 @@ export interface SidebarPageFlags {
   showProducts: boolean
   showCustomers: boolean
   showApplicationForms: boolean
+  showNotifications: boolean
   showApplications: boolean
   showCurrencies: boolean
 }
@@ -47,9 +49,10 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
     icon: CirclePlus,
     pages: [
       { to: '/programs', label: 'Programs', shows: () => !!supports.programs },
-      { to: '/program-groups', label: 'Program groups', shows: () => !!supports.programGroups },
       { to: '/distributors', label: 'Distributors', shows: () => !!supports.distributors },
       { to: '/application-forms', label: 'Application forms', shows: (flags) => flags.showApplicationForms },
+      { to: '/notifications', label: 'Notifications', shows: (flags) => flags.showNotifications },
+      ...ENROLLER_MENU_PAGES,
     ],
   },
   {
@@ -59,7 +62,6 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
     pages: [
       { to: '/collaborators', label: 'Collaborators', shows: () => !!supports.collaborators },
       { to: '/applications', label: 'Applications', shows: (flags) => flags.showApplications },
-      { to: '/collaborator-groups', label: 'Collaborator groups', shows: () => !!supports.collaboratorGroups },
     ],
   },
   {

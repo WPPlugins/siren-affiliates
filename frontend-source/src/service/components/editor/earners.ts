@@ -1,4 +1,9 @@
 import type { UseStagedMembershipApi } from '@service/components/staged-membership'
+import {
+  collaboratorGroupChoiceFromId,
+  collaboratorGroupChoiceReady,
+  type CollaboratorGroupChoice,
+} from '@service/components/collaborator-groups/CollaboratorGroupFieldSlot'
 
 /**
  * Who can earn, as the editors hold it. One mode at a time.
@@ -13,10 +18,23 @@ export interface EarnerSelection {
   collaboratorGroupId: number | null
   /** The saved direct picks in `direct` mode, otherwise empty. */
   collaboratorIds: number[]
+  /** The unsaved choose-or-make state. Omitted records read from collaboratorGroupId. */
+  collaboratorGroupChoice?: CollaboratorGroupChoice
 }
 
 /** The part of the staged membership the editors read. */
 export type StagedEarners = Pick<UseStagedMembershipApi<{ id: number }>, 'pendingAdditions' | 'pendingRemovalIds'>
+
+/** The group field choice that counts in this mode. */
+export function collaboratorGroupChoiceOf(value: EarnerSelection): CollaboratorGroupChoice {
+  if (value.mode !== 'group') return collaboratorGroupChoiceFromId(null)
+  return value.collaboratorGroupChoice ?? collaboratorGroupChoiceFromId(value.collaboratorGroupId)
+}
+
+/** Whether the group tab has a saved pick or a ready inline draft. */
+export function hasCollaboratorGroupChoice(value: EarnerSelection): boolean {
+  return value.mode !== 'group' || collaboratorGroupChoiceReady(collaboratorGroupChoiceOf(value))
+}
 
 /**
  * The selection with the staged changes applied, for a save, the closed

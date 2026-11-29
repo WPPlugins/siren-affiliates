@@ -44,6 +44,8 @@ final class PayoutNoteWords
         return match ($reason) {
             PayoutSkipReasons::OwnerEmailUnconfirmed => "the organization's owner has not confirmed their email address",
             PayoutSkipReasons::CollaboratorGone => 'the collaborator is in the trash or deleted',
+            PayoutSkipReasons::CollaboratorNotYetActive => "the collaborator isn't active yet. Siren sends it once they're active",
+            PayoutSkipReasons::CollaboratorNeverActive => 'the collaborator was turned away before they were ever active',
             PayoutSkipReasons::NoAutofulfiller => "no automatic payout method is set for {$for}",
             PayoutSkipReasons::MethodUnavailable => "the payout method set for {$for} is not available here",
             PayoutSkipReasons::PlanLacksCapability => "the current plan does not include the payout method set for {$for}",

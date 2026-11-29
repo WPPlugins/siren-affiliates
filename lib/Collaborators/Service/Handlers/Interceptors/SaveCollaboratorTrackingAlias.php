@@ -4,16 +4,17 @@ namespace Siren\Collaborators\Service\Handlers\Interceptors;
 
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
-use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
-use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
 use Siren\Collaborators\Core\Exceptions\TrackingCodeTakenException;
 use Siren\Collaborators\Core\Services\TrackingCodeService;
 use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
+use Siren\Collaborators\Service\Rest\Listeners\CollaboratorSaveListener;
 
 /**
  * Saves the tracking code sent with a collaborator create or update request.
+ * Any other route that raises the event, such as a bulk action carrying a
+ * `trackingId`, writes nothing ({@see CollaboratorSaveListener}).
  *
  * On create, the collaborator already has a code by the time this runs:
  * GenerateCollaboratorTrackingAlias writes one as soon as the record exists.
@@ -31,9 +32,8 @@ use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
  * holds when two requests race.
  *
  * @see TrackingCodeService
- * @extends CanHandle<CollaboratorActionEvent>
  */
-class SaveCollaboratorTrackingAlias implements CanHandle
+class SaveCollaboratorTrackingAlias extends CollaboratorSaveListener
 {
     protected TrackingCodeService $trackingCodes;
     protected LoggerStrategy $logger;
@@ -47,18 +47,13 @@ class SaveCollaboratorTrackingAlias implements CanHandle
     }
 
     /**
-     * @param CollaboratorActionEvent $event
      * @return void
      * @throws RestException When the code is taken (400) or cannot be saved (500).
      */
-    public function handle(Event $event): void
+    protected function save(CollaboratorActionEvent $event): void
     {
         $request = $event->getRequest();
         $action = $event->getAction();
-
-        if ($action !== ActionTypes::Create && $action !== ActionTypes::Update) {
-            return;
-        }
 
         $trackingId = $request->getParam('trackingId');
 

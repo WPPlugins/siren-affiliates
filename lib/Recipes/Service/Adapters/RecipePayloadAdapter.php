@@ -140,6 +140,24 @@ class RecipePayloadAdapter
             }
         }
 
+        $conditionSets = $data['conditionSets'] ?? [];
+        if (is_array($conditionSets)) {
+            foreach ($conditionSets as $key => $setData) {
+                if (is_array($setData)) {
+                    $builder->addConditionSet((string) $key, $setData);
+                }
+            }
+        }
+
+        $enrollers = $data['enrollers'] ?? [];
+        if (is_array($enrollers)) {
+            foreach ($enrollers as $key => $enrollerData) {
+                if (is_array($enrollerData)) {
+                    $builder->addEnroller((string) $key, $enrollerData);
+                }
+            }
+        }
+
         return $builder->build();
     }
 }

@@ -4,7 +4,10 @@ namespace Siren\Recipes\Service\Listeners;
 
 use Siren\Collaborators\Core\Exceptions\TrackingCodeTakenException;
 use Siren\Collaborators\Core\Services\CollaboratorFields;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Collaborators\Core\Models\MembershipPlace;
 use Siren\Collaborators\Core\Services\CollaboratorJoins;
+use Siren\Collaborators\Core\Services\MembershipLedger;
 use Siren\Collaborators\Core\Services\TrackingCodeService;
 use Siren\Collaborators\Service\Services\ImportedCollaboratorEmails;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
@@ -42,7 +45,14 @@ use Siren\Recipes\Service\Exceptions\RecipeCollaboratorRefused;
  * default) reuses them and adds what the entry names, update also sets their
  * name, status, referral code and custom fields, and skip leaves them alone.
  * What a recipe adds a collaborator it found to is announced through
- * {@see CollaboratorJoins}. Aliases are created per-entry. A duplicate alias
+ * {@see CollaboratorJoins}, with the recipe as the cause, naming the member
+ * who applied it.
+ *
+ * Programs are bound through the {@see MembershipLedger} with the recipe as
+ * the cause, for every program the entry names, whether or not the person
+ * is in it already. A program they are in already gets the recipe's hold
+ * beside the holds there, so an enroller letting go of them, or its time
+ * limit running out, leaves them in. Aliases are created per-entry. A duplicate alias
  * (same code and type) counts as written, so re-applying is idempotent.
  *
  * A referral code is set exactly as given, and replaces the code Siren
@@ -79,6 +89,7 @@ class CreateRecipeCollaborators implements CanHandle
         protected CollaboratorFields $fields,
         protected ProgramDatastore $programs,
         protected ImportedCollaboratorEmails $emails,
+        protected MembershipLedger $ledger,
     ) {
     }
 
@@ -156,7 +167,13 @@ class CreateRecipeCollaborators implements CanHandle
                 $this->writeBindings($collaborator, $data, $event, $notes);
                 $this->writeFields($collaborator, $entry, $created, $notes);
 
-                $this->joins->announceSince($before);
+                $this->joins->announceSince($before, self::causeOf($event));
+
+                // One the recipe created was paid nothing before it, so what
+                // it bound her to may start her money.
+                if ($created) {
+                    $this->joins->announceCreated($collaborator->getId());
+                }
 
                 return [$collaborator, $created];
             });
@@ -266,7 +283,7 @@ class CreateRecipeCollaborators implements CanHandle
 
             return $updated;
         } catch (RecordNotFoundException $e) {
-            throw new DatastoreErrorException('The collaborator was removed while the recipe was applied.', 0, $e);
+            throw new DatastoreErrorException('The collaborator was removed while the recipe was applied.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 
@@ -483,9 +500,12 @@ class CreateRecipeCollaborators implements CanHandle
     }
 
     /**
+     * Puts the collaborator in the program through the ledger with the
+     * recipe's cause. A program they are in already gets the recipe's hold
+     * and throws nothing.
+     *
      * @param list<string> $notes
      * @throws DatastoreErrorException
-     * @throws DuplicateEntryException
      */
     protected function bindProgram(Collaborator $collaborator, ?string $programKey, ?int $programId, RecipeApplyRequested $event, array &$notes): void
     {
@@ -508,10 +528,16 @@ class CreateRecipeCollaborators implements CanHandle
             return;
         }
 
-        $this->collaboratorDatastore->addCollaboratorToProgram(
-            $collaborator->getId(),
-            $programId,
-        );
+        $this->ledger->add(MembershipPlace::program($programId), [$collaborator->getId()], self::causeOf($event));
+    }
+
+    /**
+     * The recipe being applied, naming the member who applied it. Recipes
+     * are not stored records, so the cause names no record.
+     */
+    protected static function causeOf(RecipeApplyRequested $event): MembershipCause
+    {
+        return MembershipCause::recipe(null, $event->getActorId());
     }
 
     /**

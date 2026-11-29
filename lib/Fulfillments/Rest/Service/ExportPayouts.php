@@ -136,16 +136,9 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
         $user = $request->getUser();
         $writer = new CsvWriter();
 
-        // Spills to disk past two megabytes, so a large export does not sit
-        // in memory twice while it is being built.
-        $csv = fopen('php://temp/maxmemory:2097152', 'w+');
-        if ($csv === false) {
-            $this->response->setError('Something went wrong when preparing the export.', 500);
-
-            return $this->response;
-        }
-
-        fwrite($csv, $writer->row(self::CSV_HEADER));
+        // The export is built as one string, which is what the response
+        // carries. Each row is appended, so it never sits in memory twice.
+        $contents = $writer->row(self::CSV_HEADER);
 
         $exportedIds = [];
 
@@ -166,21 +159,19 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
                 $collaborators = $this->loadCollaborators($payouts);
 
                 foreach ($payouts as $payout) {
-                    fwrite($csv, "\n" . $writer->row(
+                    $contents .= "\n" . $writer->row(
                         $this->buildPayoutRow($payout, $collaborators[$payout->getCollaboratorId()] ?? null)
-                    ));
+                    );
                     $exportedIds[] = $payout->getId();
                 }
             }
         } catch (DatastoreErrorException $e) {
-            fclose($csv);
             $this->response->setError('Something went wrong when building the export. No payout was changed.', 500);
 
             return $this->response;
         }
 
         if ($exportedIds === []) {
-            fclose($csv);
             $this->response->setJson([
                 'success' => true,
                 'csv' => '',
@@ -191,10 +182,6 @@ class ExportPayouts implements Controller, HasMiddleware, HasValidations, HasInt
 
             return $this->response;
         }
-
-        rewind($csv);
-        $contents = (string) stream_get_contents($csv);
-        fclose($csv);
 
         // Mark as paid if requested. The status write, datePaid stamp, per-record
         // already-paid guard, and PayoutPaid broadcast are owned by

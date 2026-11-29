@@ -52,6 +52,13 @@ use Siren\Collaborators\Rest\Service\Middleware\MutateCreateCollaboratorArgument
 use Siren\Collaborators\Rest\Service\Services\CollaboratorFromRequestService;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
 use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
+use Siren\Validations\Core\IsBoolean;
+use Siren\Collaborators\Service\Services\PlacesListedWithGroups;
+use Siren\Collaborators\Service\Services\CollaboratorMembershipLists;
+use Siren\Core\Service\Interceptors\AfterSuccess;
+use Siren\Collaborators\Core\Services\CollaboratorJoins;
+use Siren\Collaborators\Core\Models\MembershipCause;
+use Siren\Core\Core\Services\CurrentMemberId;
 
 /**
  * POST /collaborators: creates a collaborator.
@@ -105,7 +112,11 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
         OpportunityIdResponseInterceptor $opportunityIdResponseInterceptor,
         ReferencedRecordsMiddlewareFactory $references,
         TrackingCodeService $trackingCodes,
-        protected HeldCollaboratorCreate $heldCreates
+        protected HeldCollaboratorCreate $heldCreates,
+        protected CollaboratorMembershipLists $membershipLists,
+        protected ?PlacesListedWithGroups $listedWithGroups = null,
+        protected ?CollaboratorJoins $joins = null,
+        protected ?CurrentMemberId $member = null
     )
     {
         $this->held = new \WeakMap();
@@ -142,13 +153,20 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
             // a collaborator has no nickname.
             'nickname' => (new ValidationSet())->setRequired()
                 ->addValidation(fn() => new IsText(Collaborator::NICKNAME_LENGTH)),
+            // A null list is a list left out, as on WordPress, which never
+            // validates a null.
             'programs' => (new ValidationSet())->addValidation(fn() => (new InOrder(
-                IsListOf::ofIds(),
-                new IdsExist($this->programDatastore, $this->logger)
+                IsListOf::ofIds()->nullable(),
+                new Unless(fn(Request $request): bool => $request->getParam('programs') === null, new IdsExist($this->programDatastore, $this->logger))
             ))),
             // Bound by listeners of the action event, which unpack them into typed calls.
             'distributors' => (new ValidationSet())->addValidation(fn() => IsListOf::ofIds()->nullable()),
             'groups' => (new ValidationSet())->addValidation(fn() => IsListOf::ofIds()->nullable()),
+            // True when `programs` and `distributors` name the person's own
+            // places only, as the editor sends them. Without it a place the
+            // person already holds another way, such as through a group, is
+            // read as repeated and not added.
+            'ownPlacesOnly' => (new ValidationSet())->addValidation(fn() => (new IsBoolean())->nullable()),
             'email' => (new ValidationSet())
                 ->setRequired()
                 ->addValidation(fn() => new InOrder(
@@ -196,6 +214,8 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
                     throw new RestException('Something went wrong when trying to complete the request.', [], 500);
                 }
             }),
+            // A list of places the plan leaves out is refused before it is checked.
+            $this->membershipLists->planGate(),
             new ValidationMiddleware($this),
             // Every record this request names must exist in the caller's scope.
             $this->references->forSubject(Collaborator::class, [
@@ -237,6 +257,8 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
     public function getInterceptors(Request $request, Response $response): array
     {
         $interceptors = [$this->responseNormalizerInterceptor, $this->opportunityIdResponseInterceptor];
+        /** @var CollaboratorActionEvent|null $actionEvent */
+        $actionEvent = null;
 
         // A held create made only the store's held record, which binds
         // nothing until the person confirms, so nothing announces a create.
@@ -247,8 +269,39 @@ class CreateNewCollaborator implements Controller, HasValidations, HasMiddleware
         return [
             // Listeners of the action event write the record's related rows, so it
             // is only broadcast when the record itself was saved.
-            new OnSuccess(new EventInterceptor(fn() => new CollaboratorActionEvent(ActionTypes::Create, $request, $response), $this->event)),
+            new OnSuccess(new EventInterceptor(function () use (&$actionEvent, $request, $response) {
+                return $actionEvent = new CollaboratorActionEvent(ActionTypes::Create, $request, $response, true);
+            }, $this->event)),
+            // The places the listeners left for the groups the request puts the person in.
+            new AfterSuccess(function () use (&$actionEvent) {
+                $this->listedWithGroups?->settle($actionEvent);
+            }),
+            // After every place above is added: someone made with places
+            // picked has joined them, as an edit a moment later would.
+            new AfterSuccess(function () use (&$actionEvent) {
+                $this->announceJoin($actionEvent);
+            }),
             ...$interceptors,
         ];
+    }
+
+    /**
+     * Announces one join for everything the new collaborator holds, naming
+     * the signed-in member as the cause, as an edit does. It goes out inside
+     * the request's unit of work, so what it sets off that writes, such as
+     * an enroller, waits for the create to be saved. Someone created not
+     * active joins nothing.
+     *
+     * @throws \Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException When the announcement cannot read or write what it needs.
+     */
+    protected function announceJoin(?CollaboratorActionEvent $actionEvent): void
+    {
+        $collaboratorId = $actionEvent?->getCollaboratorId() ?? 0;
+
+        if ($collaboratorId <= 0) {
+            return;
+        }
+
+        $this->joins?->announceCreated($collaboratorId, MembershipCause::person($this->member?->get()));
     }
 }

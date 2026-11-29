@@ -120,7 +120,9 @@ class RegisterCustomerPrivacyTools implements CanHandle
         } catch (CustomerDataRequestFailedException $e) {
             $this->logger->warning('A customer data export from WordPress\'s privacy tools could not finish.');
 
-            return new WP_Error('siren_customer_data_export_failed', $e->getMessage());
+            // WordPress's privacy tools put an exporter's error message into
+            // the page as HTML, so it goes escaped.
+            return new WP_Error('siren_customer_data_export_failed', esc_html($e->getMessage()));
         }
 
         return [
@@ -158,14 +160,14 @@ class RegisterCustomerPrivacyTools implements CanHandle
         } catch (CustomerDataRequestFailedException $e) {
             $this->logger->warning('A customer data erasure from WordPress\'s privacy tools could not finish.');
 
-            return ['items_removed' => false, 'items_retained' => true, 'messages' => [$e->getMessage()], 'done' => true];
+            return ['items_removed' => false, 'items_retained' => true, 'messages' => self::html([$e->getMessage()]), 'done' => true];
         }
 
         if (!$report->wasFound()) {
             return [
                 'items_removed' => false,
                 'items_retained' => false,
-                'messages' => [__('Siren holds nothing it can find by this email address.', 'siren-affiliates')],
+                'messages' => self::html([__('Siren holds nothing it can find by this email address.', 'siren-affiliates')]),
                 'done' => true,
             ];
         }
@@ -179,9 +181,21 @@ class RegisterCustomerPrivacyTools implements CanHandle
         return [
             'items_removed' => $report->getRemoved() > 0,
             'items_retained' => $report->getRetained() > 0 || !$report->isComplete(),
-            'messages' => $messages,
+            'messages' => self::html($messages),
             'done' => true,
         ];
+    }
+
+    /**
+     * Eraser messages as HTML. WordPress's privacy tools put each message
+     * into the page as a list item's HTML, so a message is text escaped once.
+     *
+     * @param list<string> $messages
+     * @return list<string>
+     */
+    protected static function html(array $messages): array
+    {
+        return array_map(static fn(string $message): string => esc_html($message), $messages);
     }
 
     /**

@@ -65,12 +65,14 @@ const PHONE_DIALOG =
 type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   /** On a phone inside the portal, push a history entry so back closes the dialog. Default true. */
   phoneHistory?: boolean
+  /** Leaves out the corner Close button, for a dialog that asks for one of its own buttons. Default false. */
+  hideClose?: boolean
 }
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, style, phoneHistory = true, ...props }, ref) => {
+>(({ className, children, style, phoneHistory = true, hideClose = false, ...props }, ref) => {
   const slice = useVisibleSlice()
   const phone = usePhoneOverlay()
   const backRef = React.useRef<HTMLButtonElement>(null)
@@ -96,10 +98,12 @@ const DialogContent = React.forwardRef<
       ) : (
         <>
           {children}
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
-            <X className="h-4 w-4" />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
+          {!hideClose && (
+            <DialogPrimitive.Close className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+              <X className="h-4 w-4" />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          )}
         </>
       )}
     </DialogPrimitive.Content>
@@ -108,13 +112,18 @@ const DialogContent = React.forwardRef<
 })
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
+/**
+ * Below `sm` the header centres its title. The title then keeps the close
+ * button's room on both sides, so it stays centred and wraps before the
+ * button.
+ */
 const DialogHeader = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      'flex flex-col space-y-1.5 text-center sm:text-left',
+      'flex flex-col space-y-1.5 text-center sm:text-left max-sm:[&>h2]:px-8',
       className
     )}
     {...props}
@@ -136,6 +145,12 @@ const DialogFooter = ({
 )
 DialogFooter.displayName = 'DialogFooter'
 
+/**
+ * Below `sm` the title keeps 32 px on its right free for the close button in
+ * the corner, which reaches 40 px in, past the dialog's padding. A long word
+ * wraps rather than running under it. In a phone's bar there is no corner
+ * button, and the title truncates.
+ */
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
@@ -146,7 +161,8 @@ const DialogTitle = React.forwardRef<
       <DialogPrimitive.Title
         ref={ref}
         className={cn(
-          'text-lg font-semibold leading-none tracking-tight',
+          'text-lg font-semibold leading-none tracking-tight break-words',
+          !inBar && 'max-sm:pr-8',
           className,
           inBar && 'truncate'
         )}

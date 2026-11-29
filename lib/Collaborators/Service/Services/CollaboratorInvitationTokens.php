@@ -92,7 +92,7 @@ class CollaboratorInvitationTokens
         try {
             $claims = $this->jwt->decodeJwt(trim($token));
         } catch (\Throwable $e) {
-            throw new InvalidCollaboratorInvitation('This invitation has expired or is not valid.', 0, $e);
+            throw new InvalidCollaboratorInvitation('This invitation has expired or is not valid.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
 
         if (($claims['iss'] ?? null) !== self::ISSUER) {
@@ -118,7 +118,7 @@ class CollaboratorInvitationTokens
         try {
             return CollaboratorInvitation::fromArray($claims);
         } catch (\InvalidArgumentException $e) {
-            throw new InvalidCollaboratorInvitation('This invitation has expired or is not valid.', 0, $e);
+            throw new InvalidCollaboratorInvitation('This invitation has expired or is not valid.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 

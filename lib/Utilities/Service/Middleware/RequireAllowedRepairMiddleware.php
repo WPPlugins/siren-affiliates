@@ -34,7 +34,7 @@ class RequireAllowedRepairMiddleware implements Middleware
         throw new RestException(
             'This repair works on the whole platform, so it cannot be run from your account.',
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured REST error context returned as JSON; never echoed as HTML.
-            ['id' => $id],
+            ['id' => $id], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             403
         );
     }

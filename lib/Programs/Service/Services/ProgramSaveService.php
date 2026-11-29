@@ -18,10 +18,13 @@ use Siren\Programs\Core\Exceptions\ProgramSaveBusyException;
 use Siren\Programs\Core\Exceptions\ProgramStatusNotAllowedException;
 use Siren\Programs\Core\Interfaces\CollaboratorGroupSaveLock;
 use Siren\Programs\Core\Interfaces\ProgramSaveLock;
+use Siren\Programs\Core\Models\MoneyAssumption;
+use Siren\Programs\Core\Models\MoneyBefore;
 use Siren\Programs\Core\Models\Program;
 use Siren\Programs\Core\Models\ProgramSave;
 use Siren\Programs\Core\Models\ProgramSaveOutcome;
 use Siren\Programs\Core\Models\ProgramStatusRead;
+use Siren\Programs\Core\Services\MoneyFlips;
 use Siren\Programs\Core\Services\ProgramStatusTransitions;
 
 /**
@@ -117,6 +120,17 @@ use Siren\Programs\Core\Services\ProgramStatusTransitions;
  *    comes back.
  * 10. The unit saves only on SAVED. The locks are let go after it ends.
  *
+ * **Money flips.** When the service holds MoneyFlips, a save that reaches
+ * its writes takes the program's money verdict first, before the before step,
+ * the status write or any of the caller's writes (MoneyFlips::beforeSource()),
+ * and hands it back once everything is written and the finish step has
+ * accepted (MoneyFlips::after()), before ProgramStatusChanged goes out. A
+ * save that moved the program between paying money and not (units, or a move
+ * out of or into draft or the trash) opens one flip or release sweep and
+ * returns, so a big program never times the save out. A create has nothing to
+ * read before it, so it hands back a verdict of no once the program and its
+ * members are written. A save that is refused or undone opens nothing.
+ *
  * A Throwable from inside the held work, the before step, the caller's
  * writes, the finish step, the insert, a status write, or a
  * ProgramStatusChanged listener (any throw inside an open unit, and any
@@ -153,7 +167,8 @@ class ProgramSaveService
         protected ?ProgramBoundGroup $boundGroup = null,
         protected ?UnitOfWork $unitOfWork = null,
         protected ?EventStrategy $events = null,
-        protected ?ProgramDatastore $programs = null
+        protected ?ProgramDatastore $programs = null,
+        protected ?MoneyFlips $flips = null
     ) {
     }
 
@@ -391,10 +406,13 @@ class ProgramSaveService
     protected function statusOnly(ProgramSave $save, int $programId, ?int $groupId, ProgramStatusRead $read): ProgramSaveOutcome
     {
         $to = $this->targetOf($save, $read);
+        $money = $this->flips?->beforeSource(MoneyAssumption::withoutProgram($programId));
 
         if (!$this->statusWriter->write($programId, $read, $to, $save->getActorId())) {
             return ProgramSaveOutcome::statusChanged($programId, $groupId, $read);
         }
+
+        $this->flipped($money);
 
         return $this->reported($save, $programId, $groupId, $read, $to, null) ?? ProgramSaveOutcome::saved($programId, $groupId, $read, null);
     }
@@ -408,6 +426,7 @@ class ProgramSaveService
         assert($unit !== null);
         $to = $this->targetOf($save, $read);
         $statusFirst = $unit->isActive();
+        $money = $this->flips?->beforeSource(MoneyAssumption::withoutProgram($programId));
 
         $before = $save->getBefore();
         if ($before !== null) {
@@ -444,6 +463,8 @@ class ProgramSaveService
 
             return ProgramSaveOutcome::undone($programId, $groupId, $read, $result);
         }
+
+        $this->flipped($money);
 
         return $this->reported($save, $programId, $groupId, $read, $to, $result) ?? ProgramSaveOutcome::saved($programId, $groupId, $read, $result);
     }
@@ -506,6 +527,9 @@ class ProgramSaveService
                 return ProgramSaveOutcome::undone($programId, $groupId, null, $result);
             }
 
+            // A create has nothing to read before it: the program did not pay anyone until now.
+            $this->flipped($this->flips !== null ? MoneyBefore::source(false, MoneyAssumption::withoutProgram($programId)) : null);
+
             return ProgramSaveOutcome::saved($programId, $groupId, null, $result);
         } catch (\Throwable $e) {
             if ($unfinished !== null && !$e instanceof DatastoreErrorException && !$this->unitActive()) {
@@ -515,6 +539,19 @@ class ProgramSaveService
             $this->abandon($unfinished, $status);
 
             throw $e;
+        }
+    }
+
+    /**
+     * Hands the money verdict taken before the writes back to MoneyFlips, which
+     * opens a sweep when the program started or stopped paying money.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function flipped(?MoneyBefore $before): void
+    {
+        if ($before !== null && $this->flips !== null) {
+            $this->flips->after($before);
         }
     }
 

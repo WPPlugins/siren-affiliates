@@ -8,15 +8,18 @@ use Siren\WordPress\Integration\Customers\WordPressCustomerFacts;
 use WC_Order;
 
 /**
- * Identifies the shopper behind a WooCommerce checkout.
+ * Names the shopper behind a WooCommerce order.
  *
- * It runs in the shopper's own checkout request, so their tracking cookie is
- * theirs. A shopper with an account is named by it. A guest, whose order has
+ * The checkout step runs in the shopper's own checkout request, so their
+ * tracking cookie is theirs. The sale names its buyer through
+ * {@see factFor()}, in whatever request raises it: the shopper's checkout, a
+ * payment gateway's callback, staff confirming the order, or an importer.
+ * factFor reads only the order, never the request, so the buyer is always
+ * the order's.
+ *
+ * A shopper with an account is named by it. A guest, whose order has
  * customer id 0, is named by the hash of their billing email, under
  * WooCommerce. The billing email is hashed here and dropped.
- *
- * A checkout that isn't on a tracked visit identifies no one, so Siren never
- * keeps a customer that touched none of its data.
  */
 class CustomerTransformerService
 {
@@ -54,7 +57,8 @@ class CustomerTransformerService
 
     /**
      * The customer an order names: the account that placed it, or the guest
-     * by their billing email.
+     * by their billing email. The order names itself as the record, so a
+     * warning that the email could not be hashed says which order it was.
      */
     public function factFor(WC_Order $order, ?int $opportunityId): CustomerFact
     {
@@ -66,7 +70,8 @@ class CustomerTransformerService
             null,
             (string) $order->get_billing_email(),
             WordPressCustomerFacts::nameOf((string) $order->get_billing_first_name(), (string) $order->get_billing_last_name()),
-            $opportunityId
+            $opportunityId,
+            'wc_order ' . $order->get_id()
         );
     }
 }

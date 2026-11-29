@@ -158,6 +158,11 @@ export interface SidebarProps {
    */
   showApplicationForms?: boolean
   /**
+   * Show Notifications under Create, after Application forms. Siren Cloud
+   * turns it on for admins. The other apps have no such page.
+   */
+  showNotifications?: boolean
+  /**
    * Show Applications under Manage, after Collaborators. The platform
    * turns it on where the applications inbox exists, and passes how many
    * wait as a count in `navBadges` under `/applications`.
@@ -173,8 +178,8 @@ export interface SidebarProps {
   canManageMembers?: boolean
   /** Show the Organization link, where the org is renamed, in the account menu (Siren Cloud admins only). */
   canManageOrganization?: boolean
-  /** Show the Notifications link in the account menu (Siren Cloud admins only). */
-  canManageNotifications?: boolean
+  /** Show Email preferences in the account menu, the person's own emails (every Siren Cloud team member). */
+  showEmailPreferences?: boolean
   /** Show the usage-billing settings link in the account menu (SaaS admins only). */
   canManageBilling?: boolean
   /** Show the Export tab of Import & Export and the Logs tab of Developer (admins and platform managers). */
@@ -245,7 +250,7 @@ function OrgSwitcher({
   onSignOut,
   canManageMembers,
   canManageOrganization,
-  canManageNotifications,
+  showEmailPreferences,
   canManageBilling,
   canManageApiKeys = true,
   canManageWebhooks = true,
@@ -270,7 +275,7 @@ function OrgSwitcher({
   onSignOut?: () => void
   canManageMembers?: boolean
   canManageOrganization?: boolean
-  canManageNotifications?: boolean
+  showEmailPreferences?: boolean
   canManageBilling?: boolean
   canManageApiKeys?: boolean
   canManageWebhooks?: boolean
@@ -387,10 +392,10 @@ function OrgSwitcher({
             <span className="ml-2">{translate('Members')}</span>
           </DropdownMenuItem>
         )}
-        {canManageNotifications && (
-          <DropdownMenuItem onClick={() => navigate('/settings/notifications')} className="cursor-pointer" data-tour-account="/settings/notifications" data-tour="account-link-settings-notifications">
+        {showEmailPreferences && (
+          <DropdownMenuItem onClick={() => navigate('/settings/notifications/preferences')} className="cursor-pointer">
             <Bell className="h-4 w-4" />
-            <span className="ml-2">{translate('Notifications')}</span>
+            <span className="ml-2">{translate('Email preferences')}</span>
           </DropdownMenuItem>
         )}
         {canManageBilling && (
@@ -446,7 +451,7 @@ export function Sidebar({
   navItemFilter,
   canManageMembers,
   canManageOrganization,
-  canManageNotifications,
+  showEmailPreferences,
   canManageBilling,
   canManageApiKeys,
   canManageWebhooks,
@@ -455,6 +460,7 @@ export function Sidebar({
   showProducts,
   showCustomers,
   showApplicationForms,
+  showNotifications,
   showApplications,
   showCurrencies,
   canUseSiteTools,
@@ -508,6 +514,7 @@ export function Sidebar({
           showProducts: showProducts === true,
           showCustomers: showCustomers === true,
           showApplicationForms: showApplicationForms === true,
+          showNotifications: showNotifications === true,
           showApplications: showApplications === true,
           showCurrencies: showCurrencies === true,
         },
@@ -662,7 +669,7 @@ export function Sidebar({
             onSignOut={onSignOut}
             canManageMembers={canManageMembers}
             canManageOrganization={canManageOrganization}
-            canManageNotifications={canManageNotifications}
+            showEmailPreferences={showEmailPreferences}
             canManageBilling={canManageBilling}
             canManageApiKeys={canManageApiKeys}
             canManageWebhooks={canManageWebhooks}

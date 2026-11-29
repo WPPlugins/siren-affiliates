@@ -14,6 +14,9 @@ use Siren\Jobs\Service\Services\JobService;
  * handler drives terminal transitions through the richer runtime
  * surface.
  *
+ * A running job keeps its claim ({@see JobService::renewClaim()}) whenever the
+ * executor reports progress, even when the progress is too small to be written.
+ *
  * Throttled progress flushing: updateProgress() caches the latest-seen
  * progress map in memory and only writes through when the `processed`
  * delta since the last flush crosses FLUSH_THRESHOLD. finalFlush()
@@ -57,6 +60,8 @@ class DefaultJobContext implements JobRuntimeContext
     public function updateProgress(array $progress): void
     {
         $this->latestProgress = $progress;
+        // A job that reports progress is working, so it keeps its claim, however small the progress is.
+        $this->job = $this->jobs->renewClaim($this->job);
 
         $processed = (int) ($progress[self::KEY_PROCESSED] ?? 0);
         $delta = $processed - $this->lastFlushedProcessed;

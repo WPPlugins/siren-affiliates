@@ -14,6 +14,7 @@ use Siren\Customers\Core\Datastores\CustomerOpportunity\Interfaces\CustomerOppor
 use Siren\Customers\Core\Datastores\CustomerTransaction\Interfaces\CustomerTransactionDatastore;
 use Siren\Customers\Core\Kinds\CustomerRecordKind;
 use Siren\Customers\Core\Models\Customer;
+use Siren\Customers\Core\Models\CustomerIdentity;
 use Siren\Customers\Core\Models\CustomerOpportunity;
 use Siren\Customers\Core\Models\CustomerTransaction;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
@@ -68,6 +69,11 @@ class CustomerRecorder
      * customer is kept either way. The opportunity is linked only when no
      * other customer holds it.
      *
+     * A fact that carries the store's two account facts
+     * ({@see CustomerFact::carriesAccountFacts()}), as a sale a store
+     * forwards to Siren Cloud does, writes them onto the identity the sale
+     * named, "can't tell" included, when either differs from the one kept.
+     *
      * @param int $transactionId The sale's transaction.
      * @param int|null $opportunityId The sale's opportunity, or null when it has none.
      * @param DateTime|null $seenAt When the shopper was seen, for a sale recorded
@@ -91,6 +97,7 @@ class CustomerRecorder
         }
 
         $customerId = $identity->getRecordId();
+        $this->keepAccountFacts($fact, $identity);
         $this->linkTransaction($customerId, $transactionId, $identity->getId());
 
         $opportunityId = $this->liveOpportunity($opportunityId);
@@ -195,6 +202,32 @@ class CustomerRecorder
         $identity = $this->identities->record($this->kind, $storeFact)->identity;
 
         return $identity instanceof StoreIdentity ? $identity->getRecordId() : null;
+    }
+
+    /**
+     * Keeps the store's two account facts on the identity a sale named, when
+     * the fact carries them and either changed. They are written apart from
+     * the identity service, which drops an empty value and passes over a
+     * fact older than the identity, because each sale's facts, "can't tell"
+     * included, replace the last ones.
+     *
+     * @throws DatastoreErrorException
+     */
+    protected function keepAccountFacts(CustomerFact $fact, StoreIdentity $identity): void
+    {
+        if (
+            !$fact->carriesAccountFacts()
+            || !$identity instanceof CustomerIdentity
+            || ($identity->holdsAccount() === $fact->getHoldsAccount() && $identity->isStaff() === $fact->getIsStaff())
+        ) {
+            return;
+        }
+
+        $stored = static fn(?bool $answer): ?int => $answer === null ? null : (int) $answer;
+        $this->kind->getIdentities()->update($identity->getId(), [
+            CustomerIdentity::HOLDS_ACCOUNT_COLUMN => $stored($fact->getHoldsAccount()),
+            CustomerIdentity::STAFF_COLUMN => $stored($fact->getIsStaff()),
+        ]);
     }
 
     protected function storeFact(CustomerFact $fact, bool $deleted, ?DateTime $seenAt = null): StoreFact

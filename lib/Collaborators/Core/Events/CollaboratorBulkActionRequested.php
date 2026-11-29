@@ -68,6 +68,24 @@ final class CollaboratorBulkActionRequested implements Event
         return $this->outcome->getAffected();
     }
 
+    /**
+     * Reports what a handler's ledger call changed, so the bulk service can
+     * announce one leave per person for every place they left. The change is
+     * kept on the outcome object, as the affected count is.
+     */
+    public function recordChange(\Siren\Collaborators\Core\Models\MembershipChange $change): void
+    {
+        $this->outcome->recordChange($change);
+    }
+
+    /**
+     * @return list<\Siren\Collaborators\Core\Models\MembershipChange> In the order handlers reported them.
+     */
+    public function getChanges(): array
+    {
+        return $this->outcome->getChanges();
+    }
+
     public static function getId(): string
     {
         return 'collaborator_bulk_action_requested';

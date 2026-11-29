@@ -11,6 +11,9 @@ class CollaboratorSubmissionComplete implements Event
     /** The source of a signup through Siren's own form or a Siren Cloud application form. */
     public const SIREN_FORM = 'siren_rest_api';
 
+    /** The source of a signup that accepts an invitation, which no form sent. */
+    public const INVITATION = 'collaborator_invitation';
+
     /**
      * @param bool $created Whether the signup created the collaborator. False for someone who already existed.
      * @param list<int> $joinedProgramIds The programs the signup added them to that they were not in before, when it added them at once.

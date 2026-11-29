@@ -133,6 +133,22 @@
         "$ref": "#/$defs/autofulfiller"
       }
     },
+    "conditionSets": {
+      "type": "object",
+      "description": "Condition sets keyed by recipe-local identifier. Each is a named list of up to three conditions about a person, such as \"in the Standard program for at least 60 days\". An enroller starts from one by naming its key in setKey. A condition setting that names a program, distributor or collaborator group names it by this recipe's key for that record. Made just before the enrollers, through the same checks as a set a manager makes. Only a build and plan with condition sets (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each set is reported skipped, with every enroller that starts from it. Applying the recipe again keeps the set an earlier apply made when its conditions, with keys turned into ids, come out the same, as they do for a set that names no record. A set that names a record this apply made is about different records, so a second apply makes a second set.",
+      "maxProperties": 50,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$" },
+      "additionalProperties": {
+        "$ref": "#/$defs/conditionSet"
+      }
+    },
+    "enrollers": {
+      "type": "object",
+      "description": "Enrollers keyed by recipe-local identifier. Each is a rule that adds a person to programs, distributors and collaborator groups, or takes them out, when its starting moment happens to them. Places are named by the keys of the programs, distributors and collaborator groups this recipe makes. Made last, once every record the recipe makes exists, through the same checks and save as an enroller a manager makes. Only a build and plan with enrollers (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each enroller is reported skipped. A recipe never changes an enroller that exists. Applying the recipe again makes a second set of programs, distributors and collaborator groups, so it makes a second enroller for them and leaves the first as the merchant left it. Only an enroller an earlier apply made for exactly the same places and condition set is kept as it was, and no apply reuses places today.",
+      "additionalProperties": {
+        "$ref": "#/$defs/enroller"
+      }
+    },
     "notifications": {
       "type": "object",
       "description": "Notification rules keyed by recipe-local identifier. Each says: when an event happens, email an audience a subject and body. Siren Cloud only. A WordPress site refuses a recipe that holds any. Applying the recipe again updates the rules it made rather than making more. The approval request (applied to org_admins) and the approved and declined emails to the collaborator are one rule each, so an entry for one of them updates the rule the site already has.",
@@ -142,6 +158,133 @@
     }
   },
   "$defs": {
+    "conditionSet": {
+      "type": "object",
+      "description": "One condition set, with the fields of the condition set record.",
+      "required": [
+        "name",
+        "conditions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The set's name, as the merchant sees it."
+        },
+        "conditions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "description": "Up to three conditions, all of which a person must meet.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The condition's id, such as in_program_for_days or last_conversion_days. A condition this site doesn't have skips the set."
+              },
+              "args": {
+                "type": "object",
+                "description": "The condition's settings, as the condition set record takes them. A setting that names programs, distributors or collaborator groups holds this recipe's keys for them, never ids."
+              }
+            }
+          }
+        }
+      }
+    },
+    "enroller": {
+      "type": "object",
+      "description": "One enroller, with the fields of the enroller record. The save checks what the schema leaves open, such as the starting moment's settings, the longest time limit and a place no list may hold.",
+      "required": [
+        "name",
+        "triggerId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The enroller's name, as the merchant sees it. The enroller save checks its length."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "active", "inactive"],
+          "description": "The status it arrives with: draft does nothing yet, active acts each time its trigger happens, inactive is paused. Defaults to active. It acts only on what happens after it is made, so applying the recipe moves no one."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "The switch recipes carried before statuses, read when status is absent. true makes the enroller active, and false makes it a draft, since it has never run on this site."
+        },
+        "triggerId": {
+          "type": "string",
+          "description": "The starting moment, a rule trigger id such as approved. A moment this site doesn't offer skips the enroller."
+        },
+        "triggerArgs": {
+          "type": "object",
+          "description": "The starting moment's settings, as the enroller record takes them. Defaults to none. Name the condition set a moment starts from with setKey, not here."
+        },
+        "setKey": {
+          "type": "string",
+          "description": "The condition set the starting moment watches, by its key in recipe.conditionSets, for a moment such as condition_set_entered that takes one. The import puts the id of the set it made or kept into the moment's condition set setting. When the set isn't made, the enroller isn't either."
+        },
+        "addProgramKeys": {
+          "type": "array",
+          "description": "Programs to add people to, referenced by key into recipe.programs.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addDistributorKeys": {
+          "type": "array",
+          "description": "Distributors to add people to, referenced by key into recipe.distributors.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addGroupKeys": {
+          "type": "array",
+          "description": "Collaborator groups to add people to, referenced by key into recipe.collaboratorGroups.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removeProgramKeys": {
+          "type": "array",
+          "description": "Programs to take people out of, referenced by key into recipe.programs.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removeDistributorKeys": {
+          "type": "array",
+          "description": "Distributors to take people out of, referenced by key into recipe.distributors.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removeGroupKeys": {
+          "type": "array",
+          "description": "Collaborator groups to take people out of, referenced by key into recipe.collaboratorGroups.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addForDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many days what the enroller adds stays. Omit it for no limit."
+        },
+        "onlyWhileMatching": {
+          "type": "boolean",
+          "description": "Whether the enroller acts only while the person matches. When they stop matching, it takes them out of what it added them to and puts them back where it took them from. Defaults to false."
+        }
+      }
+    },
     "notification": {
       "type": "object",
       "required": [
@@ -161,13 +304,15 @@
             "joined",
             "reward_earned",
             "reward_approved",
+            "reward_reversed",
             "payout_sent",
             "reward_held",
             "payout_failed",
             "payout_waiting",
-            "payout_setup"
+            "payout_setup",
+            "store_connection_broken"
           ],
-          "description": "When the email goes: someone applies, an application is approved or declined, a collaborator joins more, a reward is earned, approved or held for review, a payout is sent, an automatic payout fails, a payout waits on the collaborator's Stripe or PayPal setup, or a collaborator needs to set up payouts."
+          "description": "When the email goes: someone applies, an application is approved or declined, a collaborator joins more, a reward is earned, approved, reversed or held for review, a payout is sent, an automatic payout fails, a payout waits on the collaborator's Stripe or PayPal setup, a collaborator needs to set up payouts, or a store connection breaks."
         },
         "audience": {
           "type": "string",
@@ -211,6 +356,21 @@
         "customAddress": {
           "type": "string",
           "description": "The address a custom audience rule goes to. Required while a custom rule is on."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional. The title the merchant sees for this rule in their own notifications list, in plain text. The list keeps the generated sentence beside it. It never goes in an email. Applying the recipe again leaves a saved rule's name alone when the entry has none, and an empty name clears it."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Optional. A short note for the merchant's own list, in plain text. It never goes in an email."
+        },
+        "teaser": {
+          "type": ["string", "null"],
+          "maxLength": 140,
+          "description": "Optional. The short text an inbox shows as the preview line, and a portal notice shows as its summary. Plain text that may carry merge tags such as {org.name}. Applying the recipe again leaves a saved rule's teaser alone when the entry has none, and null counts as none, the same as leaving the field out. An empty teaser clears it."
         }
       }
     },
@@ -387,6 +547,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "excludeOwnPurchases": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the program leaves out a collaborator's own purchases and the leads or events they send themselves, matched by their store account or email. Left out, the program leaves them out. A points or loyalty program that rewards members for what they buy sets it to false."
+        },
+        "excludeOtherCollaboratorsPurchases": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the program credits nobody on an order another collaborator placed, matched by that collaborator's store account. Left out, the program pays the referrer of a collaborator as it would any customer's."
         }
       }
     },
@@ -503,6 +673,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "excludeOwnPurchases": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the distributor leaves out a collaborator's own purchases, matched by their store account or email. Left out, the distributor leaves them out."
+        },
+        "excludeOtherCollaboratorsPurchases": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the distributor counts nothing for anyone on an order another collaborator placed, matched by that collaborator's store account. Left out, the distributor counts it as it would any customer's."
         },
         "conditions": {
           "type": "array",

@@ -2,6 +2,7 @@
 
 namespace Siren\Incentives\Service\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
@@ -148,7 +149,7 @@ class ObligationFromTransactionService
             return null;
         }
 
-        if($collaborator->getStatus() !== 'active'){
+        if(!CollaboratorAvailabilityService::earns($collaborator->getStatus())){
             $this->unissued?->announce($conversion, $engagement, RewardNotIssuedReasons::CollaboratorInactive, $collaborator->getStatus());
 
             return null;

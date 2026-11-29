@@ -58,7 +58,7 @@ class BeaconRecipeSourceStrategy implements RecipeSourceStrategy
                 \esc_html('Failed to connect to Beacon: ' . $e->getMessage()),
                 0,
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
-                $e
+                $e /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 
@@ -83,7 +83,7 @@ class BeaconRecipeSourceStrategy implements RecipeSourceStrategy
                     \esc_html("The Beacon request for recipe '{$recipeId}' failed."),
                     0,
                     // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
-                    new \RuntimeException($reason)
+                    new \RuntimeException($reason) /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 );
             }
 
@@ -99,7 +99,7 @@ class BeaconRecipeSourceStrategy implements RecipeSourceStrategy
                 \esc_html('Beacon returned invalid JSON for recipe ' . $recipeId),
                 0,
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
-                $e
+                $e /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 

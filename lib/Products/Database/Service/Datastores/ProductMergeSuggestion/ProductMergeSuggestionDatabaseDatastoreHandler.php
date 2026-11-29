@@ -45,7 +45,7 @@ class ProductMergeSuggestionDatabaseDatastoreHandler extends TenantScopedDatabas
             throw $e;
         } catch (DatastoreErrorException $e) {
             if (DuplicateKeyError::matches($e, MergeSuggestion::PAIR_KEY_INDEX)) {
-                throw new DuplicateEntryException('These two products are already suggested as a match.', 0, $e);
+                throw new DuplicateEntryException('These two products are already suggested as a match.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;

@@ -28,6 +28,7 @@ use Siren\Jobs\Core\Models\Job;
 use Siren\Jobs\Service\Providers\JobsServiceConfigurationProvider;
 use Siren\Jobs\Service\Services\JobExecutorRegistryService;
 use Siren\Jobs\Service\Services\JobService;
+use Siren\Organizations\Core\Models\OrgWideRecords;
 
 /**
  * GET /jobs?type={type}: the newest jobs of one type, such as the emails
@@ -38,7 +39,10 @@ use Siren\Jobs\Service\Services\JobService;
  * email was queued, sent or failed.
  *
  * The caller needs the read access the type's executor names, the same as
- * reading one of its jobs ({@see GetJob}).
+ * reading one of its jobs ({@see GetJob}), and must see the whole org
+ * ({@see OrgWideRecords}). A job has no owner to filter by, and a collaborator
+ * holds Read on Collaborator for their own profile, which would otherwise let
+ * them list every invitation the org sent.
  */
 class ListJobs implements Controller, HasMiddleware, HasInterceptors, HasValidations
 {
@@ -140,13 +144,19 @@ class ListJobs implements Controller, HasMiddleware, HasInterceptors, HasValidat
 
                 if ($executor === null) {
                     // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured REST error context returned as JSON; never echoed as HTML.
-                    throw new RestException('No jobs of that type.', ['type' => (string) $request->getParam('type')], 404);
+                    throw new RestException('No jobs of that type.', ['type' => (string) $request->getParam('type')], 404); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 }
 
                 (new AuthorizationMiddleware(
                     $this->authPolicyEvaluatorService,
                     $this->currentContextResolver->getCurrentContext(),
                     new Action(ActionTypes::Read, $executor::getAccessClass())
+                ))->process($request);
+
+                (new AuthorizationMiddleware(
+                    $this->authPolicyEvaluatorService,
+                    $this->currentContextResolver->getCurrentContext(),
+                    new Action(ActionTypes::Read, OrgWideRecords::class)
                 ))->process($request);
             }),
         ];

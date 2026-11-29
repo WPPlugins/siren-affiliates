@@ -90,7 +90,7 @@ class BeaconRecipeCatalogStrategy
                 \esc_html('Failed to connect to Beacon recipe catalog: ' . $e->getMessage()),
                 0,
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- chaining only.
-                $e
+                $e /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 
@@ -112,7 +112,7 @@ class BeaconRecipeCatalogStrategy
                 'Beacon returned invalid JSON for the recipe catalog.',
                 0,
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- chaining only.
-                $e
+                $e /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 

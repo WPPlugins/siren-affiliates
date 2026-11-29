@@ -22,6 +22,11 @@ class CustomerIdentityAdapter implements ModelAdapter
     }
 
     /**
+     * The two account facts are left out: only
+     * {@see \Siren\Customers\Service\Services\CustomerRecorder::recordSale()}
+     * writes them, so a WordPress install, whose table may lack the
+     * columns, never sends them.
+     *
      * @param CustomerIdentity $model
      * @return array<string, mixed>
      */
@@ -35,6 +40,15 @@ class CustomerIdentityAdapter implements ModelAdapter
             'name' => $model->getName(),
             'lastSeenAt' => $this->dateFormatter->getDateStringOrNull($model->getLastSeenAt()),
         ];
+    }
+
+    /**
+     * An account fact as stored: 1, 0 or null. A table from before the
+     * columns has no such key, which reads as null.
+     */
+    private static function answerOf(mixed $value): ?bool
+    {
+        return $value === null || $value === '' ? null : (bool) (int) $value;
     }
 
     /**
@@ -57,7 +71,9 @@ class CustomerIdentityAdapter implements ModelAdapter
             $shared['platformId'],
             $shared['deleted'],
             $shared['createdDate'],
-            $shared['modifiedDate']
+            $shared['modifiedDate'],
+            self::answerOf(Arr::get($array, CustomerIdentity::HOLDS_ACCOUNT_COLUMN)),
+            self::answerOf(Arr::get($array, CustomerIdentity::STAFF_COLUMN))
         );
     }
 }

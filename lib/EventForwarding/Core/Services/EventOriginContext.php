@@ -30,6 +30,16 @@ namespace Siren\EventForwarding\Core\Services;
  */
 final class EventOriginContext
 {
+    /**
+     * An event the site's own integrations raised. The wire format sends it
+     * as {@see EventWireFormat::ORIGIN_SITE}. It lives here because the free
+     * plugin ships this class and not the wire format.
+     */
+    public const ORIGIN_SITE = 'site';
+
+    /** An event the site raised again because a Cloud webhook told it to. */
+    public const ORIGIN_CLOUD = 'cloud';
+
     /** How many raiseFromCloud() calls are running, so nested calls unwind correctly. */
     private int $cloudDepth = 0;
 
@@ -62,11 +72,11 @@ final class EventOriginContext
 
     /**
      * The wire format origin of the events being raised now:
-     * {@see EventWireFormat::ORIGIN_CLOUD} inside raiseFromCloud(), and
-     * {@see EventWireFormat::ORIGIN_SITE} otherwise.
+     * {@see ORIGIN_CLOUD} inside raiseFromCloud(), and {@see ORIGIN_SITE}
+     * otherwise.
      */
     public function currentOrigin(): string
     {
-        return $this->isRaisingFromCloud() ? EventWireFormat::ORIGIN_CLOUD : EventWireFormat::ORIGIN_SITE;
+        return $this->isRaisingFromCloud() ? self::ORIGIN_CLOUD : self::ORIGIN_SITE;
     }
 }

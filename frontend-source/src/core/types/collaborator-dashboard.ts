@@ -18,6 +18,12 @@ export interface BaseSirenConfig {
   apiBase: string
   nonce: string
   logoutUrl?: string
+  /**
+   * The signed-in person's collaborator status, on the standalone portal.
+   * The portal sends it without a collaborator id for a person the role
+   * policy refuses whose record is not active, so they read their status.
+   */
+  collaboratorStatus?: string
   /** Active plugin tier. Defaults to 'lite' when absent. */
   tier?: 'lite' | 'essentials' | 'plus' | 'pro'
   /**

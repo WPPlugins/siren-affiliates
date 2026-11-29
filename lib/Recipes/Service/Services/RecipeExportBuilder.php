@@ -64,6 +64,7 @@ class RecipeExportBuilder
     {
         $event = new RecipeExportRequested($include, sizesOnly: false);
         $this->events->broadcast($event);
+        $event->finish();
 
         $stanzas = $this->withTriggerReferences($event->getStanzas(), $event->getTriggerReferences());
         $variables = $this->variablesFor($stanzas, $event->getRecordReferences());

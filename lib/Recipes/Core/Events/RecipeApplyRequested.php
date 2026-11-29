@@ -95,6 +95,22 @@ class RecipeApplyRequested implements Event
     protected readonly \ArrayObject $clearedProgramKeys;
 
     /**
+     * What happened to each enroller entry, by recipe key, in the order
+     * recorded.
+     *
+     * @var \ArrayObject<string, array{key: string, name: string, outcome: string, reason: string|null, enrollerId: int|null}>
+     */
+    protected readonly \ArrayObject $enrollerResults;
+
+    /**
+     * What happened to each condition set entry, by recipe key, in the order
+     * recorded.
+     *
+     * @var \ArrayObject<string, array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}>
+     */
+    protected readonly \ArrayObject $conditionSetResults;
+
+    /**
      * Optional subscriber called after each progress report so the task
      * handler can flush incrementally to the job row.
      *
@@ -123,6 +139,12 @@ class RecipeApplyRequested implements Event
         /** @var \ArrayObject<string, true> $cleared */
         $cleared = new \ArrayObject();
         $this->clearedProgramKeys = $cleared;
+        /** @var \ArrayObject<string, array{key: string, name: string, outcome: string, reason: string|null, enrollerId: int|null}> $enrollerResults */
+        $enrollerResults = new \ArrayObject();
+        $this->enrollerResults = $enrollerResults;
+        /** @var \ArrayObject<string, array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}> $conditionSetResults */
+        $conditionSetResults = new \ArrayObject();
+        $this->conditionSetResults = $conditionSetResults;
     }
 
     public function getContext(): RecipeApplyContext
@@ -373,6 +395,102 @@ class RecipeApplyRequested implements Event
     public function getClearedProgramKeys(): array
     {
         return array_map('strval', array_keys($this->clearedProgramKeys->getArrayCopy()));
+    }
+
+    /**
+     * Records what happened to one enroller entry, so the import's result
+     * can say which enrollers were added, updated, skipped or failed and
+     * why. A second record for the same key replaces the first.
+     *
+     * @param string $outcome One of added, updated, skipped or failed.
+     * @param string|null $reason Why it was skipped or failed, in a manager's words.
+     * @param int|null $enrollerId The enroller made or saved, for added and updated.
+     */
+    public function recordEnrollerResult(string $key, string $name, string $outcome, ?string $reason = null, ?int $enrollerId = null): void
+    {
+        $this->enrollerResults->offsetSet($key, [
+            'key' => $key,
+            'name' => $name,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'enrollerId' => $enrollerId,
+        ]);
+    }
+
+    /**
+     * @return list<array{key: string, name: string, outcome: string, reason: string|null, enrollerId: int|null}>
+     */
+    public function getEnrollerResults(): array
+    {
+        return array_values($this->enrollerResults->getArrayCopy());
+    }
+
+    /**
+     * Records what happened to one condition set entry, so the import's
+     * result can say which sets were added, kept, skipped or failed and why,
+     * and so an enroller that names the set finds the id it got. A second
+     * record for the same key replaces the first.
+     *
+     * @param string $outcome One of added, kept, skipped or failed.
+     * @param string|null $reason Why, in a manager's words, for every outcome but added.
+     * @param int|null $setId The set made or kept, for added and kept.
+     */
+    public function recordConditionSetResult(string $key, string $name, string $outcome, ?string $reason = null, ?int $setId = null): void
+    {
+        $this->conditionSetResults->offsetSet($key, [
+            'key' => $key,
+            'name' => $name,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'setId' => $setId,
+        ]);
+    }
+
+    /**
+     * @return list<array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}>
+     */
+    public function getConditionSetResults(): array
+    {
+        return array_values($this->conditionSetResults->getArrayCopy());
+    }
+
+    /**
+     * The condition set one of the recipe's sets became in this import: the
+     * one made or kept in this batch, or in an earlier batch of the same
+     * import. Null when it wasn't set up, or isn't known yet.
+     */
+    public function getConditionSetIdForKey(string $key): ?int
+    {
+        $result = $this->conditionSetResults->offsetExists($key) ? $this->conditionSetResults->offsetGet($key) : null;
+
+        if (is_array($result)) {
+            return $result['setId'];
+        }
+
+        return $this->context->conditionSetIdsByKey[$key] ?? null;
+    }
+
+    /**
+     * What this import recorded for one of the recipe's sets: in this batch,
+     * or in an earlier batch of the same import. Null when nothing has been
+     * recorded for it yet.
+     *
+     * @return array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}|null
+     */
+    public function getConditionSetResultForKey(string $key): ?array
+    {
+        $result = $this->conditionSetResults->offsetExists($key) ? $this->conditionSetResults->offsetGet($key) : null;
+
+        return is_array($result) ? $result : ($this->context->conditionSetResultsByKey[$key] ?? null);
+    }
+
+    /**
+     * The import job this broadcast belongs to, or null for a recipe applied
+     * in one broadcast with no job.
+     */
+    public function getJobId(): ?string
+    {
+        return $this->context->jobId;
     }
 
     /**

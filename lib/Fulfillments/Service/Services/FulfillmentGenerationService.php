@@ -7,6 +7,7 @@ use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Fulfillments\Core\Datastores\Fulfillment\Interfaces\FulfillmentDatastore;
 use Siren\Fulfillments\Core\Datastores\Payout\Interfaces\PayoutDatastore;
+use Siren\Fulfillments\Core\Enums\PayoutSkipReasons;
 use Siren\Fulfillments\Core\Events\FulfillmentCreated;
 use Siren\Fulfillments\Core\Events\PayoutCreated;
 use Siren\Fulfillments\Core\Models\PayoutActor;
@@ -32,11 +33,24 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
     ) {
     }
 
+    /** @var list<Obligation> What the last run left out. */
+    protected array $leftOut = [];
+
+    /**
+     * @inheritDoc
+     */
+    public function leftOut(): array
+    {
+        return $this->leftOut;
+    }
+
     /**
      * @inheritDoc
      */
     public function generate(?array $obligationIds = null, ?PayoutActor $actor = null): array
     {
+        $this->leftOut = [];
+
         // `approved` is the one payable status: the obligation's conversion was
         // approved, or a merchant approved the obligation by hand.
         $args = [
@@ -72,22 +86,26 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
             }
         });
 
-        // A collaborator in the trash is not paid. Their approved obligations
-        // stay approved, so restoring the collaborator puts them straight back
-        // into the next generation. An obligation whose collaborator no
-        // longer exists has nobody to pay at all and is left alone too.
-        $gone = $this->collaboratorAvailability->filterGone(
+        // A collaborator who may not be paid now is left out: one in the
+        // trash, one that no longer exists, one on their way in who isn't
+        // active yet, and one turned away before they were ever active,
+        // whose rewards the queue cancels. Their approved obligations stay
+        // approved, so restoring or activating the collaborator puts them
+        // straight back into the next generation. An obligation whose collaborator no longer exists
+        // has nobody to pay at all and is left alone too.
+        $notPaid = $this->collaboratorAvailability->notPaidNow(
             array_map(fn(Obligation $obligation) => $obligation->getCollaboratorId(), $obligations)
         );
         $left = Arr::filter(
             $obligations,
-            fn(Obligation $obligation) => in_array($obligation->getCollaboratorId(), $gone, true)
+            fn(Obligation $obligation) => isset($notPaid[$obligation->getCollaboratorId()])
         );
         $obligations = Arr::filter(
             $obligations,
-            fn(Obligation $obligation) => !in_array($obligation->getCollaboratorId(), $gone, true)
+            fn(Obligation $obligation) => !isset($notPaid[$obligation->getCollaboratorId()])
         );
-        $this->noteLeftOut($left, $actor);
+        $this->leftOut = array_values($left);
+        $this->noteLeftOut($left, $notPaid, $actor);
 
         if (empty($obligations)) {
             return [];
@@ -135,8 +153,9 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
      * failure here never changes which payouts are generated.
      *
      * @param Obligation[] $left
+     * @param array<int, string> $notPaid Why each collaborator may not be paid now.
      */
-    protected function noteLeftOut(array $left, ?PayoutActor $actor): void
+    protected function noteLeftOut(array $left, array $notPaid, ?PayoutActor $actor): void
     {
         if ($this->skips === null || $left === []) {
             return;
@@ -145,7 +164,18 @@ class FulfillmentGenerationService implements FulfillmentGenerationServiceInterf
         foreach (Arr::group($left, 'collaboratorId') as $obligations) {
             try {
                 $obligations = array_values($obligations);
-                $this->skips->skipGeneration($obligations[0]->getCollaboratorId(), $obligations, $actor);
+                $collaboratorId = $obligations[0]->getCollaboratorId();
+
+                // Each reward of a person turned away before they were ever
+                // active gets its own note when it is cancelled.
+                if (($notPaid[$collaboratorId] ?? null) === CollaboratorAvailabilityService::NOT_PAID_TURNED_AWAY) {
+                    continue;
+                }
+
+                $reason = ($notPaid[$collaboratorId] ?? null) === CollaboratorAvailabilityService::NOT_PAID_NOT_YET_ACTIVE
+                    ? PayoutSkipReasons::CollaboratorNotYetActive
+                    : PayoutSkipReasons::CollaboratorGone;
+                $this->skips->skipGeneration($collaboratorId, $obligations, $actor, $reason);
             } catch (\Throwable $e) {
                 // The rewards stay approved. Only the note is lost.
                 $this->logger?->error('Approved rewards were left out of payouts, and recording why failed: ' . $e->getMessage(), ['exception' => $e]);

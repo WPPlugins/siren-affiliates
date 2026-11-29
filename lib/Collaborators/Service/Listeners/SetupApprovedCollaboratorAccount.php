@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Collaborators\Core\Services\ApplicationDecisions;
+use Siren\Collaborators\Core\Services\SignupMembershipClaims;
 use Siren\Validations\Core\Events\TokenActionSubmitted;
 
 /**
@@ -42,7 +43,17 @@ class SetupApprovedCollaboratorAccount implements CanHandle
         }
 
         try {
-            $this->decisions->approve((int) Arr::get($payload, 'sub', ''));
+            // The link names the programs the approval gives, which the
+            // approved email's `programs` setting is judged on (RB2-6).
+            $programs = Arr::get($payload, 'programs');
+
+            // A link from a Siren Cloud form, and the Applications card,
+            // name the application the approval decides.
+            $this->decisions->approve(
+                (int) Arr::get($payload, 'sub', ''),
+                is_array($programs) ? array_values(array_filter(array_map('intval', $programs), static fn(int $id): bool => $id > 0)) : null,
+                SignupMembershipClaims::applicationOf($payload)
+            );
         } catch (RecordNotFoundException $exception) {
             $event->setStatus(500);
         } catch (DatastoreErrorException $exception) {

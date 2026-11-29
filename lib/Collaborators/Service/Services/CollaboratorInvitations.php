@@ -256,6 +256,9 @@ class CollaboratorInvitations
         $released = 0;
 
         foreach ($this->jobs->listRecent(SendCollaboratorInvitationJobExecutor::TYPE, [Job::STATUS_QUEUED], self::RELEASE_BATCH) as $job) {
+            // A held invitation waits for its next try, which the task would
+            // otherwise respect. Released on purpose, it runs now.
+            $job = $this->jobs->releaseWait($job);
             $this->tasks->dispatch(new JobTask($job->getJobId()));
             $released++;
         }

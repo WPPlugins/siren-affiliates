@@ -72,6 +72,7 @@ export const docsSlugMap: Record<string, string> = {
   'collaborator-product-sold': 'general/collaborator-product-sold',
   'manual-attribution': 'general/what-is-an-engagement',
   'collaborator-form-submitted': 'getting-started/create-a-program-in-siren',
+  'linked-customer-purchase': 'general/what-is-an-engagement',
 
   // Programs
   'program-groups': 'general/what-are-program-groups',

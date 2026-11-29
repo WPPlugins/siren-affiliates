@@ -6,13 +6,16 @@ import type { Program, ProgramInput, ProgramStatus } from '@core/types/program'
 import { formatMoney } from '@core/utils/currency'
 import { ApiRequestError } from '@service/api/client'
 import { programsApi } from '@service/api/programs'
+import { moneyInvitesApi } from '@service/api/moneyInvites'
+import { useMoneyInviteConfirm } from '@service/components/editor/MoneyInviteConfirm'
+import { programMoneyInviteDraft } from './moneyInviteDraft'
 import { EditorSectionCard } from '@service/components/editor/EditorSectionCard'
 import { EditorChartSection } from '@service/components/editor/EditorChartSection'
 import { useChartSectionOpen } from '@service/components/editor/useChartSectionOpen'
 import { EditorFooterBar } from '@service/components/editor/FieldGrid'
 import { EditorStepBar } from '@service/components/editor/EditorStepBar'
 import { StepExplainerCard, WizardColumns, WizardStepHeading } from '@service/components/editor/WizardLayout'
-import { withStagedEarners } from '@service/components/editor/earners'
+import { hasCollaboratorGroupChoice, withStagedEarners } from '@service/components/editor/earners'
 import { createSerialSaver } from '@service/components/editor/serial-save'
 import { cardPrompt, StepsNeedingAnswer, useStepsNeedingAnswer } from '@service/components/editor/stepsNeedingAnswer'
 import { useLeavePageWarning } from '@service/components/editor/useLeavePageWarning'
@@ -51,6 +54,18 @@ import {
   type ProgramWizardStepKey,
 } from './programWizard'
 import { useProgramEditorData } from './useProgramEditorData'
+import {
+  saveProgramWithProgramGroup,
+  useProgramGroupStore,
+  type ProgramGroupSaved,
+} from '@service/components/program-groups/ProgramGroupFieldSlot'
+import {
+  CollaboratorGroupCleanupError,
+  CollaboratorGroupSaveCancelled,
+  saveOwnerWithCollaboratorGroup,
+  useCollaboratorGroupStore,
+} from '@service/components/collaborator-groups/CollaboratorGroupFieldSlot'
+import { collaboratorGroupChoiceOf } from '@service/components/editor/earners'
 
 /** What the wizard shows in a red box: the server's words, and the step they belong to when one does. */
 interface WizardProblem {
@@ -126,12 +141,20 @@ export function ProgramCreateWizard(): ReactNode {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [helpTopic, setHelpTopic] = useState<HelpTopic | null>(null)
   const [propertiesError, setPropertiesError] = useState<string | null>(null)
+  const [programGroupFailure, setProgramGroupFailure] = useState<ProgramGroupSaved<Program> | null>(null)
+  const [collaboratorGroupError, setCollaboratorGroupError] = useState<ReactNode | CollaboratorGroupCleanupError>()
   const needs = useStepsNeedingAnswer()
   const chart = useChartSectionOpen('siren.chart.program.create', true)
 
   const fieldErrors = useTouchedErrors<ProgramWizardStepKey>()
   const data = useProgramEditorData(values.earners)
   const { staged } = data
+  const programGroupWrites = useProgramGroupStore({
+    ownerId: programId,
+    previousGroupId: values.programGroupOriginalId,
+    initialGroupIds: data.programGroups.map((group) => group.id),
+  })
+  const collaboratorGroupWrites = useCollaboratorGroupStore({ ownerType: 'program', ownerId: programId })
   const programProperties = useProgramPropertiesDraft(isWordPress ? undefined : programId)
 
   // One saver for the whole session. The id the saver writes to is
@@ -242,7 +265,7 @@ export function ProgramCreateWizard(): ReactNode {
    * Saves `source` through the session's saver, then records what was saved as
    * the new starting point. Returns the program, or null after showing why not.
    */
-  const persist = async (status: ProgramStatus, setupProgress: string[]): Promise<Program | null> => {
+  const persist = async (status: ProgramStatus, setupProgress: string[], writeProgramGroup = false): Promise<Program | null> => {
     const source = values
     const finalEarners = withStagedEarners(source.earners, staged)
     setSaving(true)
@@ -250,7 +273,70 @@ export function ProgramCreateWizard(): ReactNode {
     setPropertiesError(null)
 
     try {
-      const program = await saver.save(inputFor(source, status, setupProgress))
+      const input = inputFor(source, status, setupProgress)
+      if (!writeProgramGroup) {
+        const programInput = { ...input }
+        delete programInput.programGroupId
+        const program = await saver.save(programInput)
+
+        if (!isWordPress && programProperties.isDirty) {
+          try {
+            await programProperties.save(program.id)
+          } catch (error) {
+            setPropertiesError(error instanceof Error ? error.message : translate('Failed to save where this program runs.'))
+          }
+        }
+
+        staged.reset()
+        const saved: ProgramEditorValues = {
+          ...source,
+          earners: finalEarners,
+          setupProgress: status === 'draft' ? setupProgress : source.setupProgress,
+        }
+        setValues((current) => ({ ...current, earners: finalEarners, setupProgress: saved.setupProgress }))
+        setBaseline(JSON.stringify(saved))
+        setProgramId(program.id)
+        setSavedName(source.name)
+        return program
+      }
+
+      const collaboratorGroupChoice = collaboratorGroupChoiceOf(source.earners)
+      const savedCollaboratorGroup = await saveOwnerWithCollaboratorGroup(
+        collaboratorGroupChoice,
+        collaboratorGroupWrites.store,
+        (collaboratorGroupId) => saveProgramWithProgramGroup(
+          source.programGroupChoice,
+          programGroupWrites.store,
+          (recordId) => {
+            const programInput: ProgramInput = { ...input, programGroupId: recordId, collaboratorGroupId }
+            if (source.programGroupChoice.kind === 'new') delete programInput.programGroupId
+            return saver.save(programInput)
+          },
+          (program) => program.id,
+        ),
+        (answer) => answer.result.id,
+      )
+      const savedGroup = savedCollaboratorGroup.result
+      const program = savedGroup.result
+      const collaboratorGroupSaved = savedCollaboratorGroup.write !== 'failed' && savedCollaboratorGroup.write !== 'declined'
+      setCollaboratorGroupError(
+        savedCollaboratorGroup.write === 'failed'
+          ? translate('The program was saved, but the collaborator group was not. Try saving again.')
+          : savedCollaboratorGroup.write === 'declined'
+            ? translate('The program was saved. The collaborator group was not changed.')
+            : undefined,
+      )
+      const groupSaved = savedGroup.write !== 'failed' && savedGroup.write !== 'declined'
+      const programGroupChoice = groupSaved
+        ? savedGroup.recordId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: savedGroup.recordId } as const)
+        : source.programGroupChoice
+      if (savedGroup.write === 'failed') {
+        setProgramGroupFailure(savedGroup)
+        setProblem({ message: translate("The program was saved, but the program group wasn't. Retry the group save.") })
+      } else {
+        setProgramGroupFailure(null)
+        if (savedGroup.write === 'declined') setProblem({ message: translate("The program was saved. The program group wasn't changed.") })
+      }
 
       // Where the program runs has its own endpoint, so it saves after the program exists.
       if (!isWordPress && programProperties.isDirty) {
@@ -262,14 +348,23 @@ export function ProgramCreateWizard(): ReactNode {
       }
 
       staged.reset()
-      const saved: ProgramEditorValues = { ...source, earners: finalEarners, setupProgress: status === 'draft' ? setupProgress : source.setupProgress }
-      setValues((current) => ({ ...current, earners: finalEarners, setupProgress: saved.setupProgress }))
+      const savedId = groupSaved ? savedGroup.recordId : source.programGroupOriginalId
+      const baselineChoice = savedId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: savedId } as const)
+      const collaboratorGroupId = collaboratorGroupSaved ? savedCollaboratorGroup.recordId : finalEarners.collaboratorGroupId
+      const nextCollaboratorGroupChoice = collaboratorGroupSaved
+        ? collaboratorGroupId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: collaboratorGroupId } as const)
+        : collaboratorGroupChoice
+      const savedEarners = { ...finalEarners, collaboratorGroupId, collaboratorGroupChoice: nextCollaboratorGroupChoice }
+      const saved: ProgramEditorValues = { ...source, programGroupChoice: baselineChoice, programGroupId: savedId, programGroupOriginalId: savedId, earners: savedEarners, setupProgress: status === 'draft' ? setupProgress : source.setupProgress }
+      setValues((current) => ({ ...current, programGroupChoice, programGroupId: groupSaved ? savedGroup.recordId : current.programGroupId, programGroupOriginalId: savedId, earners: savedEarners, setupProgress: saved.setupProgress }))
       setBaseline(JSON.stringify(saved))
       setProgramId(program.id)
       setSavedName(source.name)
 
-      return program
+      return savedGroup.write === 'failed' || savedGroup.write === 'declined' || !collaboratorGroupSaved ? null : program
     } catch (error) {
+      if (error instanceof CollaboratorGroupSaveCancelled) return null
+      if (error instanceof CollaboratorGroupCleanupError) setCollaboratorGroupError(error)
       const message = error instanceof Error ? error.message : translate('The program could not be saved.')
       if (error instanceof ApiRequestError && error.code === 'PROGRAM_NOT_READY') {
         const missing = Array.isArray(error.data?.missing) ? (error.data.missing as string[]) : []
@@ -284,6 +379,26 @@ export function ProgramCreateWizard(): ReactNode {
     } finally {
       setSaving(false)
     }
+  }
+
+  const retryProgramGroup = async () => {
+    if (!programGroupFailure?.retry) return
+    setSaving(true)
+    const retried = await programGroupFailure.retry()
+    setSaving(false)
+    if (retried.write === 'failed') {
+      setProgramGroupFailure(retried)
+      setProblem({ message: translate("The program group still wasn't saved. Try again.") })
+      return
+    }
+    const programGroupChoice = retried.recordId === null ? ({ kind: 'none' } as const) : ({ kind: 'picked', id: retried.recordId } as const)
+    setProgramGroupFailure(null)
+    setProblem(null)
+    setValues((current) => ({ ...current, programGroupChoice, programGroupId: retried.recordId, programGroupOriginalId: retried.recordId }))
+    setBaseline((currentBaseline) => {
+      const baselineValues = JSON.parse(currentBaseline) as ProgramEditorValues
+      return JSON.stringify({ ...baselineValues, programGroupChoice, programGroupId: retried.recordId, programGroupOriginalId: retried.recordId })
+    })
   }
 
   /** Saves the step the person is leaving as a draft. */
@@ -317,13 +432,32 @@ export function ProgramCreateWizard(): ReactNode {
     if (program) setDestination('/programs')
   }
 
-  const finish = async () => {
-    if (saving || saver.isPending()) return
-    const program = await persist(values.status === 'draft' ? 'active' : values.status, values.setupProgress)
+  const liveStatus: ProgramStatus = values.status === 'draft' ? 'active' : values.status
+
+  const takeLive = async () => {
+    const program = await persist(liveStatus, values.setupProgress, true)
     if (program) {
       toast.success(translate('Program created successfully'))
       setDestination(`/programs/${program.id}/view`)
     }
+  }
+
+  // Taking the program live can start paying its collaborators money, so Siren Cloud asks first.
+  const moneyInvites = useMoneyInviteConfirm({
+    preview: () => moneyInvitesApi.forProgram(programMoneyInviteDraft(inputFor(values, liveStatus, values.setupProgress), idRef.current)),
+    save: takeLive,
+    enabled: !isWordPress,
+  })
+
+  const finish = async () => {
+    if (saving || saver.isPending()) return
+    if (!hasCollaboratorGroupChoice(values.earners)) {
+      setCollaboratorGroupError(translate('Choose a collaborator group'))
+      setStep('who')
+      return
+    }
+    setCollaboratorGroupError(undefined)
+    await moneyInvites.request()
   }
 
   if (load === 'live' && paramId !== null) return <Navigate to={`/programs/${paramId}`} replace />
@@ -401,6 +535,11 @@ export function ProgramCreateWizard(): ReactNode {
           onLearnMore={setHelpTopic}
           properties={isWordPress ? undefined : { draft: programProperties, error: propertiesError }}
           creating
+          ownerId={programId}
+          programGroupError={programGroupFailure ? translate("The program group wasn't saved.") : undefined}
+          onRetryProgramGroup={programGroupFailure?.retry ? () => void retryProgramGroup() : undefined}
+          collaboratorGroupCopy={collaboratorGroupWrites.copy}
+          collaboratorGroupError={collaboratorGroupError}
         />
       </div>
     </EditorSectionCard>
@@ -415,7 +554,7 @@ export function ProgramCreateWizard(): ReactNode {
                 <p className="text-sm text-muted-foreground">
                   {item.key === 'rules' || item.key === 'after'
                     ? programRulesSummary(item.key === 'rules' ? 'before' : 'after', stagedValues, summaryLookups, i18n)
-                    : programSectionSummary(item.section, stagedValues, summaryLookups, i18n)}
+                    : programSectionSummary(item.section, stagedValues, summaryLookups, i18n, { choice: collaboratorGroupChoiceOf(stagedValues.earners), copy: collaboratorGroupWrites.copy })}
                 </p>
               </div>
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void goTo(item.key)}>
@@ -518,6 +657,10 @@ export function ProgramCreateWizard(): ReactNode {
       <HelpDrawer topic={helpTopic} open={!!helpTopic} onOpenChange={(isOpen) => !isOpen && setHelpTopic(null)} />
 
       <ProgramPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} values={stagedValues} programId={programId} settingUp />
+
+      {moneyInvites.dialog}
+      {collaboratorGroupWrites.dialog}
+      {programGroupWrites.dialog}
 
       <Dialog open={warning.confirming} onOpenChange={(isOpen) => !isOpen && warning.stay()}>
         <DialogContent role="alertdialog">

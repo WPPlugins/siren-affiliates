@@ -25,17 +25,21 @@ interface RechecksApplicationEmails
      * {@see ApplicationEmailCopy::sends()} answers it.
      *
      * @param string $template {@see SignupEmailTemplates::APPROVED}, {@see SignupEmailTemplates::DECLINED} or {@see SignupEmailTemplates::CHANGES_APPROVED}.
+     * @param array{programIds?: list<int>, distributorIds?: list<int>, groupIds?: list<int>, applicationId?: int} $added What the job kept from queue time, as {@see ApplicationEmailCopy::sends()} takes it.
      * @throws DatastoreErrorException When a value could not be read.
      */
-    public function stillSends(string $template, Collaborator $collaborator): bool;
+    public function stillSends(string $template, Collaborator $collaborator, array $added = []): bool;
 
     /**
      * The managers the approval request still goes to, as
      * {@see ApplicationEmailCopy::approvalRecipients()} answers it.
      *
      * @param list<string> $addresses
+     * @param list<int>|null $programIds What the applicant applied for, kept with the job. Null for all three applies no setting.
+     * @param list<int>|null $distributorIds
+     * @param list<int>|null $groupIds
      * @return list<string>
      * @throws DatastoreErrorException When a value could not be read.
      */
-    public function stillApprovalRecipients(Collaborator $collaborator, array $addresses): array;
+    public function stillApprovalRecipients(Collaborator $collaborator, array $addresses, ?array $programIds = null, ?array $distributorIds = null, ?array $groupIds = null): array;
 }

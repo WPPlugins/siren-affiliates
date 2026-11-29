@@ -29,7 +29,7 @@ import { useTranslation } from '@service/i18n'
 import { useTourSample } from '@service/contexts/tour-sample'
 import { linkedRecordName } from '@service/utils/linked-record'
 import { useMoneyFormatter } from '@service/hooks/useMoneyFormatter'
-import { isHeldForReview } from '@service/utils/obligation-hold'
+import { HELD_UNTIL_ACTIVE_FILTER, isHeldForReview, isHeldUntilActive, PENDING_BADGE, HELD_BADGE, WAITING_BADGE } from '@service/utils/obligation-hold'
 import { WaitingPayoutsWarning } from './WaitingPayoutsWarning'
 import { Permitted, usePermitted, type Permission } from '@service/components/permissions'
 
@@ -51,6 +51,19 @@ const statusColors: Record<ObligationStatus, string> = {
 const ALL_STATUSES = 'draft,approved,complete,rejected'
 
 /**
+ * The statuses a reward waiting for its collaborator to be active can have.
+ * The filter for those rewards asks for these and for heldUntilActive.
+ */
+const OWED_STATUSES = 'draft,approved'
+
+/** The status and flag a status filter asks the server for. */
+const statusQuery = (status: string) => {
+  if (status === 'all') return { status: ALL_STATUSES }
+  if (status === HELD_UNTIL_ACTIVE_FILTER) return { status: OWED_STATUSES, heldUntilActive: 1 }
+  return { status }
+}
+
+/**
  * A draft cannot be selected. It belongs to a conversion that is not approved
  * yet, so it must not be paid, and approving or rejecting it is done on the
  * conversion.
@@ -68,7 +81,7 @@ export function ObligationsListScreen() {
 
   const statusLabels: Record<ObligationStatus, string> = {
   // A draft is the reward a conversion will produce once it is approved.
-  draft: translate('Awaiting conversion approval'),
+  draft: translate(PENDING_BADGE),
   approved: translate('Approved'),
   complete: translate('Complete'),
   rejected: translate('Rejected'),
@@ -112,14 +125,9 @@ export function ObligationsListScreen() {
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [showFulfillmentDialog, setShowFulfillmentDialog] = useState(false)
+  // The approved obligations the run will leave unpaid, as its preview names them.
+  const [leftOutIds, setLeftOutIds] = useState<number[]>([])
   const isDeletedView = statusFilter === 'deleted'
-
-  // When 'all' is selected, fetch non-deleted statuses; otherwise fetch the specific status
-  const getStatusParam = (status?: string) => {
-    const s = status ?? statusFilter
-    if (s === 'all') return ALL_STATUSES
-    return s
-  }
 
   useEffect(() => {
     const status = searchParams.get('status')
@@ -147,7 +155,7 @@ export function ObligationsListScreen() {
       perPage: localPerPage,
       orderBy: sortField,
       order: sortOrder,
-      status: statusFilter === 'all' ? ALL_STATUSES : statusFilter,
+      ...statusQuery(statusFilter),
       collaboratorId: collaboratorIdFilter ? parseInt(collaboratorIdFilter) : undefined,
       payoutId: payoutIdFilter ? parseInt(payoutIdFilter) : undefined,
       ...linkedParams,
@@ -167,7 +175,7 @@ export function ObligationsListScreen() {
   }> = {}) => ({
     page: overrides.page ?? 1,
     perPage: overrides.perPage ?? localPerPage,
-    status: getStatusParam(overrides.status ?? statusFilter),
+    ...statusQuery(overrides.status ?? statusFilter),
     collaboratorId: (overrides.collaboratorId ?? collaboratorIdFilter) ? parseInt(overrides.collaboratorId ?? collaboratorIdFilter) : undefined,
     payoutId: (overrides.payoutId ?? payoutIdFilter) ? parseInt(overrides.payoutId ?? payoutIdFilter) : undefined,
     orderBy: overrides.orderBy ?? sortField,
@@ -232,15 +240,18 @@ export function ObligationsListScreen() {
     setShowFulfillmentDialog(false)
   }
 
-  // Group selected obligations by currency for preview (excluding non-approved ones)
+  // Group selected obligations by currency for preview (excluding non-approved
+  // ones). The count and total also leave out the approved ones the run
+  // leaves unpaid, which the server's preview names below.
   const fulfillmentPreview = useMemo(() => {
     const selectedObligations = items.filter((o) => selectedIds.has(o.id))
     const eligibleObligations = selectedObligations.filter((o) => o.status === 'approved')
     const excludedCount = selectedObligations.length - eligibleObligations.length
+    const paidObligations = eligibleObligations.filter((o) => !leftOutIds.includes(o.id))
 
     const byCurrency = new Map<string, { obligations: Obligation[]; total: number }>()
 
-    for (const obligation of eligibleObligations) {
+    for (const obligation of paidObligations) {
       // Group by the obligation's own currency. A row with no code is in the
       // org's default currency, which the registry names.
       const currency = definitionFor(obligation.awardType)?.code ?? obligation.awardType ?? ''
@@ -258,7 +269,7 @@ export function ObligationsListScreen() {
     }))
 
     return { groups, excludedCount, eligibleIds: eligibleObligations.map((o) => o.id) }
-  }, [items, selectedIds, definitionFor])
+  }, [items, selectedIds, definitionFor, leftOutIds])
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -322,13 +333,20 @@ export function ObligationsListScreen() {
     {
       id: 'status',
       header: translate('Status'),
+      // Each badge is one word. This says what each word means.
+      headerAdornment: <HelpTooltip topic="obligation-status" />,
       sortable: true,
       cell: (obligation) => (
-        <FilterLink filterKey="status" filterValue={obligation.status}>
+        <FilterLink filterKey="status" filterValue={!isHeldForReview(obligation) && isHeldUntilActive(obligation) ? HELD_UNTIL_ACTIVE_FILTER : obligation.status}>
           {isHeldForReview(obligation) ? (
             // A held reward waits for an admin, not just for its conversion.
             <span className="status-badge status-yellow" data-tour="obligation-status">
-              {translate('Held for review')}
+              {translate(HELD_BADGE)}
+            </span>
+          ) : isHeldUntilActive(obligation) ? (
+            // Earned by a person on their way in, who is paid once active.
+            <span className="status-badge status-yellow" data-tour="obligation-status">
+              {translate(WAITING_BADGE)}
             </span>
           ) : (
             <span className={statusColors[obligation.status]} data-tour="obligation-status">
@@ -430,7 +448,9 @@ export function ObligationsListScreen() {
       key: 'status',
       label: 'Status',
       value: statusFilter,
-      displayValue: statusLabels[statusFilter as ObligationStatus] || statusFilter,
+      displayValue: statusFilter === HELD_UNTIL_ACTIVE_FILTER
+        ? translate(WAITING_BADGE)
+        : statusLabels[statusFilter as ObligationStatus] || statusFilter,
       onRemove: () => handleStatusChange('all'),
     },
     ...(collaboratorIdFilter ? [{
@@ -496,8 +516,9 @@ export function ObligationsListScreen() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{translate('All Statuses')}</SelectItem>
-            <SelectItem value="draft">{translate('Awaiting conversion approval')}</SelectItem>
+            <SelectItem value="draft">{translate(PENDING_BADGE)}</SelectItem>
             <SelectItem value="approved">{translate('Approved')}</SelectItem>
+            <SelectItem value={HELD_UNTIL_ACTIVE_FILTER}>{translate(WAITING_BADGE)}</SelectItem>
             <SelectItem value="complete">{translate('Complete')}</SelectItem>
             <SelectItem value="rejected">{translate('Rejected')}</SelectItem>
             <SelectItem value="deleted">{translate('Trashed')}</SelectItem>
@@ -595,7 +616,7 @@ export function ObligationsListScreen() {
           <DialogHeader>
             <DialogTitle>{translate('Generate Fulfillments')}</DialogTitle>
             <DialogDescription>
-              Choosing "{translate('Generate Fulfillments')}" will create {fulfillmentPreview.groups.length === 1 ? 'one fulfillment' : `${fulfillmentPreview.groups.length} fulfillments`}, and all approved Obligations will be marked as "complete".
+              Choosing "{translate('Generate Fulfillments')}" will create {fulfillmentPreview.groups.length === 1 ? 'one fulfillment' : `${fulfillmentPreview.groups.length} fulfillments`}, and the Obligations it pays will be marked as "complete".
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 space-y-4">
@@ -620,7 +641,7 @@ export function ObligationsListScreen() {
                 {fulfillmentPreview.excludedCount} obligation{fulfillmentPreview.excludedCount !== 1 ? 's are' : ' is'} excluded because {fulfillmentPreview.excludedCount !== 1 ? 'they are' : 'it is'} not approved.
               </p>
             )}
-            {showFulfillmentDialog && <WaitingPayoutsWarning obligationIds={fulfillmentPreview.eligibleIds} />}
+            {showFulfillmentDialog && <WaitingPayoutsWarning obligationIds={fulfillmentPreview.eligibleIds} onLeftOut={setLeftOutIds} />}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowFulfillmentDialog(false)}>

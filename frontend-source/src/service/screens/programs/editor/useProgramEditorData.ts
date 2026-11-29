@@ -5,10 +5,13 @@ import type { ProgramGroup } from '@core/types/program-group'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
 import { formatMoney } from '@core/utils/currency'
 import type { EarnerSelection } from '@service/components/editor/earners'
+import { collaboratorGroupChoiceOf } from '@service/components/editor/earners'
 import type { EditorTranslation } from '@service/components/editor/types'
 import { useStagedMembership } from '@service/components/staged-membership'
 import { usePlatform } from '@service/contexts/platform'
 import { useCategoryFilterSupport } from '@service/hooks/useCategoryFilterSupport'
+import { useSaleRules } from '@service/hooks/useSaleRules'
+import { saleRuleSentencesOn } from '@service/api/sale-rules'
 import { fill } from '@service/i18n/text'
 import { useCollaboratorGroupsStore } from '@service/stores/collaborator-groups'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
@@ -54,6 +57,7 @@ export function useProgramEditorData(earners: EarnerSelection) {
   const hasCollaboratorGroups = Boolean(import.meta.env.FEATURE_COLLABORATOR_GROUPS)
   const supportsProgramGroups = Boolean(import.meta.env.FEATURE_PROGRAM_GROUPS)
   const categoryFilterSupport = useCategoryFilterSupport()
+  const saleRules = useSaleRules()
 
   const registry = useRegistryStore()
   const {
@@ -149,8 +153,14 @@ export function useProgramEditorData(earners: EarnerSelection) {
     () => (earners.mode === 'group' && earners.collaboratorGroupId !== null ? (collaboratorGroups.find((group) => group.id === earners.collaboratorGroupId) ?? null) : null),
     [earners.mode, earners.collaboratorGroupId, collaboratorGroups],
   )
-  const boundStructure = boundGroup ? (groupStructures.find((structure) => structure.id === boundGroup.structure) ?? null) : null
-  const earnerSource = { collaboratorGroupId: boundGroup ? boundGroup.id : null, groupStructure: boundGroup ? boundGroup.structure : null }
+  const groupChoice = collaboratorGroupChoiceOf(earners)
+  const draftStructure = groupChoice.kind === 'new' || groupChoice.kind === 'change' ? groupChoice.draft.structure : null
+  const groupStructure = draftStructure ?? boundGroup?.structure ?? null
+  const boundStructure = groupStructure ? (groupStructures.find((structure) => structure.id === groupStructure) ?? null) : null
+  const earnerSource = {
+    collaboratorGroupId: earners.mode === 'group' && groupChoice.kind !== 'none' ? (boundGroup?.id ?? earners.collaboratorGroupId ?? 0) : null,
+    groupStructure,
+  }
 
   const conversionTypesByIncentive = useMemo(() => {
     const map: Record<string, string[]> = {}
@@ -225,6 +235,7 @@ export function useProgramEditorData(earners: EarnerSelection) {
         kind === 'engagementFilter'
           ? (engagementFilterLabels[ruleId] ?? ruleId)
           : (postConversionActionTypes.find((option) => option.id === ruleId)?.name ?? ruleId),
+      saleRulesOn: (fields) => saleRuleSentencesOn(fields, saleRules.rules, translate),
       resolverTitle: (type) =>
         RESOLVER_TITLE_SOURCES[type] ? translate(RESOLVER_TITLE_SOURCES[type]) : (incentiveResolvers.find((resolver) => resolver.id === type)?.name ?? type),
       runsOn,
@@ -261,6 +272,9 @@ export function useProgramEditorData(earners: EarnerSelection) {
     engagementFilterTypes,
     engagementFiltersLoading: loadingStates.engagementFilterTypes,
     engagementFilterLabels,
+    saleRules: saleRules.rules,
+    saleRulesLoading: saleRules.loading,
+    saleRulesFailed: saleRules.failed,
     conversionTypesByIncentive,
     conversionTypeNameById,
     programGroups,

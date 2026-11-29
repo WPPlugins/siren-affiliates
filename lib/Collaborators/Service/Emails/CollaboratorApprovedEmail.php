@@ -36,7 +36,12 @@ class CollaboratorApprovedEmail extends ApplicationDecisionEmail
             $collaborator,
             fn(): array => ['collaborator' => $collaborator]
                 + $this->heldMemberships($collaborator)
-                + ['setupUrl' => $this->links->setupUrl($collaborator), 'signInUrl' => $this->links->signInUrl()]
+                + ['setupUrl' => $this->links->setupUrl($collaborator), 'signInUrl' => $this->links->signInUrl()],
+            // The programs the approval gave and the application it decided,
+            // kept with the job at queue time, so a membership or a decision
+            // that changes since changes nothing.
+            (is_array($data['programIds'] ?? null) ? ['programIds' => array_values(array_map('intval', $data['programIds']))] : [])
+                + (is_numeric($data['applicationId'] ?? null) ? ['applicationId' => (int) $data['applicationId']] : [])
         );
     }
 }

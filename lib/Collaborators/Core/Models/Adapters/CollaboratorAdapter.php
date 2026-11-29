@@ -42,12 +42,16 @@ class CollaboratorAdapter implements ModelAdapter
     {
         return new Collaborator(
             (int) Arr::get($array, 'id'),
-            Arr::get($array, 'status'),
-            Arr::get($array, 'fullName'),
-            Arr::get($array, 'nickname'),
-            Arr::get($array, 'email'),
+            // A field the record does not carry reads as empty. A store that
+            // only maps an account to a collaborator is told their id and
+            // nothing else, and its checkout reads only the id.
+            (string) (Arr::get($array, 'status') ?? ''),
+            (string) (Arr::get($array, 'fullName') ?? ''),
+            (string) (Arr::get($array, 'nickname') ?? ''),
+            (string) (Arr::get($array, 'email') ?? ''),
             $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateCreated')),
-            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified'))
+            $this->dateFormatterService->getDateTimeOrNull(Arr::get($array, 'dateModified')),
+            ($paysMoney = Arr::get($array, 'paysMoney')) === null ? null : (bool) $paysMoney
         );
     }
 }

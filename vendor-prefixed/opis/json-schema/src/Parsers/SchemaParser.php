@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 19-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 29-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema\Parsers;
@@ -37,7 +37,7 @@ use Siren\Vendor\Opis\JsonSchema\Info\SchemaInfo;
 
 class SchemaParser
 {
-    protected const DRAFT_REGEX = '~^https?://json-schema\.org/draft(?:/|-)(\d[0-9-]*\d)/schema#?$~i';
+    protected const DRAFT_REGEX = '~^https?://json-schema\.org/draft(?:/|-)(\d[0-9-]*\d)/schema#?\z~i';
     protected const ANCHOR_REGEX = '/^[a-z][a-z0-9\\-.:_]*/i';
     protected const DEFAULT_DRAFT = '2020-12';
 

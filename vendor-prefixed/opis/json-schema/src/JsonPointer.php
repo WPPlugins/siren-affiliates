@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 19-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 29-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema;
@@ -22,7 +22,7 @@ namespace Siren\Vendor\Opis\JsonSchema;
 final class JsonPointer
 {
     /** @var string */
-    protected const PATTERN = '~^(?:(?<level>0|[1-9][0-9]*)(?<shift>(?:\+|-)(?:0|[1-9][0-9]*))?)?(?<pointer>(?:/[^/#]*)*)(?<fragment>#)?$~';
+    protected const PATTERN = '~^(?:(?<level>0|[1-9][0-9]*)(?<shift>(?:\+|-)(?:0|[1-9][0-9]*))?)?(?<pointer>(?:/[^/#]*)*)(?<fragment>#)?\z~';
 
     /** @var string */
     protected const UNESCAPED = '/~([^01]|$)/';
@@ -190,7 +190,7 @@ final class JsonPointer
 
         $last = $path[$count - 1];
 
-        if (is_string($last) && preg_match('/^[1-9]\d*$/', $last)) {
+        if (is_string($last) && preg_match('/^[1-9]\d*\z/', $last)) {
             $last = (int) $last;
         }
 

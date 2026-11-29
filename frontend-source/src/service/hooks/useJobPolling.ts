@@ -35,6 +35,7 @@ export function useJobPolling(jobId: string | null): JobPollingResult {
     }
 
     cancelledRef.current = false
+    setSnapshot(null)
     setIsPolling(true)
     setError(null)
 

@@ -17,6 +17,7 @@ use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Collaborators\Core\Models\Adapters\CollaboratorsProgramsAdapter;
 use Siren\Collaborators\Core\Models\CollaboratorsPrograms;
 use Siren\Core\Interfaces\DeleteWhereInStrategy;
+use Siren\Core\Support\DuplicateKeyError;
 use Siren\Organizations\Core\Interfaces\TenantScopingStrategy;
 use Siren\Organizations\Service\Datastores\TenantScopedDatabaseDatastoreHandler;
 use Siren\Organizations\Service\Traits\ValidatesScopedIds;
@@ -24,6 +25,9 @@ use Siren\Organizations\Service\Traits\ValidatesScopedIds;
 class CollaboratorsProgramsDatabaseDatastoreHandler extends TenantScopedDatabaseDatastoreHandler implements CollaboratorsProgramsDatastoreHandler
 {
     use ValidatesScopedIds;
+
+    /** Rows per multi-row insert, as InsertIgnoringDuplicatesStrategy chunks them. */
+    private const INSERT_CHUNK = 500;
 
     protected CollaboratorDatastore $collaborators;
     protected ProgramDatastore $programs;
@@ -36,7 +40,8 @@ class CollaboratorsProgramsDatabaseDatastoreHandler extends TenantScopedDatabase
         TableSchemaService           $tableSchemaService,
         LoggerStrategy               $loggerStrategy,
         TenantScopingStrategy        $tenantScoping,
-        protected DeleteWhereInStrategy $deleteWhereIn
+        protected DeleteWhereInStrategy $deleteWhereIn,
+        protected \Siren\Core\Interfaces\InsertIgnoringDuplicatesStrategy $insertIgnoringDuplicates
     )
     {
         $this->tenantScoping = $tenantScoping;
@@ -89,7 +94,7 @@ class CollaboratorsProgramsDatabaseDatastoreHandler extends TenantScopedDatabase
     /**
      * @inheritDoc
      */
-    public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): void
+    public function bindManyCollaboratorIds(int $programId, int ...$collaboratorIds): int
     {
         if (
             !$this->validateIds($this->table->getLeftTable(), ...$collaboratorIds) ||
@@ -98,50 +103,110 @@ class CollaboratorsProgramsDatabaseDatastoreHandler extends TenantScopedDatabase
             throw new RecordNotFoundException("Binding of programs failed because some of the collaborator IDs do not exist");
         }
 
-        $this->insertBindings($programId, ...$collaboratorIds);
+        return $this->insertBindings($programId, ...$collaboratorIds);
     }
 
     /**
      * Writes a binding for each collaborator not yet bound to the program.
      *
-     * A collaborator already bound is skipped, so saving the same list twice,
-     * or two saves of one list that overlap in time, bind each pair once
-     * and neither fails. The bound pairs are read once for the whole set,
-     * where create() reads the table before every row, and reads only the ids,
-     * where loading a model for each took a query a row. Each row is then
-     * written as create() writes it: scoped to the tenant, cached, and
-     * announced with RecordCreated. A pair another save writes between that
-     * read and the insert is skipped too.
+     * The bound pairs are read once for the whole set, and a collaborator
+     * already bound is skipped, so saving the same list twice binds each pair
+     * once and neither save fails. The rest go in one multi-row insert per
+     * 500 through InsertIgnoringDuplicatesStrategy, so a pair another save
+     * writes between the read and the insert is skipped too. Only when a
+     * multi-row insert fails are that statement's rows written one insert a
+     * row, skipping a duplicate, so a failure partway leaves every row before
+     * it written and names the one that failed. Each row is written as
+     * create() writes it: scoped to the tenant, cached, and announced with
+     * RecordCreated.
      *
+     * A multi-row insert that reports it wrote no row wrote none of its
+     * chunk: another write put every pair there between the read and the
+     * insert. That chunk is not announced and counts nothing. One that wrote
+     * any row counts its whole chunk, since the insert does not say which.
+     *
+     * @return int The rows written.
      * @throws DatastoreErrorException
      */
-    protected function insertBindings(int $programId, int ...$collaboratorIds): void
+    protected function insertBindings(int $programId, int ...$collaboratorIds): int
     {
         $collaboratorIds = array_values(array_unique($collaboratorIds));
 
         if ($collaboratorIds === []) {
-            return;
+            return 0;
         }
 
         $bound = array_fill_keys($this->boundCollaboratorIds($programId, $collaboratorIds), true);
+        $rows = [];
 
         foreach ($collaboratorIds as $collaboratorId) {
             if (isset($bound[$collaboratorId])) {
                 continue;
             }
 
-            $attributes = $this->applyPhpDefaults($this->datedAttributes($this->deriveAttributes($this->tenantScoping->decorateAttributes([
+            $rows[] = $this->applyPhpDefaults($this->datedAttributes($this->deriveAttributes($this->tenantScoping->decorateAttributes([
                 'collaboratorId' => $collaboratorId,
                 'programId' => $programId,
             ], $this->table))));
+        }
 
+        $count = 0;
+        foreach (array_chunk($rows, self::INSERT_CHUNK) as $chunk) {
             try {
-                $ids = $this->serviceProvider->queryStrategy->insert($this->table, $attributes);
-            } catch (DuplicateEntryException $e) {
-                continue;
+                $written = $this->insertIgnoringDuplicates->insertIgnoringDuplicates($this->table->getName(), $chunk) === 0 ? [] : $chunk;
+            } catch (DatastoreErrorException $e) {
+                $written = $this->insertEachRow($chunk);
             }
 
-            $model = $this->modelAdapter->toModel(array_merge($attributes, $ids));
+            $this->announceCreated($written);
+            $count += count($written);
+        }
+
+        return $count;
+    }
+
+    /**
+     * Writes rows one insert each, after a multi-row insert of them failed.
+     * A row already there is skipped. The first other failure propagates,
+     * after the rows before it were written and announced.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return list<array<string, mixed>> The rows this call wrote.
+     * @throws DatastoreErrorException
+     */
+    protected function insertEachRow(array $rows): array
+    {
+        $written = [];
+
+        foreach ($rows as $row) {
+            try {
+                $written[] = array_merge($row, $this->serviceProvider->queryStrategy->insert($this->table, $row));
+            } catch (DuplicateEntryException $e) {
+                continue;
+            } catch (DatastoreErrorException $e) {
+                if (DuplicateKeyError::matches($e)) {
+                    continue;
+                }
+
+                $this->announceCreated($written);
+
+                throw $e;
+            }
+        }
+
+        return $written;
+    }
+
+    /**
+     * Caches each written row's model and raises RecordCreated for it, as
+     * create() does, with no further query.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    protected function announceCreated(array $rows): void
+    {
+        foreach ($rows as $row) {
+            $model = $this->modelAdapter->toModel($row);
 
             $this->cacheItems([$model]);
             $this->serviceProvider->eventStrategy->broadcast(new RecordCreated($model));
@@ -194,6 +259,24 @@ class CollaboratorsProgramsDatabaseDatastoreHandler extends TenantScopedDatabase
     }
 
     /**
+     * The same scoped read as {@see boundCollaboratorIds()} over these
+     * collaborators. A failed query throws, as every read of this handler
+     * does.
+     */
+    public function collaboratorIdsInProgramForWrite(int $programId, array $collaboratorIds): array
+    {
+        $collaboratorIds = array_values(array_unique(array_map('intval', $collaboratorIds)));
+
+        if ($collaboratorIds === []) {
+            return [];
+        }
+
+        $found = array_flip($this->boundCollaboratorIds($programId, $collaboratorIds));
+
+        return array_values(array_filter($collaboratorIds, static fn(int $id): bool => isset($found[$id])));
+    }
+
+    /**
      * The ids of the program's collaborators, in this tenant, from one query
      * that selects the collaborator column and loads no model.
      *
@@ -214,6 +297,7 @@ class CollaboratorsProgramsDatabaseDatastoreHandler extends TenantScopedDatabase
                 ->buildConditions($this->scopedConditions([['type' => 'AND', 'clauses' => $conditions]]));
             $rows = $this->serviceProvider->queryStrategy->query($this->serviceProvider->queryBuilder);
         } catch (RecordNotFoundException $e) {
+            // No row matched, so there is nothing to read.
             return [];
         }
 

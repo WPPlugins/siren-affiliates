@@ -43,6 +43,10 @@ use Siren\Validations\Core\Events\TokenActionSubmitted;
  * unit of work as the status change, so the two are saved together or not
  * at all.
  *
+ * A signup from a Siren Cloud application form also names the application
+ * it recorded. The approval link names it too, in the email job's data or
+ * in the approval raised at once, so the approval decides that application.
+ *
  * A signup from a Siren Cloud application form may also name distributors
  * and collaborator groups. Their ids pass on from the confirmation link to
  * the approval, in the email job's data or in the approval raised at once,
@@ -82,8 +86,9 @@ class ValidateNewCollaborator implements CanHandle
      * @param int[] $programIds
      * @param array<string, mixed> $tenantClaims
      * @param array<string, int[]> $memberships The distributor and group ids the signup names, when it names any.
+     * @param array<string, int> $named The application the confirmation link named, under {@see SignupMembershipClaims::APPLICATION_KEY}, or nothing.
      */
-    protected function queueApproval(TokenActionSubmitted $currentEvent, Collaborator $collaborator, array $programIds, array $tenantClaims, string $email, array $memberships = []): void
+    protected function queueApproval(TokenActionSubmitted $currentEvent, Collaborator $collaborator, array $programIds, array $tenantClaims, string $email, array $memberships = [], array $named = []): void
     {
         try {
             $this->emails->queue(
@@ -94,7 +99,7 @@ class ValidateNewCollaborator implements CanHandle
                     'collaboratorId' => $collaborator->getId(),
                     'programIds' => $programIds,
                     'tenantClaims' => $tenantClaims,
-                ] + $memberships
+                ] + $memberships + $named
             );
         } catch (DatastoreErrorException|TaskDispatchFailedException $e) {
             $this->logger->logException($e, 'The new collaborator approval email could not be queued.');
@@ -187,7 +192,10 @@ class ValidateNewCollaborator implements CanHandle
                         if ($statusOnSignup !== 'active') {
                             $emailAddresses = $this->copy->approvalRecipients(
                                 $collaborator,
-                                array_values(Arr::pluck($this->managerLocator->getProgramManagers(), 'email'))
+                                array_values(Arr::pluck($this->managerLocator->getProgramManagers(), 'email')),
+                                array_values(Arr::pluck($programs, 'id')),
+                                $memberships['distributorIds'] ?? [],
+                                $memberships['groupIds'] ?? []
                             );
 
                             // On a multi-org platform the approval link must
@@ -196,9 +204,14 @@ class ValidateNewCollaborator implements CanHandle
                             // same org. Nothing is added elsewhere.
                             $tenantClaims = $this->tenantBinding->getClaims();
 
+                            // The approval link names the application the
+                            // confirmation link named, when it named one.
+                            $application = SignupMembershipClaims::applicationOf($payload);
+                            $named = $application === null ? [] : [SignupMembershipClaims::APPLICATION_KEY => $application];
+
                             // Email each manager to request access.
                             foreach ($emailAddresses as $emailAddress) {
-                                $this->queueApproval($event, $collaborator, array_values(Arr::pluck($programs, 'id')), $tenantClaims, $emailAddress, $memberships);
+                                $this->queueApproval($event, $collaborator, array_values(Arr::pluck($programs, 'id')), $tenantClaims, $emailAddress, $memberships, $named);
                             }
                         } else {
                             // If we don't need to approve, just broadcast the event now.
@@ -212,6 +225,7 @@ class ValidateNewCollaborator implements CanHandle
                                 ->set('programs', Arr::pluck($programs, 'id'));
 
                             SignupMembershipClaims::onLink($builder, $memberships);
+                            SignupMembershipClaims::onLinkApplication($builder, SignupMembershipClaims::applicationOf($payload));
 
                             foreach ($this->tenantBinding->getClaims() as $claim => $value) {
                                 $builder->set($claim, $value);

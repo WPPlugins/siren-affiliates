@@ -13,7 +13,7 @@ use Siren\Core\Interfaces\SetIfNullStrategy;
 class WordPressSetIfNullStrategy implements SetIfNullStrategy
 {
     /** @inheritDoc */
-    public function setIfNull(string $tableName, array $where, string $column, int $value): bool
+    public function setIfNull(string $tableName, array $where, string $column, int|string $value): bool
     {
         // $wpdb is the platform's own connection. This class is the
         // WordPress binding of the seam, the one place it belongs.
@@ -24,27 +24,28 @@ class WordPressSetIfNullStrategy implements SetIfNullStrategy
             throw new DatastoreErrorException('No database connection is available.');
         }
 
-        // Table and column names come from table definitions in code, never
-        // from a request, so they are interpolated as the core table
-        // strategies do.
-        $safeColumn = '`' . str_replace('`', '', $column) . '`';
+        // The table and every column go to prepare() as %i arguments, so no
+        // name is in the text prepare() reads and a % in a name is never
+        // taken for a placeholder.
+        $assignment = [is_int($value) ? '%i = %d' : '%i = %s'];
         $conditions = [];
-        $values = [$value];
+        $whereArgs = [];
 
         foreach ($where as $whereColumn => $whereValue) {
-            $conditions[] = '`' . str_replace('`', '', (string) $whereColumn) . '` = ' . (is_int($whereValue) ? '%d' : '%s');
-            $values[] = $whereValue;
+            $conditions[] = '%i = ' . (is_int($whereValue) ? '%d' : '%s');
+            $whereArgs[] = (string) $whereColumn;
+            $whereArgs[] = $whereValue;
         }
 
-        $conditions[] = "{$safeColumn} IS NULL";
+        $allConditions = [...$conditions, '%i IS NULL'];
 
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
-        $result = $wpdb->query(
-            $wpdb->prepare(
-                "UPDATE `{$tableName}` SET {$safeColumn} = %d WHERE " . implode(' AND ', $conditions),
-                ...$values
-            )
-        );
+        $result = $wpdb->query($wpdb->prepare(
+            // This class is the WordPress binding of the seam, so the statement is its own SQL.
+            // @phpstan-ignore phpnomad.database.rawSql
+            'UPDATE %i SET ' . implode(', ', $assignment) . ' WHERE ' . implode(' AND ', $allConditions),
+            ...[$tableName, $column, $value, ...$whereArgs, $column]
+        ));
         // phpcs:enable
 
         if ($result === false) {

@@ -19,6 +19,7 @@ use Siren\Reporting\Database\Service\Datastores\ConnectionHealth\ConnectionHealt
 use Siren\Reporting\Database\Service\Queries\PropertyActivityDatabaseQueries;
 use Siren\Reporting\Database\Service\Queries\ProgramSummaryDatabaseQueries;
 use Siren\Reporting\Database\Service\UpgradeRoutines\InstallReportingService;
+use Siren\Reporting\Database\Service\UpgradeRoutines\SyncConnectionHealthColumns;
 
 /**
  * The reporting aggregates, stored in their own tables, and the upgrade
@@ -35,6 +36,7 @@ final class Initializer implements HasClassDefinitions, HasUpdates
             CollaboratorActivityPeriodDatabaseHandler::class => CollaboratorActivityPeriodDatastoreHandler::class,
             CollaboratorStandingDatabaseHandler::class => CollaboratorStandingDatastoreHandler::class,
             ProgramSummaryDatabaseQueries::class => ProgramSummaryQueries::class,
+            \Siren\Reporting\Database\Service\Queries\CollaboratorSalesDatabaseQueries::class => \Siren\Reporting\Core\Interfaces\CollaboratorSalesQueries::class,
             ConnectionHealthDatabaseHandler::class => ConnectionHealthDatastoreHandler::class,
             PropertyActivityDatabaseQueries::class => PropertyActivity::class,
         ];
@@ -44,6 +46,7 @@ final class Initializer implements HasClassDefinitions, HasUpdates
     {
         return [
             InstallReportingService::class,
+            SyncConnectionHealthColumns::class,
         ];
     }
 }

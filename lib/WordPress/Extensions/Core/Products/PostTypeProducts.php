@@ -126,19 +126,21 @@ class PostTypeProducts
 
     /**
      * How many products {@see self::page()} lists in all.
+     *
+     * The same get_posts() query as a page, so other plugins' query filters
+     * stay out of the count as they stay out of the pages. It reads only the
+     * ids.
      */
     public function count(): int
     {
-        $query = new \WP_Query([
+        $ids = get_posts([
             'post_type' => $this->postTypes,
             'post_status' => self::STATUSES,
-            'posts_per_page' => 1,
+            'numberposts' => -1,
             'fields' => 'ids',
-            'no_found_rows' => false,
-            'suppress_filters' => true,
         ]);
 
-        return max(0, (int) $query->found_posts);
+        return count($ids);
     }
 
     /**
@@ -155,7 +157,7 @@ class PostTypeProducts
             'offset' => max(0, $offset),
             'orderby' => 'ID',
             'order' => 'ASC',
-            'suppress_filters' => true,
+            // get_posts() leaves other plugins' query filters out by default.
         ]);
 
         return array_values(array_map(fn(WP_Post $post): StoreProduct => $this->describe($post), $posts));

@@ -45,6 +45,13 @@ final class RecipeExportRequested implements Event
     protected readonly \ArrayObject $recordReferences;
 
     /**
+     * Work a contributor leaves until every stanza is in.
+     *
+     * @var \ArrayObject<int, callable(self): void>
+     */
+    protected readonly \ArrayObject $finishers;
+
+    /**
      * @param list<string> $include Empty list = include every stanza.
      */
     public function __construct(
@@ -60,6 +67,37 @@ final class RecipeExportRequested implements Event
         /** @var \ArrayObject<string, list<array{id: int, name: string, reason: string}>> $skipped */
         $skipped = new \ArrayObject();
         $this->skipped = $skipped;
+        /** @var \ArrayObject<int, callable(self): void> $finishers */
+        $finishers = new \ArrayObject();
+        $this->finishers = $finishers;
+    }
+
+    /**
+     * Leaves work until every listener has added its stanza, such as a
+     * stanza that names other stanzas' records and must leave out an entry
+     * whose record the export doesn't carry. Listeners run in the order
+     * their modules load, so a contributor can't count on the stanzas it
+     * names being in yet. {@see \Siren\Recipes\Service\Services\RecipeExportBuilder}
+     * runs each, in the order given, once the broadcast is over.
+     *
+     * @param callable(self): void $finisher
+     */
+    public function finishWith(callable $finisher): void
+    {
+        $this->finishers->append($finisher);
+    }
+
+    /**
+     * Runs the work left with {@see finishWith()}, each once.
+     */
+    public function finish(): void
+    {
+        $finishers = $this->finishers->getArrayCopy();
+        $this->finishers->exchangeArray([]);
+
+        foreach ($finishers as $finisher) {
+            $finisher($this);
+        }
     }
 
     public function wants(string $stanza): bool

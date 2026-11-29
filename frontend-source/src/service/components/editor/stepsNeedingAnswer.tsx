@@ -61,6 +61,8 @@ export function useStepsNeedingAnswer() {
   const [pressed, setPressed] = useState(false)
 
   return {
+    /** Whether a save press has found something missing, so a field may show an error it held back until then. */
+    pressed,
     /** Call from the save press. Returns true when something is missing, after taking the person to it. */
     press: (missing: FormRequirement[]): boolean => {
       if (missing.length === 0) return false

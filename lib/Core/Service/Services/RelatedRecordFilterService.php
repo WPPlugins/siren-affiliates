@@ -13,6 +13,11 @@ use Siren\Core\Core\Models\RelatedRecordFilters;
  * Narrows a list route to the records related to another record, for each
  * related-record param the request carries.
  *
+ * A param a feature declares with `exclude()` leaves its ids out instead,
+ * with one `id NOT IN` clause, and an empty answer adds no clause (packet
+ * S15-P16, docs/architecture/enrollers-buyers.md, rule 7). A lookup that
+ * throws `RecordNotFoundException` there leaves out nothing.
+ *
  * The route lists every record when no feature adds the param it was sent,
  * as it does for any param it does not know. A lookup that finds no related
  * records, or no record to relate to, lists nothing.
@@ -54,6 +59,30 @@ class RelatedRecordFilterService
                     $ids === []
                         ? ['column' => 'id', 'operator' => '=', 'value' => -1]
                         : ['column' => 'id', 'operator' => 'IN', 'value' => $ids],
+                ],
+            ];
+        }
+
+        foreach ($this->filtersFor($subject)->exclusions() as $param => $lookup) {
+            if (!$request->hasParam($param)) {
+                continue;
+            }
+
+            try {
+                $ids = array_values(array_map('intval', $lookup((int) $request->getParam($param))));
+            } catch (RecordNotFoundException $e) {
+                $ids = [];
+            }
+
+            // Nothing to leave out lists what the route would list without the param.
+            if ($ids === []) {
+                continue;
+            }
+
+            $filters[] = [
+                'type' => 'AND',
+                'clauses' => [
+                    ['column' => 'id', 'operator' => 'NOT IN', 'value' => $ids],
                 ],
             ];
         }

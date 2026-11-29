@@ -29,6 +29,10 @@ use Siren\Organizations\Service\Traits\HasTenantColumns;
  * retrying job between tries.
  *
  * @see \Siren\Jobs\Service\UpgradeRoutines\AddJobRetryColumns Adds the columns and the index to a table from before them.
+ * `claimedUntil` and `claimMark` carry the claim of the task that is running a job.
+ *
+ * @see \Siren\Jobs\Service\UpgradeRoutines\AddJobClaimColumns Adds the claim columns to a table from before them and gives a running job a claim.
+ * @see \Siren\Jobs\Service\UpgradeRoutines\AddJobQueuedCountIndex Adds the index the queued count reads.
  */
 class JobsTable extends Table
 {
@@ -36,6 +40,9 @@ class JobsTable extends Table
 
     /** The unique index on the caller-built key. */
     public const IDEMPOTENCY_KEY_INDEX = 'idempotencyKeyIndex';
+
+    /** The index the queued count reads: the jobs of a type and subtype in a status, per org on Siren Cloud. */
+    public const QUEUED_COUNT_INDEX = 'queuedCountIndex';
 
     /** The longest key the column stores as given. A longer one is stored as its hash. */
     public const IDEMPOTENCY_KEY_LENGTH = 191;
@@ -64,7 +71,7 @@ class JobsTable extends Table
 
     public function getTableVersion(): string
     {
-        return '2';
+        return '3';
     }
 
     public function getColumns(): array
@@ -88,6 +95,8 @@ class JobsTable extends Table
             new Column('attempts', 'INT', [], 'NOT NULL DEFAULT 0'),
             new Column('nextAttemptDate', 'DATETIME', [], 'NULL'),
             new Column('idempotencyKey', 'VARCHAR', [self::IDEMPOTENCY_KEY_LENGTH], 'NULL'),
+            new Column('claimedUntil', 'DATETIME', [], 'NULL'),
+            new Column('claimMark', 'VARCHAR', [32], 'NULL'),
         ]);
     }
 
@@ -97,6 +106,7 @@ class JobsTable extends Table
             new Index(['jobId'], 'jobIdIndex', 'UNIQUE'),
             new Index(['type', 'subtype', 'status'], 'liveJobIndex', 'INDEX'),
             new Index(['status'], 'statusIndex', 'INDEX'),
+            new Index($this->tenantColumns->scopeIndex(['type', 'subtype', 'status']), self::QUEUED_COUNT_INDEX, 'INDEX'),
             // One per org on the SaaS, where scopeIndex() puts orgId first.
             new Index($this->tenantColumns->scopeIndex(['idempotencyKey']), self::IDEMPOTENCY_KEY_INDEX, 'UNIQUE'),
         ]);

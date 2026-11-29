@@ -19,11 +19,24 @@ final class SignupMembershipClaims
     public const KEYS = ['distributors' => 'distributorIds', 'groups' => 'groupIds'];
 
     /**
+     * The claim that names the application a signup recorded. Only Siren
+     * Cloud's application forms set it. The confirmation link carries it,
+     * the approval link carries it on, and an email job holds it as
+     * {@see self::APPLICATION_KEY}. So a confirmation marks the application
+     * its link was mailed for, and an approval names the application it
+     * decides. A link that names none carries no claim, as before.
+     */
+    public const APPLICATION = 'application';
+
+    /** Where an email job's data holds {@see self::APPLICATION}. */
+    public const APPLICATION_KEY = 'applicationId';
+
+    /**
      * The ids a link's claims name, keyed as an email job's data holds them.
      * Empty when the link names none.
      *
      * @param array<string, mixed> $claims
-     * @return array<string, int[]>
+     * @return array{distributorIds?: list<int>, groupIds?: list<int>}
      */
     public static function fromClaims(array $claims): array
     {
@@ -54,6 +67,35 @@ final class SignupMembershipClaims
             if (($memberships[$key] ?? []) !== []) {
                 $builder->set($claim, array_values($memberships[$key]));
             }
+        }
+
+        return $builder;
+    }
+
+    /**
+     * The application a link's claims, or an email job's data, name. Null
+     * when they name none, or name something that isn't an id.
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function applicationOf(array $claims): ?int
+    {
+        $named = $claims[self::APPLICATION] ?? $claims[self::APPLICATION_KEY] ?? null;
+
+        if (!is_int($named) && !(is_string($named) && ctype_digit($named))) {
+            return null;
+        }
+
+        return (int) $named > 0 ? (int) $named : null;
+    }
+
+    /**
+     * Sets the application claim when an application is named, else nothing.
+     */
+    public static function onLinkApplication(JwtPayloadBuilder $builder, ?int $applicationId): JwtPayloadBuilder
+    {
+        if ($applicationId !== null && $applicationId > 0) {
+            $builder->set(self::APPLICATION, $applicationId);
         }
 
         return $builder;

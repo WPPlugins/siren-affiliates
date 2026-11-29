@@ -9,6 +9,7 @@ use Siren\Vendor\PHPNomad\Datastore\Interfaces\Datastore;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasCounts;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasPrimaryKey;
 use Siren\Vendor\PHPNomad\Datastore\Interfaces\DatastoreHasWhere;
+use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Models\Collaborator;
 
 /**
@@ -96,4 +97,16 @@ interface CollaboratorDatastore extends Datastore, DatastoreHasWhere, DatastoreH
      * @throws DatastoreErrorException
      */
     public function idsWhere(array $conditions, ?string $orderBy = null, string $order = 'ASC'): array;
+
+    /**
+     * Deletes the collaborator, after asking whether anything is still owed
+     * to them, such as an unpaid payout. Redeclared from
+     * {@see DatastoreHasPrimaryKey::delete()} so callers see the refusal (fix S15-F9).
+     *
+     * @param int $id The collaborator ID to delete.
+     * @return void
+     * @throws CollaboratorDeletionRefusedException When something owed to the collaborator must be settled first.
+     * @throws DatastoreErrorException
+     */
+    public function delete($id): void;
 }

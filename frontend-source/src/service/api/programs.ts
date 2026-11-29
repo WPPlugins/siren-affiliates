@@ -4,6 +4,7 @@ import type { ApiListResponse } from '@core/types/api'
 import type { Program, ProgramInput } from '@core/types/program'
 import { ProgramSchema } from '@core/schemas/program.schema'
 import { createApiListResponseSchema } from '@core/schemas/api.schema'
+import { gatherSaleRules, saleRulesApi, spreadSaleRules, withSaleRuleFields } from './sale-rules'
 
 const programResponse = ProgramSchema.passthrough()
 const programListResponse = createApiListResponseSchema(programResponse)
@@ -73,12 +74,13 @@ function normalizeProgram<T extends Partial<Program>>(program: T): T {
 /**
  * Transform ProgramInput to backend-expected format.
  * Backend expects:
+ * - each sale rule as its own boolean field, not under `saleRules`
  * - 'incentiveTypeArgs' not 'incentiveConfig'
  * - engagementTypes as { [type]: { calculationType, calculationArgs } } —
  *   produced as-is by ProgramsEditScreen, so no extra wrapping here.
  */
 function transformProgramInput(input: ProgramInput): Record<string, unknown> {
-  const { incentiveConfig, engagementTypes, ...rest } = input
+  const { incentiveConfig, engagementTypes, ...rest } = spreadSaleRules(input)
   return {
     ...rest,
     incentiveTypeArgs: incentiveConfig,
@@ -132,6 +134,21 @@ export interface ListProgramsParams {
   fields?: string[]
 }
 
+/** The engagement type that counts a purchase by a customer linked to a collaborator. */
+export const LINKED_PURCHASE_TYPE = 'opportunityBoundToCollaborator'
+
+/**
+ * The engagement type ids a program counts, from either shape the server
+ * sends, or null when the answer carries no list.
+ */
+function engagementTypeIds(engagementTypes: unknown): string[] | null {
+  if (Array.isArray(engagementTypes)) {
+    return engagementTypes.map((entry) => (entry !== null && typeof entry === 'object' && 'type' in entry ? String(entry.type) : String(entry)))
+  }
+
+  return engagementTypes !== null && typeof engagementTypes === 'object' ? Object.keys(engagementTypes) : null
+}
+
 export const programsApi = {
   /**
    * List programs with pagination, search, filtering, and sorting.
@@ -166,10 +183,29 @@ export const programsApi = {
   },
 
   /**
+   * What decides whether a collaborator earns on their own orders in the
+   * program, read in one request: whether "Leave out a collaborator's own
+   * purchases" is on (a program with nothing saved reads as the rule's
+   * default, on, and false when the server does not carry the rule), and
+   * whether the program counts a linked customer's purchases (the engagement
+   * type `opportunityBoundToCollaborator`), which is how a collaborator's own
+   * order reaches their record.
+   */
+  ownOrderEarningRules: (id: number) =>
+    api
+      .get<{ excludeOwnPurchases?: unknown; engagementTypes?: unknown }>(`/programs/${id}`, { fields: 'id,excludeOwnPurchases,engagementTypes' })
+      .then((response) => ({
+        leavesOutOwnPurchases: response.excludeOwnPurchases === true,
+        // An answer with no list reads as counting, so no warning rests on
+        // a field the server left out.
+        countsLinkedPurchases: engagementTypeIds(response.engagementTypes)?.includes(LINKED_PURCHASE_TYPE) ?? true,
+      })),
+
+  /**
    * Get a single program by ID with all fields needed for editing.
    */
-  get: (id: number) => api.get<Program>(`/programs/${id}`, {
-    fields: [
+  get: (id: number) => saleRulesApi.ids().then((ruleIds) => api.get<Program>(`/programs/${id}`, {
+    fields: withSaleRuleFields([
       'id',
       'name',
       'description',
@@ -192,9 +228,9 @@ export const programsApi = {
       'collaboratorCount',
       'engagementsCount',
       'setupProgress',
-    ].join(','),
+    ], ruleIds),
   }).then(normalizeProgram)
-    .then(response => programResponse.parse(response) as Program),
+    .then(response => gatherSaleRules(programResponse.parse(response) as Program, ruleIds))),
 
   /**
    * Create a new program.

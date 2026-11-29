@@ -32,6 +32,12 @@ export interface Obligation {
   holdReason?: string | null
   /** Whether the reward came from a test sale. It is never paid. */
   isTest?: boolean | null
+  /**
+   * Whether the reward is earned and waits for its collaborator to be active
+   * before it is paid: a draft or approved reward of a person whose email
+   * isn't confirmed, who waits for review, or who was invited.
+   */
+  heldUntilActive?: boolean | null
 
   // Extended fields - joined from related tables
   collaboratorName?: string

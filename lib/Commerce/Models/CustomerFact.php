@@ -28,6 +28,17 @@ final class CustomerFact
 
     private DateTime $changedAt;
 
+    /** Whether the store said the customer holds an account there, see {@see withAccountFacts()}. */
+    private ?bool $holdsAccount = null;
+
+    /** Whether the store said the customer is one of its staff, see {@see withAccountFacts()}. */
+    private ?bool $isStaff = null;
+
+    private bool $carriesAccountFacts = false;
+
+    /** The buyer's email as the store sent it with a sale, see {@see withEmail()}. Never stored. */
+    private ?string $email = null;
+
     /**
      * @param string $integration The integration's own id, such as `wordpress`, `wc` or `stripe`.
      * @param string|null $platformId The store's id for the customer, or null for a guest known only by email.
@@ -120,6 +131,78 @@ final class CustomerFact
     public function namesSomeone(): bool
     {
         return $this->platformId !== null || $this->emailHash !== null;
+    }
+
+    /**
+     * Whether the store said the customer holds an account there: an id the
+     * shopper signs in to, stable from order to order, not a guest's
+     * record. Null when the store could not tell, or the fact carries no
+     * answer at all ({@see carriesAccountFacts()}).
+     */
+    public function getHoldsAccount(): ?bool
+    {
+        return $this->holdsAccount;
+    }
+
+    /**
+     * Whether the store said the customer's account is one of its own staff.
+     * Null when the store could not tell, or the fact carries no answer at
+     * all ({@see carriesAccountFacts()}).
+     */
+    public function getIsStaff(): ?bool
+    {
+        return $this->isStaff;
+    }
+
+    /**
+     * Whether the fact carries the store's two account facts, "can't tell"
+     * included. Only a sale's buyer carries them: one a store forwards to
+     * Siren Cloud, or one Cloud's own inbound source names
+     * (docs/architecture/enrollers-cloud-buyers.md). Every other fact
+     * carries none, and recording it leaves the facts Siren keeps alone.
+     */
+    public function carriesAccountFacts(): bool
+    {
+        return $this->carriesAccountFacts;
+    }
+
+    /**
+     * A copy carrying the store's two account facts, each true, false, or
+     * null for "can't tell".
+     */
+    public function withAccountFacts(?bool $holdsAccount, ?bool $isStaff): self
+    {
+        $fact = clone $this;
+        $fact->holdsAccount = $holdsAccount;
+        $fact->isStaff = $isStaff;
+        $fact->carriesAccountFacts = true;
+
+        return $fact;
+    }
+
+    /**
+     * The buyer's email, when the store sent it with the sale, for the
+     * record a purchase enroller makes for the buyer. Null when it sent none.
+     *
+     * It is never stored on the way: the customer record and identity keep
+     * only {@see getEmailHash()}, no codec writes it, and nothing records
+     * this fact with it. Only the collaborator record made for the buyer
+     * keeps it (docs/architecture/enrollers-cloud-buyers.md, "The email").
+     */
+    public function getEmail(): ?string
+    {
+        return $this->email;
+    }
+
+    /**
+     * A copy carrying the buyer's email, or none.
+     */
+    public function withEmail(?string $email): self
+    {
+        $fact = clone $this;
+        $fact->email = $email;
+
+        return $fact;
     }
 
     public function withPropertyId(int $propertyId): self

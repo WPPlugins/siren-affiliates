@@ -60,7 +60,7 @@ class ListRecipeImports implements Controller, HasMiddleware, HasInterceptors
         if (!is_numeric($rawLimit) || (int) $rawLimit != $rawLimit || (int) $rawLimit < 1 || (int) $rawLimit > self::MAX_LIMIT) {
             throw new RestException(
                 \esc_html('limit must be a whole number from 1 to ' . self::MAX_LIMIT . '.'),
-                ['param' => 'limit', 'min' => 1, 'max' => self::MAX_LIMIT],
+                ['param' => 'limit', 'min' => 1, 'max' => self::MAX_LIMIT], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 400
             );
         }

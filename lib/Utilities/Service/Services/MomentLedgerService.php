@@ -104,6 +104,34 @@ class MomentLedgerService implements MomentLedger
     }
 
     /**
+     * @inheritDoc
+     * @throws DatastoreErrorException When the table cannot be read. Nothing is guessed.
+     */
+    public function recordedOf(array $keys): array
+    {
+        $stored = [];
+
+        foreach (array_values(array_unique($keys)) as $key) {
+            $stored[$this->storedKey($key)] = $key;
+        }
+
+        $recorded = [];
+
+        foreach (array_chunk(array_keys($stored), 200) as $chunk) {
+            /** @var list<Moment> $found */
+            $found = $this->moments->andWhere([['column' => 'momentKey', 'operator' => 'IN', 'value' => $chunk]]);
+
+            foreach ($found as $moment) {
+                if (isset($stored[$moment->getMomentKey()])) {
+                    $recorded[] = $stored[$moment->getMomentKey()];
+                }
+            }
+        }
+
+        return array_values(array_unique($recorded));
+    }
+
+    /**
      * @throws DatastoreErrorException
      */
     protected function recorded(string $storedKey): bool

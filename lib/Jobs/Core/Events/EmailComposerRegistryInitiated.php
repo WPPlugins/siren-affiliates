@@ -4,6 +4,7 @@ namespace Siren\Jobs\Core\Events;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Jobs\Core\Interfaces\EmailComposer;
+use Siren\Jobs\Core\Interfaces\SentEmailStep;
 use Siren\Jobs\Core\Registries\EmailComposerRegistry;
 
 /**
@@ -25,6 +26,15 @@ final class EmailComposerRegistryInitiated implements Event
     public function addComposer(EmailComposer $composer): void
     {
         $this->registry->set($composer);
+    }
+
+    /**
+     * Registers a step the job of this kind finishes once its email went
+     * ({@see SentEmailStep}). Steps run in the order they were added.
+     */
+    public function addSentStep(string $kind, SentEmailStep $step): void
+    {
+        $this->registry->addSentStep($kind, $step);
     }
 
     public static function getId(): string

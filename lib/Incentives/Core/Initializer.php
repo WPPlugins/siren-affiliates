@@ -3,7 +3,6 @@
 namespace Siren\Incentives\Core;
 
 use Siren\Vendor\PHPNomad\Events\Interfaces\HasListeners;
-use Siren\Collaborators\Service\Rest\Events\CollaboratorActionEvent;
 use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
 use Siren\Incentives\Core\Events\EngagementTypeValidationsInitiated;
 use Siren\Incentives\Core\Events\IncentiveRegistryInitiated;
@@ -11,7 +10,6 @@ use Siren\Incentives\Core\Events\IncentiveResolverRegistryInitiated;
 use Siren\Incentives\Core\Events\IncentiveValidationsInitiated;
 use Siren\Incentives\Core\Events\TransactionFilterRegistryInitiated;
 use Siren\Incentives\Core\Handlers\Interceptors\AttachSecondaryEngagementData;
-use Siren\Incentives\Core\Handlers\Interceptors\BindCollaboratorToPrograms;
 use Siren\Incentives\Core\Handlers\Interceptors\SaveActiveConversionTypes;
 use Siren\Incentives\Core\Handlers\Interceptors\SaveEngagementTypes;
 use Siren\Incentives\Core\Handlers\Interceptors\SaveExpirationTime;
@@ -56,11 +54,6 @@ class Initializer implements HasListeners
                 SaveActiveConversionTypes::class,
                 SaveLineItemFilters::class,
                 AttachSecondaryEngagementData::class,
-            ],
-
-            // Interceptors
-            CollaboratorActionEvent::class => [
-                BindCollaboratorToPrograms::class,
             ],
 
             // Engagement Type Validations

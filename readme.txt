@@ -3,7 +3,7 @@ Contributors: alexstandiford, skagia
 Tags: affiliate, referral, affiliate marketing, commission, partner program
 Requires at least: 6.4
 Tested up to: 7.1
-Stable tag: 3.6.269
+Stable tag: 3.6.270
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,8 @@ To rebuild the compiled assets from the included source:
 3. `npm run build:wordpress:lite`
 
 The compiled output is written to `frontend-source/dist/wordpress-lite/`, mirroring the bundles shipped under `frontend/`. Build configuration is included in `frontend-source/vite.config.ts`, `frontend-source/package.json`, `frontend-source/tailwind.config.ts`, and `frontend-source/postcss.config.js`.
+
+`frontend-source/lite-paid-sources.json` lists the source files of Siren's paid editions that this plugin leaves out. Their code is not in this plugin, as source or compiled, and the commands above rebuild every bundle from the included source alone.
 
 This plugin also bundles Select2 for specific extension admin screens. The upstream Select2 source is publicly available at https://github.com/select2/select2
 
@@ -224,6 +226,33 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 22. Siren Cloud: move the commission and payout work off your store
 
 == Changelog ==
+
+= 3.6.270 =
+
+* New: Choose or make a program group in a program's Basics, and a collaborator group in Who can earn, without leaving the program or distributor. A picked group shows what it does and what else uses it.
+* New: Enrollers, application forms, a collaborator's record and the bulk Add to group action can each make a new collaborator group in place.
+* Improved: The lists of program groups and collaborator groups show what uses each group, with a filter for groups nothing uses yet.
+* Improved: Changing a collaborator group that other programs use can save a copy for one program only. Siren makes the copy in the background, and the program keeps paying through the original group until the copy is ready.
+* Improved: A new condition set, or one whose conditions you change, finds who matches within moments of saving, so "Starts matching" and "Stops matching" rules no longer wait for the next daily check.
+* Changed: Program groups and Collaborator groups have left the main menu. Open them with the Program Groups button on the Programs list and the Groups button on the Collaborators list. Links to a group still work.
+* Changed: WooCommerce orders from a customer linked to a collaborator now credit that collaborator however the order reaches Siren, as classic checkout orders paid at checkout already did. This includes block checkout orders from a new browser, orders paid after checkout, orders your staff confirm, take by hand or import, orders created through the REST API, and old orders you mark processing or completed now, even ones placed before the link existed. Siren never records an order twice. None of this changes how a site connected to Siren Cloud credits its sales.
+* Changed: On the orders that change, a collaborator can lose credit. In a program where only the newest engagement earns, the linked collaborator now earns instead of a collaborator who referred the visit or whose coupon was used at the cart. In a program that skips customers already attributed to a collaborator, an engagement made at the sale, such as a product owner's, is now skipped on a linked customer's order.
+* Changed: On a store that keeps its own records, with customer links or without, orders your staff confirm, take by hand or import no longer credit whoever referred the staff member's own browser. A payment a gateway confirms in a background task no longer credits whoever referred the browser of the visitor who started the task, unless that visitor is the signed-in customer. When Siren has tied one tracked visit to the customer's account, the collaborator who referred that visit or whose coupon was used there earns instead. Otherwise only the customer's linked collaborators and the owner of a product in the order earn.
+* Changed: A subscription renewal pays whoever the subscription's first order paid. Subscriptions whose first order Siren recorded before this update renew as before. For a subscription started after it, a collaborator who gains or loses the first order under these changes gains or loses every renewal too.
+* Changed: On a store that keeps its own records, each buyer of a WooCommerce order Siren records, named by their account or billing email, becomes a customer, including buyers of orders taken by hand or imported. A customer's page lists those orders from this update on.
+* Changed: In Siren Cloud, if your own code or an outside tool saves a collaborator, program or distributor and sends null for its programs, distributors, groups or collaborators, Siren now leaves that list as it is, as on WordPress. Before, null removed everyone on the list, or refused the save for a collaborator's programs. To remove them all, send an empty list.
+* Fixed: Choosing a program group in a program's Basics now saves.
+* Fixed: Adding a program to a program group moves it out of the group it was in, and the screen says so before you save.
+* Fixed: Moving a store to Siren Cloud now finishes when two programs, program groups, collaborator groups or distributors share a name. Each one moves with its own settings and members, and a move that stopped on this finishes when you run it again.
+* Fixed: Returning to the Siren Cloud setup wizard keeps your latest saved progress.
+* Fixed: A store that runs the Siren Cloud Connector and never ran another Siren plugin keeps its PHP error log free of Siren database errors when its scheduled tasks run.
+* Fixed: Moving a store with activity notes to Siren Cloud completes, and each note arrives linked to the same collaborators, programs and other records it named on the store. A handwritten note keeps its newest text and its earlier versions, and a member or customer of your store that it mentions is named in words.
+* Fixed: A collaborator group's screen lists the programs using the group that are not in the Trash, and shows a program again when you restore it. The lists of programs and distributors using a group no longer stay on a loading message.
+* Fixed: On WordPress, switching a program or distributor from a collaborator group to collaborators you pick now removes the group, as it does in Siren Cloud. People who were in it only through the group leave it, and the people you picked stay.
+* Fixed: On WordPress, emptying a collaborator group's description and saving now clears it, as in Siren Cloud, and a program group save that sends no list of programs is refused instead of ending in an error.
+* Fixed: In Siren Cloud, while a store is still moving over, its own site keeps running its scheduled distributions, releasing rewards when their hold period ends and reminding collaborators about waiting payouts. Siren Cloud takes these over once the move finishes.
+* Fixed: In Siren Cloud, when your site takes a collaborator out of a program, distributor or group, or removes a coupon code or custom field, after a move's first copy, the change carries over when the move finishes. The move's report lists what it removed, and what it kept and why.
+* Security: Security hardening for collaborator memberships and background jobs.
 
 = 3.6.269 =
 
@@ -635,10 +664,6 @@ No. WooCommerce is the deepest integration, but Siren also works with Easy Digit
 * Fixed: Saving programs and other records now works on servers that block some REST API request types.
 * Fixed: Manually crediting a collaborator for a transaction now completes reliably.
 * Fixed: Calculation settings are migrated automatically when upgrading from an earlier 3.x version.
-
-= 3.2.6 =
-
-* Improved: Maintenance and stability improvements.
 
 == Upgrade Notice ==
 

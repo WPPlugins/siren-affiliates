@@ -272,7 +272,7 @@ class StatusBulkActionService
         if ($blocked !== []) {
             throw new DeletionBlockedException(
                 \esc_html('Nothing was deleted. ' . implode(' ', $blocked) . ' Settle or cancel them first.'),
-                $blockers
+                $blockers /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 

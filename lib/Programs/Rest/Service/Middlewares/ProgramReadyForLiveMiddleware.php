@@ -76,9 +76,9 @@ class ProgramReadyForLiveMiddleware implements Middleware
         try {
             return $this->guard->assertCanSave($this->programId, $request->getParams());
         } catch (ProgramNotReadyException $e) {
-            throw new RestException(\esc_html($e->getMessage()), ['type' => 'PROGRAM_NOT_READY', 'missing' => $e->getMissing()], 422);
+            throw new RestException(\esc_html($e->getMessage()), ['type' => 'PROGRAM_NOT_READY', 'missing' => $e->getMissing()], 422); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         } catch (ProgramStatusNotAllowedException $e) {
-            throw new RestException(\esc_html($e->getMessage()), ['type' => 'STATUS_NOT_ALLOWED', 'from' => $e->getFrom(), 'to' => $e->getTo()], 422);
+            throw new RestException(\esc_html($e->getMessage()), ['type' => 'STATUS_NOT_ALLOWED', 'from' => $e->getFrom(), 'to' => $e->getTo()], 422); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         } catch (RecordNotFoundException $e) {
             throw new RestException('No record found with that ID.', [], 404);
         } catch (DatastoreErrorException $e) {

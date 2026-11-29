@@ -25,6 +25,7 @@ class CreateNoteForSaleEarnedNothing implements CanHandle
     public const USED = 'sale_earned_nothing_engagement_used';
     public const ENDED = 'sale_earned_nothing_engagement_ended';
     public const NOT_AWARDED = 'sale_earned_nothing_not_awarded';
+    public const LEFT_OUT = 'sale_earned_nothing_left_out_by_rule';
 
     public function __construct(protected NearMissNoteWriter $writer)
     {
@@ -37,7 +38,7 @@ class CreateNoteForSaleEarnedNothing implements CanHandle
     {
         $key = match ($event->getReason()) {
             SaleIngestion::REASON_ENGAGEMENT_USED => self::USED,
-            SaleIngestion::REASON_ENGAGEMENT_ENDED => self::ENDED,
+            SaleIngestion::REASON_ENGAGEMENT_ENDED => $event->wasLeftOutBySaleRule() ? self::LEFT_OUT : self::ENDED,
             SaleIngestion::REASON_NOT_AWARDED => self::NOT_AWARDED,
             default => null,
         };

@@ -5,6 +5,7 @@ export { ProgramFlowDiagram } from './ProgramFlowDiagram'
 export { ProgramGroupFlowDiagram } from './ProgramGroupFlowDiagram'
 export { DistributorFlowDiagram } from './DistributorFlowDiagram'
 export { NotificationFlowDiagram } from './NotificationFlowDiagram'
+export { ConditionSetFlowDiagram } from './ConditionSetFlowDiagram'
 export { FlowChart, FlowStep, FlowArrow, type FlowStepProps } from './FlowChart'
 export {
   type HelpTopic,

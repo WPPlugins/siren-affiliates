@@ -45,6 +45,10 @@ export const CollaboratorSchema = z.object({
   })).nullish(),
   programIds: z.array(z.number()).nullish(),
   groupIds: z.array(z.number()).nullish(),
+  // The programs and distributors they have a place of their own in. Where
+  // groups ship, `programs` and `distributors` also list those a group gives.
+  ownProgramIds: z.array(z.number()).nullish(),
+  ownDistributorIds: z.array(z.number()).nullish(),
   engagementsCount: z.number().nullish(),
   creditBalances: z.array(z.object({
     currency: z.string(),
@@ -76,6 +80,7 @@ export const CollaboratorInputSchema = z.object({
   programIds: z.array(z.number()).nullish(),
   groupIds: z.array(z.number()).nullish(),
   distributorIds: z.array(z.number()).nullish(),
+  ownPlacesOnly: z.boolean().nullish(),
 })
 
 export type CollaboratorSchemaType = z.infer<typeof CollaboratorSchema>

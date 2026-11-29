@@ -22,8 +22,14 @@ class ConnectionHealthDatastore implements ConnectionHealthDatastoreInterface
 
     protected Datastore $datastoreHandler;
 
-    public function __construct(ConnectionHealthDatastoreHandler $datastoreHandler)
+    public function __construct(protected ConnectionHealthDatastoreHandler $handler)
     {
-        $this->datastoreHandler = $datastoreHandler;
+        $this->datastoreHandler = $handler;
+    }
+
+    /** @inheritDoc */
+    public function claimBreak(int $id, int $since): bool
+    {
+        return $this->handler->claimBreak($id, $since);
     }
 }

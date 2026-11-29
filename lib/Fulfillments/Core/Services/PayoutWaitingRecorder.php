@@ -17,6 +17,7 @@ use Siren\Fulfillments\Core\Events\PayoutWaitingOnCollaborator;
 use Siren\Fulfillments\Core\Models\Payout;
 use Siren\Fulfillments\Core\Models\PayoutActor;
 use Siren\Utilities\Core\Interfaces\MomentLedger;
+use Siren\Core\Services\RecordsTheSiteOwns;
 
 /**
  * Records payouts that wait on their collaborator, and tells the
@@ -54,7 +55,8 @@ class PayoutWaitingRecorder
         protected MomentLedger $moments,
         protected EventStrategy $events,
         protected CollaboratorAvailabilityService $collaboratorAvailability,
-        protected ?LoggerStrategy $logger = null
+        protected ?LoggerStrategy $logger = null,
+        protected ?RecordsTheSiteOwns $siteOwns = null
     ) {
     }
 
@@ -134,6 +136,10 @@ class PayoutWaitingRecorder
             ['column' => 'dateWaiting', 'operator' => '<=', 'value' => $this->dateFormatter->getDateStringOrNull($cutoff)],
         ], self::SWEEP_LIMIT, null, 'id', 'ASC');
 
+        // A payout a store's move copied stays the site's until that store
+        // cuts over. The site reminds its collaborator meanwhile.
+        $due = $this->siteOwns?->leaveOut('payout', $due) ?? $due;
+
         $oldest = [];
 
         foreach ($due as $payout) {
@@ -145,9 +151,11 @@ class PayoutWaitingRecorder
         $reminded = 0;
 
         foreach ($oldest as $collaboratorId => $payout) {
-            // A collaborator in the trash is not chased for setup. Restoring
-            // them leaves the reminder to the next sweep.
-            if ($this->collaboratorAvailability->isGone($collaboratorId)) {
+            // A collaborator who may not be paid now is not chased for setup:
+            // one in the trash, and one on their way in who isn't active yet.
+            // Restoring or activating them leaves the reminder to the next
+            // sweep.
+            if (!$this->collaboratorAvailability->mayBePaidNow($collaboratorId)) {
                 continue;
             }
 

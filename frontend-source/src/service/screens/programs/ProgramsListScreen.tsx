@@ -30,6 +30,7 @@ import { draftSetupProgress } from './editor/draftSetup'
 import { fill } from '@service/i18n/text'
 import { CreateProgramChooser, CreateProgramSplash } from '@service/screens/recipes'
 import { Permitted, useCan } from '@service/components/permissions'
+import { ProgramGroupsButton } from '@service/components/program-groups/ProgramGroupsButtonSlot'
 
 // The columns GET /programs can order by. Keep in step with GetPrograms::SORTABLE_COLUMNS.
 type SortField = 'name' | 'status'
@@ -654,6 +655,7 @@ export function ProgramsListScreen() {
               </span>
             </Button>
           )}
+          <ProgramGroupsButton />
           {canCreate && (
             <Button onClick={() => setShowSplash(true)} data-tour="add-program">
               <Plus className="h-4 w-4" />

@@ -21,10 +21,12 @@ use Siren\Customers\Core\Events\CustomerDataSourceRegistryInitiated;
 use Siren\Customers\Core\Interfaces\CustomerDataRequests;
 use Siren\Customers\Core\Interfaces\CustomerEmailKeys;
 use Siren\Customers\Core\Interfaces\CustomerEmailKeySecrets;
+use Siren\Customers\Core\Interfaces\OwnPurchases;
 use Siren\Customers\Service\Listeners\CreateNoteForErasedCustomerLinks;
 use Siren\Customers\Service\Listeners\RegisterCoreCustomerDataSources;
 use Siren\Customers\Service\Listeners\RegisterCustomerNoteBlueprints;
 use Siren\Customers\Service\Services\ConfigCustomerEmailKeys;
+use Siren\Customers\Service\Services\CustomerOwnPurchases;
 use Siren\Customers\Service\Services\LocalCustomerDataRequests;
 use Siren\Notes\Core\Events\NoteBlueprintRegistryInitiated;
 
@@ -44,7 +46,13 @@ final class Initializer implements HasClassDefinitions, HasListeners
             LocalCustomerDataRequests::class => CustomerDataRequests::class,
             // No store's orders here. WordPress reads them from its store plugins.
             \Siren\Customers\Service\Services\NoSaleCustomerFacts::class => \Siren\Customers\Core\Interfaces\SaleCustomerFacts::class,
+            // A sale names its buyer, so the engine records them before it
+            // scores the sale. The connector binds its own.
+            \Siren\Customers\Service\Services\NoSaleBuyerHold::class => \Siren\Customers\Core\Interfaces\SaleBuyerHold::class,
             ConfigCustomerEmailKeys::class => [CustomerEmailKeys::class, CustomerEmailKeySecrets::class],
+            // Who bought a sale themself, for the programs and distributors
+            // that leave a collaborator's own purchases out.
+            CustomerOwnPurchases::class => OwnPurchases::class,
             CustomerDatastore::class => CustomerDatastoreInterface::class,
             CustomerIdentityDatastore::class => CustomerIdentityDatastoreInterface::class,
             CustomerOpportunityDatastore::class => CustomerOpportunityDatastoreInterface::class,

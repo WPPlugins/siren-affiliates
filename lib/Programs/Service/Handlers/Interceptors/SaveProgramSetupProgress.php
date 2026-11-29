@@ -28,8 +28,8 @@ use Siren\Programs\Service\Rest\Events\ProgramActionEvent;
  * throws, so the save never reports success. On Siren Cloud the create and
  * update routes run in a database transaction with their interceptors, so
  * the whole save is undone and answers 500 with nothing saved. On WordPress
- * nothing undoes it: the REST strategy runs no unit of work, and the bound
- * one, PassthroughUnitOfWork, has no transaction. The program's row keeps
+ * nothing undoes it: the bound unit of work, PassthroughUnitOfWork, has no
+ * transaction. The program's row keeps
  * the other values that save sent, and the save answers 500. The wizard
  * sends every value with each save, so sending it again repairs the draft.
  *

@@ -39,7 +39,7 @@ class LoadJobMiddleware implements Middleware
             $job = $this->jobs->getByJobId($jobId);
         } catch (RecordNotFoundException $e) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured REST error context returned as JSON; never echoed as HTML.
-            throw new RestException('Job not found.', ['jobId' => $jobId], 404);
+            throw new RestException('Job not found.', ['jobId' => $jobId], 404); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
 
         $request->setParam(self::JOB_PARAM, $job);

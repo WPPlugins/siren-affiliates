@@ -28,6 +28,10 @@ class Installer implements CanSetContainer, Loadable
             // Before the aliases table, so the tables after it keep their
             // place in the install order.
             CollaboratorFieldsTable::class,
+            // Why and since when each membership holds. Before the aliases
+            // table, so the tables after it keep their place in the install
+            // order.
+            \Siren\Collaborators\Database\Service\Datastores\MembershipHold\MembershipHoldsTable::class,
             CollaboratorAliasesTable::class,
         ];
     }

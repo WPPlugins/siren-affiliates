@@ -2,6 +2,7 @@
 
 namespace Siren\Collaborators\Service\Services;
 
+use Siren\Collaborators\Core\Events\CollaboratorSubmissionComplete;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
@@ -36,7 +37,7 @@ use Siren\Collaborators\Core\Services\CollaboratorSubmissionService;
  */
 class CollaboratorInvitationAcceptance
 {
-    public const SOURCE = 'collaborator_invitation';
+    public const SOURCE = CollaboratorSubmissionComplete::INVITATION;
 
     /** The statuses an invitation may still be accepted under. */
     protected const ACCEPTS = ['active', 'pending', Collaborator::INVITED];
@@ -131,7 +132,7 @@ class CollaboratorInvitationAcceptance
 
             return $updated;
         } catch (RecordNotFoundException $e) {
-            throw new DatastoreErrorException('The collaborator was removed while the invitation was accepted.', 0, $e);
+            throw new DatastoreErrorException('The collaborator was removed while the invitation was accepted.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 

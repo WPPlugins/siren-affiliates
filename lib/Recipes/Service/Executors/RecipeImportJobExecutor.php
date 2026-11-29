@@ -15,6 +15,7 @@ use Siren\Recipes\Core\Models\RecipeVariableAnswers;
 use Siren\Recipes\Service\Adapters\RecipePayloadAdapter;
 use Siren\Recipes\Service\Adapters\RecipeResultAdapter;
 use Siren\Recipes\Service\Exceptions\RecipeVariableAnswersRefused;
+use Siren\Recipes\Service\Listeners\SkipRecipeEnrollers;
 use Siren\Recipes\Service\Services\RecipeVariableAnswerResolver;
 
 /**
@@ -33,8 +34,10 @@ use Siren\Recipes\Service\Services\RecipeVariableAnswerResolver;
  *    their owners may name; re-continues until drained.
  *  - mappings: processes one page of mappings; re-continues until
  *    drained.
- *  - finalize: notifies Beacon; returns normally so the framework
- *    marks the job complete.
+ *  - finalize: makes the recipe's condition sets, then its enrollers, each
+ *    in a batch of their own, once every record they can name exists; then
+ *    notifies Beacon and returns normally so the framework marks the job
+ *    complete.
  *
  * Payload shape:
  * ```
@@ -296,7 +299,24 @@ class RecipeImportJobExecutor implements JobExecutor
 
     private function runFinalize(Job $job, JobContext $context, RecipePayload $recipePayload): void
     {
-        $event = $this->newEvent($recipePayload, $context, 'finalize');
+        // Enrollers come last, after every program, distributor, group and
+        // collaborator the recipe makes, so each place they name exists and
+        // nothing the import does to its own collaborators can start one.
+        // The condition sets they start from come just before them, once
+        // every record a set's conditions name exists.
+        $processed = $this->perStanzaProcessed($job);
+        /** @var array<string, int> $totals */
+        $totals = is_array($job->getPayload()['totals'] ?? null) ? $job->getPayload()['totals'] : [];
+
+        if ($recipePayload->getConditionSets() !== []) {
+            $this->runBatch($job, $context, $recipePayload, 'conditionSets', 0, PHP_INT_MAX, $processed, $totals);
+        }
+
+        if ($recipePayload->getEnrollers() !== []) {
+            $this->runBatch($job, $context, $recipePayload, 'enrollers', 0, PHP_INT_MAX, $processed, $totals);
+        }
+
+        $event = $this->newEvent($recipePayload, $context, 'finalize', jobId: $job->getJobId());
         $this->events->broadcast($event);
         $this->mergeProgramResults($context, $event);
         // Return normally — framework marks complete after finalFlush.
@@ -443,7 +463,7 @@ class RecipeImportJobExecutor implements JobExecutor
         array $totals,
         ?RecipeVariableAnswers $variableAnswers = null
     ): void {
-        $event = $this->newEvent($recipePayload, $context, $stanza, $offset, $limit, $variableAnswers);
+        $event = $this->newEvent($recipePayload, $context, $stanza, $offset, $limit, $variableAnswers, $job->getJobId());
 
         $failed = $this->failedCount($context);
         $event->onProgress(function (string $_stanza, int $n, array $_totals) use (&$processed, $totals, $context, $failed): void {
@@ -453,6 +473,14 @@ class RecipeImportJobExecutor implements JobExecutor
         });
 
         $this->events->broadcast($event);
+
+        if ($stanza === 'conditionSets') {
+            $this->skipUnansweredConditionSets($event);
+        }
+
+        if ($stanza === 'enrollers') {
+            $this->skipUnansweredEnrollers($event);
+        }
 
         // Roll this batch's per-stanza progress into the cumulative map.
         foreach ($event->getPerStanzaProgress() as $st => $count) {
@@ -482,11 +510,12 @@ class RecipeImportJobExecutor implements JobExecutor
         ];
         $context->mergeResult(['createdEntities' => $merged]);
 
-        // What happened to each collaborator and product, by recipe key,
-        // so the result can say what was added, updated, skipped or failed.
+        // What happened to each collaborator, product and enroller, by
+        // recipe key, so the result can say what was added, updated,
+        // skipped or failed.
         // A batch run again after a crash writes its entries over the first
         // run's.
-        foreach (['collaboratorResults' => $event->getCollaboratorResults(), 'productResults' => $event->getProductResults()] as $name => $batchResults) {
+        foreach (['collaboratorResults' => $event->getCollaboratorResults(), 'productResults' => $event->getProductResults(), 'conditionSetResults' => $event->getConditionSetResults(), 'enrollerResults' => $event->getEnrollerResults()] as $name => $batchResults) {
             if ($batchResults === []) {
                 continue;
             }
@@ -504,6 +533,55 @@ class RecipeImportJobExecutor implements JobExecutor
         // through so the polling UI reflects progress even if the
         // listener's onProgress callbacks didn't cross FLUSH_THRESHOLD.
         $context->updateProgress($this->progressSnapshot($totals, $processed, $this->failedCount($context)));
+    }
+
+    /**
+     * Records each enroller entry the batch left with no result as skipped
+     * for the edition, and counts it as handled. Exactly one listener answers
+     * for enrollers on a build that is put together as shipped. A
+     * development install of a lower edition can hold the enrollers listener's
+     * file with its initializer never loaded, so neither answers there, and
+     * nothing should be dropped without a word or leave progress short of
+     * its total.
+     */
+    private function skipUnansweredEnrollers(RecipeApplyRequested $event): void
+    {
+        $answered = array_column($event->getEnrollerResults(), 'key');
+
+        foreach ($event->getPayload()->getEnrollers() as $key => $entry) {
+            $key = (string) $key;
+
+            if (in_array($key, $answered, true)) {
+                continue;
+            }
+
+            $name = is_string($entry['name'] ?? null) && $entry['name'] !== '' ? $entry['name'] : $key;
+            $event->recordEnrollerResult($key, $name, 'skipped', SkipRecipeEnrollers::reason($name));
+            $event->reportProgress('enrollers', 1);
+        }
+    }
+
+    /**
+     * Records each condition set entry the batch left with no result as
+     * skipped for the edition, as {@see skipUnansweredEnrollers()} does for
+     * enrollers, and for the same reason: a development install of a lower
+     * edition can hold the listener's file with its initializer never loaded.
+     */
+    private function skipUnansweredConditionSets(RecipeApplyRequested $event): void
+    {
+        $answered = array_column($event->getConditionSetResults(), 'key');
+
+        foreach ($event->getPayload()->getConditionSets() as $key => $entry) {
+            $key = (string) $key;
+
+            if (in_array($key, $answered, true)) {
+                continue;
+            }
+
+            $name = is_string($entry['name'] ?? null) && $entry['name'] !== '' ? $entry['name'] : $key;
+            $event->recordConditionSetResult($key, $name, 'skipped', SkipRecipeEnrollers::conditionSetReason($name));
+            $event->reportProgress('conditionSets', 1);
+        }
     }
 
     /**
@@ -569,7 +647,8 @@ class RecipeImportJobExecutor implements JobExecutor
         ?string $batchStanza = null,
         int $batchOffset = 0,
         int $batchLimit = PHP_INT_MAX,
-        ?RecipeVariableAnswers $variableAnswers = null
+        ?RecipeVariableAnswers $variableAnswers = null,
+        ?string $jobId = null
     ): RecipeApplyRequested {
         $created = $this->createdEntities($jobContext);
         $applyContext = new RecipeApplyContext(
@@ -583,6 +662,9 @@ class RecipeImportJobExecutor implements JobExecutor
             $this->flattenIdMap($created['collaborators'] ?? []),
             $this->actorOf($jobContext),
             $variableAnswers,
+            $this->conditionSetIds($jobContext),
+            $this->conditionSetResultsByKey($jobContext),
+            $jobId,
         );
         return new RecipeApplyRequested($recipePayload, $applyContext);
     }
@@ -596,6 +678,53 @@ class RecipeImportJobExecutor implements JobExecutor
         $id = $jobContext->getResult()[self::ACTOR_RESULT_KEY] ?? null;
 
         return is_numeric($id) && (int) $id > 0 ? (int) $id : null;
+    }
+
+    /**
+     * The set each of the recipe's condition sets became, by recipe key, from
+     * the results an earlier batch of this import stored: one made or kept.
+     * A set that wasn't set up has no id.
+     *
+     * @return array<string, int>
+     */
+    private function conditionSetIds(JobContext $jobContext): array
+    {
+        $ids = [];
+
+        foreach ($this->results($jobContext, 'conditionSetResults') as $key => $result) {
+            $setId = $result['setId'] ?? null;
+
+            if (is_int($setId) && $setId > 0) {
+                $ids[(string) $key] = $setId;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * What earlier batches of this import recorded for each of the recipe's
+     * condition sets, by recipe key.
+     *
+     * @return array<string, array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}>
+     */
+    private function conditionSetResultsByKey(JobContext $jobContext): array
+    {
+        $rows = [];
+
+        foreach ($this->results($jobContext, 'conditionSetResults') as $key => $result) {
+            $setId = $result['setId'] ?? null;
+            $reason = $result['reason'] ?? null;
+            $rows[(string) $key] = [
+                'key' => (string) $key,
+                'name' => is_string($result['name'] ?? null) ? $result['name'] : (string) $key,
+                'outcome' => is_string($result['outcome'] ?? null) ? $result['outcome'] : 'skipped',
+                'reason' => is_string($reason) ? $reason : null,
+                'setId' => is_int($setId) ? $setId : null,
+            ];
+        }
+
+        return $rows;
     }
 
     /**
@@ -642,13 +771,14 @@ class RecipeImportJobExecutor implements JobExecutor
     }
 
     /**
-     * How many collaborator and product entries failed so far.
+     * How many collaborator, product, condition set and enroller entries
+     * failed so far.
      */
     private function failedCount(JobContext $context): int
     {
         $failed = 0;
 
-        foreach (['collaboratorResults', 'productResults'] as $name) {
+        foreach (['collaboratorResults', 'productResults', 'conditionSetResults', 'enrollerResults'] as $name) {
             $failed += count(array_filter($this->results($context, $name), static fn (array $result): bool => ($result['outcome'] ?? null) === 'failed'));
         }
 

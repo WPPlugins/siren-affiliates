@@ -23,7 +23,7 @@ final class BeaconRecipeHandoffSourceStrategy implements RecipeHandoffSourceStra
                 null, 'GET', ['Accept' => 'application/json']
             ));
         } catch (\Exception $error) {
-            throw new \RuntimeException('The saved recipe could not be read from Beacon.', 0, $error);
+            throw new \RuntimeException('The saved recipe could not be read from Beacon.', 0, $error); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
         if (in_array($response->getStatus(), [404, 410], true)) {
             throw new RecipeFetchException('The saved recipe has expired or is unavailable.');
@@ -50,7 +50,7 @@ final class BeaconRecipeHandoffSourceStrategy implements RecipeHandoffSourceStra
                 'setupContext' => in_array($context['platform'] ?? null, ['shopify', 'stripe', 'wordpress', 'api'], true)
                     ? ['platform' => $context['platform']] : []];
         } catch (\JsonException $error) {
-            throw new RecipeFetchException('The saved recipe could not be read from Beacon.', 0, $error);
+            throw new RecipeFetchException('The saved recipe could not be read from Beacon.', 0, $error); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 }

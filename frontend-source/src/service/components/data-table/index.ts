@@ -1,5 +1,5 @@
 export { DataTable } from './DataTable'
-export type { DataTableProps, ColumnDef } from './DataTable'
+export type { DataTableProps, ColumnDef, RemoveAction } from './DataTable'
 
 export { ListPager } from './ListPager'
 export type { ListPagerProps } from './ListPager'

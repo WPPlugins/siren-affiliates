@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * ============================================================================ *
- * Modified by Alex Standiford on 19-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
+ * Modified by Alex Standiford on 29-November-2026 using {@see https://github.com/BrianHenryIE/strauss}.
  */
 
 namespace Siren\Vendor\Opis\JsonSchema\Keywords;
@@ -138,7 +138,7 @@ class ContainsKeyword implements Keyword
             ]);
         }
 
-        if ($valid) {
+        if ($valid || $this->min === 0) {
             return null;
         }
 

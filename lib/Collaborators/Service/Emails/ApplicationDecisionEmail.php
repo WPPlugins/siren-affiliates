@@ -62,16 +62,18 @@ abstract class ApplicationDecisionEmail extends SignupEmailComposer
      *
      * @param string $template {@see \Siren\Collaborators\Core\Interfaces\SignupEmailTemplates::APPROVED} or DECLINED.
      * @param callable(): array<string, mixed> $variables The template's variables, read only when the template renders.
+     * @param array{programIds?: list<int>, applicationId?: int} $added What the job kept from queue time, such as the programs an approval gave and the application it decided.
      * @throws DatastoreErrorException When a value could not be read, so the email job tries again.
      * @throws EmailNoLongerWantedException When the email was switched off since it was queued.
      * @throws RetryableJobException When the copy could not read whether the email still goes.
      */
-    protected function renderDecision(string $template, string $subject, Collaborator $collaborator, callable $variables): ComposedEmail
+    protected function renderDecision(string $template, string $subject, Collaborator $collaborator, callable $variables, array $added = []): ComposedEmail
     {
         // Asked again on every try, before anything renders. The copy cannot
         // tell the merchant's switch from the collaborator's own.
-        if (!$this->stillSends($template, $collaborator)) {
-            throw new EmailNoLongerWantedException(\esc_html(EmailNoLongerWantedException::EMAIL_SWITCHED_OFF));
+        if (!$this->stillSends($template, $collaborator, $added)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- a fixed reason code, which the email job executor catches to drop the send. Never echoed.
+            throw new EmailNoLongerWantedException(EmailNoLongerWantedException::EMAIL_SWITCHED_OFF);
         }
 
         return $this->copy->email($template, $collaborator)
@@ -84,18 +86,19 @@ abstract class ApplicationDecisionEmail extends SignupEmailComposer
      * value it cannot read fails the try so the job runs again later. Any
      * other copy answers as it did at queue time.
      *
+     * @param array{programIds?: list<int>, applicationId?: int} $added What the job kept from queue time.
      * @throws RetryableJobException When the copy could not read the answer.
      */
-    protected function stillSends(string $template, Collaborator $collaborator): bool
+    protected function stillSends(string $template, Collaborator $collaborator, array $added = []): bool
     {
         if (!$this->copy instanceof RechecksApplicationEmails) {
-            return $this->copy->sends($template, $collaborator);
+            return $this->copy->sends($template, $collaborator, $added);
         }
 
         try {
-            return $this->copy->stillSends($template, $collaborator);
+            return $this->copy->stillSends($template, $collaborator, $added);
         } catch (DatastoreErrorException $e) {
-            throw new RetryableJobException(\esc_html('Could not read whether the email still goes, so it was not sent and will be tried again: ' . $e->getMessage()), null, $e);
+            throw new RetryableJobException(\esc_html('Could not read whether the email still goes, so it was not sent and will be tried again: ' . $e->getMessage()), null, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 

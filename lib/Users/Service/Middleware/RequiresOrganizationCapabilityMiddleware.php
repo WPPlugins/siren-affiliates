@@ -50,8 +50,8 @@ class RequiresOrganizationCapabilityMiddleware implements Middleware
 
         throw new CodedAuthorizationException(
             'Your plan does not include this feature.',
-            ApiErrorCode::PLAN_REQUIRED,
-            ['capability' => $this->capability, 'plan' => $this->capabilities->minimumTierFor($this->capability)],
+            ApiErrorCode::PLAN_REQUIRED, /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+            ['capability' => $this->capability, 'plan' => $this->capabilities->minimumTierFor($this->capability)], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             403
         );
     }

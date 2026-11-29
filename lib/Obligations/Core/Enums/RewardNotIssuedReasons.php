@@ -19,7 +19,7 @@ class RewardNotIssuedReasons
     /** The program is not active, such as paused or still a draft. */
     public const ProgramInactive = 'program_inactive';
 
-    /** The collaborator is not active, such as deactivated or still pending. */
+    /** The collaborator earns nothing now, such as inactive, rejected or in the trash. */
     public const CollaboratorInactive = 'collaborator_inactive';
 
     /** The engagement behind the conversion is no longer active. */

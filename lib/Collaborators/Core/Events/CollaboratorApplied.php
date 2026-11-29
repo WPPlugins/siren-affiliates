@@ -26,18 +26,32 @@ use Siren\Collaborators\Core\Models\Collaborator;
 final class CollaboratorApplied implements Event
 {
     /**
+     * What tells this happening apart from a later one of the same kind for
+     * the same collaborator, such as a second join into the same programs,
+     * since the event carries no time and no record of its own. The raiser
+     * may pass one. Otherwise each event object gets a fresh random one,
+     * 16 hex characters, kept for the object's life, so a redelivered event
+     * keeps its id and two raisings never share one. Rule triggers put it in
+     * the subject's `recordIds` under `happening`, so it reaches the key.
+     */
+    public readonly string $happeningId;
+
+    /**
      * @param list<int> $programIds The programs they applied to.
      * @param list<int> $distributorIds The distributors they applied to, which only a Siren Cloud application form names.
      * @param list<int> $groupIds The collaborator groups they applied to, which only a Siren Cloud application form names.
      * @param bool $awaitsApproval Whether they wait for a manager's decision. False when the form approves on signup.
+     * @param string|null $happeningId See {@see $happeningId}. Null for a fresh one.
      */
     public function __construct(
         public readonly Collaborator $collaborator,
         public readonly array $programIds = [],
         public readonly array $distributorIds = [],
         public readonly array $groupIds = [],
-        public readonly bool $awaitsApproval = true
+        public readonly bool $awaitsApproval = true,
+        ?string $happeningId = null
     ) {
+        $this->happeningId = $happeningId ?? bin2hex(random_bytes(8));
     }
 
     public static function getId(): string

@@ -2,6 +2,7 @@
 
 namespace Siren\Notes\Service\Services;
 
+use Siren\Transactions\Core\Enums\TransactionOrderMappings;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Commerce\Helpers\MoneyMath;
@@ -217,16 +218,14 @@ class RecordNames
     }
 
     /**
+     * The sale's order rows, never the migration's row or the own-purchase
+     * mark beside them.
+     *
      * @return list<array{column: string, operator: string, value: string}>
      */
     protected function orderMappingConditions(): array
     {
-        return [
-            ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
-            // A migrated sale also has the migration's own row, which says
-            // where it came from and not which order it is.
-            ['column' => 'externalType', 'operator' => 'NOT LIKE', 'value' => 'wpmig:%'],
-        ];
+        return TransactionOrderMappings::conditions();
     }
 
     /**

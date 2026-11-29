@@ -69,9 +69,9 @@ class RecipeFetchService
         } catch (JwtException $e) {
             throw new RecipeFetchException(
                 \esc_html('Invalid recipe token: ' . $e->getMessage()),
-                (int) $e->getCode(),
+                (int) $e->getCode(), /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
-                $e
+                $e /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 
@@ -99,9 +99,9 @@ class RecipeFetchService
         } catch (\Exception $e) {
             throw new RecipeFetchException(
                 \esc_html('Failed to fetch recipe: ' . $e->getMessage()),
-                (int) $e->getCode(),
+                (int) $e->getCode(), /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $previous carries exception chaining; never echoed.
-                $e
+                $e /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 

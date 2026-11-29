@@ -31,6 +31,7 @@ use Siren\Opportunities\Core\Models\Opportunity;
 use Siren\Organizations\Core\Models\Org;
 use Siren\Organizations\Core\Models\OrgWideRecords;
 use Siren\Plus\Core\Groups\Models\CollaboratorGroup;
+use Siren\Plus\Core\Enrollers\Models\Enroller;
 use Siren\ProgramGroups\Core\Models\ProgramGroup;
 use Siren\Programs\Core\Models\Program;
 use Siren\Recipes\Core\Models\RecipeAccess;
@@ -82,6 +83,9 @@ final class PlatformManagerGrant
         CollaboratorApplications::class,
         CollaboratorGroup::class,
         Program::class,
+        // The rules that add people to programs, distributors and groups, or
+        // take them out.
+        Enroller::class,
         ProgramGroup::class,
         Conversion::class,
         Obligation::class,

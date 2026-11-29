@@ -26,7 +26,7 @@ function transformInputForApi(input: CollaboratorInput): Record<string, unknown>
  * Default fields returned for list operations.
  * Backend requires explicit field selection.
  */
-const DEFAULT_LIST_FIELDS = [
+const BASE_LIST_FIELDS = [
   'id',
   'fullName',
   'nickname',
@@ -63,6 +63,10 @@ const DEFAULT_DETAIL_FIELDS = [
   // The groups as id and name pairs, for the detail screen.
   'groups',
   'distributors',
+  // Which of those programs and distributors are their own, and not given
+  // by a group. The edit screen sends back only these.
+  'ownProgramIds',
+  'ownDistributorIds',
   'aliases',
   'unfulfilledObligationCount',
   'fulfilledObligationCount',
@@ -88,6 +92,10 @@ export interface ListCollaboratorsParams {
   distributorId?: number
   /** Only these collaborators, as ids joined by commas. A set from an analytics screen. */
   id?: string
+  /** Query arguments a paid edition's filter adds, sent as they are. */
+  query?: Record<string, number>
+  /** Fields to ask for beyond the default ones, which a paid edition's list reads. */
+  extraFields?: string[]
   orderBy?: string
   order?: 'asc' | 'desc'
   fields?: string[]
@@ -111,9 +119,10 @@ export const collaboratorsApi = {
       programId: params?.programId,
       distributorId: params?.distributorId,
       id: params?.id,
+      ...params?.query,
       orderBy: params?.orderBy,
       order: params?.order,
-      fields: (params?.fields ?? DEFAULT_LIST_FIELDS).join(','),
+      fields: (params?.fields ?? [...BASE_LIST_FIELDS, ...(params?.extraFields ?? [])]).join(','),
     }).then(response => collaboratorListResponse.parse(response) as ApiListResponse<Collaborator>)
   },
 

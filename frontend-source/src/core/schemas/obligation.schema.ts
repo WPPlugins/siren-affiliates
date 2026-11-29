@@ -31,6 +31,7 @@ export const ObligationSchema = z.object({
   dateModified: z.string().nullish(),
   holdReason: z.string().nullish(),
   isTest: z.boolean().nullish(),
+  heldUntilActive: z.boolean().nullish(),
   collaboratorName: z.string().nullish(),
   collaboratorEmail: z.string().nullish(),
   programId: z.number().nullish(),

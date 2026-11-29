@@ -8,6 +8,7 @@ use Siren\Vendor\PHPNomad\Database\Interfaces\TableExistsStrategy;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Utilities\Core\Events\ExpectedTablesRequested;
 use Siren\Utilities\Core\Interfaces\StatusContributor;
+use Siren\WordPress\Core\Support\ThrownMessage;
 
 /**
  * Status contributor reporting every expected Siren table. Installed rows
@@ -75,7 +76,7 @@ class WordPressTablesStatusContributor implements StatusContributor
             } catch (\Throwable $e) {
                 $rows[] = [
                     'label' => get_class($table),
-                    'value' => 'Unavailable: ' . $e->getMessage(),
+                    'value' => 'Unavailable: ' . ThrownMessage::text($e),
                     'status' => 'warn',
                 ];
             }

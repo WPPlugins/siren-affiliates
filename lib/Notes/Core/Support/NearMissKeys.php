@@ -28,6 +28,7 @@ final class NearMissKeys
             // A sale that was recorded and earned nothing.
             'sale_earned_nothing_engagement_used',
             'sale_earned_nothing_engagement_ended',
+            'sale_earned_nothing_left_out_by_rule',
             'sale_earned_nothing_not_awarded',
             // Engagements that ended because a conversion came after the attribution window.
             'engagements_expired_by_conversion',

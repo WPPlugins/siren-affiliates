@@ -29,6 +29,10 @@ use Siren\Programs\Core\Models\Program;
  * to, and the tenant claims of the org they applied to. The approval link is
  * signed when the email is sent and names the manager it goes to.
  *
+ * A signup from a Siren Cloud application form also names the application
+ * it recorded, as `applicationId`, and the link names it, so approving
+ * decides that application.
+ *
  * A signup from a Siren Cloud application form also names distributors and
  * collaborator groups, as `distributorIds` and `groupIds`. The link carries
  * them, and the email lists them by name.
@@ -76,8 +80,9 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
 
         // Asked again on every try, before anything is signed or rendered.
         // The copy cannot tell the merchant's switch from the admin's own.
-        if (!$this->stillWantedBy($collaborator, $recipient)) {
-            throw new EmailNoLongerWantedException(\esc_html(EmailNoLongerWantedException::EMAIL_SWITCHED_OFF));
+        if (!$this->stillWantedBy($collaborator, $recipient, $data)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- a fixed reason code, which the email job executor catches to drop the send. Never echoed.
+            throw new EmailNoLongerWantedException(EmailNoLongerWantedException::EMAIL_SWITCHED_OFF);
         }
 
         /** @var Program[] $programs */
@@ -87,12 +92,15 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
         $memberships = $this->memberships($this->events, $data);
 
         $token = $this->jwt->encodeJwt(
-            SignupMembershipClaims::onLink(
-                $this->linkBuilder($data)
-                    ->setSubject((string) $collaborator->getId())
-                    ->set('action', 'approve-new-collaborator')
-                    ->set('programs', $programIds),
-                ['distributorIds' => $memberships['distributorIds'], 'groupIds' => $memberships['groupIds']]
+            SignupMembershipClaims::onLinkApplication(
+                SignupMembershipClaims::onLink(
+                    $this->linkBuilder($data)
+                        ->setSubject((string) $collaborator->getId())
+                        ->set('action', 'approve-new-collaborator')
+                        ->set('programs', $programIds),
+                    ['distributorIds' => $memberships['distributorIds'], 'groupIds' => $memberships['groupIds']]
+                ),
+                SignupMembershipClaims::applicationOf($data)
             )
                 ->setIssuer($recipient)
                 ->build()
@@ -167,18 +175,25 @@ class NewCollaboratorApprovalEmail extends SignupEmailComposer
      * ({@see RechecksApplicationEmails}) answers without guessing, and a
      * value it cannot read fails the try so the job runs again later.
      *
+     * The applicant's programs, distributors and groups come from the job's
+     * data, kept at queue time, so the recheck judges the rule's settings on
+     * what the queue judged them on (RB2-6).
+     *
+     * @param array<string, mixed> $data The job's data.
      * @throws RetryableJobException When the copy could not read the answer.
      */
-    protected function stillWantedBy(Collaborator $collaborator, string $recipient): bool
+    protected function stillWantedBy(Collaborator $collaborator, string $recipient, array $data = []): bool
     {
+        $ids = static fn(string $key): array => array_values(array_map('intval', (array) ($data[$key] ?? [])));
+
         $wanted = strtolower(trim($recipient));
 
         try {
             $addresses = $this->copy instanceof RechecksApplicationEmails
-                ? $this->copy->stillApprovalRecipients($collaborator, [$recipient])
-                : $this->copy->approvalRecipients($collaborator, [$recipient]);
+                ? $this->copy->stillApprovalRecipients($collaborator, [$recipient], $ids('programIds'), $ids('distributorIds'), $ids('groupIds'))
+                : $this->copy->approvalRecipients($collaborator, [$recipient], $ids('programIds'), $ids('distributorIds'), $ids('groupIds'));
         } catch (DatastoreErrorException $e) {
-            throw new RetryableJobException(\esc_html('Could not read whether the approval request still goes to this manager, so it was not sent and will be tried again: ' . $e->getMessage()), null, $e);
+            throw new RetryableJobException(\esc_html('Could not read whether the approval request still goes to this manager, so it was not sent and will be tried again: ' . $e->getMessage()), null, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
 
         foreach ($addresses as $address) {

@@ -17,8 +17,24 @@ use Siren\Collaborators\Core\Models\Collaborator;
  */
 final class CollaboratorApplicationDeclined implements Event
 {
-    public function __construct(public readonly Collaborator $collaborator)
+    /**
+     * What tells this happening apart from a later one of the same kind for
+     * the same collaborator, such as a second join into the same programs,
+     * since the event carries no time and no record of its own. The raiser
+     * may pass one. Otherwise each event object gets a fresh random one,
+     * 16 hex characters, kept for the object's life, so a redelivered event
+     * keeps its id and two raisings never share one. Rule triggers put it in
+     * the subject's `recordIds` under `happening`, so it reaches the key.
+     */
+    public readonly string $happeningId;
+
+    /**
+     * @param string|null $happeningId See {@see $happeningId}. Null for a fresh one.
+     * @param int|null $applicationId The application this decline is about, when the raiser knows it, such as the one a member picked on Siren Cloud's Applications card. Null otherwise, and a reader that needs the application finds it itself. Callers pass it by name.
+     */
+    public function __construct(public readonly Collaborator $collaborator, ?string $happeningId = null, public readonly ?int $applicationId = null)
     {
+        $this->happeningId = $happeningId ?? bin2hex(random_bytes(8));
     }
 
     public static function getId(): string

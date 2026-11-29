@@ -20,6 +20,7 @@ use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorData
 use Siren\Collaborators\Core\Exceptions\CollaboratorDeletionRefusedException;
 use Siren\Collaborators\Core\Events\CollaboratorDeleted;
 use Siren\Collaborators\Core\Events\CollaboratorDeleting;
+use Siren\Collaborators\Core\Events\CollaboratorStatusWritten;
 use Siren\Collaborators\Core\Services\CollaboratorDeletionGuard;
 use Siren\Collaborators\Core\Interfaces\CollaboratorsProgramsDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
@@ -93,6 +94,44 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
     }
 
     /**
+     * Updates a collaborator. A write that changes the status raises
+     * {@see CollaboratorStatusWritten} after it, with the status the person
+     * held before, which is read first. A failed read leaves the status
+     * before unknown and never stops the write.
+     *
+     * @param int $id
+     * @param array<string, mixed> $attributes
+     * @return void
+     * @throws DatastoreErrorException
+     * @throws RecordNotFoundException
+     */
+    public function update($id, array $attributes): void
+    {
+        /** @var CollaboratorDatastoreHandler $handler */
+        $handler = $this->datastoreHandler;
+
+        if (!array_key_exists('status', $attributes) || !is_string($attributes['status'])) {
+            $handler->update($id, $attributes);
+
+            return;
+        }
+
+        $from = null;
+        try {
+            $before = $handler->find($id);
+            $from = $before instanceof Collaborator ? $before->getStatus() : null;
+        } catch (RecordNotFoundException|DatastoreErrorException $e) {
+            // Unknown. The write goes ahead.
+        }
+
+        $handler->update($id, $attributes);
+
+        if ($from !== $attributes['status']) {
+            $this->events->broadcast(new CollaboratorStatusWritten((int) $id, $from, $attributes['status']));
+        }
+    }
+
+    /**
      * Gets the specified collaborator by their email address.
      *
      * @param string $email
@@ -137,6 +176,10 @@ class CollaboratorDatastore implements BaseCollaboratorDatastore
 
     /**
      * Removes the specified collaborator from the specified group.
+     *
+     * It deletes the row and writes no membership history, so the row's
+     * holds stay open. Callers remove through
+     * {@see \Siren\Collaborators\Core\Services\MembershipLedger::remove()}.
      *
      * @param int $collaboratorId
      * @param int $programId

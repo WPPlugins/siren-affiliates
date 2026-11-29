@@ -119,6 +119,60 @@ final class HandwrittenNote
     }
 
     /**
+     * The body with each token replaced, in one pass, by what $replace
+     * answers for it: an id, which the token then names, or words, which
+     * never read as a token.
+     *
+     * The format has no way to write a token as plain text, since braces
+     * around a type and an id always name a record. So a brace in the words
+     * reads as a parenthesis, and so does a brace of the body that would
+     * close a token around them, such as the braces of `{{collaborator:3}}`
+     * around a name that reads "program:5". The result names no record but
+     * the ones $replace answered with an id.
+     *
+     * @param callable(string, int): (int|string) $replace Given a token's type and id, the id the token names now, or the words that take its place.
+     */
+    public static function mapTokens(string $body, callable $replace): string
+    {
+        preg_match_all(self::TOKEN, $body, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+
+        $mapped = '';
+        $answeredTokens = [];
+        $from = 0;
+
+        foreach ($matches as $match) {
+            [$whole, $at] = $match[0];
+            $mapped .= substr($body, $from, $at - $from);
+            $answer = $replace($match[1][0], (int) $match[2][0]);
+
+            if (is_int($answer)) {
+                $answeredTokens[strlen($mapped)] = true;
+                $mapped .= self::token($match[1][0], $answer);
+            } else {
+                $mapped .= strtr($answer, '{}', '()');
+            }
+
+            $from = $at + strlen($whole);
+        }
+
+        $mapped .= substr($body, $from);
+
+        // A token found anywhere else was closed around words by the body's
+        // own braces. Its braces read as parentheses. A brace changed to a
+        // parenthesis is the same length, so each answered token stays put.
+        preg_match_all(self::TOKEN, $mapped, $found, PREG_OFFSET_CAPTURE);
+
+        foreach ($found[0] as [$token, $at]) {
+            if (!isset($answeredTokens[$at])) {
+                $mapped[$at] = '(';
+                $mapped[$at + strlen($token) - 1] = ')';
+            }
+        }
+
+        return $mapped;
+    }
+
+    /**
      * How to name a record that has no name, such as "Conversion #42".
      */
     public static function fallbackLabel(string $type, int $id): string

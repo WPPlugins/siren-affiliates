@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import {
   Button,
@@ -42,6 +42,20 @@ export interface BulkPickerModalProps<T extends { id: number }> {
    * still has room for. Over it, Add is off and the modal says so.
    */
   maxSelected?: number
+  /** Shown under the search, above the rows: what the list leaves out and why. */
+  notice?: ReactNode
+  /**
+   * Where focus goes when the modal closes, for a caller whose opener can
+   * be gone or off by then, such as an Add button that a full list turns
+   * off. Return null to fall back to the element that had focus when the
+   * modal opened.
+   */
+  returnFocusTo?: () => HTMLElement | null
+  /**
+   * Shown under the table when the list is empty, such as a link that makes
+   * the first record of a kind the org has none of.
+   */
+  emptyAction?: ReactNode
   /**
    * 'many' (the default) keeps today's checkbox table. 'one' draws the rows
    * as a radio group named by `title`: a click replaces the pick, the "You
@@ -91,6 +105,9 @@ export function BulkPickerModal<T extends { id: number }>({
   addButtonLabel,
   isSubmitting,
   maxSelected,
+  notice,
+  returnFocusTo,
+  emptyAction,
   selection = 'many',
   initialSelectedIds,
   searchLabel,
@@ -139,6 +156,21 @@ export function BulkPickerModal<T extends { id: number }>({
     return () => clearTimeout(timer)
   }, [open, search, perPage])
 
+  // The element that had focus as the modal opened. A layout effect reads it
+  // before the dialog's own effect moves focus inside. The dialog has no
+  // trigger to give focus back to, so the modal hands it back itself.
+  const opener = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (open) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }, [open])
+  const giveFocusBack = (event: Event) => {
+    const target = returnFocusTo?.() ?? opener.current
+    opener.current = null
+    if (!target || !target.isConnected || (target as HTMLButtonElement).disabled) return
+    event.preventDefault()
+    target.focus()
+  }
+
   // One pick can't go over a limit, and the "You can add" line would read as a quota.
   const overLimit = !single && maxSelected !== undefined && selectedIds.size > maxSelected
 
@@ -157,7 +189,8 @@ export function BulkPickerModal<T extends { id: number }>({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
+      {/* A picker with no description says so, so the dialog doesn't point at a description that isn't there. */}
+      <DialogContent className="max-w-3xl" onCloseAutoFocus={giveFocusBack} {...(description ? {} : { 'aria-describedby': undefined })}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -174,6 +207,8 @@ export function BulkPickerModal<T extends { id: number }>({
             autoFocus
           />
         </div>
+
+        {notice}
 
         {currentLabel ? <p className="text-sm text-muted-foreground">{fill(translate('Chosen now: {name}'), { name: currentLabel })}</p> : null}
 
@@ -201,6 +236,8 @@ export function BulkPickerModal<T extends { id: number }>({
             />
           )}
         </div>
+
+        {emptyAction && !isLoading && items.length === 0 && <div data-testid="bulk-picker-empty-action">{emptyAction}</div>}
 
         {totalPages > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

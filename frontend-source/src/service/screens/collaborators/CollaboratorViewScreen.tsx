@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Link } from '@service/components/Link'
+import { WAITING_BADGE, isHeldUntilActive } from '@service/utils/obligation-hold'
+import { isOnTheirWayIn } from '@service/utils/way-in-status'
 import { ArrowLeft, Pencil, Coins, PlusCircle } from 'lucide-react'
 import { usePlatform } from '@service/contexts/platform'
 import { useCollaboratorsStore } from '@service/stores/collaborators'
@@ -52,6 +54,8 @@ import { LifetimeAttributionCard } from './LifetimeAttributionCard'
 import { CustomFieldsCard } from './CustomFieldsCard'
 import { Permitted, useCan } from '@service/components/permissions'
 import { collaboratorDisplayName } from '@core/utils/collaboratorDisplayName'
+import { MembershipCauseLine, useEnrollerActivityReader } from '@service/screens/enrollers/CollaboratorEnrollerHistory'
+import { useMembershipLines } from '@service/screens/enrollers/useMembershipLines'
 
 const statusColors: Record<CollaboratorStatus, string> = {
   active: 'status-badge status-green',
@@ -97,6 +101,10 @@ export function CollaboratorViewScreen() {
   const AnalyticsButton = extensions?.analyticsButton
   const Applications = extensions.collaboratorApplications
   const { current, isLoading, error, fetchOne, clearCurrent } = useCollaboratorsStore()
+  // What put the person in each program, distributor and group, where a paid edition keeps that history.
+  const membershipCauses = useMembershipLines(Number(id), current)
+  // The person's history from a paid edition, merged into the one Activity drawer with the notes.
+  const historyLines = useEnrollerActivityReader(Number(id))
 
   // Credit adjustment dialog state
   const [adjustOpen, setAdjustOpen] = useState(false)
@@ -254,7 +262,10 @@ export function CollaboratorViewScreen() {
     {
       id: 'status',
       header: translate('Status'),
-      cell: (obligation) => (
+      cell: (obligation) => isHeldUntilActive(obligation) ? (
+        // Earned on their way in, and paid once they are active.
+        <span className="status-badge status-yellow">{translate(WAITING_BADGE)}</span>
+      ) : (
         <span className={obligationStatusColors[obligation.status]}>
           {obligation.status}
         </span>
@@ -326,8 +337,14 @@ export function CollaboratorViewScreen() {
           </div>
           <p className="text-muted-foreground mt-1">{current.email}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <ActivityDrawer sourceType="collaborator" sourceId={current.id} contextLabel={collaboratorDisplayName(current)} notesLocked={current.email?.endsWith('@erased.invalid') ?? false} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ActivityDrawer
+            sourceType="collaborator"
+            sourceId={current.id}
+            contextLabel={collaboratorDisplayName(current)}
+            notesLocked={current.email?.endsWith('@erased.invalid') ?? false}
+            alsoReads={historyLines}
+          />
           {AnalyticsButton && <AnalyticsButton to={`/collaborators/${current.id}/analytics`} />}
           <Permitted requires={{ action: 'update', target: 'collaborator' }}>
             <Button asChild>
@@ -396,6 +413,17 @@ export function CollaboratorViewScreen() {
             <CardDescription>{translate('Obligation and payout summary')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {isOnTheirWayIn(current.status) && (
+              <p className="text-sm text-muted-foreground" data-testid="collaborator-paid-once-active">
+                {translate("%s earns like anyone, and what they earn is paid once they're active.").replace('%s', collaboratorDisplayName(current))}{' '}
+                <Link
+                  to={`/obligations?collaboratorId=${current.id}&status=heldUntilActive`}
+                  className="text-primary hover:underline"
+                >
+                  {translate('See what waits')}
+                </Link>
+              </p>
+            )}
             <dl>
               <dt className="text-sm text-muted-foreground">{translate('Unfulfilled Rewards')}</dt>
               <dd className="font-medium">
@@ -550,6 +578,7 @@ export function CollaboratorViewScreen() {
                     >
                       {program.name}
                     </Link>
+                    <MembershipCauseLine line={membershipCauses[`program:${program.id}`]} />
                   </li>
                 ))}
               </ul>
@@ -567,6 +596,7 @@ export function CollaboratorViewScreen() {
                       <Link to={`/distributors/${distributor.id}/view`} className="text-primary hover:underline">
                         {linkedRecordName(distributor.name, 'distributor', translate)}
                       </Link>
+                      <MembershipCauseLine line={membershipCauses[`distributor:${distributor.id}`]} />
                     </li>
                   ))}
                 </ul>
@@ -593,6 +623,7 @@ export function CollaboratorViewScreen() {
                     >
                       {group.name || `${translate('Group')} #${group.id}`}
                     </Link>
+                    <MembershipCauseLine line={membershipCauses[`collaborator_group:${group.id}`]} />
                   </li>
                 ))}
               </ul>

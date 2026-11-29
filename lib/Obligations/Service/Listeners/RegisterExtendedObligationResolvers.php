@@ -18,6 +18,7 @@ use Siren\Conversions\Core\Models\Conversion;
 use Siren\Engagements\Core\Datastores\Engagement\Interfaces\EngagementDatastore;
 use Siren\Obligations\Core\Events\ObligationResolverRegistryInitiated;
 use Siren\Obligations\Core\Models\Obligation;
+use Siren\Obligations\Core\Services\HeldUntilActive;
 use Siren\Programs\Core\Datastores\Program\Interfaces\ProgramDatastore;
 use Siren\Transactions\Core\Datastores\TransactionDetail\Interfaces\TransactionDetailDatastore;
 use Siren\Transactions\Core\Models\TransactionDetail;
@@ -94,6 +95,11 @@ class RegisterExtendedObligationResolvers implements CanHandle
 
         $event->addResolver('collaboratorEmail', function (Obligation $o) use ($getCollaborator) {
             return $getCollaborator($o)?->getEmail();
+        });
+
+        // Earned, and paid once the collaborator is active. See HeldUntilActive.
+        $event->addResolver('heldUntilActive', function (Obligation $o) use ($getCollaborator) {
+            return HeldUntilActive::applies($o->getStatus(), $getCollaborator($o)?->getStatus());
         });
 
         // Cache conversions by obligation ID (reverse lookup)

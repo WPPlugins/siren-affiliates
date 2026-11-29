@@ -140,7 +140,7 @@ class ProductOwnerService
         $collaboratorIds = self::ownerIds($collaboratorIds);
 
         if (count($collaboratorIds) > self::MAX_OWNERS) {
-            throw new TooManyProductOwnersException(\esc_html(count($collaboratorIds)));
+            throw new TooManyProductOwnersException(count($collaboratorIds));
         }
 
         $current = $this->owners($type, $productId);

@@ -9,7 +9,10 @@ use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
+use Siren\Mappings\Core\Interfaces\ReservedMappingTypes;
+use Siren\Mappings\Core\Services\ReservedTypeMatch;
 use Siren\Recipes\Core\Events\RecipeApplyRequested;
+use Siren\RuleTriggers\Core\Interfaces\RuleTriggerOrgScope;
 
 /**
  * Handler that writes cross-system mapping rows from a recipe payload.
@@ -27,6 +30,13 @@ use Siren\Recipes\Core\Events\RecipeApplyRequested;
  * or whose mapping already exists (duplicate row) are skipped so
  * re-application is idempotent.
  *
+ * An entry whose external type another flow owns ({@see ReservedMappingTypes}),
+ * such as the `user` link between a collaborator and a Siren account on Cloud,
+ * is skipped and logged as a warning with the org, the collaborator and the
+ * type, the same refusal `POST /mappings` makes. The rest of the recipe still
+ * applies. Only the person makes that link, by proving it is theirs, so a
+ * recipe can't point a collaborator at any account.
+ *
  * @see \Siren\Recipes\Core\Events\RecipeApplyRequested
  * @see \Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore
  */
@@ -35,6 +45,12 @@ class CreateRecipeMappings implements CanHandle
     public function __construct(
         protected MappingDatastore $mappings,
         protected LoggerStrategy $logger,
+        protected ?ReservedMappingTypes $reserved = null,
+        // The org for the skipped-mapping log. Every edition binds it: a WordPress
+        // site answers 0, Siren Cloud the tenant's org. The tenant context itself
+        // isn't bound on WordPress, and the container can't build an unbound
+        // interface even when the parameter is nullable.
+        protected ?RuleTriggerOrgScope $orgScope = null,
     ) {
     }
 
@@ -91,6 +107,17 @@ class CreateRecipeMappings implements CanHandle
             return;
         }
 
+        if ($this->reserved !== null && ReservedTypeMatch::isReserved($externalType, $this->reserved->reservedExternalTypes())) {
+            $this->logger->warning('A recipe mapping was skipped because only the person it belongs to may make that kind of link.', [
+                'orgId' => $this->orgId(),
+                'collaboratorId' => $localType === 'collaborator' ? $localId : null,
+                'localType' => $localType,
+                'externalType' => $externalType,
+            ]);
+
+            return;
+        }
+
         $this->mappings->create([
             'localId' => $localId,
             'localType' => $localType,
@@ -117,5 +144,17 @@ class CreateRecipeMappings implements CanHandle
             'distributor' => $event->getDistributorIdForKey($localKey),
             default => null,
         };
+    }
+
+    /**
+     * The org the recipe applies to, or null where no org is set.
+     */
+    protected function orgId(): ?int
+    {
+        try {
+            return $this->orgScope?->currentOrgId();
+        } catch (\RuntimeException $e) {
+            return null;
+        }
     }
 }

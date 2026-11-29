@@ -68,6 +68,8 @@ interface UnitOfWork
      * A failure here can't undo what was saved, so it must not reach the
      * caller of the unit either. The work handles its own failures.
      *
+     * @see RunsWorkOnRollBack The undo half, for work that must run when the unit is undone.
+     *
      * @param callable(): void $work
      */
     public function afterCommit(callable $work): void;

@@ -260,15 +260,15 @@ class TriggerCatalog
             ),
             new TriggerDefinition(
                 id: 'opportunityBoundToCollaborator',
-                name: $this->translator->translate('Opportunity Bound To Collaborator'),
-                description: $this->translator->translate('Triggers an engagement when an opportunity bound to a collaborator generates a sale, even without a tracking click or coupon.'),
+                name: $this->translator->translate('Linked Customer Purchase'),
+                description: $this->translator->translate('Triggers an engagement when a customer linked to a collaborator makes a purchase, with no referral link or coupon needed.'),
                 plan: Edition::PLUS,
                 feature: Features::Products,
                 needsSale: true,
                 integrations: self::SALE_INTEGRATIONS,
                 integrationNeed: $this->translator->translate('a plugin that records sales'),
-                howItHappens: $this->translator->translate('A store or form plugin on this site produces it from a sale on an opportunity bound to a collaborator.'),
-                howItHappensOnCloud: $this->translator->translate('A connected store or your own server produces it from a sale on an opportunity bound to a collaborator.'),
+                howItHappens: $this->translator->translate('A store or form plugin on this site produces it from a purchase by a customer linked to a collaborator.'),
+                howItHappensOnCloud: $this->translator->translate('A connected store or your own server produces it from a purchase by a customer linked to a collaborator.'),
                 routes: [
                     new TriggerRoute(
                         'ingest-sale-bound',

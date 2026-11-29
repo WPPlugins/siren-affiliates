@@ -2,6 +2,7 @@
 
 namespace Siren\Conversions\Service\Listeners;
 
+use Siren\Transactions\Core\Enums\TransactionOrderMappings;
 use Siren\Collaborators\Core\Services\CollaboratorLabelService;
 use Siren\Commerce\Helpers\MoneyMath;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
@@ -202,13 +203,11 @@ class RegisterExtendedConversionResolvers implements CanHandle
             }
             if (!array_key_exists($transactionId, $mappingCache)) {
                 try {
+                    // The order the sale is for, never the migration's row or
+                    // the own-purchase mark beside it.
                     $results = $this->mappingDatastore->andWhere([
+                        ...TransactionOrderMappings::conditions(),
                         ['column' => 'localId', 'operator' => '=', 'value' => $transactionId],
-                        ['column' => 'localType', 'operator' => '=', 'value' => 'transaction'],
-                        // A migrated transaction also has the migration's own
-                        // mapping (externalType "wpmig:property:{id}"). That row
-                        // records where it came from, not the order it is for.
-                        ['column' => 'externalType', 'operator' => 'NOT LIKE', 'value' => 'wpmig:%'],
                     ], 1);
                     $mappingCache[$transactionId] = Arr::get($results, 0);
                 } catch (DatastoreErrorException $e) {

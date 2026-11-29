@@ -2,6 +2,7 @@
 
 namespace Siren\Engagements\Core\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\RecordNotFoundException;
 use Siren\Vendor\PHPNomad\Database\Services\DateFormatterService;
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
@@ -185,8 +186,10 @@ class EngagementTriggerService
 
     /**
      * Validates the cross-domain status guard that used to live in
-     * `canUpdateEngagement`: program + (trigger) collaborator + opportunity
-     * must all be active. Cascade calcs that fan out to peer collaborators
+     * `canUpdateEngagement`: the program and the opportunity must be
+     * active, and the (trigger) collaborator must be one who earns
+     * ({@see CollaboratorAvailabilityService::earns()}), active or on their
+     * way in. Cascade calcs that fan out to peer collaborators
      * are responsible for checking the peer's status themselves before
      * including them in the result list — the calc owns the
      * who-gets-credit decision.
@@ -194,7 +197,7 @@ class EngagementTriggerService
     protected function canTrigger(Program $program, Collaborator $collaborator, Opportunity $opportunity): bool
     {
         return $program->getStatus() === 'active'
-            && $collaborator->getStatus() === 'active'
+            && CollaboratorAvailabilityService::earns($collaborator->getStatus())
             && $opportunity->getStatus() === 'active';
     }
 

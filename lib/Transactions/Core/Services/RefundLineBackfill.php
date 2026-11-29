@@ -230,7 +230,7 @@ class RefundLineBackfill
                     throw $e;
                 } catch (TransactionRefundBusyException $e) {
                     // A live refund holds the sale. Its page is read again.
-                    throw new RefundHistoryNotAnsweredException(\esc_html($e->getMessage()), 0, $e);
+                    throw new RefundHistoryNotAnsweredException(\esc_html($e->getMessage()), 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 } catch (DatastoreErrorException $e) {
                     if ($this->strike($orderType, $transaction->getId()) < self::MAX_STRIKES) {
                         throw $e;

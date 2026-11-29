@@ -10,6 +10,8 @@ use Siren\Obligations\Core\Events\ObligationIssued;
 use Siren\Obligations\Core\Events\ObligationResolverRegistryInitiated;
 use Siren\Obligations\Core\Facades\Obligations;
 use Siren\Obligations\Core\Interfaces\ObligationProperties;
+use Siren\Obligations\Core\Events\ObligationStatusChanged;
+use Siren\Obligations\Core\Listeners\AnnounceRewardReversed;
 use Siren\Obligations\Core\Listeners\GatherEarnedReward;
 use Siren\Obligations\Core\Listeners\RegisterCoreObligationResolvers;
 use Siren\Obligations\Core\Listeners\RegisterObligationFieldStrategies;
@@ -44,6 +46,8 @@ class Initializer implements HasFacades, HasListeners, HasClassDefinitions
             FieldStrategyRegistryInitiated::class => RegisterObligationFieldStrategies::class,
             // A sale or a distribution announces the rewards it issued once it is done.
             ObligationIssued::class => GatherEarnedReward::class,
+            // A reward that was draft, approved or complete and was then taken back.
+            ObligationStatusChanged::class => AnnounceRewardReversed::class,
         ];
     }
 }

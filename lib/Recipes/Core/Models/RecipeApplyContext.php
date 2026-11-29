@@ -51,11 +51,40 @@ final class RecipeApplyContext
     public readonly RecipeVariableAnswers $variableAnswers;
 
     /**
+     * The condition set each of the recipe's sets became, by recipe key: the
+     * set an earlier batch of this import made or kept. A set that wasn't
+     * set up has no entry.
+     *
+     * @var array<string, int>
+     */
+    public readonly array $conditionSetIdsByKey;
+
+    /**
+     * What an earlier batch of this import recorded for each of the recipe's
+     * sets, by recipe key, so a later batch can add to a row: the enrollers
+     * batch says who starts from a kept set, and that nothing uses a set
+     * whose enrollers weren't set up.
+     *
+     * @var array<string, array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}>
+     */
+    public readonly array $conditionSetResultsByKey;
+
+    /**
+     * The import job this broadcast belongs to, or null for a recipe applied
+     * in one broadcast with no job. A listener marks what it makes with it,
+     * so a phase the job runs again finds its own records and does not take
+     * them for an earlier apply's.
+     */
+    public readonly ?string $jobId;
+
+    /**
      * @param array<string, int> $programIdsByKey
      * @param array<string, int> $programGroupIdsByKey
      * @param array<string, int> $distributorIdsByKey
      * @param array<string, int> $collaboratorGroupIdsByKey
      * @param array<string, int> $collaboratorIdsByKey
+     * @param array<string, int> $conditionSetIdsByKey
+     * @param array<string, array{key: string, name: string, outcome: string, reason: string|null, setId: int|null}> $conditionSetResultsByKey
      */
     public function __construct(
         ?string $stanza = null,
@@ -68,6 +97,9 @@ final class RecipeApplyContext
         array $collaboratorIdsByKey = [],
         ?int $actorId = null,
         ?RecipeVariableAnswers $variableAnswers = null,
+        array $conditionSetIdsByKey = [],
+        array $conditionSetResultsByKey = [],
+        ?string $jobId = null,
     ) {
         $this->stanza = $stanza;
         $this->offset = max(0, $offset);
@@ -79,6 +111,9 @@ final class RecipeApplyContext
         $this->collaboratorIdsByKey = $collaboratorIdsByKey;
         $this->actorId = $actorId !== null && $actorId > 0 ? $actorId : null;
         $this->variableAnswers = $variableAnswers ?? new RecipeVariableAnswers();
+        $this->conditionSetIdsByKey = $conditionSetIdsByKey;
+        $this->conditionSetResultsByKey = $conditionSetResultsByKey;
+        $this->jobId = $jobId !== null && $jobId !== '' ? $jobId : null;
     }
 
     public function isInBatch(string $stanza): bool

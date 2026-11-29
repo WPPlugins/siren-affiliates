@@ -82,7 +82,7 @@ class RecipeVariableAnswerResolver
         if ($errors !== []) {
             throw new RecipeVariableAnswersRefused(
                 \esc_html(implode(' ', array_map(static fn (array $error): string => $error['humanMessage'] ?? $error['message'], $errors))),
-                $errors
+                $errors /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             );
         }
 

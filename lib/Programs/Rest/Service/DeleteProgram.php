@@ -2,6 +2,7 @@
 
 namespace Siren\Programs\Rest\Service;
 
+use Siren\Programs\Core\Services\MoneyFlips;
 use Siren\Core\Core\Exceptions\DeletionBlockedException;
 use Siren\Core\Core\Services\CurrentMemberId;
 use Siren\Vendor\PHPNomad\Auth\Enums\ActionTypes;
@@ -116,7 +117,8 @@ class DeleteProgram implements Controller, HasMiddleware, HasValidations, HasInt
         protected ProgramSaveLock $lock,
         protected ProgramStatusGuard $guard,
         protected ProgramStatusWriter $statusWriter,
-        protected ?CurrentMemberId $member = null
+        protected ?CurrentMemberId $member = null,
+        protected ?MoneyFlips $flips = null
     ) {
         $this->authPolicyEvaluatorService = $authPolicyEvaluatorService;
         $this->event = $event;
@@ -219,7 +221,9 @@ class DeleteProgram implements Controller, HasMiddleware, HasValidations, HasInt
             null,
             null,
             null,
-            $this->event
+            $this->event,
+            null,
+            $this->flips
         );
     }
 
@@ -236,9 +240,9 @@ class DeleteProgram implements Controller, HasMiddleware, HasValidations, HasInt
             case ProgramSaveOutcome::SAVED:
                 return true;
             case ProgramSaveOutcome::STATUS_NOT_ALLOWED:
-                throw new RestException(\esc_html(ProgramStatusNotAllowedException::sentence($outcome->getFrom(), (string) $outcome->getTo())), ['type' => 'STATUS_NOT_ALLOWED', 'from' => $outcome->getFrom(), 'to' => $outcome->getTo()], 422);
+                throw new RestException(\esc_html(ProgramStatusNotAllowedException::sentence($outcome->getFrom(), (string) $outcome->getTo())), ['type' => 'STATUS_NOT_ALLOWED', 'from' => $outcome->getFrom(), 'to' => $outcome->getTo()], 422); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             case ProgramSaveOutcome::PROGRAM_NOT_READY:
-                throw new RestException(\esc_html((new ProgramNotReadyException($outcome->getMissing()))->getMessage()), ['type' => 'PROGRAM_NOT_READY', 'missing' => $outcome->getMissing()], 422);
+                throw new RestException(\esc_html((new ProgramNotReadyException($outcome->getMissing()))->getMessage()), ['type' => 'PROGRAM_NOT_READY', 'missing' => $outcome->getMissing()], 422); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             case ProgramSaveOutcome::MISSING:
                 $this->response->setError('No record found with that ID.', 404);
 

@@ -3,6 +3,7 @@
 namespace Siren\Transactions\Rest\Service\Services;
 
 use Siren\Commerce\Helpers\MoneyMath;
+use Siren\Core\Support\ArrayShape;
 use Siren\Transactions\Core\Models\TransactionDetail;
 use Siren\Transactions\Core\Models\TransactionDetailAttribute;
 use Siren\Validations\Core\IsWholeNumber;
@@ -31,7 +32,7 @@ class TransactionDetailChecks
      */
     public static function detail($detail): array
     {
-        if (!is_array($detail) || ($detail !== [] && array_is_list($detail))) {
+        if (!is_array($detail) || ($detail !== [] && ArrayShape::isList($detail))) {
             return [['field' => '', 'message' => 'must be an object with name, type and value']];
         }
 
@@ -82,7 +83,7 @@ class TransactionDetailChecks
      */
     protected static function attributes($attributes): array
     {
-        if (!is_array($attributes) || ($attributes !== [] && array_is_list($attributes))) {
+        if (!is_array($attributes) || ($attributes !== [] && ArrayShape::isList($attributes))) {
             return [['field' => 'attributes', 'message' => 'must be an object']];
         }
 

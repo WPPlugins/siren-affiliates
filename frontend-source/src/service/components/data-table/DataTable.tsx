@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Link } from '@service/components/Link'
-import { ArrowUpDown, ArrowUp, ArrowDown, Pencil, Trash2 } from 'lucide-react'
+import { Archive, ArrowUpDown, ArrowUp, ArrowDown, Pencil, Trash2 } from 'lucide-react'
 import {
   Table,
   TableBody,
@@ -52,6 +52,12 @@ export interface DataTableProps<T extends { id: number }> {
    */
   isRowSelectable?: (item: T) => boolean
   /**
+   * Rows this returns true for keep their checkbox, disabled and unticked,
+   * and "select all" leaves them out. For a record a bulk action can't
+   * change now, but that the person should see is there.
+   */
+  isRowSelectionLocked?: (item: T) => boolean
+  /**
    * What a screen reader calls a row, for its checkbox: "Select Alice Smith".
    * Defaults to the record's name, or its id when it has no name.
    */
@@ -85,6 +91,25 @@ export interface DataTableProps<T extends { id: number }> {
   getRowLinkDescribedBy?: (item: T) => string | undefined
   onEdit?: (item: T) => void
   onDelete?: (item: T) => void
+  /**
+   * Why a row's edit and delete are locked, such as a record being deleted
+   * in the background, or undefined when they are not. A locked row shows
+   * both disabled, with the reason as their title.
+   */
+  getRowActionsLock?: (item: T) => string | undefined
+  /**
+   * Classes for the hover edit and delete column, such as
+   * `hidden md:table-cell` for a screen that puts its row actions under the
+   * name on a phone, where hover never happens.
+   */
+  actionsClassName?: string
+  /**
+   * What a row's remove button does to that row, for a list whose remove
+   * archives some rows. `archive` draws an archive box named "Archive" and
+   * needs `update` on `recordTarget`, as an archive is a change. Rows
+   * default to `delete`, the trash can named "Delete".
+   */
+  removeAction?: (item: T) => RemoveAction
   /**
    * The grant target the rows are, by its stable key, such as `program`.
    * With it, the row's edit button needs `update` on it, its delete button
@@ -128,6 +153,9 @@ export interface DataTableProps<T extends { id: number }> {
   ariaLabel?: string
 }
 
+/** What a row's remove button does: delete the record, or archive it. */
+export type RemoveAction = 'delete' | 'archive'
+
 export function DataTable<T extends { id: number }>({
   columns,
   data: records,
@@ -137,12 +165,16 @@ export function DataTable<T extends { id: number }>({
   selectedIds = new Set(),
   onSelectionChange,
   isRowSelectable,
+  isRowSelectionLocked,
   getRowLabel = defaultRowLabel,
   getRowHref,
   wholeRowOpensHref = false,
   getRowLinkDescribedBy,
   onEdit: editRecord,
   onDelete: deleteRecord,
+  getRowActionsLock,
+  actionsClassName,
+  removeAction,
   recordTarget,
   selectionReads = false,
   sortField,
@@ -164,11 +196,14 @@ export function DataTable<T extends { id: number }>({
   const mayUpdate = recordTarget === undefined || permits('update', recordTarget)
   const mayDelete = recordTarget === undefined || permits('delete', recordTarget)
   const onEdit = showsSample || !mayUpdate ? undefined : editRecord
-  const onDelete = showsSample || !mayDelete ? undefined : deleteRecord
+  const onDelete = showsSample ? undefined : deleteRecord
+  // A row's remove needs `delete`, or `update` when it archives.
+  const removeOf = (item: T): RemoveAction => removeAction?.(item) ?? 'delete'
+  const mayRemove = (item: T) => (removeOf(item) === 'archive' ? mayUpdate : mayDelete)
   const mayRead = recordTarget === undefined || permits('read', recordTarget)
   const selectable = selectableOffered && (mayUpdate || mayDelete || (selectionReads && mayRead))
-  const hasHoverActions = !!(onEdit || onDelete)
-  const selectableRows = isRowSelectable ? data.filter(isRowSelectable) : data
+  const hasHoverActions = !!(onEdit || (onDelete && (mayDelete || (removeAction !== undefined && mayUpdate))))
+  const selectableRows = (isRowSelectable ? data.filter(isRowSelectable) : data).filter((item) => !isRowSelectionLocked?.(item))
   const allSelected = selectableRows.length > 0 && selectableRows.every((item) => selectedIds.has(item.id))
   const someSelected = selectableRows.some((item) => selectedIds.has(item.id)) && !allSelected
 
@@ -270,7 +305,7 @@ export function DataTable<T extends { id: number }>({
                 )}
               </TableHead>
             ))}
-            {hasHoverActions && <TableHead className="w-[1px]" />}
+            {hasHoverActions && <TableHead className={cn('w-[1px]', actionsClassName)} />}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -302,6 +337,7 @@ export function DataTable<T extends { id: number }>({
                     columns={columns}
                     selectable={selectable}
                     canSelect={isRowSelectable ? isRowSelectable(item) : true}
+                    locked={isRowSelectionLocked?.(item) === true}
                     isSelected={selectedIds.has(item.id)}
                     onSelect={(checked) => handleSelectRow(item.id, checked)}
                     rowLabel={getRowLabel(item)}
@@ -309,8 +345,11 @@ export function DataTable<T extends { id: number }>({
                     wholeRowOpensHref={wholeRowOpensHref}
                     getRowLinkDescribedBy={getRowLinkDescribedBy}
                     onEdit={onEdit}
-                    onDelete={onDelete}
+                    onDelete={onDelete && mayRemove(item) ? onDelete : undefined}
+                    actionsLock={getRowActionsLock?.(item)}
+                    removeAction={removeOf(item)}
                     hasHoverActions={hasHoverActions}
+                    actionsClassName={actionsClassName}
                     isSample={showsSample}
                     isCurrent={currentRowId !== undefined && item.id === currentRowId}
                     rowTour={rowTour}
@@ -338,6 +377,8 @@ interface DataTableRowProps<T extends { id: number }> {
   selectable: boolean
   /** False for a row the table shows but will not let anyone select. */
   canSelect: boolean
+  /** True for a row whose checkbox shows disabled and unticked. */
+  locked?: boolean
   isSelected: boolean
   onSelect: (checked: boolean) => void
   /** The name the row's checkbox is announced with. */
@@ -347,7 +388,11 @@ interface DataTableRowProps<T extends { id: number }> {
   getRowLinkDescribedBy?: (item: T) => string | undefined
   onEdit?: (item: T) => void
   onDelete?: (item: T) => void
+  /** Why this row's edit and delete are disabled, or undefined. */
+  actionsLock?: string
+  removeAction?: RemoveAction
   hasHoverActions?: boolean
+  actionsClassName?: string
   /** An example record from the product tour: marked, shaded, and not interactive. */
   isSample?: boolean
   /** The row for the record the screen is about. */
@@ -374,6 +419,7 @@ function DataTableRow<T extends { id: number }>({
   columns,
   selectable,
   canSelect,
+  locked = false,
   isSelected,
   onSelect,
   rowLabel,
@@ -382,7 +428,10 @@ function DataTableRow<T extends { id: number }>({
   getRowLinkDescribedBy,
   onEdit,
   onDelete,
+  actionsLock,
+  removeAction = 'delete',
   hasHoverActions,
+  actionsClassName,
   isSample = false,
   isCurrent = false,
   rowTour,
@@ -414,8 +463,8 @@ function DataTableRow<T extends { id: number }>({
         <TableCell>
           {canSelect && (
             <Checkbox
-              checked={isSelected || sampleSelected}
-              disabled={isSample}
+              checked={!locked && (isSelected || sampleSelected)}
+              disabled={isSample || locked}
               aria-label={`Select ${rowLabel}`}
               onCheckedChange={(checked) => onSelect(checked === true)}
             />
@@ -446,7 +495,7 @@ function DataTableRow<T extends { id: number }>({
         </TableCell>
       ))}
       {hasHoverActions && (
-        <TableCell className="text-right">
+        <TableCell className={cn('text-right', actionsClassName)}>
           <div
             className={cn(
               'flex gap-1 justify-end transition-opacity',
@@ -459,18 +508,36 @@ function DataTableRow<T extends { id: number }>({
                 variant="ghost"
                 size="icon"
                 onClick={() => onEdit(item)}
+                disabled={actionsLock !== undefined}
+                title={actionsLock}
                 className="h-8 w-8"
                 aria-label="Edit"
               >
                 <Pencil className="h-4 w-4" />
               </Button>
             )}
-            {onDelete && (
+            {onDelete && removeAction === 'archive' && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={() => onDelete(item)}
+                disabled={actionsLock !== undefined}
+                className="h-8 w-8"
+                aria-label="Archive"
+                title={actionsLock ?? 'Archive'}
+              >
+                <Archive className="h-4 w-4" />
+              </Button>
+            )}
+            {onDelete && removeAction === 'delete' && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onDelete(item)}
+                disabled={actionsLock !== undefined}
+                title={actionsLock}
                 className="h-8 w-8 text-destructive hover:text-destructive"
                 aria-label="Delete"
               >

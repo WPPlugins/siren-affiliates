@@ -1,6 +1,6 @@
 import { api } from './client'
 import type { ApiListResponse } from '@core/types/api'
-import type { AutofulfillResult, Fulfillment, Payout, WaitingPayoutPreview } from '@core/types/fulfillment'
+import type { AutofulfillResult, Fulfillment, Payout, WaitingPayoutsPreviewResult } from '@core/types/fulfillment'
 import { FulfillmentSchema, PayoutSchema } from '@core/schemas/fulfillment.schema'
 import { createApiListResponseSchema } from '@core/schemas/api.schema'
 import { unshipped } from './unshipped'
@@ -231,9 +231,9 @@ export const fulfillmentsApi = {
    */
   previewWaitingPayouts: import.meta.env.FEATURE_AUTOFULFILLERS
     ? (obligationIds: number[]) =>
-        api.post<{ count: number; waiting: WaitingPayoutPreview[] }>('/payouts/waiting-preview', { obligationIds })
+        api.post<WaitingPayoutsPreviewResult>('/payouts/waiting-preview', { obligationIds })
     : /* @__PURE__ */ unshipped<{
-        previewWaitingPayouts: (obligationIds: number[]) => Promise<{ count: number; waiting: WaitingPayoutPreview[] }>
+        previewWaitingPayouts: (obligationIds: number[]) => Promise<WaitingPayoutsPreviewResult>
       }>('Automatic payouts').previewWaitingPayouts,
 
   /**

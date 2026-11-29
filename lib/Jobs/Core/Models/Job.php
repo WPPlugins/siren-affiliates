@@ -23,9 +23,14 @@ use Siren\Vendor\PHPNomad\Datastore\Traits\WithSingleIntIdentity;
  * back to queued after a failure that may clear, with `attempts` counting
  * the failed tries and `nextAttemptDate` saying when the next one is due.
  *
+ * A running job is claimed until `claimedUntil`, which its progress writes
+ * renew. A job whose claim has passed is taken over by the next task that
+ * reaches it.
+ *
  * `idempotencyKey` is an optional caller-built key. Enqueuing a key that
  * already names a live or complete job returns that job instead of a new
- * one, so the same piece of work is queued once.
+ * one, so the same piece of work is queued once. A workflow can release a
+ * terminal job's key when a later request is a distinct lifecycle.
  *
  * `payload` is the executor's input (request body, next-phase cursor,
  * etc.) and gets rewritten by the framework on every continueAs() call.
@@ -69,6 +74,8 @@ final class Job implements DataModel, HasSingleIntIdentity
     protected int $attempts;
     protected ?DateTime $nextAttemptDate;
     protected ?string $idempotencyKey;
+    protected ?DateTime $claimedUntil;
+    protected ?string $claimMark;
 
     /**
      * @param array<string, mixed> $payload
@@ -94,7 +101,9 @@ final class Job implements DataModel, HasSingleIntIdentity
         ?DateTime $completedDate = null,
         int       $attempts = 0,
         ?DateTime $nextAttemptDate = null,
-        ?string   $idempotencyKey = null
+        ?string   $idempotencyKey = null,
+        ?DateTime $claimedUntil = null,
+        ?string   $claimMark = null
     ) {
         $this->id = $id;
         $this->orgId = $orgId;
@@ -115,6 +124,8 @@ final class Job implements DataModel, HasSingleIntIdentity
         $this->attempts = $attempts;
         $this->nextAttemptDate = $nextAttemptDate;
         $this->idempotencyKey = $idempotencyKey;
+        $this->claimedUntil = $claimedUntil;
+        $this->claimMark = $claimMark;
     }
 
     public function getOrgId(): int
@@ -205,6 +216,26 @@ final class Job implements DataModel, HasSingleIntIdentity
     public function getIdempotencyKey(): ?string
     {
         return $this->idempotencyKey;
+    }
+
+    /**
+     * Until when the task that claimed the job holds it. A running job whose
+     * claim has passed lost its worker, and another task may take it over.
+     * Null for a job that is not running, or that started before claims had
+     * an end.
+     */
+    public function getClaimedUntil(): ?DateTime
+    {
+        return $this->claimedUntil;
+    }
+
+    /**
+     * The mark the claim wrote, so the task that claimed the job can tell its
+     * own claim from a competing one ({@see \Siren\Jobs\Service\Services\JobService::claim()}).
+     */
+    public function getClaimMark(): ?string
+    {
+        return $this->claimMark;
     }
 
     public function isTerminal(): bool

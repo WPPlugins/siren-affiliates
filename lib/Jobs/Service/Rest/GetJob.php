@@ -2,6 +2,7 @@
 
 namespace Siren\Jobs\Service\Rest;
 
+use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
 use Siren\Vendor\PHPNomad\Http\Enums\Method;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Response;
@@ -14,10 +15,12 @@ use Siren\Vendor\PHPNomad\Rest\Interfaces\HasValidations;
 use Siren\Vendor\PHPNomad\Rest\Traits\WithEndpointBase;
 use Siren\Vendor\PHPNomad\Rest\Validations\IsType;
 use Siren\Core\Service\Interceptors\ResponseNormalizerInterceptor;
+use Siren\Jobs\Core\Events\JobPolled;
 use Siren\Jobs\Core\Models\Job;
 use Siren\Jobs\Service\Middleware\AuthorizeJobAccessMiddleware;
 use Siren\Jobs\Service\Middleware\LoadJobMiddleware;
 use Siren\Jobs\Service\Providers\JobsServiceConfigurationProvider;
+use Siren\Jobs\Service\Services\JobService;
 
 /**
  * GET /jobs/{jobId} — type-agnostic job poll.
@@ -42,7 +45,9 @@ class GetJob implements Controller, HasMiddleware, HasInterceptors, HasValidatio
         JobsServiceConfigurationProvider            $endpointBaseConfigProvider,
         protected LoadJobMiddleware                 $loadJob,
         protected AuthorizeJobAccessMiddleware      $authorizeJob,
-        protected ResponseNormalizerInterceptor     $responseNormalizerInterceptor
+        protected ResponseNormalizerInterceptor     $responseNormalizerInterceptor,
+        protected EventStrategy                     $events,
+        protected JobService                        $jobs
     ) {
         $this->endpointBaseConfigProvider = $endpointBaseConfigProvider;
     }
@@ -51,6 +56,13 @@ class GetJob implements Controller, HasMiddleware, HasInterceptors, HasValidatio
     {
         /** @var Job $job */
         $job = $request->getParam(LoadJobMiddleware::JOB_PARAM);
+        // A listener may move a queued job on first, where no worker takes
+        // tasks promptly ({@see JobPolled}), so a queued job is read again.
+        // It does so only for a caller who could have started the job.
+        $this->events->broadcast(new JobPolled($job, $this->authorizeJob->mayRun($request, $job)));
+        if ($job->getStatus() === Job::STATUS_QUEUED) {
+            $job = $this->jobs->getByJobId($job->getJobId());
+        }
         $result = $job->getResult();
 
         return $this->response->setJson([

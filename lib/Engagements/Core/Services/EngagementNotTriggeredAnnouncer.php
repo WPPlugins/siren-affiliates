@@ -2,6 +2,7 @@
 
 namespace Siren\Engagements\Core\Services;
 
+use Siren\Collaborators\Core\Services\CollaboratorAvailabilityService;
 use DateTimeImmutable;
 use DateTimeZone;
 use Siren\Vendor\PHPNomad\Events\Interfaces\EventStrategy;
@@ -60,7 +61,7 @@ class EngagementNotTriggeredAnnouncer
             if ($program->getStatus() !== 'active') {
                 $reason = EngagementNotTriggered::PROGRAM_INACTIVE;
                 $status = $program->getStatus();
-            } elseif ($collaborator->getStatus() !== 'active') {
+            } elseif (!CollaboratorAvailabilityService::earns($collaborator->getStatus())) {
                 $reason = EngagementNotTriggered::COLLABORATOR_INACTIVE;
                 $status = $collaborator->getStatus() ?? 'unknown';
             } elseif ($opportunity->getStatus() !== 'active') {

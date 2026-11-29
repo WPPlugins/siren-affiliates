@@ -60,6 +60,8 @@ export interface SectionChip {
   muted?: boolean
   /** A status badge colour. Everything else is neutral. */
   tone?: 'positive' | 'warning'
+  /** The key of the setting it shows, so a screen can leave one out whatever its label reads. */
+  setting?: string
 }
 
 /**

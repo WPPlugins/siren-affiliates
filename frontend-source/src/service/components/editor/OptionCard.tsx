@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Checkbox } from '@service/components/ui/checkbox'
 import { RadioGroupItem } from '@service/components/ui/radio-group'
 import { cn } from '@service/components/lib/utils'
+import { optionSurface } from './optionSurface'
 
 export interface OptionCardProps {
   /** Id of the checkbox or radio item. Its label points at it, so the card's name is its title. */
@@ -23,6 +24,8 @@ export interface OptionCardProps {
   /** For a checkbox card, called with the new state. */
   onCheckedChange?: (checked: boolean) => void
   disabled?: boolean
+  /** The id of text that explains the option, such as why it is locked. The control's `aria-describedby`. */
+  describedBy?: string
   /** Controls shown under the title only while the option is chosen, such as a points input. */
   children?: ReactNode
 }
@@ -45,14 +48,16 @@ export function OptionCard({
   checked,
   onCheckedChange,
   disabled,
+  describedBy,
   children,
 }: OptionCardProps): ReactNode {
   return (
     <div
       className={cn(
         'rounded-lg border p-3',
-        checked ? 'border-primary bg-primary/5' : 'border-border',
-        disabled && 'opacity-60',
+        optionSurface(checked === true),
+        // The words and control fade, not the tile, so a locked tile stays white inside an amber card.
+        disabled && '[&>*]:opacity-60',
       )}
     >
       <div className="flex items-start gap-3">
@@ -62,10 +67,11 @@ export function OptionCard({
             className="mt-0.5"
             checked={checked}
             disabled={disabled}
+            aria-describedby={describedBy}
             onCheckedChange={(next) => onCheckedChange?.(next === true)}
           />
         ) : (
-          <RadioGroupItem id={id} className="mt-0.5" value={value ?? id} disabled={disabled} />
+          <RadioGroupItem id={id} className="mt-0.5" value={value ?? id} disabled={disabled} aria-describedby={describedBy} />
         )}
         <div className="flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">

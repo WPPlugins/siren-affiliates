@@ -41,6 +41,13 @@ export interface DeleteConfirmDialogProps {
   loadBlockers?: () => Promise<DeletionBlockers>
   /** Label of the confirm button. */
   confirmLabel?: string
+  /** What else the delete does or leaves alone, in a sentence or two, said under the warning. */
+  consequence?: string
+  /**
+   * Where focus goes when the dialog closes, for a dialog opened from state
+   * with no trigger for Radix to give focus back to.
+   */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -62,6 +69,8 @@ export function DeleteConfirmDialog({
   onConfirm,
   loadBlockers,
   confirmLabel,
+  consequence,
+  onCloseAutoFocus,
 }: DeleteConfirmDialogProps) {
   const { translate } = useTranslation()
   const [blockers, setBlockers] = React.useState<DeletionBlockers | null>(null)
@@ -121,7 +130,7 @@ export function DeleteConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent data-testid="delete-confirm-dialog">
+      <DialogContent data-testid="delete-confirm-dialog" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -130,6 +139,7 @@ export function DeleteConfirmDialog({
               ? translate('will be permanently deleted. This cannot be undone.')
               : translate('will be moved to Trash. You can restore it from the Trash view.')}
           </DialogDescription>
+          {consequence && <p className="text-sm text-muted-foreground">{consequence}</p>}
         </DialogHeader>
 
         {isChecking && (

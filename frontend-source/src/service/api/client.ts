@@ -70,6 +70,31 @@ function noteFailure(method: string): void {
   failedReadListeners.forEach((listener) => listener())
 }
 
+/** The errors `fetch` itself threw, so a request no answer came back for can be told from a fault after one did. */
+const unanswered = new WeakSet<object>()
+
+/** Of those, the ones for a request that never left the browser, since it had no connection when the request went out. */
+const unsent = new WeakSet<object>()
+
+/**
+ * Whether the error is the one `fetch` threw for a request the server never
+ * answered, as when the connection drops. A TypeError thrown anywhere else,
+ * such as by a screen's own code after an answer came back, is not.
+ */
+export function neverAnswered(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && unanswered.has(error)
+}
+
+/**
+ * Whether the error is one {@link neverAnswered} names for a request that
+ * never left the browser: the browser said it was offline when the request
+ * went out, so the server cannot have acted on it. A request that left and
+ * got no answer may still have been acted on, and is not one.
+ */
+export function neverSent(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && unsent.has(error)
+}
+
 /**
  * Custom error class for API errors.
  */
@@ -198,6 +223,8 @@ async function request<T>(
       headers['X-HTTP-Method-Override'] = upperMethod
     }
 
+    // The browser fails a request at once while it is offline, before sending anything.
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
     try {
       return await fetch(url, {
         method: tunnelled ? 'POST' : method,
@@ -206,6 +233,11 @@ async function request<T>(
       })
     } catch (err) {
       noteFailure(method)
+      // An abort is the caller's own choice, not a lost connection.
+      if (err instanceof TypeError) {
+        unanswered.add(err)
+        if (offline) unsent.add(err)
+      }
       throw err
     }
   }
@@ -251,6 +283,12 @@ async function request<T>(
       // Handle PHPNomad setError() format: { error: "<message>" }
       if (typeof json.error === 'string' && json.error !== '') {
         errorMessage = json.error
+        // A refusal in this shape can carry its detail beside the message,
+        // such as `{error: "Validations failed.", context: {failedValidations}}`.
+        // The screen reads it to show each failure beside its field.
+        if (json.context && typeof json.context === 'object' && !Array.isArray(json.context)) {
+          errorData = json.context
+        }
       }
       // Handle PHPNomad error format: { error: { message, context } }
       else if (json.error) {

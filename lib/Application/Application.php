@@ -18,6 +18,7 @@ use Siren\Core\Packages\Interfaces\RemoteStorageOnly;
 use Siren\Core\Packages\Services\PackageInitializers;
 use Siren\Module\Core\Initializer as ModuleInitializer;
 use Siren\WordPress\Core\Strategies\Initializer as SirenWordPressInitializer;
+use Siren\WordPress\Integration\Strategies\Initializer as SirenWordPressStrategies;
 use Siren\WordPress\Integration\Loader as SirenWordPressIntegration;
 use Siren\WordPress\Integration\PlatformOverrides;
 
@@ -47,6 +48,26 @@ final class Application
         return $this->getFromInstanceCache(Container::class, fn() => new Container());
     }
 
+    /**
+     * The initializers every WordPress build boots first, in load order. The
+     * WordPress REST strategy's binding loads after the vendor's
+     * WordPressInitializer, which binds the vendor's strategy and the
+     * Response it needs, and after Siren's WordPress core initializer, which
+     * binds the namespace it needs.
+     *
+     * @return list<object>
+     */
+    protected function getBaseInitializers(): array
+    {
+        return [
+            new PHPNomadCoreInitializer(),
+            new WordPressInitializer(),
+            new SirenWordPressInitializer(),
+            new SirenWordPressStrategies(),
+            new ModuleInitializer(),
+        ];
+    }
+
     protected function initBaseDependencies()
     {
         // Siren's own container, for code that can't take it by injection.
@@ -54,13 +75,7 @@ final class Application
         // PHPNomad, and the one that boots last owns them.
         SirenInstanceProvider::instance()->setContainer($this->getContainer());
 
-        (new Bootstrapper(
-            $this->getContainer(),
-            new PHPNomadCoreInitializer(),
-            new WordPressInitializer(),
-            new SirenWordPressInitializer(),
-            new ModuleInitializer()
-        ))->load();
+        (new Bootstrapper($this->getContainer(), ...$this->getBaseInitializers()))->load();
 
         // Code that boots the application again, such as the repair that
         // reinstalls missing tables, needs the same choice of packages.

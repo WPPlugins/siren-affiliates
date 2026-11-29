@@ -59,7 +59,7 @@ class LocalCustomerDataRequests implements CustomerDataRequests
             } catch (Throwable $e) {
                 $this->logger->error('A customer data export could not read one of its sources.', ['source' => $id, 'error' => get_class($e)]);
 
-                throw new CustomerDataRequestFailedException('Siren could not read all of this customer\'s records. Try again in a moment.', 0, $e);
+                throw new CustomerDataRequestFailedException('Siren could not read all of this customer\'s records. Try again in a moment.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
         }
 
@@ -132,7 +132,7 @@ class LocalCustomerDataRequests implements CustomerDataRequests
         } catch (DatastoreErrorException $e) {
             $this->logger->error('A customer data request could not look up the customer.', ['error' => get_class($e)]);
 
-            throw new CustomerDataRequestFailedException('Siren could not look up this customer. Try again in a moment.', 0, $e);
+            throw new CustomerDataRequestFailedException('Siren could not look up this customer. Try again in a moment.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
     }
 

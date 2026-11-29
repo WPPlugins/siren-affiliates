@@ -15,6 +15,7 @@ use Siren\Core\Core\Events\DeletionBlockersRequested;
 use Siren\Fulfillments\Service\Services\OutstandingMoneyService;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Obligations\Core\Models\Obligation;
+use Siren\Obligations\Core\Services\RewardsEarnedBeforeActive;
 use Siren\Programs\Core\Models\Program;
 
 /**
@@ -30,6 +31,11 @@ use Siren\Programs\Core\Models\Program;
  * would leave the payout's total describing rewards that no longer exist. And
  * a conversion is blocked while the obligation issued for it exists, because
  * the conversion is the obligation's only link to its program and its sale.
+ *
+ * A collaborator who has never been active is not held to the rewards they
+ * earned on their way in. Those wait for an account that never comes, so the
+ * delete cancels them first ({@see RewardsEarnedBeforeActive::cancelOnDeletion()})
+ * and they are not counted here.
  *
  * If the count itself fails, the delete is refused. A guard that cannot check
  * must not wave the delete through.
@@ -47,7 +53,8 @@ class AddOutstandingMoneyDeletionBlockers implements CanHandle
         OutstandingMoneyService $money,
         ObligationDatastore $obligations,
         ConversionDatastore $conversions,
-        LoggerStrategy $logger
+        LoggerStrategy $logger,
+        protected ?RewardsEarnedBeforeActive $earnedBeforeActive = null
     ) {
         $this->conversions = $conversions;
         $this->money = $money;
@@ -63,7 +70,10 @@ class AddOutstandingMoneyDeletionBlockers implements CanHandle
         try {
             switch ($event->getRecordType()) {
                 case Collaborator::class:
-                    $this->addOpenObligations($event, $this->money->countOpenObligationsForCollaborator((int) $event->getRecordId()));
+                    $this->addOpenObligations($event, max(0,
+                        $this->money->countOpenObligationsForCollaborator((int) $event->getRecordId())
+                        - ($this->earnedBeforeActive?->countCancelledOnDeletion((int) $event->getRecordId()) ?? 0)
+                    ));
                     $this->addUnpaidPayouts($event, $this->money->countUnpaidPayoutsForCollaborator((int) $event->getRecordId()));
                     break;
 

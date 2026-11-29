@@ -6,10 +6,11 @@ import {
   SheetDescription,
 } from '@service/components/ui/sheet'
 import { LoadingSpinner } from '@service/components/ui/loading-spinner'
-import { type HelpTopic } from './help-content'
+import { getDrawerContent, type HelpTopic } from './help-content'
 import { usePlatform } from '@service/contexts/platform'
 import { useDocsContent, docsSlugFor } from './use-docs-content'
 import { MarkdownRenderer } from './markdown-renderer'
+import { useTranslation } from '@service/i18n'
 
 interface HelpDrawerProps {
   /** Topic to display content for */
@@ -41,9 +42,12 @@ export function HelpDrawer({ topic, open, onOpenChange }: HelpDrawerProps) {
     error,
   } = useDocsContent(topic, open && hasDocsMapping)
 
+  const { translate } = useTranslation()
   // Use WordPress content if available, otherwise fall back to static
   const hasDocsContent = !!docsMarkdown?.trim() && !error
-  const title = hasDocsContent ? docsTitle : 'Documentation'
+  // A topic with no documentation page, or whose page failed to load, shows its own sections when it has them.
+  const fallback = !hasDocsContent && topic ? getDrawerContent(topic) : undefined
+  const title = hasDocsContent ? docsTitle : fallback ? translate(fallback.title) : 'Documentation'
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -83,6 +87,15 @@ export function HelpDrawer({ topic, open, onOpenChange }: HelpDrawerProps) {
                     Updated {docsUpdatedAt}
                   </p>
                 )}
+              </div>
+            ) : fallback ? (
+              <div className="space-y-4" data-testid="help-drawer-sections">
+                {fallback.sections.map((section, index) => (
+                  <section key={section.heading ?? index} className="space-y-1">
+                    {section.heading && <h3 className="text-sm font-medium">{translate(section.heading)}</h3>}
+                    <MarkdownRenderer content={translate(section.content)} className="text-muted-foreground" />
+                  </section>
+                ))}
               </div>
             ) : (
               <div className="space-y-2">

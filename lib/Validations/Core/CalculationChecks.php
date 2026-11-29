@@ -2,6 +2,8 @@
 
 namespace Siren\Validations\Core;
 
+use Siren\Core\Support\ArrayShape;
+
 /**
  * Member checks for the calculation settings that programs and distributors
  * share: an engagement or metric type, how its score is calculated, and the
@@ -30,7 +32,7 @@ class CalculationChecks
      */
     public static function calculation($entry): array
     {
-        if (!is_array($entry) || ($entry !== [] && array_is_list($entry))) {
+        if (!is_array($entry) || ($entry !== [] && ArrayShape::isList($entry))) {
             return [['field' => '', 'message' => 'must be an object with calculationType and calculationArgs']];
         }
 
@@ -43,7 +45,7 @@ class CalculationChecks
 
         $args = $entry['calculationArgs'] ?? [];
 
-        if (!is_array($args) || ($args !== [] && array_is_list($args))) {
+        if (!is_array($args) || ($args !== [] && ArrayShape::isList($args))) {
             $failures[] = ['field' => 'calculationArgs', 'message' => 'must be an object'];
 
             return $failures;
@@ -71,7 +73,7 @@ class CalculationChecks
     {
         $failures = self::calculation($entry);
 
-        if (!is_array($entry) || ($entry !== [] && array_is_list($entry))) {
+        if (!is_array($entry) || ($entry !== [] && ArrayShape::isList($entry))) {
             return $failures;
         }
 

@@ -15,6 +15,12 @@ use Siren\Opportunities\Core\Services\OpportunityInvalidationService;
 use Siren\Roles\Strategies\SirenUserValidationStrategy;
 
 /**
+ * Sets a staff member's own opportunity `invalid` when they sign in, so an
+ * order an administrator or a Siren staff role places to test the checkout
+ * credits nobody. The collaborator role alone is not staff: the sale rules
+ * judge a collaborator's own order instead
+ * (docs/architecture/enrollers-own-purchases.md, section 4).
+ *
  * @extends CanHandle<UserLoggedIn>
  */
 class InvalidateOpportunitiesFromSirenUsers implements CanHandle
@@ -66,8 +72,12 @@ class InvalidateOpportunitiesFromSirenUsers implements CanHandle
             return;
         }
 
-        if ($this->userValidationStrategy->isSirenUser($event->getUser()->getId())) {
-            $this->invalidateOpportunities($event->getUser()->getId());
+        // A WordPress user's id is a whole number. Anything else names no
+        // account this site maps an opportunity to.
+        $userId = filter_var($event->getUser()->getId(), FILTER_VALIDATE_INT);
+
+        if ($userId !== false && $this->userValidationStrategy->isSirenStaff($userId)) {
+            $this->invalidateOpportunities($userId);
         }
     }
 }

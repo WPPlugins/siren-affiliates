@@ -33,6 +33,8 @@ class RecipeStanzaCounter
                 'mappings' => $payload->getMappings(),
                 'notifications' => $payload->getNotifications(),
                 'products' => $payload->getProducts(),
+                'conditionSets' => $payload->getConditionSets(),
+                'enrollers' => $payload->getEnrollers(),
             ] as $stanza => $items
         ) {
             if (count($items) > 0) {

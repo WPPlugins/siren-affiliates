@@ -19,6 +19,8 @@ use Siren\Conversions\Core\Events\ConversionRenewed;
 use Siren\Conversions\Core\Events\ConversionsAwarded;
 use Siren\Conversions\Core\Events\RenewedConversionsAwarded;
 use Siren\Engagements\Core\Models\Engagement;
+use Siren\Incentives\Core\Models\SaleRuleVerdict;
+use Siren\Incentives\Core\Services\SaleRuleCheck;
 use Siren\Incentives\Core\Interfaces\IncentiveResolverStorageService;
 use Siren\Incentives\Core\Interfaces\IncentiveStorageService;
 use Siren\Mappings\Core\Datastores\Mapping\Interfaces\MappingDatastore;
@@ -48,7 +50,8 @@ class RenewConversions implements CanHandle
         LoggerStrategy                    $logger,
         TransactionCreateService          $transactionCreateService,
         ProgramsFromConversionTypeService $programsFromConversionTypeService,
-        protected RewardEarnedAnnouncer $rewards
+        protected RewardEarnedAnnouncer $rewards,
+        protected ?SaleRuleCheck $saleRules = null
     )
     {
       $this->transactionCreateService = $transactionCreateService;
@@ -118,6 +121,29 @@ class RenewConversions implements CanHandle
     }
 
     /**
+     * The program's sale rules on a renewal, judged by its original sale, or
+     * its engagements' opportunity when the renewal does not know the sale.
+     *
+     * @param list<Engagement> $engagements
+     */
+    protected function judge(int $programId, ConversionRenewed $event, array $engagements): ?SaleRuleVerdict
+    {
+        if ($this->saleRules === null || $engagements === []) {
+            return null;
+        }
+
+        $original = $event->getOriginalTransaction();
+
+        return $this->saleRules->judge(
+            $programId,
+            $original?->getOpportunityId() ?? $engagements[0]->getOpportunityId(),
+            $original?->getId(),
+            $engagements,
+            $event->getTransaction()->getId()
+        );
+    }
+
+    /**
      * @param Program[] $programs
      * @throws DatastoreErrorException
      */
@@ -131,8 +157,23 @@ class RenewConversions implements CanHandle
                 return;
             }
 
-            $programEngagements = Arr::filter($event->getOriginalEngagements(), fn(Engagement $engagement) => $engagement->getProgramId() === $program->getId());
+            $programEngagements = array_values(Arr::filter($event->getOriginalEngagements(), fn(Engagement $engagement) => $engagement->getProgramId() === $program->getId()));
+
+            // A renewal is judged by the sale it renews. The engagements a
+            // rule leaves out reach neither the resolver nor the event, and
+            // stay as they are, since they belong to that sale. The renewal
+            // says why they earned nothing on it.
+            $verdict = $this->judge($program->getId(), $event, $programEngagements);
+            if ($verdict !== null) {
+                $programEngagements = $verdict->kept();
+                $this->saleRules?->announceLeftOutOfRenewal($verdict, $event->getTransaction()->getId());
+            }
+
             $renewedConversions = $incentiveType->renewConversions($programEngagements, $event->getTransaction(), $event->getConversionType());
+
+            if ($verdict !== null) {
+                $this->saleRules?->holdIfUnchecked($verdict, $renewedConversions, $program->getId(), $event->getTransaction()->getId());
+            }
 
             if (!empty($renewedConversions)) {
                 $this->eventStrategy->broadcast(new RenewedConversionsAwarded(
@@ -142,7 +183,8 @@ class RenewConversions implements CanHandle
                     $incentiveType,
                     $resolverType,
                     $program,
-                    $conversionType
+                    $conversionType,
+                    $event->getOriginalTransaction()
                 ));
             }
         }

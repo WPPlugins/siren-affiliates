@@ -28,6 +28,8 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             ObligationDatabaseDatastoreHandler::class => ObligationDatastoreHandler::class,
             // Which obligation replaced which, when a sale changed after its rewards were made.
             ObligationSupersessionDatabaseDatastoreHandler::class => ObligationSupersessionDatastoreHandler::class,
+            // The rewards that wait for their collaborator, in one query.
+            \Siren\Obligations\Database\Service\Queries\HeldUntilActiveRewardsDatabaseQuery::class => \Siren\Obligations\Core\Interfaces\HeldUntilActiveRewards::class,
         ];
     }
 
@@ -50,6 +52,10 @@ final class Initializer implements HasClassDefinitions, HasListeners, HasUpdates
             RetirePendingObligations::class,
             AddObligationHoldReason::class,
             CreateObligationSupersessionsTable::class,
+            // Everyone active before a person on their way in could earn is
+            // recorded as having been active, once. Siren Cloud runs it per
+            // org on boot.
+            \Siren\Obligations\Database\Service\UpgradeRoutines\RecordCollaboratorsActiveBeforeEarning::class,
         ];
     }
 }

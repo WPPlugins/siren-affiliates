@@ -38,7 +38,9 @@ use Siren\WordPress\Core\Middlewares\WordPressIngestionAuthMiddleware;
 use Siren\WordPress\Core\Providers\WordPressPluginConfigProvider;
 use Siren\Organizations\Core\Interfaces\TenantColumnProvider as TenantColumnProviderInterface;
 use Siren\Organizations\Core\Interfaces\TenantScopingStrategy as TenantScopingStrategyInterface;
+use Siren\Organizations\Core\Interfaces\TenantContextProvider as TenantContextProviderInterface;
 use Siren\Organizations\Service\Providers\NullTenantColumnProvider;
+use Siren\Organizations\Core\Services\NullTenantContextProvider;
 use Siren\Organizations\Service\Strategies\NullTenantScopingStrategy;
 use Siren\Events\Core\Interfaces\EventIngestionAuthMiddleware;
 use Siren\Events\Core\Interfaces\EventIngestionRateLimitMiddleware;
@@ -85,8 +87,17 @@ final class Initializer implements HasClassDefinitions, HasEventBindings, HasLis
             NullTenantColumnProvider::class => TenantColumnProviderInterface::class,
             \Siren\Properties\Service\Providers\NullPropertyColumnProvider::class => \Siren\Properties\Core\Interfaces\PropertyColumnProvider::class,
             NullTenantScopingStrategy::class => TenantScopingStrategyInterface::class,
+            // One site is one tenant, org 0. The money flip names its org in its event.
+            NullTenantContextProvider::class => TenantContextProviderInterface::class,
             // WordPress signs no tracking values. Cloud signs the one it hands a connected site.
             \Siren\Opportunities\Core\Providers\NoTrackingTokenSecrets::class => \Siren\Opportunities\Core\Interfaces\TrackingTokenSecretProvider::class,
+            // Every mapped collaborator holds the collaborator role. Plus and
+            // Pro replace it (docs/architecture/enrollers-buyers.md).
+            \Siren\WordPress\Core\Services\EveryCollaboratorHoldsRole::class => \Siren\WordPress\Core\Interfaces\CollaboratorRolePolicy::class,
+            // Nothing on the free edition or Essentials hears a money flip,
+            // so a membership write opens no sweep. Plus and Pro bind the
+            // flip back (docs/architecture/enrollers-buyers.md).
+            \Siren\WordPress\Core\Services\WordPressKeepsNoMoneyFlips::class => \Siren\Programs\Core\Services\MoneyFlipMembershipObserver::class,
         ];
 
         // POST /event/{slug} records sales and refunds, so every event on it

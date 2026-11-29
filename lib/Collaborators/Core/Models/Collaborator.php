@@ -41,6 +41,13 @@ final class Collaborator implements DataModel, HasSingleIntIdentity
     protected string $email;
 
     /**
+     * Whether a program pays them money or they applied for one, as Siren
+     * Cloud said on a read by id. Null when it didn't say, and on every
+     * record read from a database. Never written.
+     */
+    protected ?bool $paysMoney = null;
+
+    /**
      * @param int $id
      * @param string $status
      * @param string $fullName
@@ -56,9 +63,11 @@ final class Collaborator implements DataModel, HasSingleIntIdentity
         string    $nickname,
         string    $email,
         ?DateTime $createdDate = null,
-        ?DateTime $modifiedDate = null
+        ?DateTime $modifiedDate = null,
+        ?bool     $paysMoney = null
     )
     {
+        $this->paysMoney = $paysMoney;
         $this->id = $id;
         $this->status = $status;
         $this->fullName = $fullName;
@@ -66,6 +75,25 @@ final class Collaborator implements DataModel, HasSingleIntIdentity
         $this->email = $email;
         $this->modifiedDate = $modifiedDate ?? new DateTime();
         $this->createdDate = $createdDate ?? clone $this->modifiedDate;
+    }
+
+    /**
+     * Whether a connected store's collaborator screens, wp-admin and portal
+     * are for this record. A real record has a status, and the id-only answer
+     * Siren Cloud gives a store that merely maps an account to a collaborator
+     * has none. A collaborator Siren Cloud says no program pays money is a
+     * buyer paid in points, who gets no role and no dashboard, as on a
+     * standalone store (AE13: the programs alone decide). An answer that
+     * doesn't say reads as before.
+     */
+    public function isForCollaboratorScreens(): bool
+    {
+        return $this->status !== '' && $this->paysMoney !== false;
+    }
+
+    public function paysMoney(): ?bool
+    {
+        return $this->paysMoney;
     }
 
     /**

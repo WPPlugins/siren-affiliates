@@ -41,6 +41,10 @@ final class RecipeImportJobProjection
             'productResults' => $this->resultsOf($result, 'productResults'),
             'productSummary' => $this->outcomeCounts($this->resultsOf($result, 'productResults')),
             'programResults' => $this->resultsOf($result, 'programResults'),
+            'conditionSetResults' => $this->resultsOf($result, 'conditionSetResults'),
+            'conditionSetSummary' => $this->outcomeCounts($this->resultsOf($result, 'conditionSetResults'), ['added', 'kept', 'skipped', 'failed']),
+            'enrollerResults' => $this->resultsOf($result, 'enrollerResults'),
+            'enrollerSummary' => $this->outcomeCounts($this->resultsOf($result, 'enrollerResults'), ['added', 'kept', 'skipped', 'failed']),
             'source' => $this->source($result),
             'errorMessage' => $job->getErrorMessage(),
             'linkedRecords' => $this->linkedRecords($result),
@@ -130,14 +134,17 @@ final class RecipeImportJobProjection
     }
 
     /**
-     * How many entries were added, updated, skipped and failed.
+     * How many entries had each outcome: added, updated, skipped and failed
+     * unless the stanza has outcomes of its own, as enrollers and condition
+     * sets have `kept` in place of `updated`.
      *
      * @param list<array<string, mixed>> $results
-     * @return array{added: int, updated: int, skipped: int, failed: int}
+     * @param list<string> $outcomes
+     * @return array<string, int>
      */
-    protected function outcomeCounts(array $results): array
+    protected function outcomeCounts(array $results, array $outcomes = ['added', 'updated', 'skipped', 'failed']): array
     {
-        $counts = ['added' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0];
+        $counts = array_fill_keys($outcomes, 0);
 
         foreach ($results as $row) {
             $outcome = $row['outcome'] ?? null;

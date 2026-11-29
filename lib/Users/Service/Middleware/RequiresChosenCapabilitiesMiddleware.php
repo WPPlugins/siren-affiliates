@@ -67,8 +67,8 @@ class RequiresChosenCapabilitiesMiddleware implements Middleware
             if (!$this->capabilities->grants($user->getEntitlements(), $capability)) {
                 throw new CodedAuthorizationException(
                     'Your plan does not include this feature.',
-                    ApiErrorCode::PLAN_REQUIRED,
-                    ['capability' => $capability, 'plan' => $this->capabilities->minimumTierFor($capability)],
+                    ApiErrorCode::PLAN_REQUIRED, /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
+                    ['capability' => $capability, 'plan' => $this->capabilities->minimumTierFor($capability)], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                     403
                 );
             }

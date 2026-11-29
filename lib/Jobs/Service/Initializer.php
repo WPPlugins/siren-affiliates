@@ -19,6 +19,10 @@ use Siren\Jobs\Service\Listeners\RegisterJobsExpectedTables;
 use Siren\Jobs\Service\Listeners\RegisterSendEmailJobExecutor;
 use Siren\Jobs\Service\Rest\GetJob;
 use Siren\Jobs\Service\Rest\ListJobs;
+use Siren\Jobs\Core\Interfaces\JobClock;
+use Siren\Jobs\Service\Services\SystemJobClock;
+use Siren\Jobs\Service\UpgradeRoutines\AddJobQueuedCountIndex;
+use Siren\Jobs\Service\UpgradeRoutines\AddJobClaimColumns;
 use Siren\Jobs\Service\UpgradeRoutines\AddJobRetryColumns;
 use Siren\Jobs\Service\UpgradeRoutines\InstallJobsService;
 
@@ -52,6 +56,7 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
     {
         return [
             JobDatabaseDatastoreHandler::class => JobDatastore::class,
+            SystemJobClock::class => JobClock::class,
         ];
     }
 
@@ -103,6 +108,8 @@ final class Initializer implements CanSetContainer, HasClassDefinitions, HasCont
         return [
             InstallJobsService::class,
             AddJobRetryColumns::class,
+            AddJobQueuedCountIndex::class,
+            AddJobClaimColumns::class,
         ];
     }
 }

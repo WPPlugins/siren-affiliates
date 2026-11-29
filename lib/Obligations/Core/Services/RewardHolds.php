@@ -2,6 +2,8 @@
 
 namespace Siren\Obligations\Core\Services;
 
+use Siren\Obligations\Core\Enums\ObligationHoldReasons;
+
 /**
  * The holds asked for the rewards the engine is about to issue, by conversion.
  *
@@ -29,11 +31,16 @@ class RewardHolds
     /**
      * Asks for the reward the conversion is about to earn to be held.
      *
-     * @param string $reason One of {@see \Siren\Obligations\Core\Enums\ObligationHoldReasons}.
+     * A reward holds one reason. When two are asked for, it keeps the one
+     * that matters more ({@see ObligationHoldReasons::stronger()}), so a
+     * foreign currency never hides that nobody could tell who bought the
+     * sale.
+     *
+     * @param string $reason One of {@see ObligationHoldReasons}.
      */
     public function request(int $conversionId, string $reason): void
     {
-        $this->requested[$conversionId] = $reason;
+        $this->requested[$conversionId] = ObligationHoldReasons::stronger($this->requested[$conversionId] ?? null, $reason) ?? $reason;
     }
 
     /**

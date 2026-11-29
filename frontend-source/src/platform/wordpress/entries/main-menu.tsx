@@ -1,13 +1,8 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Routes, Route, Navigate } from 'react-router-dom'
 import { configureApi } from '@service/api/client'
 import type { Tier } from '@service/contexts/platform'
 import {
-  UtilitiesTab,
-  ExportTab,
-  LogsTab,
-  MainMenuScreen,
   SirenCloudCallToAction,
   SirenCloudFeaturesGained,
   SirenCloudFeaturesKept,
@@ -19,6 +14,7 @@ import { SirenCloudTab } from '@service/screens/main-menu/SirenCloudTab'
 import { ConnectOnlyNotice, ManagedInCloudBanner } from '@service/screens/main-menu/ManagedInCloudBanner'
 import { CloudPlanCard } from '@service/screens/main-menu/CloudPlanCard'
 import { mainMenuLayout, showsCloudPlanBlock } from './mainMenuLayout'
+import { MainMenuRoutes } from './MainMenuRoutes'
 
 // LicenseTab is lazy-loaded so its license-activation UI strings split
 // into a separate chunk, and the whole thing is gated on the compile-time
@@ -30,13 +26,6 @@ const LicenseTab = import.meta.env.FEATURE_LICENSING
       import('@service/screens/main-menu/LicenseTab').then((m) => ({ default: m.LicenseTab }))
     )
   : () => null
-import {
-  ImportRecipeScreen,
-  ImportsListScreen,
-  ImportDetailScreen,
-  RecipeBrowserScreen,
-  RecipeDetailScreen,
-} from '@service/screens/recipes'
 import { Toaster } from '@service/components/ui'
 import { WordPressRouter } from '../WordPressRouter'
 import '../types'
@@ -89,7 +78,6 @@ const cloudPlanBlock = showsCloudPlanBlock({
 })
   ? <CloudPlanCard />
   : undefined
-const fallbackRedirect = defaultRoute.replace(/^\//, '')
 
 // An edition's Siren Cloud screen explains Siren Cloud and links to it. Lite
 // lists what every Siren Cloud plan adds, and a paid edition says which plans
@@ -120,42 +108,21 @@ if (container) {
       <WordPressRouter defaultRoute={defaultRoute} tier={tier} capabilities={capabilities}>
         <Toaster position="top-right" richColors />
         <div className="p-4">
-          <Routes>
-            <Route
-              element={
-                <MainMenuScreen
-                  notice={
-                    connectOnly ? (
-                      <ConnectOnlyNotice />
-                    ) : managedInCloud ? (
-                      <ManagedInCloudBanner managedInCloud={managedInCloud} />
-                    ) : undefined
-                  }
-                  hideLocalRecordTabs={!localRecords}
-                  connectOnly={connectOnly}
-                />
-              }
-            >
-              <Route index element={<Navigate to={fallbackRedirect} replace />} />
-              {import.meta.env.FEATURE_LICENSING && (
-                <Route path="license" element={<Suspense fallback={null}><LicenseTab /></Suspense>} />
-              )}
-              {localRecords && (
-                <>
-                  <Route path="import" element={<ImportRecipeScreen />} />
-                  <Route path="import/imports" element={<ImportsListScreen />} />
-                  <Route path="import/imports/:jobId" element={<ImportDetailScreen />} />
-                  <Route path="recipes/browse" element={<RecipeBrowserScreen />} />
-                  <Route path="recipes/browse/:slug" element={<RecipeDetailScreen />} />
-                  <Route path="export" element={<ExportTab />} />
-                </>
-              )}
-              {!connectOnly && <Route path="utilities" element={<UtilitiesTab connectorBlock={cloudPlanBlock} />} />}
-              {!connectOnly && <Route path="logs" element={<LogsTab />} />}
-              <Route path="siren-cloud" element={sirenCloudScreen} />
-              <Route path="*" element={<Navigate to={fallbackRedirect} replace />} />
-            </Route>
-          </Routes>
+          <MainMenuRoutes
+            defaultRoute={defaultRoute}
+            localRecords={localRecords}
+            connectOnly={connectOnly}
+            notice={
+              connectOnly ? (
+                <ConnectOnlyNotice />
+              ) : managedInCloud ? (
+                <ManagedInCloudBanner managedInCloud={managedInCloud} />
+              ) : undefined
+            }
+            license={import.meta.env.FEATURE_LICENSING ? <Suspense fallback={null}><LicenseTab /></Suspense> : undefined}
+            cloudPlanBlock={cloudPlanBlock}
+            sirenCloud={sirenCloudScreen}
+          />
         </div>
       </WordPressRouter>
     </StrictMode>

@@ -21,6 +21,11 @@ use Siren\Organizations\Service\Traits\HasTenantColumns;
  * The Property column names the store the connection belongs to, so a
  * member kept to some stores reads only theirs. The store's name is kept as
  * it was at the check, for the dashboard to show without reading it again.
+ *
+ * Broken Since is when the connection's current break was first found, as a
+ * Unix time. It is set once per break, by a conditional update that only the
+ * first scan to find the break wins, and cleared when a probe finds the
+ * connection ok. An unknown finding leaves it as it was.
  */
 class ConnectionHealthTable extends Table
 {
@@ -50,7 +55,7 @@ class ConnectionHealthTable extends Table
 
     public function getTableVersion(): string
     {
-        return '1';
+        return '2';
     }
 
     public function getColumns(): array
@@ -67,6 +72,7 @@ class ConnectionHealthTable extends Table
             new Column('reason', 'VARCHAR', [255], 'NULL DEFAULT NULL'),
             new Column('lastActivityAt', 'DATETIME', null, 'NULL DEFAULT NULL'),
             new Column('checkedAt', 'DATETIME', null, 'NOT NULL'),
+            new Column('brokenSince', 'INT', [11], 'NULL DEFAULT NULL'),
         ]);
     }
 

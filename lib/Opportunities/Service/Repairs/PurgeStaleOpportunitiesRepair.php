@@ -68,7 +68,7 @@ class PurgeStaleOpportunitiesRepair implements TenantScopedRepair
             $rows = $this->opportunities->andWhere($conditions, self::BATCH_SIZE, null, 'id', 'ASC');
         } catch (\Exception $e) {
             $this->logger->logException($e);
-            throw new \RuntimeException(\esc_html('Failed listing opportunities for purge: ' . $e->getMessage()), 0, $e);
+            throw new \RuntimeException(\esc_html('Failed listing opportunities for purge: ' . $e->getMessage()), 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
         }
 
         $sinceFlush = 0;

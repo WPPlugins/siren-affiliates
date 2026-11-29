@@ -81,6 +81,7 @@ class InitializeRenewalConversion implements CanHandle
             'renewal',
             $event->getBindingId(),
             $event->getBindingDataType(),
+            $event->getOriginalTransaction(),
         ));
     }
 }

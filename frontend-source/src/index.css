@@ -254,8 +254,9 @@ body.admin-bar [data-radix-portal] [data-state][class*="inset-0"] {
 .siren-merge-tag {
   border-radius: 0.25rem;
   padding: 0 0.25rem;
-  background: hsl(var(--primary) / 0.1);
-  color: hsl(var(--primary));
+  /* The theme's accent pair, so the chip keeps 4.5 to 1 in both themes. */
+  background: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
   font-weight: 500;
   white-space: nowrap;
 }

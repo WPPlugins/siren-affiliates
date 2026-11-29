@@ -15,6 +15,7 @@ use Siren\Collaborators\Core\Datastores\CollaboratorAliases\Interfaces\Collabora
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Configs\Core\Datastores\Config\Interfaces\ConfigDatastore;
 use Siren\WordPress\Integration\Services\SirenCloudLinks;
+use Siren\WordPress\Integration\Services\WordPressReactScripts;
 
 /**
  * Enqueues React admin assets for Siren admin screens.
@@ -55,8 +56,8 @@ class EnqueueReactAdminAssets implements CanHandle
             'entry' => 'programs',
             'container' => 'siren-programs',
         ],
-        // Program Groups (submenu)
-        'siren_page_siren_program_groups' => [
+        // Program Groups (hidden page, Essentials tier)
+        'admin_page_siren_program_groups' => [
             'entry' => 'program-groups',
             'container' => 'siren-program-groups',
         ],
@@ -125,10 +126,21 @@ class EnqueueReactAdminAssets implements CanHandle
             'entry' => 'coupon-codes',
             'container' => 'siren-coupon-codes',
         ],
-        // Collaborator Groups (submenu — Plus tier)
-        'siren_page_siren_collaborator_groups' => [
+        // Collaborator Groups (hidden page, Plus tier)
+        'admin_page_siren_collaborator_groups' => [
             'entry' => 'collaborator-groups',
             'container' => 'siren-collaborator-groups',
+        ],
+        // Enrollers (submenu, Plus and Pro)
+        'siren_page_siren_enrollers' => [
+            'entry' => 'enrollers',
+            'container' => 'siren-enrollers',
+        ],
+        // Condition Sets (hidden page, Plus tier): out of the menu, opened
+        // from the Enrollers and Notifications lists' "Condition sets" button.
+        'admin_page_siren_condition_sets' => [
+            'entry' => 'condition-sets',
+            'container' => 'siren-condition-sets',
         ],
         // Collaborator workspace — top-level "Siren" parent (slug siren_collaborator,
         // menu title "Siren" → page_type "siren") with Dashboard/Rewards/Performance/
@@ -244,7 +256,7 @@ class EnqueueReactAdminAssets implements CanHandle
             return;
         }
 
-        // 1. Enqueue shared chunks (React, dependencies)
+        // 1. Enqueue shared chunks (the app's code and its libraries)
         $this->enqueueSharedChunks($distPath, $distUrl);
 
         // 2. Enqueue CSS
@@ -255,12 +267,15 @@ class EnqueueReactAdminAssets implements CanHandle
         wp_enqueue_script(
             $entryHandle,
             $distUrl . '/' . $entry . '.js',
-            ['wp-element'], // React is bundled, but declare WordPress element for compatibility
+            WordPressReactScripts::HANDLES,
             $this->getVersion($distPath . '/' . $entry . '.js'),
             true // Load in footer
         );
 
-        // 4. Inject sirenConfig (with collaborator data for collaborator screens)
+        // 4. Say why the screen is empty if WordPress's React is missing
+        wp_enqueue_script(WordPressReactScripts::registerGuard($screen['container']));
+
+        // 5. Inject sirenConfig (with collaborator data for collaborator screens)
         $isCollaboratorScreen = $screen['collaborator'] ?? false;
         $this->injectConfig($entryHandle, $isCollaboratorScreen);
     }
@@ -317,6 +332,8 @@ class EnqueueReactAdminAssets implements CanHandle
     /**
      * Enqueue all shared JS chunks from the shared/ directory.
      *
+     * Each chunk reads WordPress's React, so each depends on its scripts.
+     *
      * @param string $distPath Filesystem path to dist directory.
      * @param string $distUrl URL to dist directory.
      * @return void
@@ -338,7 +355,7 @@ class EnqueueReactAdminAssets implements CanHandle
             wp_enqueue_script(
                 $handle,
                 $distUrl . '/shared/' . $filename,
-                [],
+                WordPressReactScripts::HANDLES,
                 $this->getVersion($chunk),
                 true
             );
@@ -454,7 +471,10 @@ class EnqueueReactAdminAssets implements CanHandle
             }
 
             try {
-                return $this->collaboratorDatastore->getCollaboratorFromUserId($user->ID);
+                $collaborator = $this->collaboratorDatastore->getCollaboratorFromUserId($user->ID);
+
+                // A buyer a program pays only in points is no collaborator here.
+                return $collaborator instanceof Collaborator && $collaborator->isForCollaboratorScreens() ? $collaborator : null;
             } catch (RecordNotFoundException $e) {
                 return null;
             } catch (DatastoreErrorException $e) {

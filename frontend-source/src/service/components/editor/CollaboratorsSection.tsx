@@ -1,12 +1,20 @@
 import type { ReactNode } from 'react'
 import type { Collaborator } from '@core/types/collaborator'
 import type { CollaboratorGroup } from '@core/types/collaborator-group'
+import type { CollaboratorGroupStructureOption } from '@core/types/collaborator-group'
 import type { ColumnDef } from '@service/components/data-table'
 import { StagedMembershipManager, type StagedMembershipManagerMode } from '@service/components/staged-membership'
 import type { Permission } from '@service/components/permissions'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from '@service/components/ui'
 import { useTranslation } from '@service/i18n'
 import type { EarnerSelection } from './earners'
+import {
+  CollaboratorGroupField,
+  collaboratorGroupChoiceFromId,
+  type CollaboratorGroupCleanupError,
+  type CollaboratorGroupChoice,
+  type CollaboratorGroupCopyState,
+} from '@service/components/collaborator-groups/CollaboratorGroupFieldSlot'
 
 interface CollaboratorsSectionBaseProps {
   /** Which record this is, for the picker title and wording. */
@@ -17,6 +25,13 @@ interface CollaboratorsSectionBaseProps {
   onChange: (value: EarnerSelection) => void
   /** The groups the person can bind. */
   groups: CollaboratorGroup[]
+  /** The structure registry and owner facts used by the choose-or-make field. */
+  groupStructures?: CollaboratorGroupStructureOption[]
+  ownerId?: number | null
+  ownerName?: string
+  groupCopy?: CollaboratorGroupCopyState | null
+  groupError?: ReactNode | CollaboratorGroupCleanupError
+  pendingHint?: string
   /** The saved direct picks, loaded, for the table. */
   currentCollaborators: Collaborator[]
   isLoadingCurrent?: boolean
@@ -69,6 +84,12 @@ export function CollaboratorsSection({
   value,
   onChange,
   groups,
+  groupStructures = [],
+  ownerId = null,
+  ownerName = '',
+  groupCopy,
+  groupError,
+  pendingHint,
   currentCollaborators,
   isLoadingCurrent,
   candidates,
@@ -94,6 +115,15 @@ export function CollaboratorsSection({
   }
 
   const pickerTitle = recordKind === 'program' ? translate('Add collaborators to this program') : translate('Add collaborators to this distributor')
+  const groupChoice = value.collaboratorGroupChoice ?? collaboratorGroupChoiceFromId(value.collaboratorGroupId)
+  const changeGroup = (choice: CollaboratorGroupChoice) => {
+    const collaboratorGroupId = choice.kind === 'picked' || choice.kind === 'change'
+      ? choice.id
+      : choice.kind === 'none'
+        ? null
+        : value.collaboratorGroupId
+    onChange({ ...value, mode: 'group', collaboratorGroupId, collaboratorGroupChoice: choice })
+  }
 
   return (
     <div className="space-y-3">
@@ -134,21 +164,27 @@ export function CollaboratorsSection({
         </TabsContent>
 
         <TabsContent value="group">
-          <Select
-            value={value.collaboratorGroupId === null ? undefined : String(value.collaboratorGroupId)}
-            onValueChange={(id) => onChange({ ...value, mode: 'group', collaboratorGroupId: Number(id) })}
-          >
-            <SelectTrigger aria-label={translate('Collaborator group')}>
-              <SelectValue placeholder={translate('Choose a collaborator group')} />
-            </SelectTrigger>
-            <SelectContent>
-              {groups.map((group) => (
-                <SelectItem key={group.id} value={String(group.id)}>
-                  {group.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {import.meta.env.FEATURE_COLLABORATOR_GROUPS ? (
+            <CollaboratorGroupField
+              value={groupChoice}
+              onChange={changeGroup}
+              owner={{ type: recordKind, id: ownerId, name: ownerName, previousGroupId: value.collaboratorGroupId }}
+              groups={groups}
+              structures={groupStructures}
+              candidates={candidates}
+              candidatesLoading={candidatesLoading}
+              candidatePagination={candidatePagination}
+              onCandidateParamsChange={onCandidateParamsChange}
+              copy={groupCopy}
+              error={groupError}
+              pendingHint={pendingHint}
+            />
+          ) : (
+            <Select value={value.collaboratorGroupId === null ? undefined : String(value.collaboratorGroupId)} onValueChange={(id) => onChange({ ...value, mode: 'group', collaboratorGroupId: Number(id) })}>
+              <SelectTrigger aria-label={translate('Collaborator group')}><SelectValue placeholder={translate('Choose a collaborator group')} /></SelectTrigger>
+              <SelectContent>{groups.map((group) => <SelectItem key={group.id} value={String(group.id)}>{group.name}</SelectItem>)}</SelectContent>
+            </Select>
+          )}
         </TabsContent>
       </Tabs>
     </div>

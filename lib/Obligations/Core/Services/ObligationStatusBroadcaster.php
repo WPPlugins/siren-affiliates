@@ -38,15 +38,16 @@ class ObligationStatusBroadcaster
      * @param int $obligationId
      * @param string $newStatus
      * @param string|null $previousStatus
+     * @param string|null $why Why the engine made the change, when it knows ({@see ObligationStatusChanged::getWhy()}).
      * @return void
      */
-    public function broadcastIfChanged(int $obligationId, string $newStatus, ?string $previousStatus, ?int $actorId = null): void
+    public function broadcastIfChanged(int $obligationId, string $newStatus, ?string $previousStatus, ?int $actorId = null, ?string $why = null): void
     {
         if ($previousStatus === null || $previousStatus === $newStatus) {
             return;
         }
 
-        $this->events->broadcast(new ObligationStatusChanged($obligationId, $newStatus, $previousStatus, $actorId));
+        $this->events->broadcast(new ObligationStatusChanged($obligationId, $newStatus, $previousStatus, $actorId, $why));
     }
 
     /**

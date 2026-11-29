@@ -67,6 +67,15 @@ class RepairJobExecutor implements JobExecutor
         /** @var array<string, mixed> $args */
         $args = is_array($payload['args'] ?? null) ? $payload['args'] : [];
 
+        // The action is the long step. Reporting before it keeps the job's claim
+        // fresh when it starts. An action that runs long reports as it goes, at
+        // least once per half lease (15 minutes), so the claim is renewed.
+        $context->updateProgress($job->getProgress() + [
+            JobContext::KEY_TOTAL => $job->getTotalItems(),
+            JobContext::KEY_PROCESSED => $job->getProcessedItems(),
+            JobContext::KEY_FAILED => $job->getFailedItems(),
+        ]);
+
         $message = $action->run($args, $context);
 
         $context->mergeResult([

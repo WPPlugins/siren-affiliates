@@ -14,6 +14,7 @@ class ConversionRenewed implements Event
     protected Transaction $transaction;
     protected ?string $bindingDataType;
     protected int|string|null $bindingId;
+    protected readonly ?Transaction $originalTransaction;
 
     /**
      * @param Engagement[] $originalEngagements
@@ -21,9 +22,11 @@ class ConversionRenewed implements Event
      * @param string $type
      * @param int|string|null $bindingId
      * @param string|null $bindingDataType
+     * @param Transaction|null $originalTransaction The sale this renews, which the sale rules judge.
      */
-    public function __construct(array $originalEngagements, Transaction $transaction, string $type, int|string|null $bindingId = null, ?string $bindingDataType = null)
+    public function __construct(array $originalEngagements, Transaction $transaction, string $type, int|string|null $bindingId = null, ?string $bindingDataType = null, ?Transaction $originalTransaction = null)
     {
+        $this->originalTransaction = $originalTransaction;
         $this->originalEngagements = $originalEngagements;
         $this->transaction = $transaction;
         $this->conversionType = $type;
@@ -52,6 +55,16 @@ class ConversionRenewed implements Event
     public function getConversionType(): string
     {
         return $this->conversionType;
+    }
+
+    /**
+     * The sale this renews, when the renewal knows it. A renewal is judged
+     * by the original sale, since nothing records a customer for its own
+     * transaction.
+     */
+    public function getOriginalTransaction(): ?Transaction
+    {
+        return $this->originalTransaction;
     }
 
     /**

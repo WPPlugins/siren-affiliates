@@ -3,6 +3,7 @@
 namespace Siren\Fulfillments\Rest\Service;
 
 use Siren\Fulfillments\Core\Models\PayoutActor;
+use Siren\Fulfillments\Core\Services\NotPaidUntilActive;
 use Siren\Notes\Service\Support\ActingMember;
 use Siren\Obligations\Core\Datastores\Obligation\Interfaces\ObligationDatastore;
 use Siren\Core\Service\Middlewares\ReferencedRecordsMiddlewareFactory;
@@ -42,6 +43,10 @@ use Siren\Opportunities\Service\Interceptors\OpportunityIdResponseInterceptor;
  * Response:
  * - success: boolean
  * - fulfillments: array of created fulfillment summaries
+ * - notPaid: the approved rewards left for people on their way in, one entry
+ *   for each person and currency, with the words a manager reads
+ *   ({@see NotPaidUntilActive::among()}). They stay approved and are paid by
+ *   the first run after the person is active.
  *
  * Examples:
  * - POST /fulfillments/generate {}
@@ -77,7 +82,8 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
         ReferencedRecordsMiddlewareFactory $references,
         ObligationDatastore $obligations,
         RefuseTrashedCollaboratorSelectionMiddleware $refuseTrashedSelection,
-        protected ?ActingMember $member = null
+        protected ?ActingMember $member = null,
+        protected ?NotPaidUntilActive $notPaidUntilActive = null
     ) {
         $this->refuseTrashedSelection = $refuseTrashedSelection;
         $this->references = $references;
@@ -114,6 +120,7 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
             $this->response->setJson([
                 'success' => true,
                 'fulfillments' => $result,
+                'notPaid' => $this->notPaid(),
             ])->setStatus(200);
         } catch (DatastoreErrorException $e) {
             $this->logger->logException($e);
@@ -121,6 +128,26 @@ class GenerateFulfillments implements Controller, HasMiddleware, HasValidations,
         }
 
         return $this->response;
+    }
+
+    /**
+     * The approved rewards this run left for people on their way in, and for
+     * people turned away before they were ever active, from what the run
+     * itself left out ({@see FulfillmentGenerationService::leftOut()}). Each
+     * entry's message says which.
+     *
+     * @return list<array<string, mixed>>
+     * @throws DatastoreErrorException
+     */
+    protected function notPaid(): array
+    {
+        if ($this->notPaidUntilActive === null) {
+            return [];
+        }
+
+        $leftOut = $this->generationService->leftOut();
+
+        return [...$this->notPaidUntilActive->among($leftOut), ...$this->notPaidUntilActive->turnedAwayAmong($leftOut)];
     }
 
     /**

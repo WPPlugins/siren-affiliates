@@ -62,7 +62,7 @@ class ProductOwnerRecords
         $collaboratorIds = self::ids($collaboratorIds);
 
         if (count($collaboratorIds) > ProductOwner::MAX_PER_PRODUCT) {
-            throw new TooManyProductOwnersException(\esc_html(count($collaboratorIds)));
+            throw new TooManyProductOwnersException(count($collaboratorIds));
         }
 
         $current = $this->owners($productId);

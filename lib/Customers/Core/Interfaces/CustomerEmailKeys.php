@@ -29,6 +29,7 @@ interface CustomerEmailKeys
      *
      * @return list<CustomerEmailKey>
      * @throws DatastoreErrorException
+     * @throws \Siren\Configs\Core\Exceptions\ConfigValueUnreadableException When a stored key secret will not decrypt.
      */
     public function all(): array;
 

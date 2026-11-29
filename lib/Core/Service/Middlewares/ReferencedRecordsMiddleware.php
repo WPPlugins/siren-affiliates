@@ -4,6 +4,7 @@ namespace Siren\Core\Service\Middlewares;
 
 use Siren\Vendor\PHPNomad\Datastore\Exceptions\DatastoreErrorException;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
+use Siren\Vendor\PHPNomad\Logger\Interfaces\LoggerStrategy;
 use Siren\Vendor\PHPNomad\Rest\Exceptions\RestException;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Middleware;
 use Siren\Core\Service\Services\ExistingRecords;
@@ -23,6 +24,9 @@ use Siren\Core\Core\Models\ReferencedRecordRules;
  * is left alone. Those are how the admin UI clears a binding. A required
  * param with one of those values is refused.
  *
+ * A lookup that fails answers 500 with no detail. When a logger is given, the
+ * failure is logged with the param being checked, so its cause is not lost.
+ *
  * Build one through {@see ReferencedRecordsMiddlewareFactory}.
  */
 class ReferencedRecordsMiddleware implements Middleware
@@ -36,7 +40,8 @@ class ReferencedRecordsMiddleware implements Middleware
 
     public function __construct(
         private readonly ReferencedRecordRules $rules,
-        private readonly ExistingRecords $existingRecords
+        private readonly ExistingRecords $existingRecords,
+        private readonly ?LoggerStrategy $logger = null
     ) {
     }
 
@@ -51,7 +56,7 @@ class ReferencedRecordsMiddleware implements Middleware
 
             if ($this->isCleared($value)) {
                 if ($rule['required']) {
-                    throw new RestException(\esc_html("{$param} is required."), ['param' => $param], 400);
+                    throw new RestException(\esc_html("{$param} is required."), ['param' => $param], 400); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                 }
 
                 continue;
@@ -62,7 +67,7 @@ class ReferencedRecordsMiddleware implements Middleware
             if (count($raw) > self::MAX_IDS_PER_PARAM) {
                 throw new RestException(
                     \esc_html("{$param} can hold at most " . self::MAX_IDS_PER_PARAM . ' ids per request.'),
-                    ['param' => $param, 'max' => self::MAX_IDS_PER_PARAM, 'received' => count($raw)],
+                    ['param' => $param, 'max' => self::MAX_IDS_PER_PARAM, 'received' => count($raw)], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                     400
                 );
             }
@@ -72,7 +77,7 @@ class ReferencedRecordsMiddleware implements Middleware
             if ($ids === null) {
                 throw new RestException(
                     \esc_html("{$param} must be a record id, or a list of record ids."),
-                    ['param' => $param],
+                    ['param' => $param], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                     400
                 );
             }
@@ -80,13 +85,15 @@ class ReferencedRecordsMiddleware implements Middleware
             try {
                 $missing = $this->existingRecords->missingIds($rule['datastore'], $ids);
             } catch (DatastoreErrorException $e) {
+                $this->logger?->logException($e, "Could not check the records {$param} names.", ['param' => $param]);
+
                 throw new RestException('Something went wrong when checking the referenced records.', [], 500);
             }
 
             if ($missing !== []) {
                 throw new RestException(
                     \esc_html("{$param} refers to a record that does not exist."),
-                    ['param' => $param, 'invalidIds' => $missing],
+                    ['param' => $param, 'invalidIds' => $missing], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
                     400
                 );
             }

@@ -1,0 +1,1 @@
+import{j as e,d as a,bW as n,a5 as o,m as r}from"./wordpress-admin-DGp-wMCY.js";import{U as l,R as m}from"./UnavailableRoute-siMVm2Kk.js";function R({defaultRoute:s,children:t}){return e(r,{children:[a(l,{className:"mb-4"}),e(n,{children:[t,a(o,{path:"*",element:a(m,{defaultRoute:s,unavailable:!0})})]})]})}export{R as A};

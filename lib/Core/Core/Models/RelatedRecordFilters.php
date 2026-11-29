@@ -19,6 +19,9 @@ class RelatedRecordFilters
     /** @var array<string, callable(int): array<int>> */
     private array $lookups = [];
 
+    /** @var array<string, callable(int): array<int>> */
+    protected array $exclusions = [];
+
     /**
      * @param class-string|string $subject What the route lists, usually the model class.
      */
@@ -40,6 +43,7 @@ class RelatedRecordFilters
      */
     public function add(string $param, callable $lookup): self
     {
+        unset($this->exclusions[$param]);
         $this->lookups[$param] = $lookup;
 
         return $this;
@@ -51,5 +55,30 @@ class RelatedRecordFilters
     public function all(): array
     {
         return $this->lookups;
+    }
+
+    /**
+     * Declares that $param leaves out of the list the ids $lookup returns for
+     * the param's value (packet S15-P15). The list then holds every record
+     * it would hold without the param, but those. An empty answer leaves out
+     * nothing. A param is either an exclusion or a lookup, never both: the
+     * later call wins.
+     *
+     * @param callable(int): array<int> $lookup
+     */
+    public function exclude(string $param, callable $lookup): self
+    {
+        unset($this->lookups[$param]);
+        $this->exclusions[$param] = $lookup;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, callable(int): array<int>> The exclusions, by param.
+     */
+    public function exclusions(): array
+    {
+        return $this->exclusions;
     }
 }

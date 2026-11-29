@@ -12,6 +12,7 @@ use Siren\Vendor\PHPNomad\Integrations\WordPress\Adapters\ActionToCapabilityAdap
 use Siren\Collaborators\Core\Datastores\Collaborator\Interfaces\CollaboratorDatastore;
 use Siren\Collaborators\Core\Models\Collaborator;
 use Siren\Roles\Enums\Platforms;
+use Siren\Roles\Enums\Roles;
 use Siren\Roles\Grants\RoleGrants;
 use Siren\Roles\Grants\WordPressCapabilities;
 use WP_User;
@@ -111,6 +112,12 @@ class SetUserPermissions implements CanHandle
                 continue;
             }
 
+            // A collaborator a program pays only in points holds no collaborator
+            // capability, as on a standalone store, where they hold no role.
+            if ($role === Roles::Collaborator && $this->collaboratorIsPaidOnlyInPoints((int) $user->ID)) {
+                continue;
+            }
+
             $readOnly = RoleGrants::writesNeedActiveCollaborator($role) && !$this->collaboratorIsActive((int) $user->ID);
 
             foreach (RoleGrants::pairs($role, Platforms::WordPress) as [$action, $target]) {
@@ -142,5 +149,24 @@ class SetUserPermissions implements CanHandle
         }
 
         return $collaborator instanceof Collaborator && $collaborator->getStatus() === 'active';
+    }
+
+    /**
+     * Whether Siren Cloud says no program pays the user's collaborator money.
+     * An answer that doesn't say, or no collaborator, answers no.
+     */
+    protected function collaboratorIsPaidOnlyInPoints(int $userId): bool
+    {
+        if ($this->collaborators === null || $userId <= 0) {
+            return false;
+        }
+
+        try {
+            $collaborator = $this->collaborators->getCollaboratorFromUserId($userId);
+        } catch (RecordNotFoundException | DatastoreErrorException $e) {
+            return false;
+        }
+
+        return $collaborator instanceof Collaborator && $collaborator->paysMoney() === false;
     }
 }

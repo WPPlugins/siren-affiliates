@@ -5,6 +5,7 @@ namespace Siren\Validations\Core;
 use Closure;
 use Siren\Vendor\PHPNomad\Http\Interfaces\Request;
 use Siren\Vendor\PHPNomad\Rest\Interfaces\Validation;
+use Siren\Core\Support\ArrayShape;
 
 /**
  * Validates that a request parameter is a JSON object, and checks its entries.
@@ -53,7 +54,7 @@ class IsMap implements Validation
         $value = $request->getParam($key);
 
         // An empty JSON object and an empty JSON list both decode to an empty array.
-        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+        if (!is_array($value) || ($value !== [] && ArrayShape::isList($value))) {
             $this->failures[] = ['field' => $key, 'message' => "$key must be an object, got " . ValueDescriber::describe($value) . '.'];
 
             return false;

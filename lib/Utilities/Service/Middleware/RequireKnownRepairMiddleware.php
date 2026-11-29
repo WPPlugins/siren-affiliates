@@ -37,7 +37,7 @@ class RequireKnownRepairMiddleware implements Middleware
         throw new RestException(
             \esc_html(sprintf('Unknown repair action: %s', $id)),
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- structured REST error context returned as JSON; never echoed as HTML.
-            ['id' => $id],
+            ['id' => $id], /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             404
         );
     }

@@ -15,6 +15,7 @@ export interface WizardStepDoc {
 }
 
 export type ProgramStepDocKey = 'basics' | 'who' | 'links' | 'rules' | 'after' | 'credit' | 'sale' | 'earn' | 'review'
+export type NotificationStepDocKey = 'trigger' | 'recipients' | 'timing' | 'conditions' | 'content' | 'review'
 export type DistributorStepDocKey = 'basics' | 'who' | 'points' | 'rules' | 'schedule' | 'pool' | 'split' | 'conditions' | 'review'
 
 /**
@@ -178,6 +179,58 @@ export function distributorStepDocs({ translate }: EditorTranslation): Record<Di
         translate('Check each step, then create the distributor.'),
         translate('While it is active, Siren counts points and records obligations on each scheduled day.'),
         translate('Money moves only when you run a payout.'),
+      ],
+    },
+  }
+}
+
+/**
+ * Every notification create step's explanation, keyed by step, as
+ * `programStepDocs` holds the program's.
+ */
+export function notificationStepDocs({ translate }: EditorTranslation): Record<NotificationStepDocKey, WizardStepDoc> {
+  return {
+    trigger: {
+      heading: translate('What the trigger does'),
+      sentences: [
+        translate('Pick the event that sends this notification, such as a reward being earned.'),
+        translate('Settings narrow it to the events you care about. With none set, every event counts.'),
+      ],
+    },
+    recipients: {
+      heading: translate('Who gets it'),
+      sentences: [
+        translate('Pick a collaborator, a person on your team, or an address you type.'),
+        translate('You can limit collaborators to those tied to the programs or groups you pick.'),
+      ],
+    },
+    timing: {
+      heading: translate('When it sends'),
+      sentences: [
+        translate('Send as soon as the event happens, or wait a set time first.'),
+        translate('The wait counts from the event.'),
+      ],
+    },
+    conditions: {
+      heading: translate('Who it is for'),
+      sentences: [
+        translate('Conditions are tests about the person who would get the notification.'),
+        translate('They get it only when every condition is true. With none, everyone you picked gets it.'),
+      ],
+    },
+    content: {
+      heading: translate('What it says'),
+      sentences: [
+        translate('Siren starts you with its own wording for this trigger and recipient. Change any of it.'),
+        translate('Merge tags fill in values, such as the collaborator\'s name or the reward.'),
+        translate('Creating the notification saves it. It sends only while it is on.'),
+      ],
+    },
+    review: {
+      heading: translate('What creating the notification does'),
+      sentences: [
+        translate('Check each step, then create the notification.'),
+        translate('Once it is on, Siren sends it each time the event happens, as you set it.'),
       ],
     },
   }

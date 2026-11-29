@@ -5,6 +5,7 @@ namespace Siren\Collaborators\Service\Listeners;
 use Siren\Vendor\PHPNomad\Events\Interfaces\CanHandle;
 use Siren\Vendor\PHPNomad\Events\Interfaces\Event;
 use Siren\Vendor\PHPNomad\Utils\Helpers\Arr;
+use Siren\Collaborators\Core\Models\MembershipCause;
 use Siren\Collaborators\Core\Services\CollaboratorJoins;
 use Siren\Collaborators\Core\Services\SignupMembershipClaims;
 use Siren\Utilities\Core\Interfaces\MomentLedger;
@@ -23,6 +24,8 @@ use Siren\Validations\Core\Events\TokenActionSubmitted;
  * time, so a second press of an approval link, or a second manager's link,
  * announces nothing. The request is the time its confirmation link was
  * signed, as the approved-for-more email keys it.
+ *
+ * The join names the form as its cause, as the holds the approval opens do.
  *
  * @see QueueApplicationDecisionEmails Emails the same approval.
  * @implements CanHandle<TokenActionSubmitted>
@@ -71,7 +74,8 @@ class AnnounceJoinedOnApprovedRequest implements CanHandle
             $collaboratorId,
             $programIds,
             $memberships['distributorIds'] ?? [],
-            $memberships['groupIds'] ?? []
+            $memberships['groupIds'] ?? [],
+            cause: MembershipCause::form()
         );
     }
 }

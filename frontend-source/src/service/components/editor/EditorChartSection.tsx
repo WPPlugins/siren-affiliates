@@ -26,6 +26,8 @@ export interface EditorChartSectionProps {
   label: string
   /** The toggle's words while closed, such as "Show how this distributor works". */
   showLabel: string
+  /** The toggle's words while open. "Hide the chart" unless the section holds something else, such as "Hide what this does". */
+  hideLabel?: string
   /** Whether the section is open, from `useChartSectionOpen`. */
   open: boolean
   /** Called with the person's choice when they select the toggle. */
@@ -56,7 +58,7 @@ export interface EditorChartSectionProps {
  * by itself, the page moves by the chart's height while the chart lays itself
  * out, so the control the person is using stays where it was.
  */
-export function EditorChartSection({ label, showLabel, open, onOpenChange, actions, tourSpot, revealFor, onReveal, children }: EditorChartSectionProps): ReactNode {
+export function EditorChartSection({ label, showLabel, hideLabel, open, onOpenChange, actions, tourSpot, revealFor, onReveal, children }: EditorChartSectionProps): ReactNode {
   const { translate } = useTranslation()
   const id = useId()
 
@@ -140,7 +142,7 @@ export function EditorChartSection({ label, showLabel, open, onOpenChange, actio
           onClick={() => onOpenChange(!open)}
         >
           <ChevronDown aria-hidden="true" className={cn('!size-4 transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
-          {open ? translate('Hide the chart') : showLabel}
+          {open ? (hideLabel ?? translate('Hide the chart')) : showLabel}
         </Button>
         {actions}
       </div>

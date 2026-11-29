@@ -5,6 +5,10 @@
  * detailed drawer content with sections, images, and eventually videos.
  */
 
+import { HELD_BADGE, PENDING_BADGE, WAITING_BADGE } from '@service/utils/obligation-hold'
+import { conditionSetHelp, type ConditionSetHelpTopic } from './condition-set-help'
+import { autoPlacementHelp, type AutoPlacementHelpTopic } from './auto-placement-help'
+
 export type HelpTopic =
   // Core Concepts
   | 'what-is-collaborator'
@@ -97,6 +101,7 @@ export type HelpTopic =
   | 'manual-attribution'
   | 'coupon-code-used'
   | 'collaborator-form-submitted'
+  | 'linked-customer-purchase'
   | 'engagement-types-detail'
   // Programs & Groups
   | 'program-groups'
@@ -216,6 +221,23 @@ export type HelpTopic =
   | 'notification-preferences'
   | 'notification-new'
   | 'notification-test'
+  | 'start-moment-settings'
+  | 'notification-trigger'
+  | 'notification-trigger-settings'
+  | 'notification-record-setting'
+  | 'notification-recipients'
+  | 'notification-collaborator-scope'
+  | 'notification-team-scope'
+  | 'notification-address'
+  | 'notification-timing'
+  | 'notification-delay'
+  | 'notification-conditions'
+  | 'notification-name'
+  | 'notification-description'
+  | 'notification-subject'
+  | 'notification-teaser'
+  | 'notification-body'
+  | 'notification-enabled'
   | 'coupon-code-credit'
   | 'linked-emails'
   | 'link-another-email'
@@ -231,12 +253,34 @@ export type HelpTopic =
   | 'property-integrations'
   | 'lifetime-attribution'
   // end of moved screen help (type)
+  // Condition sets, which only the editions with condition sets carry
+  | ConditionSetHelpTopic
+  // The rules that add people to places on their own, which only the editions with them carry
+  | AutoPlacementHelpTopic
   // Siren Cloud usage
   | 'engine-activity'
+
+/** One row of a tooltip's legend: a status badge and what it means. */
+export interface HelpLegendRow {
+  /** The badge's word, as the screen shows it. */
+  label: string
+  /** The badge's color class from index.css, such as `status-yellow`. */
+  badge: 'status-green' | 'status-yellow' | 'status-gray' | 'status-red' | 'status-blue'
+  /** What the word means, in a few words. */
+  text: string
+}
 
 export interface HelpTooltipContent {
   title: string
   summary: string
+  /**
+   * A list of badges with what each means, shown under the summary. Use it
+   * where a tip explains several statuses, so each reads on a line of its
+   * own beside the badge the screen shows.
+   */
+  legend?: HelpLegendRow[]
+  /** The summary on WordPress, for a tip whose words name something Siren Cloud has and WordPress hasn't. */
+  wordpressSummary?: string
   image?: string
   learnMoreTopic?: HelpTopic
 }
@@ -263,9 +307,12 @@ function isDrawerContent(content: HelpContentItem): content is HelpDrawerContent
 export { isDrawerContent }
 
 /**
- * All help content indexed by topic.
+ * All help content indexed by topic. The condition set topics are there only
+ * where the conditionSets feature is on, and the auto-placement topics only
+ * where that feature is on.
  */
-export const helpContent: Record<HelpTopic, HelpContentItem> = {
+export const helpContent: Record<Exclude<HelpTopic, ConditionSetHelpTopic | AutoPlacementHelpTopic>, HelpContentItem> &
+  Partial<Record<ConditionSetHelpTopic | AutoPlacementHelpTopic, HelpContentItem>> = {
   // ============================================
   // Core Concepts
   // ============================================
@@ -691,6 +738,13 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
     learnMoreTopic: 'collaborator-form-submitted',
   },
 
+  'linked-customer-purchase': {
+    title: 'Linked Customer Purchase',
+    summary:
+      "Counts a purchase by a customer who is linked to a collaborator, with no referral link or coupon needed. When a collaborator's own customer account is linked to their record, this is what pays them on their own orders.",
+    learnMoreTopic: 'linked-customer-purchase',
+  },
+
   'engagement-types-detail': {
     title: 'Understanding Engagement Types',
     sections: [
@@ -769,7 +823,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'collaborator-status': {
     title: 'Collaborator Status',
     summary:
-      'Active collaborators can earn commissions. Pending collaborators are awaiting approval and are not credited for visits or sales until you activate them. Inactive collaborators cannot earn new commissions but retain their history.',
+      "Active collaborators earn and are paid. Pending, invited and unconfirmed collaborators earn like anyone, and what they earn is paid once they're active. If you make one inactive or reject them before they were ever active, what they earned is rejected. Inactive and rejected collaborators earn nothing new, and anything they earned while active is still paid.",
     learnMoreTopic: 'collaborator-status',
   },
 
@@ -988,7 +1042,15 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'obligation-status': {
     title: 'Obligation Status',
     summary:
-      'Approved obligations are owed and wait for the next fulfillment. Complete obligations are in a payout. Voided obligations were cancelled (e.g., order refunded after approval).',
+      'Where an obligation stands, from the sale to the payout.',
+    legend: [
+      { label: PENDING_BADGE, badge: 'status-gray', text: "Its conversion isn't approved yet." },
+      { label: HELD_BADGE, badge: 'status-yellow', text: 'It waits for your review.' },
+      { label: WAITING_BADGE, badge: 'status-yellow', text: 'Paid once the collaborator is active.' },
+      { label: 'Approved', badge: 'status-blue', text: 'Owed. The next fulfillment pays it.' },
+      { label: 'Complete', badge: 'status-green', text: "It's in a payout." },
+      { label: 'Rejected', badge: 'status-red', text: 'Cancelled, such as after a refund.' },
+    ],
     learnMoreTopic: 'obligation-status',
   },
 
@@ -1633,12 +1695,12 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   notifications: {
     title: 'Notifications',
     summary:
-      'The emails Siren sends for your program. Each notification is a rule: when an event happens, email the collaborator, your admins, the people who run the store a reward came from, or an address you choose. An event can have several notifications, such as one to the collaborator and one to your finance team. Write each email with merge tags, which fill in values such as the collaborator\'s name or reward. Security emails, such as address confirmations and password resets, are not here, because Siren always sends them as written.',
+      'What Siren tells people about your program. Each notification is a rule: when an event happens, notify the collaborator, your admins, the people who run the store a reward came from, or an address you choose. An event can have several notifications, such as one to the collaborator and one to your finance team. Write each notification with merge tags, which fill in values such as the collaborator\'s name or reward. Security messages, such as address confirmations and password resets, are not here, because Siren always sends them as written.',
   },
   'notification-status': {
     title: 'Status',
     summary:
-      'Only emails that are on go out, each when its event happens. An email that fails to send is tried again for several hours, and its activity shows each send, each retry and a final failure.',
+      'Only notifications that are on go out, each when its event happens. A notification that fails to send is tried again for several hours, and its activity shows each send, each retry and a final failure.',
   },
   'notification-reply-to': {
     title: 'Reply-to address',
@@ -1646,19 +1708,104 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       'When a collaborator replies to one of your emails, the reply goes to this address. Leave it empty to use your first admin. Add it to an email with the Contact email merge tag.',
   },
   'notification-editor': {
-    title: 'Writing an email',
+    title: 'Writing a notification',
     summary:
-      'You write every word of each email, and it goes out as you wrote it. Siren adds one line below it, a link to the reader\'s email preferences. A line whose merge tags are all empty is left out, so a line that introduces a value goes when the value does. Keep it to the update itself: wording that sells, such as a sale or a discount, can make it marketing mail under some countries\' rules, and Siren warns when it sees some.',
+      'You write every word of each notification, and it goes out as you wrote it. Siren adds one line below it, a link to the reader\'s preferences. A line whose merge tags are all empty is left out, so a line that introduces a value goes when the value does. Keep it to the update itself: wording that sells, such as a sale or a discount, can make it marketing mail under some countries\' rules, and Siren warns when it sees some.',
   },
   'notification-new': {
     title: 'New notification',
     summary:
-      'Pick the event that sends the email, then who gets it, then write it. Siren fills in its suggested wording for that event and audience, which you can change. The approval request, and the approved and declined emails to the collaborator, are one email each, so edit the one you have rather than adding another.',
+      'Pick the event that sends the notification, then who gets it, then write it. Siren fills in its suggested wording for that event and audience, which you can change. One event can have several notifications, even to the same audience, each with its own wording.',
   },
+  'start-moment-settings': {
+    title: 'Settings',
+    summary: 'Fill in a setting to narrow when it starts. An empty setting narrows nothing.',
+  },
+
   'notification-test': {
     title: 'Send a test',
     summary:
       'Sends this email as it would go out, filled with sample values for a made-up collaborator, with [Test] before its subject. Send it to yourself, to other admins, or to up to five addresses you type. A test changes nothing and goes to nobody else.',
+  },
+  'notification-trigger': {
+    title: 'Trigger',
+    summary:
+      'The event that sends this notification, such as a reward being earned. Siren sends it each time the event happens.',
+  },
+  'notification-trigger-settings': {
+    title: 'Narrow the trigger',
+    summary:
+      'A setting limits which events count. Leave one empty and every event counts. Tests about the person who gets it go under Conditions.',
+  },
+  'notification-record-setting': {
+    title: 'Pick records',
+    summary:
+      'Pick the records this setting allows. Leave it empty and any record counts.',
+  },
+  'notification-recipients': {
+    title: 'Recipients',
+    summary:
+      'Who gets this notification: a collaborator, a person on your team, or an address you type.',
+  },
+  'notification-collaborator-scope': {
+    title: 'Collaborators in',
+    summary:
+      'Send to every collaborator, or only to those tied to the records you pick, such as certain programs.',
+  },
+  'notification-team-scope': {
+    title: 'Team members',
+    summary:
+      'Admins manage your organization. Property admins run the store a reward came from.',
+  },
+  'notification-address': {
+    title: 'Address',
+    summary:
+      'Every notification goes to this address. Use it for a shared inbox, such as finance@yourstore.com.',
+  },
+  'notification-timing': {
+    title: 'Timing',
+    summary:
+      'Send as soon as the event happens, or wait a set time first. The wait counts from the event.',
+  },
+  'notification-delay': {
+    title: 'Delay',
+    summary:
+      'How long to wait after the event before it sends. The longest wait is 90 days.',
+  },
+  'notification-conditions': {
+    title: 'Conditions',
+    summary:
+      'Tests about the person who would get it. They get the notification only when every condition is true. Siren runs these tests when it is about to send, on top of any condition set that started it.',
+  },
+  'notification-name': {
+    title: 'Name',
+    summary:
+      'A title for your own list. It never goes in the notification.',
+  },
+  'notification-description': {
+    title: 'Description',
+    summary:
+      'A note for you and your team. It never goes in the notification.',
+  },
+  'notification-subject': {
+    title: 'Subject',
+    summary:
+      'The first line the reader sees. Add merge tags to fill in values, such as the collaborator\'s name.',
+  },
+  'notification-teaser': {
+    title: 'Teaser',
+    summary:
+      'A short line shown as the inbox preview and as the summary of the portal notice. You can use merge tags.',
+  },
+  'notification-body': {
+    title: 'Body',
+    summary:
+      'What the notification says. Type { to add a merge tag. A line whose merge tags are all empty is left out.',
+  },
+  'notification-enabled': {
+    title: 'Send this notification',
+    summary:
+      'Only notifications that are on go out. Turn it off to keep the wording and stop sending.',
   },
   'notification-preferences': {
     title: 'Your email preferences',
@@ -1722,7 +1869,7 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
   'application-form-signup-status': {
     title: 'Status for signups',
     summary:
-      'Pending emails your admins to approve each confirmed applicant. Active approves applicants as soon as they confirm their email.',
+      'Pending notifies your admins to approve each confirmed applicant. Active approves applicants as soon as they confirm their email address.',
   },
   'application-form-approve-existing': {
     title: 'Approve existing collaborators',
@@ -1740,6 +1887,14 @@ export const helpContent: Record<HelpTopic, HelpContentItem> = {
       'Customers credited to this collaborator on every future purchase, even without a referral click.',
   },
   // end of moved screen help
+
+  // Condition sets are a Plus feature. Lite and Essentials compile this to
+  // nothing, so their bundles carry none of the condition set help.
+  ...(import.meta.env.FEATURE_CONDITION_SETS ? conditionSetHelp : {}),
+
+  // The rules that add people to places on their own are a Plus feature too.
+  // Their module answers nothing in an edition without them.
+  ...autoPlacementHelp,
 
   'engine-activity': {
     title: 'Engine activity',

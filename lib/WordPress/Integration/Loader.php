@@ -29,6 +29,7 @@ use Siren\WordPress\Integration\Listeners\RegisterRoles;
 use Siren\WordPress\Integration\Listeners\SetUserPermissions;
 use Siren\WordPress\Integration\Listeners\EnqueueReactAdminAssets;
 use Siren\WordPress\Integration\Listeners\StripRestRouteParamFromSirenRequests;
+use Siren\WordPress\Integration\Listeners\DecodeSirenRestErrorMessages;
 use Siren\WordPress\Integration\Strategies\FreePluginData;
 use Siren\WordPress\Integration\Strategies\WordPressHttpRequestContext;
 use Siren\WordPress\Terms\Interfaces\TermProvider;
@@ -83,6 +84,8 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             // WordPress accounts as customer events: sign-in, registration,
             // profile changes and deletion.
             new \Siren\WordPress\Integration\Customers\Initializer(),
+            // Upgrades to the opportunities the old sign-in rule set aside.
+            new \Siren\WordPress\Integration\Opportunities\Initializer(),
             // The connection to Siren Cloud: the wire format the store
             // forwards events in, the option stores and transport, and
             // connected mode.
@@ -113,6 +116,9 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
                 SetupCollaboratorAdmin::class,
                 EnqueueReactAdminAssets::class,
                 StripRestRouteParamFromSirenRequests::class,
+                // A Siren REST error's message goes out as plain text, though
+                // the build escapes it where it is thrown.
+                DecodeSirenRestErrorMessages::class,
                 // WordPress's personal data export and erase tools, and the
                 // suggested privacy policy text.
                 \Siren\WordPress\Integration\Listeners\RegisterCustomerPrivacyTools::class,
@@ -128,6 +134,9 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
                 RegisterRoles::class,
                 SetUserPermissions::class
             ],
+            // A poll of a queued "Run now" runs its next pass, since Action
+            // Scheduler starts only on an admin page load or a WP-Cron tick.
+            \Siren\Jobs\Core\Events\JobPolled::class => \Siren\WordPress\Integration\Listeners\RunPolledJobNow::class,
             \Siren\Utilities\Core\Events\UtilitiesInfoRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressUtilitiesContributor::class,
             \Siren\Utilities\Core\Events\StatusReportRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressStatusContributors::class,
             \Siren\Utilities\Core\Events\RepairActionsRequested::class => \Siren\WordPress\Integration\Listeners\RegisterWordPressRepairActions::class,
@@ -213,12 +222,21 @@ class Loader implements CanSetContainer, HasListeners, HasClassDefinitions, Load
             \Siren\Opportunities\Service\Services\LocalShopperOpportunityLocator::class => \Siren\Opportunities\Core\Interfaces\ShopperOpportunityLocator::class,
             \Siren\WordPress\Integration\Services\WordPressColumnAdditionStrategy::class => \Siren\Core\Interfaces\ColumnAdditionStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressUniqueIndexSyncStrategy::class => \Siren\Core\Interfaces\UniqueIndexSyncStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressRunningJobClaimBackfill::class => \Siren\Jobs\Core\Interfaces\RunningJobClaimBackfill::class,
             \Siren\WordPress\Integration\Services\WordPressAtomicIncrementStrategy::class => \Siren\Core\Interfaces\AtomicIncrementStrategy::class,
+            // The conditional writes the activity rollup and the condition set spells make, one statement each.
+            \Siren\WordPress\Integration\Services\WordPressConditionalUpdateStrategy::class => \Siren\Core\Interfaces\ConditionalUpdateStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressConditionalDeleteStrategy::class => \Siren\Core\Interfaces\ConditionalDeleteStrategy::class,
+            // Keeps the activity rollup from counting one engagement or reward twice.
+            \Siren\Vendor\PHPNomad\Integrations\WordPress\Strategies\WordPressObjectCacheIdempotencyStore::class => \Siren\Vendor\PHPNomad\Tasks\Interfaces\IdempotencyStore::class,
+            \Siren\WordPress\Integration\Services\WordPressSqlStatementStrategy::class => \Siren\Core\Interfaces\SqlStatementStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressSetIfNullStrategy::class => \Siren\Core\Interfaces\SetIfNullStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressSetIfEqualsStrategy::class => \Siren\Core\Interfaces\SetIfEqualsStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressSetColumnsIfEqualsStrategy::class => \Siren\Core\Interfaces\SetColumnsIfEqualsStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressMetricRecordStatementStrategy::class => \Siren\Core\Interfaces\MetricRecordStatementStrategy::class,
             \Siren\WordPress\Integration\Services\WordPressDeleteWhereInStrategy::class => \Siren\Core\Interfaces\DeleteWhereInStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressSetWhereNullInStrategy::class => \Siren\Core\Interfaces\SetWhereNullInStrategy::class,
+            \Siren\WordPress\Integration\Services\WordPressInsertIgnoringDuplicatesStrategy::class => \Siren\Core\Interfaces\InsertIgnoringDuplicatesStrategy::class,
             // WordPress owns the database connection and its transactions, so
             // a unit of work runs its writes directly here, as they always ran.
             \Siren\Core\Services\PassthroughUnitOfWork::class => \Siren\Core\Interfaces\UnitOfWork::class,

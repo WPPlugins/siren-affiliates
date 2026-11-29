@@ -44,7 +44,7 @@ class CustomerCollaboratorDatabaseDatastoreHandler extends TenantScopedDatabaseD
             throw $e;
         } catch (DatastoreErrorException $e) {
             if (DuplicateKeyError::matches($e, CustomerCollaboratorsTable::LINK_KEY_INDEX)) {
-                throw new DuplicateEntryException('This customer is already linked to this collaborator.', 0, $e);
+                throw new DuplicateEntryException('This customer is already linked to this collaborator.', 0, $e); /* phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped. The rest is a previous exception, a code or context data, never echoed as HTML. */
             }
 
             throw $e;

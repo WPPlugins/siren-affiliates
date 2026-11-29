@@ -50,6 +50,12 @@ class RecipePayload
     protected array $customEvents;
 
     /** @var array<string, array<mixed>> */
+    protected array $enrollers;
+
+    /** @var array<string, array<mixed>> */
+    protected array $conditionSets;
+
+    /** @var array<string, array<mixed>> */
     protected array $variables;
     protected int $version;
     protected ?string $recipeId;
@@ -74,7 +80,9 @@ class RecipePayload
      * @param array<string, array<mixed>> $notifications Keyed notification rule definitions.
      * @param array<string, array<mixed>> $products Keyed product definitions.
      * @param array<string, array<mixed>> $customEvents Keyed definitions of the org's own trigger events.
+     * @param array<string, array<mixed>> $enrollers Keyed enroller definitions.
      * @param array<string, array<mixed>> $variables Records the site already has, keyed by variable identifier ({@see RecipeVariables}).
+     * @param array<string, array<mixed>> $conditionSets Keyed condition set definitions.
      */
     public function __construct(
         string  $name,
@@ -94,7 +102,9 @@ class RecipePayload
         array   $notifications = [],
         array   $products = [],
         array   $customEvents = [],
-        array   $variables = []
+        array   $enrollers = [],
+        array   $variables = [],
+        array   $conditionSets = []
     ) {
         if ($version < 1) {
             throw new \InvalidArgumentException('Recipe version must be at least 1.');
@@ -110,6 +120,8 @@ class RecipePayload
         $this->notifications = $notifications;
         $this->products = $products;
         $this->customEvents = $customEvents;
+        $this->enrollers = $enrollers;
+        $this->conditionSets = $conditionSets;
         $this->variables = $variables;
         $this->version = $version;
         $this->recipeId = $recipeId;
@@ -188,6 +200,44 @@ class RecipePayload
     public function getProducts(): array
     {
         return $this->products;
+    }
+
+    /**
+     * Returns the enroller definitions keyed by recipe-local identifier. Each
+     * names its places by the keys of the programs, distributors and
+     * collaborator groups the recipe makes. Only a build with enrollers, on a
+     * plan with them, makes any.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public function getEnrollers(): array
+    {
+        return $this->enrollers;
+    }
+
+    /**
+     * Returns the condition set definitions keyed by recipe-local identifier.
+     * Each holds a name and up to three conditions, whose settings name the
+     * programs, distributors and collaborator groups the recipe makes by
+     * their keys. An enroller names one by `setKey`. Only a build with
+     * condition sets, on a plan with them, makes any.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public function getConditionSets(): array
+    {
+        return $this->conditionSets;
+    }
+
+    /**
+     * The definition of one condition set by its recipe key, or null when the
+     * recipe has none under that key.
+     *
+     * @return array<mixed>|null
+     */
+    public function getConditionSetDefinition(string $key): ?array
+    {
+        return $this->conditionSets[$key] ?? null;
     }
 
     /**
